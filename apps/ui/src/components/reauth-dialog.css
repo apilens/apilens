@@ -4,3 +4,11 @@
 .ra__wide { width: 100%; min-height: 32px; text-decoration: none; }
 .ra__muted { margin: var(--space-2) 0 0; min-height: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .ra__muted:empty { margin: 0; }
+.ra__head { display: flex; align-items: flex-start; gap: var(--space-3); }
+.ra__head .cd__title { flex: 1; }
+.ra__x { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; margin: -1px -4px 0 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: pointer; }
+.ra__x:hover { background: var(--surface-2); color: var(--ink); }
+.ra__x:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.ra__x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.ra__methods .ob-notice { margin: 0; }
+.ra__wide .sx-spin { margin-right: var(--space-2); }

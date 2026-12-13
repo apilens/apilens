@@ -1,27 +1,21 @@
 "use server";
 
-// The code page's Server Action: saves the name typed on the create-account form once the code
-// has signed the new account in. A Server Action is a public POST endpoint, so the input is
-// checked here.
+// The code page's Server Action: whether the account the code just signed in has a name yet. A
+// Server Action is a public POST endpoint; this one takes no input and reads only the session's
+// own account.
 import { identity, isApiError } from "@/lib/identity";
-import { checkName } from "@/lib/profile";
 import { withActionSession } from "@/lib/server-session";
 
 /**
- * Sets the account's name to `name` unless it already has one: the create-account form also
- * signs existing accounts in, and a name typed there must never replace the one they chose.
- * Answers whether the account has a name now; `false` (none was typed, or the save failed) sends
- * the user to the name step (`/onboarding/name`) before anything else.
+ * Whether the signed-in account has a name. One without (a new address: Google and SSO accounts
+ * arrive with a name from their provider) is sent to the name step (`/onboarding/name`) before
+ * anything else, so it is asked once, after the code.
  */
-export async function saveNameIfMissing(name: string | null): Promise<boolean> {
-  const checked = checkName(typeof name === "string" ? name : "");
+export async function accountHasName(): Promise<boolean> {
   return withActionSession(async (session) => {
     try {
       const me = await session.call((o) => identity().me(o));
-      if (me.name?.trim()) return true;
-      if (!checked.ok) return false;
-      await session.call((o) => identity().updateMe({ name: checked.name }, o));
-      return true;
+      return Boolean(me.name?.trim());
     } catch (err) {
       if (!isApiError(err)) throw err;
       return false;

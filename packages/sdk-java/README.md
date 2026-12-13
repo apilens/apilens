@@ -33,7 +33,6 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
 - [App metadata](#app-metadata)
 - [Heartbeat](#heartbeat)
 - [Runtime resources](#runtime-resources)
-- [AI calls](#ai-calls)
 - [Security & privacy](#security--privacy)
 - [Troubleshooting](#troubleshooting)
 - [Publishing](#publishing)
@@ -278,17 +277,20 @@ named `METHOD /route/template`), sent to `/traces`. An incoming W3C
   spans (`kind=http`, named `METHOD url`, attributes `http.method` and
   `http.url` with the query string and userinfo stripped, the response status,
   `error` when the call threw or answered 5xx) and send a `traceparent` header
-  so downstream services join the trace. Spring Boot instruments every
+  so downstream services join the trace, with a `tracestate` header that
+  carries the trace's sample rate (see
+  [Trace-consistent sampling](#trace-consistent-sampling)). Spring Boot instruments every
   `RestTemplateBuilder`, `RestClient.Builder` and `WebClient.Builder` and wraps
   `java.net.http.HttpClient` beans. By hand: add
   `new ApiLensClientHttpRequestInterceptor(ApiLensHttpTracing.of(client))` to a
   `new RestTemplate()`, `new ApiLensExchangeFilterFunction(...)` to a
-  `WebClient`, or use `ApiLensHttpClient.wrap(httpClient, tracing)`. Child spans
+  `WebClient`, `new ApiLensOkHttpInterceptor(tracing)` to an `OkHttpClient`,
+  or use `ApiLensHttpClient.wrap(httpClient, tracing)`. Child spans
   are kept or dropped with the request's server span, and nothing is traced
   when span capture is off.
 - **Database calls.** JDBC statements run during a captured request become
-  child spans (`kind=db`, attributes `db.system` from the JDBC URL,
-  `db.operation` and `db.statement`, `error` when the statement threw). The
+  child spans (`kind=db`, attributes `db.system` and `db.name` from the JDBC
+  URL, `db.operation` and `db.statement`, `error` when the statement threw). The
   statement is obfuscated before it leaves the process: string, number and hex
   literals become `?`, comments are removed and it is cut to 2 KiB; bound
   parameter values are never read. Spring Boot wraps every `DataSource` bean
@@ -298,7 +300,47 @@ named `METHOD /route/template`), sent to `/traces`. An incoming W3C
   together). Spans past it are not sent and are counted as `span_cap` drops,
   reported in the heartbeat and shown in Ingest health.
 - **Propagating the trace by hand.** Send `TraceContext.currentTraceparent()`
-  as the `traceparent` header on other outbound calls.
+  as the `traceparent` header on other outbound calls, and
+  `TraceContext.current().tracestate(existing)` as `tracestate` so the service
+  you call samples the trace the same way.
+
+### Dependency summary
+
+Every request record carries `deps`: what the request called, grouped by
+dependency. One group is a `kind` (`db` or `http`), a `system` (`postgresql`,
+`mysql`, ...; `http` for HTTP), a `target` (the database from the JDBC URL, or
+the host of the URL) and an `operation` (`SELECT`, `INSERT`, ...; the HTTP
+method), with `calls`, `total_ms`, `max_ms` and `errors`.
+
+- **Never sampled.** The summary is built for every request, also one
+  `sampleRate` dropped, so time per dependency is exact at any sample rate.
+- **Bounded.** A request sends at most 50 groups. Past that the 45 largest by
+  time are kept and the rest fold into one group per kind with system `other`,
+  so calls and time per kind stay exact.
+- **What is counted.** The same calls that become child spans: JDBC statements
+  through a wrapped `DataSource` and outbound HTTP calls through the
+  instrumented clients. A call past the span cap is still counted. With span
+  capture off nothing is counted.
+
+Off with `apilens.capture-dependencies=false`, `captureDependencies(false)` or
+env `APILENS_CAPTURE_DEPENDENCIES=false`; spans are not affected.
+
+Every span sent for a request also carries the request it belongs to:
+`attribution: "request"`, `root_method`, `root_path` (the route template) and
+the consumer's `consumer_id` and `consumer_group`.
+
+### Slow traces
+
+A request sampling dropped still sends its spans when it was slow: slower than
+1 s and slower than twice the endpoint's p95 over its last 100 requests (the
+p95 counts once the endpoint has 20). The request record does not change: it
+stays `sampled: false`, without headers or bodies. A request `sampleOnResponse`
+dropped stays dropped.
+
+Off with `apilens.keep-slow-traces=false`, `keepSlowTraces(false)` or env
+`APILENS_KEEP_SLOW_TRACES=false`. The [remote capture policy](#remote-capture-policy)
+can also turn it off (`keep_slow_traces: false`) and raise the 1 s floor
+(`slow_trace_ms`); it never turns it on or lowers the floor.
 
 ### Automatic error capture
 
@@ -336,26 +378,40 @@ or `captureSpans(false)`, or env `APILENS_CAPTURE_SPANS=false`. Request records
 keep their `trace_id` either way, and errored requests still send their
 exception log: this turns spans off, never exceptions.
 
-### Logged exceptions
+### Application logs
 
-A handler that catches an exception, logs it and answers normally never
-reaches the filter's error capture. In Spring Boot the SDK therefore attaches
-an appender to the root logger: `ApiLensLogbackAppender` when Logback is the
-logging system, `ApiLensLog4j2Appender` when Log4j2 is. Every event logged at
-`ERROR` with a throwable becomes an `apilens.exception` log with the full
-exception (qualified type, every `Caused by` and `Suppressed`, 64 KiB head and
-tail), linked to the current request's trace when it is logged inside a
-request. The logger name and the formatted message travel as the `log.logger`
-and `log.message` attributes. Events without a throwable, events below
-`ERROR` and the SDK's own `ai.apilens.*` loggers are ignored.
+In Spring Boot the SDK attaches an appender to the root logger:
+`ApiLensLogbackAppender` when Logback is the logging system,
+`ApiLensLog4j2Appender` when Log4j2 is. It ships the application's own log
+events at the level `apilens.capture-logs` names: `errors` (the default),
+`warning`, `info` or `debug`; `off` attaches no appender. `APILENS_CAPTURE_LOGS`
+sets it when the property is not set. An event must still pass its logger's
+level: the SDK never changes the logging configuration.
 
 ```properties
-apilens.capture-logs=off
+apilens.capture-logs=info
 ```
 
-turns it off (`errors`, the default, turns it on). Outside Spring Boot call
-`ApiLensLogbackAppender.attach(client)` or `ApiLensLog4j2Appender.attach(client)`
-once at startup.
+- An event with a throwable becomes an `apilens.exception` log with the full
+  exception (qualified type, every `Caused by` and `Suppressed`, 64 KiB head
+  and tail), so a handler that catches an exception, logs it and answers
+  normally is still reported. The logger name and the formatted message
+  travel as the `log.logger` and `log.message` attributes.
+- Any other event becomes a plain log of its level. A message logged with
+  arguments (`log.info("order {} paid", orderId)`) keeps its pattern as the
+  message template, so the Logs page groups it, and the arguments as
+  `message.parameter.<n>`. SLF4J key-value pairs
+  (`log.atInfo().addKeyValue("amount", 19.5)`) and Log4j2 `MapMessage`
+  entries become attributes; numbers stay numbers. The source file, line and
+  method are sent when the logging system has them.
+- Inside a request each log carries the request's trace and
+  `request_span_id`, the span id of the request row, so the Logs page shows
+  the request and its payload next to the log.
+
+The SDK's own `ai.apilens.*` loggers are ignored. Outside Spring Boot call
+`ApiLensLogbackAppender.attach(client, CaptureLogs.INFO)` or
+`ApiLensLog4j2Appender.attach(client, CaptureLogs.INFO)` once at startup
+(`attach(client)` ships `ERROR` and above).
 
 ---
 
@@ -400,16 +456,14 @@ auto-configuration.
 | `captureResources` | `true` | Sample CPU, memory, the container's cgroup and JVM internals and send them with every heartbeat (`resources`, `identity`). Env `APILENS_CAPTURE_RESOURCES=false` also turns it off. See [Runtime resources](#runtime-resources). |
 | `resourcesInterval` | `Duration.ofSeconds(15)` | Time between resource samples. Minimum 15 s (shorter values are raised to 15 s); the remote policy can only lengthen it. |
 | `captureProcessList` | `true` | Send the top 20 processes of the SDK's own container by RSS (pid, ppid, name, CPU, RSS; never command lines or environments). Linux only. Env `APILENS_CAPTURE_PROCESS_LIST=false` also turns it off. |
-| `captureLlmCalls` | `true` | Record calls to LLM providers (tokens, model, latency, endpoint and consumer; prompts only with `captureLlmContent`). Env `APILENS_CAPTURE_LLM_CALLS=false` also turns it off. See [AI calls](#ai-calls). |
-| `captureLlmContent` | `false` | Also send the prompt messages and the reply of chat-like LLM calls (redacted, base64 media replaced by markers, capped). Only for requests that are sampled in. Unset: env `APILENS_CAPTURE_LLM_CONTENT`. See [Prompt and reply content](#prompt-and-reply-content). |
-| `llmHosts` | empty | Extra hosts read as LLM calls, `"llm-gateway.internal:4000" -> "litellm"` (a gateway, a self-hosted model server). |
+| `captureDependencies` | `true` | Count every JDBC statement and outbound HTTP call a request makes, per dependency (system, database or host, operation), and send the counts and time on the request record (`deps`). Never sampled, so time per dependency is exact at any `sampleRate`. Needs span capture. Env `APILENS_CAPTURE_DEPENDENCIES=false` also turns it off. See [Dependency summary](#dependency-summary). |
+| `keepSlowTraces` | `true` | A request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its spans even when `sampleRate` dropped its detail. Its headers and bodies stay dropped. Env `APILENS_KEEP_SLOW_TRACES=false` also turns it off. See [Slow traces](#slow-traces). |
 | `appId` | `APILENS_APP_ID` → `OTEL_SERVICE_NAME` → `""` | App the records and heartbeats belong to (free-form name). Empty: everything (records, heartbeats, metadata) goes to the project's default app with `app_id: ""`. |
 | `onStats` | **not available** | Python only. Read `client.stats()` yourself, or let the [Micrometer binder](#sdk-health--stats) export it. |
 | `release` / `commit` | detected | Release and commit sent with the heartbeat. Fall back to `APILENS_RELEASE` / `APILENS_COMMIT`, `GIT_COMMIT`, `SOURCE_VERSION`, `RENDER_GIT_COMMIT`. |
 | `retryBackoffBase` / `retryBackoffMax` | `250ms` / `5s` | Full-jitter backoff bounds. |
 | `userAgent` | `apilens-java-sdk/<version>` | User-Agent of ingest requests. |
 | `ingestPath` / `spansPath` / `logsPath` | `requests` / `traces` / `logs` | Paths under `baseUrl` for the three record kinds. |
-| `llmCallsPath` | `llm-calls` | Path under `baseUrl` for [AI calls](#ai-calls). |
 | `heartbeatPath` / `metadataPath` | `heartbeat` / `metadata` | Paths under `baseUrl` for heartbeats and the metadata report. |
 
 ### Capture profiles
@@ -474,6 +528,7 @@ fails at startup.
 | `excludeUserAgents` | `[]` | Regexes for `User-Agent` values to skip entirely, e.g. `^uptimerobot`. Case-insensitive search. `APILENS_EXCLUDE_USER_AGENTS` (comma-separated env var) adds to it. |
 | `defaultExclusions` | `true` | Skip the [built-in health/probe exclusions](#default-exclusions) (applied before `excludePaths`). `false` turns them off; your own `excludePaths` / `excludeUserAgents` still apply. |
 | `sampleRate` | `1.0` | Fraction (0.0–1.0) of requests whose detail — headers, bodies, span — is kept. Errors are always kept. See [sampling](#sampling). A value outside the range fails at startup. |
+| `continueTraceSampling` | `true` | Follow the sample rate of the trace a request belongs to: when the caller is an API Lens SDK, the rate its root decided at replaces `sampleRate` for that request. `false` makes the service decide at its own `sampleRate`. Env `APILENS_CONTINUE_TRACE_SAMPLING`. See [Trace-consistent sampling](#trace-consistent-sampling). |
 | `sampleOnRequest` | `null` | `RequestSampler` evaluated before the handler; overrides `sampleRate` per request. See [sampling](#sampling). |
 | `sampleOnResponse` | `null` | `ResponseSampler` evaluated after the response; can drop a kept request's detail, never un-drop one. See [sampling](#sampling). |
 | `enabled` | `true` | `false` makes the filter pass every request through untouched. |
@@ -489,8 +544,8 @@ Sampling never changes metrics. Every request still sends its base record
 and latency charts stay exact. A sampled-out request only loses its detail:
 headers, bodies, its span and its automatic error log, and its record carries
 `sampled: false`. Its request body is never buffered. The trace context is
-still propagated to the handler and downstream services, so they can decide
-independently.
+still propagated to the handler and downstream services, which reach the same
+decision (see [Trace-consistent sampling](#trace-consistent-sampling)).
 
 Errors are never sampled. A request whose handler threw, or that answered 5xx,
 is always kept with its span and its exception log, whatever `sampleRate`, the
@@ -509,8 +564,8 @@ detail is kept. Two callbacks refine it, each returning a `SampleDecision`:
   `SampleResponseInfo` (`request`, `route`, `statusCode`, `responseTimeMs`,
   `consumer`, `requestDecision`). It can drop a request but cannot keep one the
   request stage dropped. `UNDECIDED` keeps the prior decision. When it is set,
-  the `sampleRate` roll for requests the request stage left undecided happens
-  after it, so it can keep every error even at a low rate.
+  the `sampleRate` decision for requests the request stage left undecided
+  happens after it, so it can keep every error even at a low rate.
 
 A callback that throws or returns `null` counts as `UNDECIDED` (logged once);
 exceptions never reach the handler.
@@ -530,6 +585,47 @@ ApiLensSpringOptionsCustomizer apiLensSampling() {
           : SampleDecision.UNDECIDED);
 }
 ```
+
+#### Trace-consistent sampling
+
+The rate decision is not a random draw. It is a function of the trace id: the
+last 13 hex digits of the trace id, read as a number, are compared with
+`rate * 2^52`, and the request is kept when the number is smaller
+(`Sampler.traceSampled(traceId, rate)`). Every API Lens SDK computes the same
+answer, so a trace that crosses several services is kept in all of them or in
+none. `SampleDecision.probability(p)` is decided the same way with `p` as the
+rate.
+
+- **The rate travels with the trace.** Outbound calls send
+  `tracestate: apilens=r:<rate>` next to `traceparent`, where `<rate>` is the
+  rate the trace was decided at. Other `tracestate` members are kept, after
+  the `apilens` one.
+- **A request follows its caller's rate.** When an incoming request carries
+  `apilens=r:<rate>`, that rate replaces `sampleRate` for the request and is
+  the one passed on. A member with a rate that is not a number between 0 and 1
+  is ignored. `continueTraceSampling(false)`
+  (`apilens.continue-trace-sampling=false`,
+  `APILENS_CONTINUE_TRACE_SAMPLING=false`) turns this off for a service that
+  must not follow its callers; it then decides at its own `sampleRate` and
+  passes that on.
+- **The remote sample rate caps it.** The rate used is the smaller of the
+  trace's rate and the remote policy's `sample_rate`, in the same decision.
+  The rate passed on is the trace's rate, not the capped one.
+- **The `traceparent` flag tells the truth.** Outbound `traceparent` ends in
+  `-01` when this request's detail was kept at request start and `-00` when it
+  was not. The flag of an incoming `traceparent` is not used.
+- **Spans carry their weight.** Every span of a request carries
+  `sample_rate`, the probability that the request's detail was stored, so
+  APILens can scale counts back up. For a request kept by the rate that is the
+  rate its trace was decided at. A sampling callback's `KEEP` carries 1, or
+  the remote `sample_rate` when that is below 1 (the request is then kept by
+  its trace id at that rate). A callback's `probability(p)` carries the
+  smaller of `p` and the remote rate; at the response stage it narrows what
+  the request stage decided at. A failed request and a slow request whose
+  spans were kept because it was slow carry 1. The field is left out when it
+  is 1.
+
+Failed and slow requests are still kept whatever the rate, in each service.
 
 ### Default exclusions
 
@@ -632,9 +728,11 @@ variable overrides `application.properties`.
 | `APILENS_EXCLUDE_USER_AGENTS` | `excludeUserAgents` | list, **added to** the configured value | none |
 | `APILENS_DEFAULT_EXCLUSIONS` | `defaultExclusions` | bool | `true` |
 | `APILENS_SAMPLE_RATE` | `sampleRate` | double 0.0–1.0 | `1.0` |
+| `APILENS_CONTINUE_TRACE_SAMPLING` | `continueTraceSampling` | bool | `true` |
 | `APILENS_CAPTURE_IP` | `captureIp` | bool; `false` wins over code | `true` |
 | `APILENS_ANONYMIZE_IP` | `anonymizeIp` | bool; `true` wins over code | `false` |
 | `APILENS_CAPTURE_SPANS` | `captureSpans` | bool | `true` |
+| `APILENS_CAPTURE_LOGS` | `apilens.capture-logs` | `errors`, `warning`, `info`, `debug` or `off` | `errors` |
 | `APILENS_BATCH_SIZE` | `batchSize` | int | `200` |
 | `APILENS_FLUSH_INTERVAL` | `flushInterval` | seconds | `3` |
 | `APILENS_MODE` | **not available** | — | — |
@@ -654,8 +752,8 @@ variable overrides `application.properties`.
 | `APILENS_CAPTURE_RESOURCES` | `captureResources` | bool; `false` wins over code | `true` |
 | `APILENS_RESOURCES_INTERVAL` | `resourcesInterval` | seconds (at least 15) | `15` |
 | `APILENS_CAPTURE_PROCESS_LIST` | `captureProcessList` | bool; `false` wins over code | `true` |
-| `APILENS_CAPTURE_LLM_CALLS` | `captureLlmCalls` | bool; `false` wins over code | `true` |
-| `APILENS_CAPTURE_LLM_CONTENT` | `captureLlmContent` | bool; code wins | `false` |
+| `APILENS_CAPTURE_DEPENDENCIES` | `captureDependencies` | bool; `false` wins over code | `true` |
+| `APILENS_KEEP_SLOW_TRACES` | `keepSlowTraces` | bool; `false` wins over code | `true` |
 | `APILENS_PARAMETRIZE_PATHS` | `parametrizePaths` | bool; `false` wins over code | `true` |
 | `APILENS_RELEASE` / `APILENS_COMMIT` | `release` / `commit` | string | detected |
 
@@ -701,11 +799,8 @@ description and default.
 | `apilens.capture-resources` | `true` | Sample [runtime resources](#runtime-resources) and send them with the heartbeat. |
 | `apilens.resources-interval` | `15s` | Time between resource samples (at least `15s`). |
 | `apilens.capture-process-list` | `true` | Send the container's top processes (Linux; never command lines). |
-| `apilens.capture-llm-calls` | `true` | Record calls to LLM providers; see [AI calls](#ai-calls). |
-| `apilens.capture-llm-content` | `false` | Also send prompts and replies of chat-like LLM calls, for sampled-in requests; see [Prompt and reply content](#prompt-and-reply-content). |
-| `apilens.llm-hosts` | empty | Extra LLM hosts: `apilens.llm-hosts[llm-gateway.internal:4000]=litellm` (brackets keep the dots and the colon in the key). |
-| `apilens.llm-calls-path` | `llm-calls` | Path under the base URL for AI calls. |
-| `apilens.propagate-thread-context` | `true` | Compose a task decorator into `ThreadPoolTaskExecutor`, `ThreadPoolTaskScheduler` and `SimpleAsyncTaskExecutor` beans (around the app's own decorator) so `@Async` and task-executor work keeps the AI call attribution of the request that submitted it, for up to an hour after the request ended. |
+| `apilens.capture-dependencies` | `true` | Count database and outbound HTTP calls per request and send them on the request record, sampled or not; see [Dependency summary](#dependency-summary). |
+| `apilens.keep-slow-traces` | `true` | Keep the spans of a slow request that sampling dropped; see [Slow traces](#slow-traces). |
 | `apilens.enable-request-logging` | `true` | `false` turns off header and body capture. |
 | `apilens.capture-profile` | unset (= `full`) | `metadata`, `redacted` or `full`; see [Capture profiles](#capture-profiles). |
 | `apilens.log-request-body` | `true`* | Capture request bodies. |
@@ -713,7 +808,7 @@ description and default.
 | `apilens.capture-payloads` | `true`* | Capture request/response bodies. |
 | `apilens.capture-headers` | `true`* | Capture request/response headers (redacted). |
 | `apilens.capture-spans` | `true` | Emit a server span per request. |
-| `apilens.capture-logs` | `errors` | Ship exceptions logged at `ERROR` through Logback or Log4j2; `off` attaches no appender. See [Logged exceptions](#logged-exceptions). |
+| `apilens.capture-logs` | `errors` | Lowest level of application logs shipped through Logback or Log4j2: `errors`, `warning`, `info`, `debug`; `off` attaches no appender. `APILENS_CAPTURE_LOGS` sets it when unset. See [Application logs](#application-logs). |
 | `apilens.service-name` | app id | Service name on spans. |
 | `apilens.max-payload-bytes` | `65536`* | Body capture cap; `0` disables bodies. |
 | `apilens.redact-query-params` | empty | Extra query-param name regexes; built-ins always apply. |
@@ -726,6 +821,7 @@ description and default.
 | `apilens.exclude-user-agents` | empty | User-Agent regexes of requests not captured at all. |
 | `apilens.default-exclusions` | `true` | Built-in health-check/probe/static-file exclusions. |
 | `apilens.sample-rate` | `1.0` | Fraction of requests whose detail is kept. |
+| `apilens.continue-trace-sampling` | `true` | Follow the sample rate received from the calling service's trace; see [Trace-consistent sampling](#trace-consistent-sampling). |
 | `apilens.filter-order` | `Integer.MAX_VALUE - 100` | Servlet filter / `WebFilter` order. |
 
 \* The default applies only when `apilens.capture-profile` does not set the
@@ -913,9 +1009,11 @@ so a change in APILens reaches the app within one heartbeat interval. It can onl
 | Policy field | Effect |
 |---|---|
 | `enabled: false` | No request, span or log records are sent; the filter bypasses requests. Heartbeats continue. |
-| `sample_rate` | Keeps that fraction of the requests local sampling keeps; the rest send only the base record (`sampled: false`). |
+| `sample_rate` | Caps the rate a trace is decided at: the smaller of it and the trace's rate (`sampleRate`, or the rate received from the caller) is used in the one decision. Requests it drops send only the base record (`sampled: false`). |
 | `capture_headers`, `capture_request_body`, `capture_response_body` | `false` turns that part off; `true` never turns on what is off locally. |
 | `max_payload_bytes` | The smaller of it and `maxPayloadBytes`; `null` keeps the local cap. |
+| `keep_slow_traces` | `false` stops keeping the spans of slow requests; `true` (or absent) never turns on what `keepSlowTraces` has off. |
+| `slow_trace_ms` | Raises the 1 s floor below which a request is never slow (1000 to 600000); `null`, absent or out of range keeps 1 s. It never lowers the floor. |
 | `resources` | `enabled: false` stops resource sampling; `min_interval_s` lengthens `resourcesInterval` (never shortens it); `disabled_collectors` skips collectors (`process.cpu`, `process.memory`, `process.pss`, `container.cpu`, `container.memory`, `runtime`, `pools`, `processes`). |
 
 ---
@@ -954,129 +1052,6 @@ platform (`k8s`, `ecs`, `cloud_run`, `app_engine`, `heroku`, `fly`, `lambda`,
   or env `APILENS_CAPTURE_RESOURCES=false`: no sampler thread and no `resources`
   block. `identity` is still sent: it is tiny and the server needs it to infer
   restarts.
-
----
-
-## AI calls
-
-When an endpoint calls OpenAI, Anthropic, Gemini or Bedrock, most of its
-latency and all of its AI cost sit inside that call. The SDK records each call
-to `POST /v1/llm-calls` with its model, tokens, latency and the **endpoint and
-consumer of the request that made it** (ADR 0011). Prompts and completions are
-not read unless [content capture](#prompt-and-reply-content) is turned on. Calls are never sampled: every call is sent, whatever
-`sampleRate` says.
-
-**Turn it on:** nothing to do with Spring Boot. Outside Spring, once:
-
-```java
-ApiLensLlm.instrument(client);   // then use the instrumented HTTP clients below
-```
-
-Off with `apilens.capture-llm-calls=false`, `captureLlmCalls(false)` or env
-`APILENS_CAPTURE_LLM_CALLS=false`.
-
-### Prompt and reply content
-
-Off by default. With `apilens.capture-llm-content=true` (`captureLlmContent(true)`,
-env `APILENS_CAPTURE_LLM_CONTENT=true`) each chat-like call (OpenAI chat and
-Responses, Anthropic messages, Gemini, Bedrock Converse, Cohere v2 chat, Ollama
-`/api/chat`, OpenAI-compatible APIs) also carries a `content` member:
-`{messages: [{role, text, name?, tool_call_id?, tool_calls?, truncated?}], reply, truncated}`.
-
-- Content follows the request's sample decision: a sampled-out request's calls
-  are still sent, without `content`. A request already sampled out when it
-  starts builds no content at all, so an error that later keeps the request
-  does not bring its calls' content back. A request that is never recorded
-  (its capture failed) keeps content only if it was sampled in when it
-  started. Calls outside a request keep it.
-- At most 1 MiB of content waits per request for the request to finish; later
-  calls past it go without `content`, counted as `llm_content_overflow` in
-  `dropCounts()` and the heartbeat.
-- Base64 images, audio and files never leave the process: each becomes
-  `[image 12 KB sha256:<12 hex>]`; remote URLs become `[image]` / `[file]`.
-- Emails and API keys (OpenAI-style, Stripe, Google, AWS, GitHub, Slack, JWTs)
-  become `[redacted]`; a JSON escape such as `\n` counts as a word boundary, in
-  raw text too. Text that is JSON is redacted value by value, keys included,
-  and JSON inside its string values is decoded up to three levels deep; JSON
-  tool arguments and tool results also get the `apilens.redact-body-fields`
-  rules.
-- Each text is capped at 64 KB and a call at 256 KB (`…[truncated]`), spent on
-  the reply, then the system prompt, then the newest messages back to the
-  oldest, so the oldest turns are cut first.
-- Prompts and replies are never logged, and a failure while reading them
-  only drops `content`, never the call.
-
-**What is covered.** Calls are read on the HTTP client, so every library built
-on these clients is covered whatever its version:
-
-| Client | How | Covers |
-|---|---|---|
-| `RestClient` / `RestTemplate` | the API Lens interceptor (Spring Boot adds it to every builder) | Spring AI (OpenAI, Anthropic, Mistral, Ollama, ...), LangChain4j's Spring RestClient transport |
-| `WebClient` | the API Lens filter (added to `WebClient.Builder`) | Spring AI streaming |
-| `java.net.http.HttpClient` | `ApiLensHttpClient.wrap(...)` (Spring Boot wraps `HttpClient` beans) | LangChain4j's JDK transport when given the wrapped client |
-| OkHttp | `new ApiLensOkHttpInterceptor(tracing)` (Spring Boot rebuilds plain `OkHttpClient` beans with an LLM-only interceptor: no spans, no `traceparent`) | the OpenAI Java SDK: `OpenAIOkHttpClient.builder().addInterceptor(...)` |
-| Anthropic Java SDK | `AnthropicOkHttpClient.builder().addInterceptor(new ApiLensAnthropicInterceptor())` | `com.anthropic:anthropic-java` 3.x |
-| AWS SDK for Java 2.x | automatic (registered with the SDK by this jar) | Bedrock `Converse`, `ConverseStream`, `InvokeModel`, `InvokeModelWithResponseStream` |
-
-Providers: OpenAI, Azure OpenAI (`*.openai.azure.com`; the deployment is the
-request model), Anthropic, Gemini and Vertex AI, Bedrock, the OpenAI-compatible
-APIs of Mistral, Groq, Together, DeepSeek, xAI, Fireworks, Perplexity,
-Cerebras, DeepInfra and OpenRouter, Cohere v2 chat and Ollama
-(`localhost:11434`). A gateway's reported cost (OpenRouter `usage.cost`,
-LiteLLM `x-litellm-response-cost`) is used as is.
-
-**Attribution.**
-
-| Where the call runs | Attributed to |
-|---|---|
-| In a request handler | the request's endpoint and consumer, even when the consumer is set after the call |
-| Read after the response (a stream drained later) | the request, flagged *after response* |
-| In a task on an executor wrapped by `ApiLensExecutors.wrap(...)`, or on Spring's task executors / `@Async` | the request that submitted it |
-| In `try (var job = ApiLens.job("nightly_digest")) { ... }` | the job |
-| Anywhere else | nothing (*unattributed*) |
-
-OkHttp runs an `enqueue`d call's interceptors on its dispatcher thread: give
-the OpenAI SDK a wrapped dispatcher executor
-(`.dispatcherExecutorService(ApiLensExecutors.wrap(Executors.newCachedThreadPool()))`)
-so its async calls keep their request.
-
-**Executors the auto-configuration does not reach.** It decorates
-`ThreadPoolTaskExecutor`, `ThreadPoolTaskScheduler` and `SimpleAsyncTaskExecutor`
-*beans* before they initialise. Not covered, so wrap them yourself with
-`ApiLensExecutors.wrap(...)`:
-
-- executors that are not beans (`Executors.newFixedThreadPool(...)` in your code,
-  a library's own pool);
-- a `ThreadPoolTaskExecutor` whose decorator is set (or that is initialised) by
-  hand after Spring created it;
-- `ConcurrentTaskExecutor` and other adapters: wrap the executor they adapt,
-  `new ConcurrentTaskExecutor(ApiLensExecutors.wrap(pool))`;
-- `CompletableFuture.supplyAsync(...)` without an executor (the common pool): pass
-  `ApiLensExecutors.wrap(...)` as its executor.
-
-A WebClient on `JdkClientHttpConnector` over a wrapped `HttpClient` records each
-call once while the connector sends during subscription (the usual case). A send
-that happens later on another thread is recorded by both; the two rows share the
-provider's response id and ingest deduplicates them.
-
-`ApiLens.setConversation("chat-123")` and `ApiLens.setAgent("support-bot")`
-group and name the calls of a request or of a job scope (elsewhere they do nothing, so
-nothing sticks to a pooled thread) (in WebFlux pass the request's
-`TraceContext`: `ApiLensLlm.setConversation(ApiLensWebFilter.traceContext(exchange), ...)`).
-A request records at most 500 calls; the rest are summed into one row per
-model and price key, so no tokens are lost.
-
-**Streaming** responses are read as your code reads them: the bytes you get are
-unchanged and nothing is buffered on your behalf. A stream that reports no usage
-(an OpenAI-compatible chat stream without `stream_options.include_usage`) has
-its tokens estimated from the text (about 4 characters per token) and flagged
-`usage_estimated`. A stream your code stops reading is recorded as `aborted`.
-
-**Safety.** The capture never changes a request or a response and never
-throws into your code: a response it cannot parse costs a record, not your
-call. Only error codes are sent, never error messages. A self-hosted server
-older than AI-call support answers `404`; the SDK then pauses AI calls and asks
-the server again every 10 minutes.
 
 ---
 

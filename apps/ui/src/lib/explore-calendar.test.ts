@@ -2,20 +2,22 @@ import { describe, expect, it } from "vitest";
 import { addDays, addMonths, clampPart, dayKey, dayLabel, monthGrid, moveDay, padPart, pickDay, stepPart, zonedDayTime, zonedInstant } from "./explore-calendar";
 
 describe("the month grid", () => {
-  it("draws November 2026 as react-day-picker does: five weeks from Sunday the 1st", () => {
-    const g = monthGrid(2026, 10);
+  it("draws December 2026 in weeks from Monday: five weeks, Monday Nov 30 first", () => {
+    const g = monthGrid(2026, 11);
     expect(g).toHaveLength(5);
-    expect(g[0].map((d) => d.day)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(g[4].map((d) => d.day)).toEqual([29, 30, 1, 2, 3, 4, 5]);
-    expect(g[4].map((d) => d.outside)).toEqual([false, false, true, true, true, true, true]);
-    expect(g[2][4]).toEqual({ key: "2026-11-19", day: 19, outside: false });
+    expect(g[0].map((d) => d.day)).toEqual([30, 1, 2, 3, 4, 5, 6]);
+    expect(g[0][0].outside).toBe(true);
+    expect(g[4].map((d) => d.day)).toEqual([28, 29, 30, 31, 1, 2, 3]);
+    expect(g[4].map((d) => d.outside)).toEqual([false, false, false, false, true, true, true]);
+    expect(g[1][1]).toEqual({ key: "2026-12-08", day: 8, outside: false });
   });
 
   it("pads with the month before and adds a sixth week when needed", () => {
-    const g = monthGrid(2026, 7); // August 2026 starts on a Saturday
+    const g = monthGrid(2026, 7); // August 2026 starts on a Saturday, its 31st is a Monday
     expect(g).toHaveLength(6);
-    expect(g[0][0]).toEqual({ key: "2026-07-26", day: 26, outside: true });
-    expect(g[0][6]).toEqual({ key: "2026-08-01", day: 1, outside: false });
+    expect(g[0][0]).toEqual({ key: "2026-07-27", day: 27, outside: true });
+    expect(g[0][5]).toEqual({ key: "2026-08-01", day: 1, outside: false });
+    expect(g[5][0]).toEqual({ key: "2026-08-31", day: 31, outside: false });
   });
 });
 
@@ -31,8 +33,8 @@ describe("day arithmetic", () => {
   it("moves the calendar's focus by key", () => {
     expect(moveDay("2026-11-19", "ArrowLeft")).toBe("2026-11-18");
     expect(moveDay("2026-11-19", "ArrowDown")).toBe("2026-11-26");
-    expect(moveDay("2026-11-19", "Home")).toBe("2026-11-15");
-    expect(moveDay("2026-11-19", "End")).toBe("2026-11-21");
+    expect(moveDay("2026-11-19", "Home")).toBe("2026-11-16");
+    expect(moveDay("2026-11-19", "End")).toBe("2026-11-22");
     expect(moveDay("2026-11-19", "PageUp")).toBe("2026-10-19");
     expect(moveDay("2026-11-19", "PageDown", true)).toBe("2027-11-19");
     expect(moveDay("2026-11-19", "a")).toBeNull();

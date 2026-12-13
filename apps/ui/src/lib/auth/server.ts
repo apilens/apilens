@@ -2,8 +2,10 @@
 // a page, its `generateMetadata` and anything else rendered in the same request share one
 // session read and one `GET /users/me/context` call.
 import "server-only";
+import { redirect } from "next/navigation";
 import { cache } from "react";
 import { identity, type UserContext } from "../identity";
+import { requiredSetupRedirect } from "../two-factor-required";
 import { type ServerSession, componentSession, isSessionExpired, redirectToRefresh } from "../server-session";
 
 /** The read-only session of this request (see `componentSession`). */
@@ -12,15 +14,21 @@ export const getSession = cache((): Promise<ServerSession> => componentSession()
 /**
  * The signed-in user's orgs, projects and roles. `next` is the page's own path: when the
  * session is missing or its access token is no longer usable here, the browser goes through the
- * refresh route and comes back to it (or lands on sign-in when the session is over).
+ * refresh route and comes back to it (or lands on sign-in when the session is over). A session
+ * an organization restricts to setting up two-factor authentication goes to the required setup
+ * first (`requiredSetupRedirect`), whatever page asked.
  */
 export const getContext = cache(async (next: string): Promise<UserContext> => {
   const session = await getSession();
   if (!session.payload) redirectToRefresh(next);
+  let ctx: UserContext;
   try {
-    return await session.call((o) => identity().context(o));
+    ctx = await session.call((o) => identity().context(o));
   } catch (err) {
     if (isSessionExpired(err)) redirectToRefresh(next);
     throw err;
   }
+  const setup = requiredSetupRedirect(ctx, next);
+  if (setup) redirect(setup);
+  return ctx;
 });

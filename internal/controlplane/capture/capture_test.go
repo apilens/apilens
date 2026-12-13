@@ -23,6 +23,8 @@ func TestValidate(t *testing.T) {
 		{SampleRate: 0},
 		{Enabled: true, SampleRate: 0.1234, MaxPayloadBytes: intp(1)},
 		{Enabled: true, SampleRate: 0.5, MaxPayloadBytes: intp(DefaultMaxPayloadBytesLimit)},
+		{Enabled: true, SampleRate: 1, KeepSlowTraces: true, SlowTraceMs: intp(SlowTraceMinMs)},
+		{Enabled: true, SampleRate: 1, SlowTraceMs: intp(SlowTraceMaxMs)},
 	}
 	for _, p := range ok {
 		if err := p.Validate(DefaultMaxPayloadBytesLimit); err != nil {
@@ -43,6 +45,11 @@ func TestValidate(t *testing.T) {
 		{"sample_rate", Policy{SampleRate: 0.12345}},
 		{"max_payload_bytes", Policy{SampleRate: 1, MaxPayloadBytes: intp(0)}},
 		{"max_payload_bytes", Policy{SampleRate: 1, MaxPayloadBytes: intp(DefaultMaxPayloadBytesLimit + 1)}},
+		{"slow_trace_ms", Policy{SampleRate: 1, KeepSlowTraces: true, SlowTraceMs: intp(0)}},
+		{"slow_trace_ms", Policy{SampleRate: 1, KeepSlowTraces: true, SlowTraceMs: intp(SlowTraceMinMs - 1)}},
+		{"slow_trace_ms", Policy{SampleRate: 1, KeepSlowTraces: true, SlowTraceMs: intp(SlowTraceMaxMs + 1)}},
+		// The range holds with slow keeping off too: the value is stored.
+		{"slow_trace_ms", Policy{SampleRate: 1, SlowTraceMs: intp(-1)}},
 	}
 	for _, c := range bad {
 		err := c.p.Validate(DefaultMaxPayloadBytesLimit)
@@ -159,5 +166,41 @@ func TestResourcesPolicy(t *testing.T) {
 	p := withResources(Default(), false, 5, []string{"runtime", "future.collector"})
 	if p.Resources.Enabled || p.Resources.MinIntervalS != ResourcesMinIntervalS || !slices.Equal(p.Resources.Disabled.Names(), []string{"runtime"}) {
 		t.Fatalf("withResources = %+v", p.Resources)
+	}
+}
+
+func TestSlowTracePolicy(t *testing.T) {
+	// An app with no stored row keeps slow traces at the SDK's own threshold.
+	if d := Default(); !d.KeepSlowTraces || d.SlowTraceMs != nil {
+		t.Fatalf("default slow traces = %v %v", d.KeepSlowTraces, d.SlowTraceMs)
+	}
+	if SlowTraceMinMs != 1000 || SlowTraceMaxMs != 600000 {
+		t.Fatalf("bounds = %d..%d", SlowTraceMinMs, SlowTraceMaxMs)
+	}
+	p := withSlowTraces(Default(), true, nil)
+	if !p.KeepSlowTraces || p.SlowTraceMs != nil {
+		t.Fatalf("no stored threshold = %+v", p)
+	}
+	ms := int32(2500)
+	p = withSlowTraces(Default(), false, &ms)
+	if p.KeepSlowTraces || p.SlowTraceMs == nil || *p.SlowTraceMs != 2500 {
+		t.Fatalf("stored = %+v", p)
+	}
+	// Audit changes record both, the threshold as null when unset.
+	v := policyValues(Default())
+	if v["keep_slow_traces"] != true || v["slow_trace_ms"] != nil {
+		t.Fatalf("audit values = %v", v)
+	}
+	if v := policyValues(p); v["keep_slow_traces"] != false || v["slow_trace_ms"] != 2500 {
+		t.Fatalf("audit values = %v", v)
+	}
+
+	// The resolver (the heartbeat's source) serves the stored row.
+	app := uuid.New()
+	store := &fakeStore{}
+	store.set(&db.GetCapturePolicyRow{AppID: app, Enabled: true, SampleRate: 1, KeepSlowTraces: false, SlowTraceMs: &ms}, nil)
+	got, err := NewResolver(store, time.Minute).Policy(context.Background(), app)
+	if err != nil || got.KeepSlowTraces || got.SlowTraceMs == nil || *got.SlowTraceMs != 2500 {
+		t.Fatalf("resolver = %+v, %v", got, err)
 	}
 }

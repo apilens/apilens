@@ -2,37 +2,47 @@
 
 import Link from "next/link";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import type { User } from "@/lib/identity";
+import { SECURITY_SETTINGS_PATH } from "@/lib/passkey-settings";
 import type { RecoveryView } from "@/lib/recovery";
 import { leaveFlow } from "@/lib/leave-flow";
 import {
+  type AskedStore,
   NETWORK_MESSAGE,
+  RECOVERED_PATH,
+  RECOVERY_CANCEL_PATH,
   RECOVERY_PATH,
   type RecoveryResult,
+  askedBefore,
   countdown,
+  orgAdmin,
   postRecovery,
   recoveryErrorMessage,
+  rememberAsked,
   waitMessage,
 } from "@/lib/recovery-client";
+import { useRetryAfter } from "@/lib/retry-after";
+import { BusyButton, Notice, QuietAction } from "./auth-primitives";
 import { ObIcon, type ObIconName, ObShell, describedBy } from "./ob";
 
 const valid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim());
 
-/** Every recovery screen: the shell, off the step track, with a way back to sign-in. */
-function RecoveryShell({ title, lead, children, below }: { title: string; lead: ReactNode; children?: ReactNode; below?: ReactNode }) {
+/** "Back to sign in": the quiet way out of every signed-out recovery screen. */
+function BackToSignIn() {
   return (
-    <ObShell
-      title={title}
-      lead={lead}
-      below={
-        below ?? (
-          <>
-            Back to <Link className="cp-link" href="/sign-in">sign in</Link>
-          </>
-        )
-      }
-    >
+    <QuietAction lead="Back to" href="/sign-in">
+      sign in
+    </QuietAction>
+  );
+}
+
+/** A primary button that navigates (a link styled like the column's button). */
+function LinkButton({ href, icon, children }: { href: string; icon: ObIconName; children: ReactNode }) {
+  return (
+    <Link className="ah-btn ah-btn--primary ah-btn--lg" href={href}>
+      <ObIcon name={icon} />
       {children}
-    </ObShell>
+    </Link>
   );
 }
 
@@ -55,79 +65,133 @@ function failureMessage(res: RecoveryResult): string {
 // ---------------------------------------------------------------------------------------------
 // /auth/recovery
 
+/** localStorage, or null where it is blocked (private windows, tests). */
+function localStore(): AskedStore | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * "Lost your device?" (#321): asks for the account's address. The answer never says whether an
- * account exists, so the sent state reads the same for every address.
+ * account exists, so the sent state reads the same for every address. Sending shows on the
+ * button (R2); a second request for an address this browser already asked about says it replaces
+ * the first and restarts the wait (R3); too many requests disable the button until the wait is
+ * over (R4).
  */
 export function RecoveryRequest({ email: initial }: { email?: string }) {
   const [email, setEmail] = useState(initial ?? "");
   const [touched, setTouched] = useState(false);
   const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ email: string; again: boolean } | null>(null);
+  const [managed, setManaged] = useState<{ email: string; org: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [wait, startWait] = useRetryAfter(0);
   const bad = touched && !valid(email);
+  const limited = wait > 0;
 
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
-    if (sending) return;
+  const send = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (sending || limited) return;
     if (!valid(email)) return setTouched(true);
+    const address = email.trim();
     setSending(true);
     setError(null);
-    const res = await postRecovery("request", { email: email.trim() });
+    const res = await postRecovery("request", { email: address });
     setSending(false);
-    if (res.kind === "ok") return setSent(email.trim());
-    setError(failureMessage(res));
+    if (res.kind === "ok") {
+      const store = localStore();
+      const again = askedBefore(store, address);
+      rememberAsked(store, address);
+      return setSent({ email: address, again });
+    }
+    if (res.kind === "sso") return setManaged({ email: address, org: res.org });
+    if (res.kind === "rate_limited") startWait(res.retryAfter);
+    setError(res.kind === "rate_limited" ? null : failureMessage(res));
   };
+
+  const back = (
+    <QuietAction lead="Back to" href="/sign-in">
+      sign in
+    </QuietAction>
+  );
+
+  if (managed) return <SsoManaged email={managed.email} org={managed.org} />;
 
   if (sent) {
     return (
-      <RecoveryShell
+      <ObShell
         title="Check your inbox"
         lead={
           <>
-            If an account exists for <b>{sent}</b>, we emailed instructions.
+            If an account exists for <b>{sent.email}</b>, we emailed instructions.
+          </>
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              className="ah-btn ah-btn--secondary ah-btn--lg"
+              onClick={() => {
+                setSent(null);
+                setTouched(false);
+              }}
+            >
+              <ObIcon name="redo" />
+              Use a different email
+            </button>
+            {back}
           </>
         }
       >
-        <div className="ob-f" data-recovery="sent">
-          <div className="ob-note">
+        <div data-recovery={sent.again ? "sent-again" : "sent"}>
+          <div className="ob-row">
             <ObIcon name="lock" />
-            <span>
-              For your safety, two-factor stays on for <b>24 hours</b>. We email you again when you can finish.
+            <span className="t">
+              <b>Two-factor stays on for 24 hours</b>
+              <small>We email you again when you can finish.</small>
             </span>
           </div>
-          <div className="ob-note">
-            <ObIcon name="info" />
-            <span>Didn’t ask for this? Use the cancel link in that email.</span>
-          </div>
+          {sent.again ? (
+            <div className="rc-notice">
+              <Notice tone="info" dismissible>
+                Asked before? This replaces that request, and the 24-hour wait starts again.
+              </Notice>
+            </div>
+          ) : (
+            <p className="ob-note">
+              <ObIcon name="info" />
+              <span>Didn’t ask for this? Use the cancel link in that email.</span>
+            </p>
+          )}
         </div>
-        <div className="ob-actions">
-          <button
-            type="button"
-            className="ah-btn ah-btn--secondary ah-btn--sm"
-            onClick={() => {
-              setSent(null);
-              setTouched(false);
-            }}
-          >
-            <ObIcon name="redo" />
-            Use a different email
-          </button>
-        </div>
-      </RecoveryShell>
+      </ObShell>
     );
   }
 
+  const problem = limited ? waitMessage(wait) : error;
   return (
-    <RecoveryShell
+    <ObShell
+      busy={sending}
       title="Lost your device?"
       lead="Enter your account’s email. We’ll send instructions to turn off two-factor authentication after a 24-hour waiting period."
+      actions={
+        <>
+          <BusyButton busy={sending} disabled={limited} onClick={() => send()}>
+            <ObIcon name="next" />
+            Send instructions
+          </BusyButton>
+          {back}
+        </>
+      }
     >
       <form className="ob-f" onSubmit={send} noValidate data-recovery="request">
         <label className="ob-l" htmlFor="rc-email">
           Work email
         </label>
-        <div className={`ob-in${bad ? " bad" : ""}`}>
+        <div className={`ob-in${bad || limited ? " bad" : ""}`}>
           <input
             id="rc-email"
             name="email"
@@ -136,10 +200,13 @@ export function RecoveryRequest({ email: initial }: { email?: string }) {
             autoFocus={!initial}
             placeholder="you@company.com"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (error) setError(null);
+            }}
             onBlur={() => setTouched(true)}
-            aria-invalid={bad}
-            aria-describedby={describedBy(bad && "rc-err", error && "rc-problem")}
+            aria-invalid={bad || undefined}
+            aria-describedby={describedBy(bad && "rc-err", problem && "rc-problem")}
           />
         </div>
         {bad ? (
@@ -147,19 +214,45 @@ export function RecoveryRequest({ email: initial }: { email?: string }) {
             Enter a work email like you@company.com.
           </p>
         ) : null}
-        {error ? (
-          <p id="rc-problem" className="ob-err" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <div style={{ marginTop: 14 }}>
-          <button type="submit" className={`ah-btn ah-btn--primary au-btn-full${sending ? " is-loading" : ""}`} disabled={sending} aria-busy={sending || undefined}>
-            Send instructions
-            <ObIcon name="next" />
-          </button>
+        <div aria-live="polite">
+          {problem ? (
+            <p id="rc-problem" className="ob-err" role={limited ? undefined : "alert"}>
+              {problem}
+            </p>
+          ) : null}
         </div>
       </form>
-    </RecoveryShell>
+    </ObShell>
+  );
+}
+
+/**
+ * R14: the address's organization enforces single sign-on, so its admin (not an email) resets
+ * two-step verification. The organization's name comes from the public SSO lookup when known.
+ */
+function SsoManaged({ email, org }: { email: string; org: string | null }) {
+  return (
+    <ObShell
+      title={org ? `Ask your ${org} admin` : "Ask your admin"}
+      lead={
+        <>
+          {org ?? "Your organization"} manages sign-in for <b>{email}</b>. {orgAdmin(org)} can reset your two-step verification.
+        </>
+      }
+      actions={
+        <LinkButton href="/sign-in" icon="next">
+          Back to sign in
+        </LinkButton>
+      }
+    >
+      <div className="ob-row" data-recovery="sso">
+        <ObIcon name="shield" />
+        <span className="t">
+          <b>{org ? `Managed by ${org}` : "Managed by your organization"}</b>
+          <small>{org ? `Signing in goes through ${org}’s single sign-on.` : "Signing in goes through single sign-on."}</small>
+        </span>
+      </div>
+    </ObShell>
   );
 }
 
@@ -168,58 +261,87 @@ export function RecoveryRequest({ email: initial }: { email?: string }) {
 
 type DeadView = Extract<RecoveryView, { kind: "confirmed" | "cancelled" | "invalid" | "rate_limited" | "error" }>;
 
-/** A recovery link that cannot do anything (any more). */
+/** A recovery link that cannot do anything (any more): R8, R11, R12, or a lookup that failed. */
 function DeadLink({ view }: { view: DeadView }) {
   switch (view.kind) {
     case "confirmed":
       return (
-        <RecoveryShell title="Recovery already completed" lead={<>This request (made {view.requestedAt}) already turned off two-factor authentication. Sign in, then set it up again.</>}>
-          <Actions primary={{ href: "/sign-in", label: "Sign in", icon: "next" }} />
-        </RecoveryShell>
+        <ObShell
+          title="Recovery already completed"
+          lead={<>This request (made {view.requestedAt}) already turned off two-factor authentication. Sign in, then set it up again.</>}
+          actions={
+            <>
+              <LinkButton href="/sign-in" icon="next">
+                Sign in
+              </LinkButton>
+              <BackToSignIn />
+            </>
+          }
+        />
       );
     case "cancelled":
       return (
-        <RecoveryShell title="Recovery cancelled" lead={<>This request (made {view.requestedAt}) was cancelled or replaced by a newer one. Two-factor authentication is still on.</>}>
-          <Actions primary={{ href: RECOVERY_PATH, label: "Start a new request", icon: "redo" }} />
-        </RecoveryShell>
+        <ObShell
+          title="Recovery cancelled"
+          lead={<>This request (made {view.requestedAt}) was cancelled or replaced by a newer one. Two-factor authentication is still on.</>}
+          actions={
+            <>
+              <LinkButton href={RECOVERY_PATH} icon="redo">
+                Start a new request
+              </LinkButton>
+              <BackToSignIn />
+            </>
+          }
+        />
       );
     case "rate_limited":
       return (
-        <RecoveryShell title="Slow down" lead={waitMessage(view.retryAfter)}>
-          <Actions primary={{ href: "", label: "Try again", icon: "redo" }} reload />
-        </RecoveryShell>
+        <ObShell
+          title="Slow down"
+          lead={waitMessage(view.retryAfter)}
+          actions={
+            <>
+              <BusyButton onClick={() => window.location.reload()}>
+                <ObIcon name="redo" />
+                Try again
+              </BusyButton>
+              <BackToSignIn />
+            </>
+          }
+        />
       );
     case "error":
       return (
-        <RecoveryShell title="We couldn’t load this request" lead="Something went wrong on our side. Your request is unchanged. Try again in a moment.">
-          <Actions primary={{ href: "", label: "Try again", icon: "redo" }} reload />
-        </RecoveryShell>
+        <ObShell
+          title="We couldn’t load this request"
+          lead="Something went wrong on our side. Your request is unchanged. Try again in a moment."
+          actions={
+            <>
+              <BusyButton onClick={() => window.location.reload()}>
+                <ObIcon name="redo" />
+                Try again
+              </BusyButton>
+              <BackToSignIn />
+            </>
+          }
+        />
       );
     default:
       return (
-        <RecoveryShell title="Link not valid" lead="This recovery link is unknown, was cancelled or was already used. Start a new request if you still can’t sign in.">
-          <Actions primary={{ href: RECOVERY_PATH, label: "Start a new request", icon: "redo" }} />
-        </RecoveryShell>
+        <ObShell
+          title="Link not valid"
+          lead="This recovery link is unknown, was cancelled or was already used. Start a new request if you still can’t sign in."
+          actions={
+            <>
+              <LinkButton href={RECOVERY_PATH} icon="redo">
+                Start a new request
+              </LinkButton>
+              <BackToSignIn />
+            </>
+          }
+        />
       );
   }
-}
-
-function Actions({ primary, reload }: { primary: { href: string; label: string; icon: ObIconName }; reload?: boolean }) {
-  return (
-    <div style={{ display: "grid", gap: 10, marginTop: 22 }}>
-      {reload ? (
-        <button type="button" className="ah-btn ah-btn--primary au-btn-full" onClick={() => window.location.reload()}>
-          <ObIcon name={primary.icon} />
-          {primary.label}
-        </button>
-      ) : (
-        <Link className="ah-btn ah-btn--primary au-btn-full" href={primary.href}>
-          {primary.label}
-          <ObIcon name={primary.icon} />
-        </Link>
-      )}
-    </div>
-  );
 }
 
 /**
@@ -271,7 +393,7 @@ function RecoveryLive({ view }: { view: LiveView }) {
     const res = await postRecovery("confirm", { token: view.token });
     if (res.kind === "ok") {
       leaveFlow(res.next);
-      return;
+      return; // R7: stay busy until "set it up again" replaces this page
     }
     setBusy(false);
     if (res.kind === "not_ready") {
@@ -286,7 +408,8 @@ function RecoveryLive({ view }: { view: LiveView }) {
   if (dead) return <DeadLink view={{ kind: "invalid" }} />;
 
   return (
-    <RecoveryShell
+    <ObShell
+      busy={busy}
       title={ready ? "Recovery is ready" : "Recovery is pending"}
       lead={
         ready ? (
@@ -297,10 +420,24 @@ function RecoveryLive({ view }: { view: LiveView }) {
           </>
         )
       }
+      actions={
+        <>
+          <div>
+            <BusyButton busy={busy} disabled={!ready} onClick={confirm}>
+              <ObIcon name="next" />
+              Disable two-factor and sign in
+            </BusyButton>
+            <p className="sx-help">Finishing signs out every other session.</p>
+          </div>
+          <QuietAction lead="Didn’t ask for this?" href={`${RECOVERY_CANCEL_PATH}?${new URLSearchParams({ token: view.token })}`}>
+            Cancel the request
+          </QuietAction>
+        </>
+      }
     >
-      <div className="ob-f" data-recovery={ready ? "ready" : "pending"}>
+      <div data-recovery={ready ? "ready" : "pending"}>
         <div className="ob-row">
-          <ObIcon name={ready ? "done" : "lock"} />
+          <ObIcon name={ready ? "done" : "clock"} />
           <span className="t">
             <b aria-live="polite" aria-atomic="true">
               {ready ? "Ready to finish" : `Ready in ${countdown(left)}`}
@@ -313,30 +450,34 @@ function RecoveryLive({ view }: { view: LiveView }) {
             {error}
           </p>
         ) : null}
-        <div style={{ marginTop: 14 }}>
-          <button
-            type="button"
-            className={`ah-btn ah-btn--primary au-btn-full${busy ? " is-loading" : ""}${ready ? "" : " is-disabled"}`}
-            onClick={confirm}
-            disabled={busy || !ready}
-            aria-disabled={busy || !ready || undefined}
-            aria-busy={busy || undefined}
-          >
-            Disable two-factor and sign in
-            <ObIcon name="next" />
-          </button>
-        </div>
-        <div className="ob-note">
-          <ObIcon name="info" />
-          <span>Finishing signs out every other session.</span>
-        </div>
       </div>
-      <div className="ob-actions">
-        <Link className="ah-btn ah-btn--ghost ah-btn--sm" href={`/auth/recovery/cancel?${new URLSearchParams({ token: view.token })}`} prefetch={false}>
-          Didn’t ask for this? Cancel the request
-        </Link>
-      </div>
-    </RecoveryShell>
+    </ObShell>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// /auth/recovery/done
+
+/**
+ * Where a confirmed recovery lands (R9): signed in, two-factor off. Setting it up again happens in
+ * Security settings; "Later" goes on to the app.
+ */
+export function RecoveryDone({ user }: { user: Pick<User, "name" | "email"> }) {
+  return (
+    <ObShell
+      user={user}
+      title="Two-factor is off"
+      lead="You’re signed in, and every other session was signed out. Set up two-factor again on your new phone."
+      actions={
+        <>
+          <BusyButton onClick={() => leaveFlow(SECURITY_SETTINGS_PATH)}>
+            <ObIcon name="phone" />
+            Set up authenticator
+          </BusyButton>
+          <QuietAction onClick={() => leaveFlow(RECOVERED_PATH)}>Later</QuietAction>
+        </>
+      }
+    />
   );
 }
 
@@ -373,39 +514,44 @@ export function RecoveryCancelPage({ view }: { view: RecoveryView }) {
   };
 
   return (
-    <RecoveryShell
+    <ObShell
+      busy={busy}
       title="Cancel account recovery?"
       lead={
         <>
           Someone asked to turn off two-factor authentication on your account on <b>{view.requestedAt}</b>. If it wasn’t you, cancel it.
         </>
       }
-    >
-      <div className="ob-f" data-recovery="cancel">
-        {error ? (
-          <p className="ob-err" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <div style={{ marginTop: 14 }}>
-          <button type="button" className={`ah-btn ah-btn--primary au-btn-full${busy ? " is-loading" : ""}`} onClick={cancel} disabled={busy} aria-busy={busy || undefined}>
+      actions={
+        <div>
+          <BusyButton busy={busy} onClick={cancel}>
             <ObIcon name="lock" />
             Cancel recovery and keep two-factor on
-          </button>
+          </BusyButton>
+          <p className="sx-help">Requesting recovery only needs your address. Nothing has changed yet.</p>
         </div>
-        <div className="ob-note">
-          <ObIcon name="info" />
-          <span>Requesting recovery only needs your address. Nothing has changed yet.</span>
-        </div>
-      </div>
-    </RecoveryShell>
+      }
+    >
+      {error ? (
+        <p className="ob-err" role="alert" data-recovery="cancel">
+          {error}
+        </p>
+      ) : null}
+    </ObShell>
   );
 }
 
+/** R13: the request is cancelled; two-factor stays on. */
 function Cancelled() {
   return (
-    <RecoveryShell title="Recovery cancelled" lead="Two-factor authentication stays on. Nothing about your account changed.">
-      <Actions primary={{ href: "/sign-in", label: "Sign in", icon: "next" }} />
-    </RecoveryShell>
+    <ObShell
+      title="Recovery cancelled"
+      lead="Two-factor authentication stays on. Nothing about your account changed."
+      actions={
+        <LinkButton href="/sign-in" icon="next">
+          Sign in
+        </LinkButton>
+      }
+    />
   );
 }

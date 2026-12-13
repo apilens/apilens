@@ -55,3 +55,22 @@ func TestTruncateUserAgent(t *testing.T) {
 		t.Errorf("len = %d valid = %v", len(got), utf8.ValidString(got))
 	}
 }
+
+func TestMethodLabel(t *testing.T) {
+	for _, c := range []struct {
+		amr  []string
+		want string
+	}{
+		{[]string{"passkey"}, "Passkey"},
+		{[]string{"email"}, "Email code"},
+		{[]string{"email", "totp"}, "Email code and an authenticator app"},
+		{[]string{"google", "backup_code"}, "Google and a backup code"},
+		{[]string{"sso"}, "SSO"},
+		{[]string{"totp"}, ""},
+		{nil, ""},
+	} {
+		if got := MethodLabel(c.amr); got != c.want {
+			t.Errorf("MethodLabel(%v) = %q, want %q", c.amr, got, c.want)
+		}
+	}
+}

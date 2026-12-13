@@ -29,18 +29,31 @@ import (
 func setupInvitations(t *testing.T) *orgsFixture {
 	t.Helper()
 	f := setupOrgs(t, ratelimit.Rate{})
+	NewInvitations(orgs.NewInvitations(f.pool, audit.New(f.pool), f.emailJobs(t)), testutil.Logger(t)).Register(f.api)
+	return f
+}
+
+// emailJobs returns an insert-only River client: its email.send jobs land
+// in river_job and are never sent.
+func (f *orgsFixture) emailJobs(t *testing.T) *jobs.Client {
+	t.Helper()
 	reg := jobs.NewRegistry()
 	jobs.Register(reg, river.WorkFunc(func(context.Context, *river.Job[email.SendArgs]) error { return nil }))
 	jc, err := jobs.New(f.pool, config.JobsConfig{}, reg, time.Second, testutil.Logger(t), prometheus.NewRegistry())
 	if err != nil {
 		t.Fatal(err)
 	}
-	NewInvitations(orgs.NewInvitations(f.pool, audit.New(f.pool), jc), testutil.Logger(t)).Register(f.api)
-	return f
+	return jc
 }
 
 // invitationEmails returns the enqueued invitation emails, oldest first.
 func (f *orgsFixture) invitationEmails(t *testing.T) []email.SendArgs {
+	t.Helper()
+	return f.emails(t, email.TemplateInvitation)
+}
+
+// emails returns the queued email.send jobs of template, oldest first.
+func (f *orgsFixture) emails(t *testing.T, template string) []email.SendArgs {
 	t.Helper()
 	rows, err := f.pool.Query(f.ctx, `SELECT args FROM river_job WHERE kind = 'email.send' ORDER BY id`)
 	if err != nil {
@@ -57,7 +70,7 @@ func (f *orgsFixture) invitationEmails(t *testing.T) []email.SendArgs {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			t.Fatal(err)
 		}
-		if a.Template == email.TemplateInvitation {
+		if a.Template == template {
 			out = append(out, a)
 		}
 	}
@@ -194,7 +207,6 @@ func TestCreateInvitations(t *testing.T) {
 		{"viewer invites", viewer, "acme", invite("x@example.com", "member"), http.StatusForbidden, "forbidden"},
 		{"stranger invites", stranger, "acme", invite("x@example.com", "member"), http.StatusForbidden, "forbidden"},
 		{"unknown org", owner, "missing", invite("x@example.com", "member"), http.StatusForbidden, "forbidden"},
-		{"display-name address", owner, "acme", invite("X <x@example.com>", "member"), 0, ""},
 	} {
 		resp := f.api.Post(orgPath(InvitationsPath, tc.slug), as(tc.caller), tc.body)
 		if tc.status == 0 {
@@ -204,6 +216,11 @@ func TestCreateInvitations(t *testing.T) {
 			continue
 		}
 		expectProblem(t, tc.name, resp, tc.status, tc.code)
+	}
+	// A display-name address is not one: answered on its own, nothing sent.
+	named := f.api.Post(orgPath(InvitationsPath, "acme"), as(owner), invite("X <x@example.com>", "member"))
+	if r := decode[inviteResponse](t, named).Results; named.Code != http.StatusOK || len(r) != 1 || r[0].Status != "invalid_email" {
+		t.Fatalf("display-name address: %d %s", named.Code, named.Body)
 	}
 	if n := f.count(t, `SELECT count(*) FROM invitations`); n != before {
 		t.Fatalf("refused calls created %d invitations", n-before)
@@ -238,6 +255,18 @@ func TestCreateInvitationsLimits(t *testing.T) {
 	}
 	if mails := f.invitationEmails(t); len(mails) != orgs.MaxInvites {
 		t.Fatalf("emails = %d", len(mails))
+	}
+	// A typo is answered on its own; the rest of the list still goes.
+	mixed := f.api.Post(orgPath(InvitationsPath, "acme"), as(owner), invite("karan@acme", "member", "riya@example.com", "admin", "cl-owner@example.com", "member"))
+	if mixed.Code != http.StatusOK {
+		t.Fatalf("mixed: %d %s", mixed.Code, mixed.Body)
+	}
+	res := decode[inviteResponse](t, mixed).Results
+	if len(res) != 3 || res[0].Status != "invalid_email" || res[0].Email != "karan@acme" || res[1].Status != "invited" || res[2].Status != "already_member" {
+		t.Fatalf("mixed results = %+v", res)
+	}
+	if n := f.count(t, `SELECT count(*) FROM invitations WHERE email IN ('riya@example.com', 'karan@acme')`); n != 1 {
+		t.Fatalf("invitations after mixed = %d, want 1", n)
 	}
 }
 

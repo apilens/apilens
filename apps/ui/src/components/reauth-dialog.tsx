@@ -20,6 +20,8 @@ import {
   reauthWithPasskey,
   withReauthRetry,
 } from "@/lib/reauth";
+import { useRetryAfter } from "@/lib/retry-after";
+import { Notice } from "./onboarding/auth-primitives";
 import "./confirm-dialog.css";
 import "./reauth-dialog.css";
 
@@ -44,6 +46,10 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
+  // A 429 (too many attempts) counts down here and keeps Confirm disabled until it reaches 0.
+  const [wait, startWait] = useRetryAfter(0);
+  const [loads, setLoads] = useState(0);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
   const ids = useId();
   const titleId = `${ids}-t`;
   const bodyId = `${ids}-b`;
@@ -57,6 +63,7 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
     setPending(false);
     setError(null);
     setStatus("");
+    startWait(0);
   };
 
   useEffect(() => {
@@ -94,7 +101,7 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
       }
     });
     return () => ctl.abort();
-  }, [open]);
+  }, [open, loads]);
 
   const options = load.state === "ready" ? load.options : null;
   const has = (m: string) => options?.methods.includes(m as never) === true;
@@ -106,14 +113,27 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
       onDone();
       return;
     }
+    if (r.code === "rate_limited" && r.retryAfter) {
+      startWait(r.retryAfter);
+      setError(null);
+      return;
+    }
     setError(reauthError(r.code, r.retryAfter));
+  };
+
+  const retryLoad = () => {
+    setLoad({ state: "loading" });
+    setLoads((n) => n + 1);
   };
 
   const confirmWithPasskey = async () => {
     if (!options?.passkey || pending) return;
     setPending(true);
+    setPasskeyBusy(true);
     setError(null);
-    finish(await reauthWithPasskey(options.passkey));
+    const r = await reauthWithPasskey(options.passkey);
+    setPasskeyBusy(false);
+    finish(r);
   };
 
   const sendEmail = async () => {
@@ -132,7 +152,7 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!codeMethod || pending) return;
+    if (!codeMethod || pending || wait > 0) return;
     if (code.trim() === "") {
       setError("Enter the code.");
       return;
@@ -151,9 +171,9 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
     );
   } else if (load.state === "error") {
     content = (
-      <p className="ob-err cd__err" role="alert">
+      <Notice tone="error" key={loads}>
         {load.message}
-      </p>
+      </Notice>
     );
   } else if (options && has("sso") && options.ssoUrl) {
     content = (
@@ -165,16 +185,33 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
     content = (
       <>
         {has("passkey") && options.passkey ? (
-          <button type="button" className="ah-btn ah-btn--primary ah-btn--sm ra__wide" onClick={confirmWithPasskey} disabled={pending}>
-            Use a passkey
+          <button
+            type="button"
+            className="ah-btn ah-btn--primary ah-btn--sm ra__wide"
+            onClick={confirmWithPasskey}
+            disabled={pending}
+            aria-busy={passkeyBusy || undefined}
+          >
+            {passkeyBusy ? (
+              <>
+                <span className="sx-spin" aria-hidden="true" />
+                Waiting for your passkey…
+              </>
+            ) : (
+              "Use a passkey"
+            )}
           </button>
         ) : null}
         {codeMethod ? (
           <div className="cd__field">
             <label htmlFor={fieldId} className="cd__label">
-              {codeMethod === "totp" ? "Code from your authenticator app" : "Code from the email we sent you"}
+              {codeMethod === "totp"
+                ? has("passkey")
+                  ? "Or enter a code from your authenticator app"
+                  : "Code from your authenticator app"
+                : "Code from the email we sent you"}
             </label>
-            <div className={`ob-in${error ? " bad" : ""}`}>
+            <div className={`ob-in${error || wait > 0 ? " bad" : ""}`}>
               <input
                 id={fieldId}
                 name="code"
@@ -188,8 +225,8 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
                   setCode(e.target.value);
                   setError(null);
                 }}
-                aria-invalid={error !== null}
-                aria-describedby={error ? errId : undefined}
+                aria-invalid={error !== null || wait > 0}
+                aria-describedby={error || wait > 0 ? errId : undefined}
               />
             </div>
           </div>
@@ -219,16 +256,23 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
     >
       {open ? (
         <form className="cd__in" onSubmit={submit} noValidate>
-          <h2 id={titleId} className="cd__title">
-            Confirm it’s you
-          </h2>
+          <div className="ra__head">
+            <h2 id={titleId} className="cd__title">
+              Confirm it’s you
+            </h2>
+            <button type="button" className="ra__x" onClick={onCancel} aria-label="Close">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          </div>
           <div id={bodyId} className="cd__body">
             <p>This change needs a recent sign-in. Confirm who you are to continue; you stay signed in.</p>
           </div>
           <div className="ra__methods">{content}</div>
-          {error ? (
+          {error || wait > 0 ? (
             <p id={errId} className="ob-err cd__err" role="alert">
-              {error}
+              {wait > 0 ? `Too many attempts. Try again in ${wait} ${wait === 1 ? "second" : "seconds"}.` : error}
             </p>
           ) : null}
           <p className="ra__muted" role="status" aria-live="polite">
@@ -239,8 +283,12 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
               Cancel
             </button>
             {codeMethod ? (
-              <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending}>
+              <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending || wait > 0}>
                 Confirm
+              </button>
+            ) : load.state === "error" ? (
+              <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={retryLoad}>
+                Try again
               </button>
             ) : null}
           </div>

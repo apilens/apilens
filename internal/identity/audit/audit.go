@@ -52,6 +52,7 @@ const (
 	PasskeyRenamed       Kind = "passkey.renamed"
 	TOTPEnabled          Kind = "totp.enabled"
 	TOTPDisabled         Kind = "totp.disabled"
+	TOTPReplaced         Kind = "totp.replaced"
 	RecoveryRequested    Kind = "recovery.requested"
 	RecoveryConfirmed    Kind = "recovery.confirmed"
 	RecoveryCancelled    Kind = "recovery.cancelled"
@@ -137,12 +138,6 @@ const (
 	// its grace period (org-scoped: the project is gone; its own events keep
 	// project_id and the target label).
 	ProjectPurged Kind = "project.purged"
-	// LLMPriceOverrideCreated, LLMPriceOverrideUpdated,
-	// LLMPriceOverrideDeleted: a project's AI price override (Project
-	// settings, AI pricing) is added, changed or removed.
-	LLMPriceOverrideCreated Kind = "llm_price_override.created"
-	LLMPriceOverrideUpdated Kind = "llm_price_override.updated"
-	LLMPriceOverrideDeleted Kind = "llm_price_override.deleted"
 
 	// DetectorSettingsUpdated: a Detector's on/off or Sensitivity changed,
 	// for the project or for one app (Project settings, Detectors).
@@ -163,11 +158,13 @@ const (
 	GitHubAppCreated            Kind = "github_app.created"
 	RepositoryConnectionCreated Kind = "repository_connection.created"
 	RepositoryConnectionRemoved Kind = "repository_connection.removed"
+	// OrgRestored: an owner brought back an organization they deleted.
+	OrgRestored Kind = "org.restored"
 )
 
 var kinds = []Kind{
 	UserCreated, UserUpdated, UserDeleted, UserRestored, LoginSucceeded, LoginFailed, LoginRequested, SessionRevoked, SessionReuseDetected,
-	EmailChanged, PasskeyAdded, PasskeyRemoved, PasskeyRenamed, TOTPEnabled, TOTPDisabled,
+	EmailChanged, PasskeyAdded, PasskeyRemoved, PasskeyRenamed, TOTPEnabled, TOTPDisabled, TOTPReplaced,
 	RecoveryRequested, RecoveryConfirmed, RecoveryCancelled, OAuthLinked, OAuthUnlinked,
 	OrgCreated, OrgUpdated, OrgDeleted, MemberAdded, MemberRoleChanged, MemberRemoved, MemberJoined, InvitationSent, InvitationAccepted,
 	APIKeyCreated, APIKeyRevoked, SSOUpdated, SSODeleted, CapturePolicyUpdated,
@@ -183,9 +180,9 @@ var kinds = []Kind{
 	ProjectDeleted, ProjectRestored,
 	ProjectSlugChanged,
 	ProjectPurged,
-	LLMPriceOverrideCreated, LLMPriceOverrideUpdated, LLMPriceOverrideDeleted,
 	DetectorSettingsUpdated, DetectorExclusionCreated, DetectorExclusionDeleted, MuteCreated, MuteDeleted,
 	GitHubAppCreated, RepositoryConnectionCreated, RepositoryConnectionRemoved,
+	OrgRestored,
 }
 
 // Kinds returns every known event kind, in catalogue order.

@@ -92,3 +92,28 @@ func TestNewRejectsBadKEK(t *testing.T) {
 		t.Fatal("want an error for a short KEK")
 	}
 }
+
+func TestPendingID(t *testing.T) {
+	user, other := uuid.New(), uuid.New()
+	id := PendingID(user, "JBSWY3DPEHPK3PXP")
+	if len(id) != 16 || id != PendingID(user, "JBSWY3DPEHPK3PXP") {
+		t.Fatalf("PendingID = %q, want a stable 16-hex fingerprint", id)
+	}
+	if id == PendingID(user, "KRSXG5CTMVRXEZLU") || id == PendingID(other, "JBSWY3DPEHPK3PXP") {
+		t.Fatal("PendingID must differ per secret and per user")
+	}
+	if bytes.Contains([]byte(id), []byte("JBSW")) {
+		t.Fatal("PendingID must not contain the secret")
+	}
+}
+
+func TestFactorsAny(t *testing.T) {
+	for _, tc := range []struct {
+		f    Factors
+		want bool
+	}{{Factors{}, false}, {Factors{TOTP: true}, true}, {Factors{Passkeys: 2}, true}} {
+		if got := tc.f.Any(); got != tc.want {
+			t.Errorf("%+v.Any() = %v, want %v", tc.f, got, tc.want)
+		}
+	}
+}

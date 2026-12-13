@@ -18,8 +18,9 @@
 .org-empty__t { margin: 0; font: 500 14px/20px var(--font-sans); color: var(--ink); }
 .org-empty__p { margin: 4px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 
-/* `/organizations` (#1051), Supabase's: no rail, centred at most 1200px, a search row, then cards
-   of about 70px in one, two (768px+) or three (1024px+) columns. */
+/* `/organizations` (#1051, Figma 170:612): no rail, centred at most 1200px, a search row, then
+   cards of about 70px (32px mark, name, role · projects; 16px padding all round, like the project
+   cards) in one, two (768px+) or three (1024px+) columns. */
 .org-page--all { max-width: calc(1200px + 2 * var(--page-gutter)); margin-inline: auto; }
 .org-tools { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--stack-gap); }
 .org-search { display: flex; width: 256px; max-width: 100%; }
@@ -30,7 +31,7 @@
 .org-grid--all { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 768px) { .org-grid--all { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1024px) { .org-grid--all { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.org-card--row { grid-template-rows: auto; align-items: center; min-height: 70px; padding: var(--space-3) var(--card-pad); }
+.org-card--row { grid-template-rows: auto; align-items: center; min-height: 70px; padding: var(--card-pad); }
 .org-card__sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 /* The button matches the search box beside it (both --control-h), so the toolbar reads as one row. */
 .org-tools > .ah-btn { flex: none; height: var(--control-h); }

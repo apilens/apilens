@@ -3,6 +3,7 @@ import {
   bucketTimes,
   consumerLabel,
   consumersHref,
+  depTimeText,
   formatBucket,
   formatPerMinute,
   groupHref,
@@ -49,6 +50,9 @@ describe("parseConsumersQuery", () => {
     });
     expect(parseConsumersQuery({ app: "nope", method: "GET1", path: "orders" })).toMatchObject({ app: "", method: "", path: "" });
     expect(parseConsumersQuery({ sort: "consumers" }).sort).toBe("requests");
+    expect(parseConsumersQuery({ sort: "db_ms" }).sort).toBe("db_ms");
+    expect(parseConsumersQuery({ sort: "http_ms" }).sort).toBe("http_ms");
+    expect(consumersHref("shop", { sort: "http_ms" })).toBe("/project/shop/consumers?sort=http_ms");
   });
 });
 
@@ -172,5 +176,16 @@ describe("a picked window", () => {
     expect(consumersHref("shop", { range: "24h", from: "2026-11-22T08:00:00Z", to: "2026-11-22T09:00:00Z", group: "Partners" })).toBe(
       "/project/shop/consumers?range=24h&from=2026-11-22T08%3A00%3A00Z&to=2026-11-22T09%3A00%3A00Z&group=Partners",
     );
+  });
+});
+
+describe("depTimeText", () => {
+  const ms = (n: number) => `${n} ms`;
+  it("shows the time, and a dash when no request reported its calls", () => {
+    expect(depTimeText(30.25, ms)).toBe("30.25 ms");
+    expect(depTimeText(0, ms)).toBe("0 ms");
+    expect(depTimeText(undefined, ms)).toBe("–");
+    expect(depTimeText(null, ms)).toBe("–");
+    expect(depTimeText(Number.NaN, ms)).toBe("–");
   });
 });

@@ -7,8 +7,8 @@ the last one per app as an immutable :class:`Policy`; the middlewares read
 it on every request.
 
 Remote can only make capture *narrower* than the local configuration: it can
-disable capture, lower the sample rate, turn headers or bodies off and lower
-the body cap. It can never turn on something the local config turned off,
+disable capture, lower the sample rate, turn headers or bodies off, lower
+the body cap, turn slow-trace keeping off and raise the slow floor. It can never turn on something the local config turned off,
 and a locally disabled client (``enabled=False``) stays disabled. A failed or
 unusable heartbeat keeps the last known policy.
 """
@@ -73,6 +73,12 @@ class Policy:
     # Upper bound on each captured body, in bytes; ``None`` means no remote cap.
     max_payload_bytes: int | None = None
     resources: ResourcesPolicy = NO_RESOURCES_RESTRICTION
+    # False: a slow request no longer keeps its spans when sampling dropped
+    # its detail (it can only turn the local ``keep_slow_traces`` off).
+    keep_slow_traces: bool = True
+    # Raises the 1 s floor a request must exceed to count as slow
+    # (1000-600000 ms); ``None`` means no remote floor.
+    slow_trace_ms: int | None = None
 
     def cap_sample_rate(self, local: float) -> float:
         """The effective sample rate: the lower of ``local`` and the remote rate."""
@@ -93,6 +99,8 @@ class Policy:
             "capture_response_body": self.capture_response_body,
             "max_payload_bytes": self.max_payload_bytes,
             "resources": self.resources.to_dict(),
+            "keep_slow_traces": self.keep_slow_traces,
+            "slow_trace_ms": self.slow_trace_ms,
         }
 
 
@@ -107,6 +115,7 @@ DISABLED = Policy(
     capture_response_body=False,
     max_payload_bytes=0,
     resources=ResourcesPolicy(enabled=False),
+    keep_slow_traces=False,
 )
 
 
@@ -126,6 +135,15 @@ def _cap(value: Any) -> int | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
     return max(0, int(value))
+
+
+def _slow_ms(value: Any) -> int | None:
+    # Outside 1000-600000 (or not a whole number) is malformed: no remote floor.
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    if value != int(value) or not 1000 <= value <= 600000:
+        return None
+    return int(value)
 
 
 def _interval(value: Any) -> float:
@@ -164,6 +182,8 @@ def parse_policy(data: Any) -> Policy | None:
         capture_response_body=_flag(data.get("capture_response_body")),
         max_payload_bytes=_cap(data.get("max_payload_bytes")),
         resources=parse_resources_policy(data.get("resources")),
+        keep_slow_traces=_flag(data.get("keep_slow_traces")),
+        slow_trace_ms=_slow_ms(data.get("slow_trace_ms")),
     )
 
 

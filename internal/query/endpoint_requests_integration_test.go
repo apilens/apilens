@@ -57,8 +57,9 @@ type endpointRequests struct {
 }
 
 // endpointRequestsEnv starts ClickHouse and Postgres, seeds two projects and
-// serves the query API.
-func endpointRequestsEnv(t *testing.T) (ctx context.Context, conn driver.Conn, mine, theirs bootstrap.Result, get func(key, path string, out any) int) {
+// serves the query API. Each with is applied to the service before it is
+// registered.
+func endpointRequestsEnv(t *testing.T, with ...func(*query.Service)) (ctx context.Context, conn driver.Conn, mine, theirs bootstrap.Result, get func(key, path string, out any) int) {
 	t.Helper()
 	ctx = context.Background()
 	logger := testutil.Logger(t)
@@ -85,7 +86,11 @@ func endpointRequestsEnv(t *testing.T) (ctx context.Context, conn driver.Conn, m
 	q := db.New(pool)
 	verifier := apikeys.NewVerifier(q, apikeys.Options{Size: 100, TTL: time.Minute, NegativeTTL: time.Minute}, logger, nil)
 	srv.API().UseMiddleware(query.AuthMiddleware(srv.API(), verifier, nil))
-	query.Register(srv.API(), query.NewService(conn, q), nil)
+	svc := query.NewService(conn, q)
+	for _, w := range with {
+		w(svc)
+	}
+	query.Register(srv.API(), svc, nil)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 

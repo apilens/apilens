@@ -2,8 +2,8 @@
 // `GET /auth/email/link` redirects there too. The token is exchanged on the server, never in the
 // browser:
 //
-// 1. `/verify` (a Server Component) calls {@link verifyLanding}. With no session it sends the
-//    browser to `GET /api/auth/email/verify-link?token=…` ({@link exchangeUrl}); a session for the
+// 1. `/verify` (a Server Component) calls {@link verifyLanding}. With no session it shows "Signing
+//    you in" and sends the browser to `GET /api/auth/email/verify-link?token=…` ({@link exchangeUrl}); a session for the
 //    same address skips the exchange (the link stays unused); a session for someone else (or an
 //    unknown address) renders "You are signed in as X" with continue/switch.
 // 2. That Route Handler runs {@link exchangeLink}: it posts the token to identity, seals the
@@ -12,6 +12,8 @@
 // 3. `invalid_token`/`code_expired` (an unknown, used, superseded or expired link) redirect back to
 //    `/verify?link=expired&email=…` ({@link problemUrl}), which renders "This link has expired or
 //    was already used" with a "Send a new link" form. The token is dropped from that URL.
+// 4. A `next` that is an invitation (`/invite/…`) is accepted on the way in, as the code route
+//    does (`lib/invite-accept.ts`).
 import "server-only";
 import { type NextRequest, NextResponse } from "next/server";
 import { clearPreAuthCookie, setPreAuthCookie, setSessionCookie } from "./auth-routes";
@@ -26,6 +28,8 @@ import {
   isApiError,
   isTwoFactorRequired,
 } from "./identity";
+import { acceptedLanding } from "./invite-accept";
+import { REMEMBER_COOKIE, rememberFromCookie } from "./remember-choice";
 import { safeNext } from "./safe-next";
 import { SESSION_COOKIE_NAME, type SessionPayload, open } from "./session";
 import { redirectTo } from "@/lib/redirect";
@@ -36,8 +40,6 @@ export const LINK_ROUTE = "/api/auth/email/verify-link";
 export const VERIFY_PATH = "/verify";
 /** Longest token accepted (matches `POST /api/auth/email/verify-link`). */
 export const MAX_TOKEN_LENGTH = 2048;
-/** Every sign-in takes the long session (#322): a 30-day session and cookie. */
-export const LINK_REMEMBER = true;
 
 /** Why a link could not sign in, carried as `?link=` on `/verify`. */
 export type LinkProblem = "expired" | "error";
@@ -109,8 +111,11 @@ export interface VerifyQuery {
 export type VerifyLanding =
   /** No token: the code entry page (#315). */
   | { kind: "code" }
-  /** Hand the token to the exchange Route Handler. */
-  | { kind: "exchange"; location: string }
+  /**
+   * Hand the token to the exchange Route Handler. The page shows "Signing you in" for `email` and
+   * goes there from the browser, so a mail scanner that only fetches the page spends nothing.
+   */
+  | { kind: "exchange"; location: string; email?: string }
   /** Already signed in as the link's address: skip the exchange. */
   | { kind: "continue"; location: string }
   /** Signed in as someone else: let the user choose. */
@@ -143,7 +148,7 @@ export async function verifyLanding(query: VerifyQuery, deps: LandingDeps): Prom
   }
 
   const exchange = exchangeUrl(token, { email, next });
-  if (!deps.session) return { kind: "exchange", location: exchange };
+  if (!deps.session) return { kind: "exchange", location: exchange, email };
 
   let user: User;
   try {
@@ -151,7 +156,7 @@ export async function verifyLanding(query: VerifyQuery, deps: LandingDeps): Prom
   } catch {
     // The session cannot be used here (expired, revoked, identity down): the exchange replaces
     // it, and a failure there lands on the link's own error state.
-    return { kind: "exchange", location: exchange };
+    return { kind: "exchange", location: exchange, email };
   }
   const continueTo = next ?? "/";
   if (email && user.email.toLowerCase() === email.toLowerCase()) return { kind: "continue", location: continueTo };
@@ -187,9 +192,11 @@ export async function exchangeLink(req: NextRequest, deps: ExchangeDeps = {}): P
 
   const client = deps.client ?? identity();
   const context: CallOptions = contextFromHeaders(req.headers);
+  // "Keep me signed in" as left on /verify in this browser (#322); checked unless it said no.
+  const remember = rememberFromCookie(req.cookies.get(REMEMBER_COOKIE)?.value);
   let result;
   try {
-    result = await client.emailVerifyLink({ token, remember: LINK_REMEMBER }, context);
+    result = await client.emailVerifyLink({ token, remember }, context);
   } catch (err) {
     if (isApiError(err) && DEAD_LINK.has(err.code)) return redirect(req, problemUrl("expired", { email, next }));
     if (!isApiError(err)) console.error("magic link exchange failed", err);
@@ -202,11 +209,15 @@ export async function exchangeLink(req: NextRequest, deps: ExchangeDeps = {}): P
   if (isTwoFactorRequired(result)) {
     const target = next ?? safeNext(result.next);
     res = redirect(req, twoFactorPath(target));
-    setPreAuthCookie(res, { token: result.pre_auth_token, remember: LINK_REMEMBER, next: target });
+    setPreAuthCookie(res, { token: result.pre_auth_token, remember, next: target });
   } else {
-    res = redirect(req, next ?? safeNext(result.next));
+    // An invitation in `next` is accepted on the way in, as the code route does, so its landing
+    // is not shown a second time. A refusal lands on the invitation, which explains it.
+    const target = next ?? safeNext(result.next);
+    const accepted = await acceptedLanding(req.headers, target, result.access_token);
+    res = redirect(req, accepted ?? target);
     try {
-      await setSessionCookie(res, result, LINK_REMEMBER);
+      await setSessionCookie(res, result, remember);
     } catch (err) {
       console.error("magic link exchange: malformed session bundle", err);
       return redirect(req, problemUrl("error", { email, next }));

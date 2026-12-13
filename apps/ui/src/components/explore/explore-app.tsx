@@ -15,6 +15,9 @@ import {
   URL_DEBOUNCE_MS,
   exploreUrl,
   isCustom,
+  LEVELS,
+  levelState,
+  toggleLevel,
   rangeSentence,
   rangeText,
   routeSearch,
@@ -22,8 +25,9 @@ import {
   withCodeLevels,
 } from "@/lib/explore-query";
 import { logPoll } from "@/lib/explore";
-import { timelinePoll } from "@/lib/explore-timeline";
-import type { NamedApp, RequestRow, RequestTimeline } from "@/lib/identity";
+import { exploreSummary, timelinePoll, timelineTotals } from "@/lib/explore-timeline";
+import { withView } from "@/lib/explore-views";
+import type { NamedApp, RequestRow, RequestTimeline, SavedView } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { Icon } from "../icons";
@@ -34,7 +38,8 @@ import { CopyAction } from "./copy-action";
 import { download, ExportMenu } from "./export-dialog";
 import { filterActions } from "./field-actions";
 import { FieldMenu } from "./field-menu";
-import { FacetPanel } from "./facets";
+import { FacetPanel, useFieldCounts } from "./facets";
+import { ScopeSelect } from "./scope-select";
 import { LogTable } from "./log-table";
 import { PillBar } from "./pill-bar";
 import { RequestDrawer, RequestPanel } from "./request-panel";
@@ -43,6 +48,7 @@ import { Tip } from "./tip";
 import { FACETS_ACTIONS_ID, FACETS_SLOT_ID } from "./slots";
 import { StatusChart } from "./status-chart";
 import { useStored } from "./use-stored";
+import { SaveView, ViewTitle } from "./views-menu";
 
 /** At and under this viewport width the shell's sidebar (and so the facets) sits in its drawer (shell.css). */
 const DRAWER_AT = 860;
@@ -95,6 +101,9 @@ export function ExploreApp({
   cursor: initialCursor,
   timeline: initialTimeline,
   now: serverNow,
+  views,
+  userId,
+  view: initialView,
   notice,
 }: {
   project: string;
@@ -104,6 +113,10 @@ export function ExploreApp({
   cursor: string;
   timeline: RequestTimeline | null;
   now: number;
+  views: SavedView[] | null;
+  userId: string;
+  /** The saved view the URL names (`?view=`); null on a fresh visit. */
+  view: string | null;
   notice?: ReactNode;
 }) {
   const router = useRouter();
@@ -138,6 +151,13 @@ export function ExploreApp({
   const actionSlot = useSlot(FACETS_ACTIONS_ID);
   const [storedPrefs, setPrefs] = useStored<ColumnPrefs>("apilens.explore.columns", DEFAULT_PREFS, isPrefs);
   const prefs = readPrefs(storedPrefs);
+  // The saved view the page is on (`?view=`): none on a fresh visit, set by opening or saving one;
+  // every URL the page writes keeps it, so a reload or a shared link stays on the view.
+  const [currentView, setCurrentView] = useState<string | null>(initialView);
+  const viewRef = useRef(currentView);
+  viewRef.current = currentView;
+  useEffect(() => setCurrentView(initialView), [initialView]);
+  const [saveOpen, setSaveOpen] = useState(false);
 
   // The sidebar toggle (UnifiedLogs.tsx's DataTableSideBarLayout toggle) folds the shell's menu
   // holding the facets away on wide screens; on phones the facets are in the drawer it opens.
@@ -185,7 +205,7 @@ export function ExploreApp({
         // The latest state, the open request included.
         const now = qRef.current;
         sent.current = [...sent.current.slice(-(SENT_KEPT - 1)), dataUrl(project, now)];
-        startTransition(() => router.replace(exploreUrl(project, now), { scroll: false }));
+        startTransition(() => router.replace(withView(exploreUrl(project, now), viewRef.current), { scroll: false }));
       }, URL_DEBOUNCE_MS);
     },
     [project, router],
@@ -200,7 +220,7 @@ export function ExploreApp({
       const next = { ...qRef.current, id };
       setQ(next);
       qRef.current = next;
-      window.history.replaceState(window.history.state, "", exploreUrl(project, next));
+      window.history.replaceState(window.history.state, "", withView(exploreUrl(project, next), viewRef.current));
     },
     [project],
   );
@@ -354,7 +374,8 @@ export function ExploreApp({
       col === "status" ? String(r.status_code) : col === "path" ? r.path : col === "app" ? (r.app_id ?? "") : col === "env" ? r.environment : col === "method" ? r.method : col === "consumer" ? r.consumer_id || r.consumer_name : "";
     const field = col === "status" ? "status" : col === "path" ? "path" : col === "app" ? "app" : col === "env" ? "env" : col === "method" ? "method" : col === "consumer" ? "consumer" : null;
     if (!field || !value) return null;
-    return <FieldMenu label={col === "env" ? "Environment" : col[0].toUpperCase() + col.slice(1)} copy={value} actions={filterActions(filterApi, field, value)} />;
+    const shown = col === "app" ? (apps?.find((a) => a.id === value)?.name ?? value) : col === "consumer" ? r.consumer_name || value : col === "path" ? shownPath(r) : value;
+    return <FieldMenu label={col === "env" ? "Environment" : col === "path" ? "Endpoint" : col[0].toUpperCase() + col.slice(1)} copy={value} shown={shown} actions={filterActions(filterApi, field, value)} />;
   };
 
   const openRow = q.id ? ((rows ?? []).find((r) => r.id === q.id) ?? null) : null;
@@ -452,6 +473,11 @@ export function ExploreApp({
   });
 
   const total = timeline ? (timeline.buckets ?? []).reduce((n, b) => n + b.requests, 0) : null;
+  // The legend's levels count as the Level facet does, so a picked level keeps the others' counts.
+  const levelCounts = useFieldCounts(project, q, "level", refresh);
+  const legendLevels = Object.fromEntries(
+    LEVELS.map((l) => [l, { count: levelCounts.state === "ok" ? (levelCounts.values.find((v) => v.value === l)?.count ?? 0) : null, state: levelState(q.conds, l) }]),
+  ) as Record<(typeof LEVELS)[number], { count: number | null; state: "on" | "partial" | "off" }>;
   const facets = <FacetPanel project={project} query={q} onChange={setConds} onRange={setRange} refresh={refresh} />;
   const auto = autoHidden(rows ?? []);
 
@@ -471,29 +497,40 @@ export function ExploreApp({
       <div className="exr">
         <div className="exr-main">
           {notice}
-          {/* The toolbar row (search_bar_panel): the sidebar toggle in its own cell, the filter box,
-              then tiny 26px buttons 8px apart (RefreshButton, DataTableViewOptions,
-              DownloadLogsButton) and Live (LiveButton.tsx:68-77). */}
-          <div className="exr-tools" role="toolbar" aria-label="Explore">
-            <div className="exr-side">
-              <Tip label={narrow ? "Show filters" : facetsHidden ? "Show filters" : "Hide filters"}>
-                <button
-                  type="button"
-                  className="exr-sidebtn"
-                  aria-label={narrow ? "Show filters" : facetsHidden ? "Show filters" : "Hide filters"}
-                  aria-expanded={narrow ? false : !facetsHidden}
-                  aria-controls={FACETS_SLOT_ID}
-                  onClick={toggleFacets}
-                >
-                  <Icon name={!narrow && facetsHidden ? "panelOpen" : "panelClose"} />
-                  {narrow && q.conds.length ? <span className="exr-sidebtn__n">{q.conds.length}</span> : null}
-                </button>
-              </Tip>
+          {/* The title row (Figma 5.1 Final · Explore): the page's name and what the range holds, then
+              the page's actions: Refresh, Columns, Export, the shortcuts and Live. */}
+          <div className="exr-head">
+            <h1 className="exr-title">
+              <ViewTitle
+                project={project}
+                query={q}
+                views={views}
+                userId={userId}
+                current={currentView}
+                onCurrent={setCurrentView}
+                onSaveNew={() => setSaveOpen(true)}
+              />
+            </h1>
+            {/* App and Environment, the two scopes most read by: the same filter as their facets. */}
+            <div className="exr-scopes" role="group" aria-label="Scope">
+              <ScopeSelect project={project} query={q} field="app" onChange={setConds} refresh={refresh} />
+              <ScopeSelect project={project} query={q} field="env" onChange={setConds} refresh={refresh} />
             </div>
-            <div className="exr-filter">
-              <PillBar project={project} query={q} conds={q.conds} onChange={setConds} onRange={setRange} inputRef={filterInput} />
-            </div>
-            <div className="exr-tools__end" ref={toolsEnd}>
+            <span className="exr-summary">{exploreSummary(timeline ? timelineTotals(timeline) : null, isCustom(q) ? rangeText(q, tz) : rangeSentence(q, tz).replace(/^the /, ""))}</span>
+            <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Explore actions">
+              <SaveView
+                project={project}
+                query={q}
+                open={saveOpen}
+                onOpen={setSaveOpen}
+                onSaved={(id) => {
+                  setSaveOpen(false);
+                  setCurrentView(id);
+                  // Through the router (not history), so the server's read of the views sees the new one too.
+                  startTransition(() => router.replace(withView(exploreUrl(project, qRef.current), id), { scroll: false }));
+                }}
+              />
+              <span className="exr-divider" aria-hidden="true" />
               <Tip label="Refresh logs" keys={["⇧", "R"]}>
                 <button
                   type="button"
@@ -514,19 +551,41 @@ export function ExploreApp({
               </Tip>
               <ColumnsMenu prefs={prefs} auto={auto} onPrefs={setPrefs} />
               <ExportMenu project={project} query={q} rangeLabel={rangeText(q, tz)} triggerRef={exportBtn} />
-              <Shortcuts open={shortcuts} onClose={() => setShortcuts(false)} anchor={toolsEnd} />
-              <Tip label={liveOn ? "Pause live mode" : "Start live mode"} keys={["⌘", "J"]}>
-                <button
-                  type="button"
-                  className={`ah-btn ah-btn--sm ex-tbtn exr-live${liveOn ? " ah-btn--primary is-on" : " ah-btn--secondary"}`}
-                  aria-pressed={liveOn}
-                  aria-keyshortcuts="Meta+J"
-                  onClick={toggleLive}
-                >
-                  <Icon name={liveOn ? "circlePause" : "circlePlay"} />
-                  Live
+              <Tip label="Keyboard shortcuts" keys={["?"]}>
+                <button type="button" className="exr-keys" aria-label="Keyboard shortcuts" aria-keyshortcuts="?" aria-expanded={shortcuts} onClick={() => setShortcuts((o) => !o)}>
+                  ?
                 </button>
               </Tip>
+              <Shortcuts open={shortcuts} onClose={() => setShortcuts(false)} anchor={toolsEnd} />
+              <Tip label={liveOn ? "Pause live mode" : "Start live mode"} keys={["⌘", "J"]}>
+                <button type="button" className={`exr-live${liveOn ? " is-on" : ""}`} aria-label="Live" aria-pressed={liveOn} aria-keyshortcuts="Meta+J" onClick={toggleLive}>
+                  <span className="exr-live__dot" aria-hidden="true" />
+                  {liveOn ? "Live" : "Paused"}
+                </button>
+              </Tip>
+            </div>
+          </div>
+          {/* The filter row (Figma 219:6911): the sidebar toggle, a hairline, then the filter bar:
+              the time pill, the condition pills, "Add filter…" and Clear. */}
+          <div className="exr-tools" role="toolbar" aria-label="Explore">
+            <div className="exr-side">
+              <Tip label={narrow ? "Show filters" : facetsHidden ? "Show filters" : "Hide filters"}>
+                <button
+                  type="button"
+                  className="exr-sidebtn"
+                  aria-label={narrow ? "Show filters" : facetsHidden ? "Show filters" : "Hide filters"}
+                  aria-expanded={narrow ? false : !facetsHidden}
+                  aria-controls={FACETS_SLOT_ID}
+                  onClick={toggleFacets}
+                >
+                  <Icon name={!narrow && facetsHidden ? "panelOpen" : "panelClose"} />
+                  {narrow && q.conds.length ? <span className="exr-sidebtn__n">{q.conds.length}</span> : null}
+                </button>
+              </Tip>
+            </div>
+            <span className="exr-divider" aria-hidden="true" />
+            <div className="exr-filter">
+              <PillBar project={project} query={q} conds={q.conds} onChange={setConds} onRange={setRange} inputRef={filterInput} />
             </div>
           </div>
           {pollFailed && rows !== null && rows.length > 0 ? (
@@ -538,7 +597,13 @@ export function ExploreApp({
             </p>
           ) : null}
           <div className={`exr-data${stale ? " is-stale" : ""}`} aria-busy={stale || undefined}>
-            <StatusChart timeline={timeline} shown={shownClasses(q.conds)} onRange={(from, to) => setRange({ range: q.range, from, to })} />
+            <StatusChart
+              timeline={timeline}
+              shown={shownClasses(q.conds)}
+              onRange={(from, to) => setRange({ range: q.range, from, to })}
+              levels={legendLevels}
+              onLevel={(l) => setConds(toggleLevel(q.conds, l))}
+            />
             {rows === null && !stale ? (
               <div className="ex-notice ex-notice--error" role="alert">
                 <ObIcon name="info" />
@@ -659,6 +724,11 @@ function SelectionPanel({
   const sent = rows.reduce((n, r) => n + (r.request_size ?? 0), 0);
   const received = rows.reduce((n, r) => n + (r.response_size ?? 0), 0);
   const paths = new Set(rows.map((r) => r.path)).size;
+  // Times read as the clock when the selection stays within a day (Figma 64:3265), with the span.
+  const oneDay = times.length > 0 && stampText(first, tz).slice(0, 9) === stampText(last, tz).slice(0, 9);
+  const when = (t: number) => (oneDay ? stampText(t, tz).slice(-8) : stampText(t, tz));
+  const spanSecs = Math.round((last - first) / 1000);
+  const spanText = spanSecs < 60 ? `${spanSecs} s` : spanSecs < 3600 ? `${Math.round(spanSecs / 60)} min` : `${Math.round(spanSecs / 360) / 10} h`;
 
   return (
     <section className="exd exd-sel" aria-label="Selected requests">
@@ -666,7 +736,7 @@ function SelectionPanel({
         <h2 className="exd-title">{rows.length} requests selected</h2>
         <div className="exd-actions">
           <Tip label={`Copy the ${rows.length} requests as JSON`}>
-            <CopyAction className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" icon="copy" label="Copy" ariaLabel={`Copy ${rows.length} requests as JSON`} text={() => toJson(rows)} />
+            <CopyAction className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" icon="link" label="Copy" ariaLabel={`Copy ${rows.length} requests as JSON`} text={() => toJson(rows)} />
           </Tip>
           <Tip label={`Download the ${rows.length} requests as CSV`}>
             <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" onClick={() => download(toCsv(rows), fileName("csv"), "text/csv")}>
@@ -682,9 +752,7 @@ function SelectionPanel({
           </Tip>
           <Tip label="Clear selection" keys={["Esc"]}>
             <button type="button" className="exd-close" aria-label="Clear selection" aria-keyshortcuts="Escape" onClick={onClear}>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M4 4l8 8M12 4l-8 8" />
-              </svg>
+              <Icon name="x" />
             </button>
           </Tip>
         </div>
@@ -693,27 +761,15 @@ function SelectionPanel({
         <dl className="exd-sel__stats">
           <div>
             <dt>Time span</dt>
-            <dd>{times.length ? `${stampText(first, tz)} – ${stampText(last, tz)}` : "–"}</dd>
+            <dd>{times.length ? `${when(first)} – ${when(last)} (${spanText})` : "–"}</dd>
           </div>
           <div>
             <dt>Status</dt>
-            <dd className="exd-sel__mix">
-              {classes.map(([c, n]) => (
-                <span key={c} className={`exl-status exl-status--${c}`}>
-                  {c} <b>{n}</b>
-                </span>
-              ))}
-            </dd>
+            <dd>{classes.map(([c, n]) => `${c} ${n}`).join(" · ")}</dd>
           </div>
           <div>
             <dt>Methods</dt>
-            <dd className="exd-sel__mix">
-              {methods.map(([m, n]) => (
-                <span key={m}>
-                  {m} <b>{n}</b>
-                </span>
-              ))}
-            </dd>
+            <dd>{methods.map(([m, n]) => `${m} ${n}`).join(" · ")}</dd>
           </div>
           <div>
             <dt>Latency</dt>
@@ -729,14 +785,14 @@ function SelectionPanel({
           </div>
           <div>
             <dt>Paths</dt>
-            <dd>{paths}</dd>
+            <dd>{paths} distinct</dd>
           </div>
         </dl>
         <ul className="exd-sel__list" aria-label="Selected requests">
           {rows.slice(0, SELECTION_LIST).map((r, i) => (
             <li key={rowKey(r, i)}>
               <button type="button" onClick={() => onOpen(r)} disabled={!r.id} aria-label={r.id ? `Open ${r.method.toUpperCase()} ${shownPath(r)}, ${r.status_code}` : undefined}>
-                <span className="exd-sel__t">{stampText(Date.parse(r.timestamp), tz)}</span>
+                <span className="exd-sel__t">{when(Date.parse(r.timestamp))}</span>
                 <span className={`exl-status exl-status--${statusClass(r.status_code)}`}>{r.status_code}</span>
                 <span className="exd-sel__m">{r.method.toUpperCase()}</span>
                 <span className="exd-sel__p">

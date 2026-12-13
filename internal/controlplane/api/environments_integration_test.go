@@ -3,10 +3,25 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 )
+
+// decodeEnvironments decodes an environments response, which is the output's
+// Body.
+func decodeEnvironments(t *testing.T, resp *httptest.ResponseRecorder) (out struct {
+	Environments []Environment `json:"environments"`
+	Max          int           `json:"max_environments"`
+}) {
+	t.Helper()
+	if err := json.Unmarshal(resp.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode %s: %v", resp.Body, err)
+	}
+	return out
+}
 
 // envNames lists the names of l in order.
 func envNames(l []Environment) []string {
@@ -35,7 +50,7 @@ func TestEnvironmentSettings(t *testing.T) {
 		if resp.Code != http.StatusOK {
 			t.Fatalf("list: %d %s", resp.Code, resp.Body)
 		}
-		out := decode[EnvironmentsOutput](t, resp).Body
+		out := decodeEnvironments(t, resp)
 		if out.Max != 20 {
 			t.Fatalf("max_environments = %d", out.Max)
 		}
@@ -87,7 +102,7 @@ func TestEnvironmentSettings(t *testing.T) {
 	if resp.Code != http.StatusOK {
 		t.Fatalf("order: %d %s", resp.Code, resp.Body)
 	}
-	if got := envNames(decode[EnvironmentsOutput](t, resp).Body.Environments); !slices.Equal(got, []string{"staging", "production", "dev"}) {
+	if got := envNames(decodeEnvironments(t, resp).Environments); !slices.Equal(got, []string{"staging", "production", "dev"}) {
 		t.Fatalf("reordered = %v", got)
 	}
 	for _, bad := range [][]string{{"staging", "staging"}, {"missing"}} {

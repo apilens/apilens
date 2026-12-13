@@ -457,6 +457,13 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 	expect(http.StatusUnauthorized, do(http.MethodPut, path+"/cause", uuid.Nil, setCause, nil), "read key: set cause")
 	expect(http.StatusNotFound, do(http.MethodPut, path+"/cause", outsider, setCause, nil), "outsider: set cause")
 	expect(http.StatusUnprocessableEntity, do(http.MethodPut, path+"/cause", member, map[string]any{"issue_id": uuid.NewString()}, nil), "set cause to an unknown issue")
+	// A performance Issue explains no failure: it cannot be the Cause.
+	var perfIssue string
+	if err := pool.QueryRow(ctx, `INSERT INTO issues (project_id, app_id, fingerprint, fingerprint_version, source, detector, title, first_seen, last_seen)
+		VALUES ($1, $2, 'cccccccccccccccc', 1, 'performance', 'slow_query', 'Slow query: SELECT ?', now(), now()) RETURNING id`, seed.ProjectID, seed.AppID).Scan(&perfIssue); err != nil {
+		t.Fatal(err)
+	}
+	expect(http.StatusUnprocessableEntity, do(http.MethodPut, path+"/cause", member, map[string]any{"issue_id": perfIssue}, nil), "set cause to a performance issue")
 	expect(http.StatusOK, do(http.MethodPut, path+"/cause", member, setCause, &withCause), "set the cause")
 	if c := withCause.Cause; c == nil || c.ID != issueIDs["bbbbbbbbbbbbbbbb"] || !c.Edited || c.Share != nil ||
 		len(withCause.RelatedIssues) != 1 || withCause.RelatedIssues[0].ID != issueIDs["aaaaaaaaaaaaaaaa"] {

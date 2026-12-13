@@ -57,7 +57,7 @@ function ctx(onboarding: OnboardingState, orgs: ContextOrg[] = []): UserContext 
 
 describe("onboardingDecision", () => {
   it("sends a user who has finished onboarding to their landing page", () => {
-    expect(onboardingDecision(ctx({ completed: true, step: "done" }, [ACME]))).toEqual({ kind: "redirect", location: "/project/shop/traffic" });
+    expect(onboardingDecision(ctx({ completed: true, step: "done" }, [ACME]))).toEqual({ kind: "redirect", location: "/organizations" });
   });
   it("shows Welcome to anyone who has not", () => {
     expect(onboardingDecision(ctx({ completed: false, step: "welcome" }))).toEqual({ kind: "show" });
@@ -87,8 +87,8 @@ describe("requireOnboardingStep", () => {
     expect(getContext).toHaveBeenCalledWith("/onboarding/welcome");
   });
 
-  it("finished → the project", async () => {
+  it("finished → the organizations list", async () => {
     getContext.mockResolvedValue(ctx({ step: "done", completed: true }, [ACME]));
-    await expect(requireOnboardingStep("welcome")).rejects.toEqual(new Redirect("/project/shop/traffic"));
+    await expect(requireOnboardingStep("welcome")).rejects.toEqual(new Redirect("/organizations"));
   });
 });

@@ -35,19 +35,14 @@ test.beforeEach(async () => {
   await post("/__fake/sections", { incidents: true, notification_channels: true });
   const traffic = { summary: { requests: 12400, successful: 12000, client_errors: 310, server_errors: 62 }, points: POINTS, endpoints: [] };
   await post("/__fake/apps", { apps: [{ id: SHOP_APP, slug: "shop", name: "Shop", resources: "node", traffic }] });
-  await post("/__fake/ai", {
-    project: "shop",
-    overview: { totals: { calls: 10, cost_nusd: 4_000_000_000, unpriced_calls: 0, input_tokens: 0, output_tokens: 0 }, errors: 2, ttft_p95_ms: 1500 },
-  });
 });
 
 test.afterEach(async () => {
   await post("/__fake/sections", {});
   await post("/__fake/apps", { apps: [] });
-  await post("/__fake/ai", { project: "shop" });
 });
 
-test("an admin creates rules on a request, a resource and an AI metric, each with a preview", async ({ page }) => {
+test("an admin creates rules on a request and a resource metric, each with a preview", async ({ page }) => {
   await signIn(page, "/project/shop/incidents/rules/new");
 
   // A request metric: the error rate against the last 24 hours of traffic.
@@ -71,27 +66,15 @@ test("an admin creates rules on a request, a resource and an AI metric, each wit
   await form(page).getByRole("button", { name: "Create rule" }).click();
   await page.waitForURL("**/shop/incidents/rules");
 
-  // An AI metric: the error rate of the app's LLM calls, hour by hour.
-  await page.getByRole("link", { name: "New rule" }).click();
-  await page.waitForURL("**/shop/incidents/rules/new");
-  await form(page).getByLabel("Metric").selectOption({ label: "AI error rate" });
-  await expect(preview(page).getByRole("status")).toHaveText("Would have breached once in the last 24 hours.");
-  await form(page).getByLabel("Threshold").fill("50");
-  await expect(preview(page).getByRole("status")).toHaveText("Would not have breached in the last 24 hours.");
-  await form(page).getByLabel("Name").fill("LLM errors");
-  await form(page).getByRole("button", { name: "Create rule" }).click();
-  await page.waitForURL("**/shop/incidents/rules");
-
   const rows = page.getByRole("table", { name: "Alert rules" }).locator("tbody tr");
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(2);
   await expect(rows.filter({ hasText: "Checkout error rate" })).toContainText("Error rate (4xx + 5xx) > 3.0% over 5 min");
   await expect(rows.filter({ hasText: "Event loop" })).toContainText("Event-loop delay p99 > 5 ms over 5 min");
-  await expect(rows.filter({ hasText: "LLM errors" })).toContainText("AI error rate > 50.0% over 5 min");
 });
 
-test("an admin edits, disables and deletes a rule; all 23 metrics are on offer", async ({ page }) => {
+test("an admin edits, disables and deletes a rule; all 22 metrics are on offer", async ({ page }) => {
   await signIn(page, "/project/shop/incidents/rules/new");
-  await expect(form(page).getByLabel("Metric").locator("option")).toHaveCount(23);
+  await expect(form(page).getByLabel("Metric").locator("option")).toHaveCount(22);
   await form(page).getByLabel("Name").fill("Slow checkout");
   await form(page).getByLabel("Metric").selectOption({ label: "p95 response time" });
   await form(page).getByLabel("Threshold").fill("800");

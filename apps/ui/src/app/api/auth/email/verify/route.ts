@@ -18,8 +18,8 @@ import {
   requestedNext,
   requiredString,
 } from "@/lib/auth-routes";
-import { contextFromHeaders, identity } from "@/lib/identity";
-import { acceptInvitation, inviteTokenFromNext, invitedProjectName } from "@/lib/invitations";
+import { identity } from "@/lib/identity";
+import { acceptedLanding } from "@/lib/invite-accept";
 
 export async function POST(req: NextRequest) {
   try {
@@ -33,32 +33,11 @@ export async function POST(req: NextRequest) {
     // A 2FA challenge still owes a second factor, so there is no session to accept with yet; that
     // flow lands on the invitation and accepts from there.
     if ("access_token" in result) {
-      const token = inviteTokenFromNext(next);
-      if (token) {
-        const accepted = await acceptedLanding(req, token, result.access_token);
-        if (accepted) return await finishSignIn(result, remember, accepted);
-      }
+      const accepted = await acceptedLanding(req.headers, next, result.access_token);
+      if (accepted) return await finishSignIn(result, remember, accepted);
     }
     return await finishSignIn(result, remember, next);
   } catch (err) {
     return fromError(err);
-  }
-}
-
-/** Where accepting `token` lands, or undefined when it was refused — then the landing explains. */
-async function acceptedLanding(req: NextRequest, token: string, accessToken: string): Promise<string | undefined> {
-  const o = { accessToken };
-  try {
-    const preview = await identity()
-      .invitationLookup(token, contextFromHeaders(req.headers))
-      .catch(() => null);
-    return await acceptInvitation({
-      projectName: invitedProjectName(preview),
-      accept: () => identity().invitationAccept(token, o),
-      context: () => identity().context(o),
-      updateOnboarding: (patch) => identity().updateOnboarding(patch, o),
-    });
-  } catch {
-    return undefined;
   }
 }

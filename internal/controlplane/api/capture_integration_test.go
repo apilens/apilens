@@ -52,8 +52,12 @@ func TestCapturePolicy(t *testing.T) {
 	if got.AppID != appID.String() || got.App != "shop" || got.Project != "shop" || !got.Enabled || got.SampleRate != 1 ||
 		!got.CaptureHeaders || !got.CaptureRequestBody || !got.CaptureResponseBody ||
 		got.MaxPayloadBytes != nil || got.UpdatedAt != nil || got.UpdatedBy != nil ||
-		got.DefaultMaxPayloadBytes != capture.DefaultMaxPayloadBytes || got.MaxPayloadBytesLimit != capture.DefaultMaxPayloadBytesLimit {
+		got.DefaultMaxPayloadBytes != capture.DefaultMaxPayloadBytes || got.MaxPayloadBytesLimit != capture.DefaultMaxPayloadBytesLimit ||
+		!got.KeepSlowTraces || got.SlowTraceMs != nil {
 		t.Fatalf("default = %+v", got)
+	}
+	if !strings.Contains(resp.Body.String(), `"slow_trace_ms":null`) {
+		t.Fatalf("an unset slow_trace_ms must read null: %s", resp.Body)
 	}
 
 	// Authorization by role (SpiceDB): viewers and up read, only owners and
@@ -162,6 +166,65 @@ func TestCapturePolicy(t *testing.T) {
 			t.Errorf("%s: %d %s", name, resp.Code, resp.Body)
 		}
 	}
+
+	// Slow traces (ADR 0018). Every PUT above left the two fields out, as
+	// a client older than them does: slow keeping must still be on.
+	base := func(extra map[string]any) map[string]any {
+		b := map[string]any{"enabled": true, "sample_rate": 1, "capture_headers": true, "capture_request_body": true, "capture_response_body": true}
+		for k, v := range extra {
+			b[k] = v
+		}
+		return b
+	}
+	slow := func(name string, extra map[string]any) CapturePolicy {
+		t.Helper()
+		resp := f.api.Put(path, as(users["owner"]), base(extra))
+		if resp.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", name, resp.Code, resp.Body)
+		}
+		return decode[CapturePolicy](t, resp)
+	}
+	wantSlow := func(name string, got CapturePolicy, keep bool, ms int) {
+		t.Helper()
+		if got.KeepSlowTraces != keep || (ms == 0) != (got.SlowTraceMs == nil) || (ms != 0 && *got.SlowTraceMs != ms) {
+			t.Fatalf("%s: keep_slow_traces = %v, slow_trace_ms = %v", name, got.KeepSlowTraces, got.SlowTraceMs)
+		}
+	}
+	wantSlow("after puts without the fields", decode[CapturePolicy](t, f.api.Get(path, as(users["viewer"]))), true, 0)
+	wantSlow("raise the threshold", slow("raise", map[string]any{"keep_slow_traces": true, "slow_trace_ms": 5000}), true, 5000)
+	wantSlow("turn off", slow("off", map[string]any{"keep_slow_traces": false, "slow_trace_ms": 5000}), false, 5000)
+	// An older client saves the rest: the switch stays off and the threshold
+	// stays, it does not silently go back on (or off, see above).
+	got = slow("older client", map[string]any{"sample_rate": 0.5})
+	wantSlow("older client", got, false, 5000)
+	if got.SampleRate != 0.5 || got.Resources.MinIntervalS != 60 {
+		t.Fatalf("older client put = %+v", got)
+	}
+	pol, err = capture.NewResolver(db.New(f.pool), time.Minute).Policy(f.ctx, appID)
+	if err != nil || pol.KeepSlowTraces || pol.SlowTraceMs == nil || *pol.SlowTraceMs != 5000 {
+		t.Fatalf("resolver slow traces = %+v, %v", pol, err)
+	}
+	// Only the threshold: the stored switch is kept.
+	wantSlow("threshold alone", slow("threshold alone", map[string]any{"slow_trace_ms": 600000}), false, 600000)
+	// The switch without a threshold, or with null, clears the threshold.
+	wantSlow("switch alone", slow("switch alone", map[string]any{"keep_slow_traces": true}), true, 0)
+	wantSlow("lower bound", slow("lower bound", map[string]any{"keep_slow_traces": true, "slow_trace_ms": 1000}), true, 1000)
+	wantSlow("null threshold", slow("null threshold", map[string]any{"keep_slow_traces": true, "slow_trace_ms": nil}), true, 0)
+	// The audit trail records the change.
+	var prevMs, nextMs *int
+	if err := f.pool.QueryRow(f.ctx, `SELECT (changes->'previous'->>'slow_trace_ms')::int, (changes->'next'->>'slow_trace_ms')::int
+		FROM audit_events WHERE event = 'capture_policy.updated' ORDER BY id DESC LIMIT 1`).Scan(&prevMs, &nextMs); err != nil {
+		t.Fatal(err)
+	}
+	if prevMs == nil || *prevMs != 1000 || nextMs != nil {
+		t.Fatalf("audit slow_trace_ms = %v -> %v", prevMs, nextMs)
+	}
+	for _, ms := range []int{0, 999, 600001} {
+		if resp := f.api.Put(path, as(users["owner"]), base(map[string]any{"keep_slow_traces": true, "slow_trace_ms": ms})); resp.Code != http.StatusUnprocessableEntity {
+			t.Errorf("slow_trace_ms %d: %d %s", ms, resp.Code, resp.Body)
+		}
+	}
+	wantSlow("after refusals", decode[CapturePolicy](t, f.api.Get(path, as(users["viewer"]))), true, 0)
 
 	// Refusals.
 	expectProblem(t, "too precise", f.api.Put(path, as(users["owner"]), map[string]any{

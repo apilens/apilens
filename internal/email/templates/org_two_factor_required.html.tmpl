@@ -1,0 +1,13 @@
+{{- /* Data: org. Figma E19 (182:398). */ -}}
+{{template "layout" .}}
+{{- define "content" -}}
+{{template "tag" (dict "label" "Security" "tone" "warning")}}
+{{template "heading" (print .org " now requires two-step verification")}}
+{{template "para" (print "An admin of " .org " turned on a rule: every member signs in with an authenticator app or a passkey.")}}
+{{template "para" (print "You don't have one yet. Set it up now, or you'll be asked to before you can open " .org " next time.")}}
+{{template "button" (dict "href" (link "/settings/security") "label" "Set up two-step verification" "kind" "primary")}}
+{{- end}}
+
+{{define "reason"}}You're getting this because you're a member of {{.org}}.{{end}}
+{{define "footer_links"}}{{template "links" (list (dict "href" (link "/settings/security") "label" "Security settings") help)}}{{end}}
+{{define "preheader"}}Set it up before your next sign-in{{end}}

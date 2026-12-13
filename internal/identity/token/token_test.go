@@ -100,6 +100,16 @@ func TestIssueAndVerify(t *testing.T) {
 	if payload["email"] != nil {
 		t.Errorf("payload must not carry the email: %v", payload)
 	}
+	if _, ok := payload["setup_2fa"]; ok {
+		t.Errorf("an unrestricted token must not carry setup_2fa: %v", payload)
+	}
+	restricted, _, err := iss.IssueRestricted(user, session, []string{AMREmail}, Restrictions{SetupTwoFactor: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc, err := iss.Verify(restricted); err != nil || !rc.SetupTwoFactor {
+		t.Errorf("restricted token: %+v %v", rc, err)
+	}
 
 	claims, err := iss.Verify(raw)
 	if err != nil {

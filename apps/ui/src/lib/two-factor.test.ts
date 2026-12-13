@@ -1,11 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  backupCodesReminder,
+  checkTwoFactor,
   cleanBackupCode,
   cleanTotp,
   exchangeTwoFactor,
   isBackupCode,
+  lastAttemptMessage,
+  recoveryPendingMessage,
+  secondFactorProof,
+  signInAgainPath,
+  spentBackupCodeMessage,
   startOverPath,
+  twoFactorHint,
   twoFactorErrorMessage,
+  passkeyRetryable,
+  twoFactorPasskeyMessage,
+  usedTwoFactorMessage,
   wrongTwoFactorMessage,
 } from "./two-factor";
 
@@ -41,6 +52,19 @@ describe("exchangeTwoFactor", () => {
     expect(await exchangeTwoFactor({ code: "000000" }, wrong)).toEqual({ kind: "invalid_code" });
     const locked = vi.fn<typeof fetch>(async () => json(429, { ok: false, code: "too_many_attempts" }));
     expect(await exchangeTwoFactor({ code: "000000" }, locked)).toEqual({ kind: "too_many_attempts" });
+  });
+
+  it("asks to trust the browser only when told to", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => json(200, { ok: true, next: "/" }));
+    await exchangeTwoFactor({ code: "123456", trust_browser: true }, fetcher);
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ code: "123456", trust_browser: true });
+  });
+
+  it("tells a reused authenticator code from a wrong one", async () => {
+    const used = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "code_used" }));
+    expect(await exchangeTwoFactor({ code: "123456" }, used)).toEqual({ kind: "code_used" });
+    const spent = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "backup_code_used" }));
+    expect(await exchangeTwoFactor({ backup_code: "abcd-efgh" }, spent)).toEqual({ kind: "backup_code_used" });
   });
 
   it("treats a missing, expired or used pending sign-in as expired", async () => {
@@ -108,9 +132,153 @@ describe("copy", () => {
     expect(wrongTwoFactorMessage(false, 0)).toBe("Wrong code.");
   });
 
+  it("explains a reused authenticator code (T6)", () => {
+    expect(usedTwoFactorMessage(3)).toBe("That code was just used. Wait for the next one in your app. 3 attempts left.");
+    expect(usedTwoFactorMessage(1)).toMatch(/1 attempt left\.$/);
+    expect(usedTwoFactorMessage(0)).toBe("That code was just used. Wait for the next one in your app.");
+  });
+
+  it("tells a spent backup code from a wrong one (W3, W4)", () => {
+    expect(spentBackupCodeMessage(3)).toBe("That code was already used. Each code works once. 3 attempts left.");
+    expect(spentBackupCodeMessage(0)).toBe("That code was already used. Each code works once.");
+    expect(wrongTwoFactorMessage(true, 3)).toBe("That backup code didn’t work. 3 attempts left.");
+  });
+
+  it("explains a passkey that did not get through (P2, P3)", () => {
+    expect(twoFactorPasskeyMessage("cancelled")).toBe("Passkey sign-in was cancelled.");
+    expect(twoFactorPasskeyMessage("passkey_unknown")).toBe(
+      "That passkey isn’t set up for this account. Use a code from your authenticator app instead.",
+    );
+    expect(twoFactorPasskeyMessage("network_error")).toBe("We couldn’t reach APILens. Check your connection and try again.");
+    expect(twoFactorPasskeyMessage("whatever")).toMatch(/^Couldn’t sign in with a passkey/);
+    expect(passkeyRetryable("cancelled")).toBe(true);
+    expect(passkeyRetryable("passkey_unknown")).toBe(false);
+  });
+
   it("explains validation per mode and falls back to a generic line", () => {
     expect(twoFactorErrorMessage("validation_failed", false)).toMatch(/6-digit/);
     expect(twoFactorErrorMessage("invalid_request", true)).toMatch(/backup code/);
     expect(twoFactorErrorMessage("internal_error", false)).toBe("Something went wrong checking your code. Try again.");
+  });
+});
+
+describe("twoFactorHint", () => {
+  it("shows nothing before any trouble", () => {
+    expect(twoFactorHint({ backup: false, left: 5, streak: 0 })).toBeNull();
+    expect(twoFactorHint({ backup: false, left: 4, streak: 1 })).toBeNull();
+  });
+
+  it("suspects the clock after two wrong authenticator codes in a row", () => {
+    expect(twoFactorHint({ backup: false, left: 3, streak: 2 })).toBe("clock");
+    expect(twoFactorHint({ backup: false, left: 2, streak: 3 })).toBe("clock");
+    // Backup codes do not depend on the phone's clock.
+    expect(twoFactorHint({ backup: true, left: 3, streak: 2 })).toBeNull();
+  });
+
+  it("warns before the last attempt, ahead of the clock hint", () => {
+    expect(twoFactorHint({ backup: false, left: 1, streak: 4 })).toBe("last_attempt");
+    expect(twoFactorHint({ backup: true, left: 1, streak: 0 })).toBe("last_attempt");
+  });
+
+  it("only suggests backup codes on the authenticator form", () => {
+    expect(lastAttemptMessage(false)).toMatch(/Not sure\?$/);
+    expect(lastAttemptMessage(true)).toBe("One more wrong code and you’ll need to sign in again.");
+  });
+});
+
+describe("checkTwoFactor", () => {
+  it("asks the status Route Handler and reads an active sign-in", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => json(200, { ok: true, next: "/acme", status: "active", attempts_left: 3, expires_in: 120 }));
+    expect(await checkTwoFactor(fetcher)).toEqual({ kind: "active", attemptsLeft: 3, expiresIn: 120, trustAllowed: false });
+    expect(fetcher.mock.calls[0][0]).toBe("/api/auth/2fa/status");
+  });
+
+  it("reads a timed-out sign-in as expired (T11)", async () => {
+    expect(await checkTwoFactor(async () => json(200, { ok: true, next: "/", status: "expired" }))).toEqual({ kind: "expired" });
+  });
+
+  it("falls back to showing the form when there is no answer", async () => {
+    expect(await checkTwoFactor(async () => Promise.reject(new TypeError("offline")))).toEqual({ kind: "unknown" });
+    expect(await checkTwoFactor(async () => json(502, { ok: false, code: "network_error" }))).toEqual({ kind: "unknown" });
+    expect(await checkTwoFactor(async () => new Response("<html>", { status: 200 }))).toEqual({ kind: "unknown" });
+  });
+
+  it("caps what it trusts from the answer", async () => {
+    const odd = await checkTwoFactor(async () => json(200, { ok: true, status: "active", attempts_left: 99 }));
+    expect(odd).toEqual({ kind: "active", attemptsLeft: 5, expiresIn: 0, trustAllowed: false });
+  });
+
+  it("offers trust only when the answer says so, and lands a trusted browser (T12)", async () => {
+    const offered = await checkTwoFactor(async () => json(200, { ok: true, status: "active", attempts_left: 5, expires_in: 60, trust_allowed: true }));
+    expect(offered).toMatchObject({ kind: "active", trustAllowed: true });
+    expect(await checkTwoFactor(async () => json(200, { ok: true, status: "signed_in", next: "/acme" }))).toEqual({ kind: "signed_in", next: "/acme" });
+    expect(await checkTwoFactor(async () => json(200, { ok: true, status: "signed_in", next: "//evil.example" }))).toEqual({ kind: "signed_in", next: "/" });
+  });
+});
+
+describe("signInAgainPath", () => {
+  it("goes back to sign-in, keeping a same-origin next only", () => {
+    expect(signInAgainPath("/acme/settings")).toBe("/sign-in?next=%2Facme%2Fsettings");
+    expect(signInAgainPath("/")).toBe("/sign-in");
+    expect(signInAgainPath("//evil.example")).toBe("/sign-in");
+    expect(signInAgainPath(null)).toBe("/sign-in");
+  });
+});
+
+describe("backup codes reminder (W5, W6)", () => {
+  it("reads the count left after a backup-code sign-in", async () => {
+    const fetcher = async () => json(200, { ok: true, next: "/acme", backup_codes_remaining: 2 });
+    expect(await exchangeTwoFactor({ backup_code: "abcd-efgh" }, fetcher)).toEqual({ kind: "signed_in", next: "/acme", backupCodesLeft: 2 });
+    const plain = async () => json(200, { ok: true, next: "/acme" });
+    expect(await exchangeTwoFactor({ code: "123456" }, plain)).toEqual({ kind: "signed_in", next: "/acme" });
+    const odd = async () => json(200, { ok: true, next: "/acme", backup_codes_remaining: "2" });
+    expect(await exchangeTwoFactor({ backup_code: "abcd-efgh" }, odd)).toEqual({ kind: "signed_in", next: "/acme" });
+  });
+
+  it("reminds with three or fewer left, and says so when none are", () => {
+    expect(backupCodesReminder(undefined)).toBeNull();
+    expect(backupCodesReminder(9)).toBeNull();
+    expect(backupCodesReminder(4)).toBeNull();
+    expect(backupCodesReminder(3)).toBe("low");
+    expect(backupCodesReminder(1)).toBe("low");
+    expect(backupCodesReminder(0)).toBe("none");
+  });
+});
+
+describe("pending recovery on the 2FA step (R5)", () => {
+  it("reads it from the status answer, ignoring junk", async () => {
+    const at = "2026-12-10T14:58:00Z";
+    const withIt = await checkTwoFactor(async () => json(200, { ok: true, status: "active", attempts_left: 5, recovery: { status: "pending", ready_at: at } }));
+    expect(withIt).toMatchObject({ kind: "active", recovery: { ready: false, readyAt: Date.parse(at) } });
+    const junk = await checkTwoFactor(async () => json(200, { ok: true, status: "active", recovery: { status: "nope", ready_at: at } }));
+    expect(junk).not.toHaveProperty("recovery");
+  });
+
+  it("says when two-factor turns off, in the browser's zone", () => {
+    const readyAt = Date.parse("2026-12-10T14:58:00Z");
+    expect(recoveryPendingMessage({ ready: false, readyAt }, "UTC")).toBe(
+      "Account recovery is pending. Two-factor turns off after 10 Dec, 14:58, from the link we email you.",
+    );
+    expect(recoveryPendingMessage({ ready: true, readyAt }, "UTC")).toMatch(/^Account recovery is ready\./);
+  });
+});
+
+describe("secondFactorProof", () => {
+  it("passes one well-formed code or backup code through", () => {
+    expect(secondFactorProof({ code: "123456" })).toEqual({ ok: true, backup: false, proof: { code: "123456" } });
+    expect(secondFactorProof({ backup_code: "abcd-2345" })).toEqual({ ok: true, backup: true, proof: { backup_code: "abcd-2345" } });
+  });
+
+  it("drops anything else the request carried", () => {
+    expect(secondFactorProof({ backup_code: "abcd-2345", trust_browser: true })).toEqual({ ok: true, backup: true, proof: { backup_code: "abcd-2345" } });
+  });
+
+  it("refuses malformed proofs, saying which kind it was", () => {
+    for (const bad of [null, undefined, "123456", {}, { code: "12" }, { code: 123456 }]) {
+      expect(secondFactorProof(bad)).toMatchObject({ ok: false, backup: false });
+    }
+    for (const bad of [{ backup_code: "abcd" }, { backup_code: 1 }, { backup_code: "ABCD-2345" }, { code: "123456", backup_code: "abcd-2345" }]) {
+      expect(secondFactorProof(bad)).toEqual({ ok: false, backup: true });
+    }
   });
 });

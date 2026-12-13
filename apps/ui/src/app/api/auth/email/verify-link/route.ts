@@ -15,6 +15,7 @@ import {
   requiredString,
 } from "@/lib/auth-routes";
 import { identity } from "@/lib/identity";
+import { acceptedLanding } from "@/lib/invite-accept";
 import { exchangeLink } from "@/lib/magic-link";
 
 export async function POST(req: NextRequest) {
@@ -23,7 +24,13 @@ export async function POST(req: NextRequest) {
     const token = requiredString(body, "token", 2048);
     const remember = optionalBoolean(body, "remember");
     const result = await identity().emailVerifyLink({ token, remember }, callContext(req));
-    return await finishSignIn(result, remember, requestedNext(body));
+    const next = requestedNext(body);
+    // Accept an invitation in `next` on the way in, as the code route does.
+    if ("access_token" in result) {
+      const accepted = await acceptedLanding(req.headers, next, result.access_token);
+      if (accepted) return await finishSignIn(result, remember, accepted);
+    }
+    return await finishSignIn(result, remember, next);
   } catch (err) {
     return fromError(err);
   }

@@ -11,7 +11,10 @@
  * downstream.
  */
 
+import { shared } from "./shared.js";
+import type { DependencyCall } from "./deps.js";
 import { createContextStore, randomHex, type ContextStore } from "./runtime.js";
+import { buildTracestate } from "./sampling.js";
 
 const TRACEPARENT_RE = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 const ZERO_TRACE_ID = "0".repeat(32);
@@ -21,6 +24,8 @@ const ZERO_SPAN_ID = "0".repeat(16);
 export type SpanSink = {
   /** Queue one finished child span of this request. */
   childSpan: (span: ChildSpan) => void;
+  /** Count one finished call in the request's dependency summary (see `deps.ts`). */
+  dependency?: (call: DependencyCall) => void;
 };
 
 /** A finished outbound call, recorded as a child of the request span. */
@@ -42,14 +47,26 @@ export type TraceContext = {
   /** The caller's span from `traceparent` ("" for a new trace). */
   readonly parentSpanId: string;
   readonly sink?: SpanSink;
+  /**
+   * False when the request's detail was dropped when it arrived: the
+   * `traceparent` sent downstream then ends `-00` (ADR 0018). Set once the
+   * request's sampling decision is made.
+   */
+  sampled?: boolean;
+  /**
+   * The trace's sample rate (the caller's, else this service's), sent
+   * downstream as `tracestate: apilens=r:<rate>`.
+   */
+  sampleRate?: number;
 };
 
-let contextStore: ContextStore<TraceContext> | undefined;
+// One per process, shared by every entry point (see shared.ts).
+const contexts = shared<{ store?: ContextStore<TraceContext> }>("traceContext", () => ({}));
 
 /** Created on first use, once the Node adapters have registered the builtins. */
 function storage(): ContextStore<TraceContext> {
-  contextStore ??= createContextStore<TraceContext>();
-  return contextStore;
+  contexts.store ??= createContextStore<TraceContext>();
+  return contexts.store;
 }
 
 /**
@@ -85,9 +102,12 @@ export function generateSpanId(): string {
   return randomHex(8);
 }
 
-/** `traceparent` value for a call made from `spanId` of `traceId` (sampled flag set). */
-export function formatTraceparent(traceId: string, spanId: string): string {
-  return `00-${traceId}-${spanId}-01`;
+/**
+ * `traceparent` value for a call made from `spanId` of `traceId`. The flag is
+ * `01` unless `sampled` is false (the request's detail was dropped).
+ */
+export function formatTraceparent(traceId: string, spanId: string, sampled = true): string {
+  return `00-${traceId}-${spanId}-${sampled ? "01" : "00"}`;
 }
 
 /**
@@ -135,5 +155,14 @@ export function currentSpanId(): string {
 /** A `traceparent` value for propagating the current request downstream ("" outside one). */
 export function currentTraceparent(): string {
   const ctx = storage().getStore();
-  return ctx ? formatTraceparent(ctx.traceId, ctx.spanId) : "";
+  return ctx ? formatTraceparent(ctx.traceId, ctx.spanId, ctx.sampled !== false) : "";
+}
+
+/**
+ * The `tracestate` value to send with `currentTraceparent()`: the trace's
+ * sample rate as `apilens=r:<rate>`, before any members of `existing` ("" outside a request).
+ */
+export function currentTracestate(existing?: string | string[] | null): string {
+  const ctx = storage().getStore();
+  return ctx && ctx.sampleRate !== undefined ? buildTracestate(ctx.sampleRate, existing) : "";
 }

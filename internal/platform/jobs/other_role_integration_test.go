@@ -18,8 +18,8 @@ type elsewhereArgs struct{}
 func (elsewhereArgs) Kind() string { return "test.worked_elsewhere" }
 
 // A role that does not work a job kind can still enqueue it, in a
-// transaction, for the role that does (the api role's LLM content switch
-// enqueues the purge the all-in-one or worker role runs).
+// transaction, for the role that does (the query role enqueues incident
+// notifications the all-in-one or worker role sends).
 func TestInsertTxForAnotherRole(t *testing.T) {
 	ctx := context.Background()
 	pool := testutil.MigratedPostgres(t)

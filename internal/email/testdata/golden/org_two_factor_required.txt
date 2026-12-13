@@ -1,0 +1,18 @@
+Subject: Acme <Labs> now requires two-step verification
+
+APILens
+
+Security
+
+Acme <Labs> now requires two-step verification
+
+An admin of Acme <Labs> turned on a rule: every member signs in with an authenticator app or a passkey.
+
+You don't have one yet. Set it up now, or you'll be asked to before you can open Acme <Labs> next time.
+
+Set up two-step verification: https://app.example.com/settings/security
+
+--
+You're getting this because you're a member of Acme <Labs>.
+Security settings: https://app.example.com/settings/security
+APILens · API observability for teams · apilens.ai

@@ -249,7 +249,7 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
    0.97 scale, not a colour change. */
 /* A disabled primary button goes neutral (#999): an indigo fill at any opacity still reads as
    "press me". Loading buttons are disabled too but keep their fill and spinner. */
-.ah-btn.ah-btn--primary:disabled:not(.is-loading), .ah-btn.ah-btn--primary[aria-disabled="true"] {
+.ah-btn.ah-btn--primary:disabled:not(.is-loading):not(.is-busy), .ah-btn.ah-btn--primary[aria-disabled="true"] {
   background: var(--surface-2); border-color: var(--border); color: var(--ink-muted); opacity: 1; filter: none; transform: none;
 }
 

@@ -33,9 +33,11 @@ export interface InviteInputProps {
   placeholder?: string;
   /** The roles a chip can take (default: every invitation role). */
   roles?: readonly InviteRole[];
+  /** Whether each chip carries its own role (default). Off where one control sets it for everyone. */
+  chipRoles?: boolean;
 }
 
-export function InviteInput({ id, chips, onChange, draft, onDraftChange, role, invalid = false, describedBy, disabled = false, autoFocus, placeholder = "ada@example.com", roles = INVITE_ROLES }: InviteInputProps) {
+export function InviteInput({ id, chips, onChange, draft, onDraftChange, role, invalid = false, describedBy, disabled = false, autoFocus, placeholder = "ada@example.com", roles = INVITE_ROLES, chipRoles = true }: InviteInputProps) {
   const input = useRef<HTMLInputElement>(null);
   const reasonId = useId();
   const bad = invalid || chips.some((c) => !c.valid || c.problem);
@@ -85,7 +87,11 @@ export function InviteInput({ id, chips, onChange, draft, onDraftChange, role, i
               <span className="ii-email" aria-describedby={why ? `${reasonId}-${i}` : undefined}>
                 {c.email}
               </span>
-              {!why ? (
+              {why ? (
+                <span id={`${reasonId}-${i}`} className="ii-why">
+                  {why}
+                </span>
+              ) : chipRoles ? (
                 <select
                   className="ii-role"
                   value={c.role}
@@ -100,11 +106,7 @@ export function InviteInput({ id, chips, onChange, draft, onDraftChange, role, i
                     </option>
                   ))}
                 </select>
-              ) : (
-                <span id={`${reasonId}-${i}`} className="ii-why">
-                  {why}
-                </span>
-              )}
+              ) : null}
               <button
                 type="button"
                 className="ii-x"

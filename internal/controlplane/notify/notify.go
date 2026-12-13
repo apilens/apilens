@@ -57,6 +57,8 @@ type Event struct {
 	// Detail is the key name for key changes and the new default access
 	// (org_role, viewer or none) for DefaultAccessChanged.
 	Detail string
+	// Prefix is the key's display prefix for key changes; optional.
+	Prefix string
 	// PurgeAt is when a deleted project is removed for good
 	// (DeletionScheduled only).
 	PurgeAt time.Time
@@ -135,6 +137,9 @@ func (n *Notifier) ProjectAdmins(ctx context.Context, tx pgx.Tx, project uuid.UU
 			args.Template = email.TemplateProjectChange
 			data["change"] = ev.Change
 			data["detail"] = ev.detail()
+			if ev.Prefix != "" {
+				data["prefix"] = ev.Prefix
+			}
 		}
 		args.Data = data
 		if _, err := n.jobs.InsertTx(ctx, tx, args, nil); err != nil {

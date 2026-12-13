@@ -43,6 +43,7 @@ class ApiLensPlugin:
     sample_rate: float = 1.0
     sample_on_request: SampleOnRequest | None = None
     sample_on_response: SampleOnResponse | None = None
+    continue_trace_sampling: bool = True
 
     def on_app_init(self, app_config):
         try:
@@ -70,6 +71,7 @@ class ApiLensPlugin:
                 sample_rate=self.sample_rate,
                 sample_on_request=self.sample_on_request,
                 sample_on_response=self.sample_on_response,
+                continue_trace_sampling=self.continue_trace_sampling,
                 route_resolver=litestar_route_template,
             )
         )
@@ -95,6 +97,7 @@ def instrument_app(
     sample_rate: float = 1.0,
     sample_on_request: SampleOnRequest | None = None,
     sample_on_response: SampleOnResponse | None = None,
+    continue_trace_sampling: bool = True,
 ):
     """Fallback direct installation for Litestar ASGI apps."""
     app.asgi_handler = ApiLensASGIMiddleware(
@@ -113,6 +116,7 @@ def instrument_app(
         sample_rate=sample_rate,
         sample_on_request=sample_on_request,
         sample_on_response=sample_on_response,
+        continue_trace_sampling=continue_trace_sampling,
         route_resolver=litestar_route_template,
     )
     return app

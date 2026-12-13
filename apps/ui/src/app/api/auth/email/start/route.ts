@@ -1,4 +1,4 @@
-// POST /api/auth/email/start {email, intent?, next?, remember?}: emails a sign-in code and link.
+// POST /api/auth/email/start {email, intent?, next?, remember?, first_name?, last_name?}: emails a sign-in code and link.
 // Answers `{ok: true, next, retry_after}` where `next` is the "check your inbox" page. An address
 // whose organization enforces SSO gets 403 `{ok: false, code: "sso_required", start_url}` (#323).
 import { type NextRequest, NextResponse } from "next/server";
@@ -9,6 +9,7 @@ import {
   fromError,
   optionalBoolean,
   optionalEnum,
+  optionalString,
   readJson,
   requestedNext,
   success,
@@ -17,6 +18,8 @@ import { type EmailIntent, identity, isApiError } from "@/lib/identity";
 import { ssoStartHref } from "@/lib/sso";
 
 const INTENTS: readonly EmailIntent[] = ["signin", "signup"];
+/** Longest first or last name passed on, in UTF-16 units: identity counts 100 characters itself. */
+const MAX_NAME = 200;
 
 export async function POST(req: NextRequest) {
   let address: string | undefined;
@@ -27,7 +30,12 @@ export async function POST(req: NextRequest) {
     const intent = optionalEnum(body, "intent", INTENTS, "signin");
     next = requestedNext(body);
     const remember = optionalBoolean(body, "remember");
-    const sent = await identity().emailStart({ email: address, intent, next, remember }, callContext(req));
+    // Sign up's names ride with the code; identity applies them only to an account it creates.
+    const names =
+      intent === "signup"
+        ? { first_name: optionalString(body, "first_name", MAX_NAME), last_name: optionalString(body, "last_name", MAX_NAME) }
+        : {};
+    const sent = await identity().emailStart({ email: address, intent, next, remember, ...names }, callContext(req));
     const verify = new URLSearchParams({ flow: intent, email: address });
     if (next) verify.set("next", next);
     return success(`/verify?${verify}`, { retry_after: sent.retry_after });

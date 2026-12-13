@@ -28,17 +28,3 @@ func TestBatcherFlushesByBytes(t *testing.T) {
 	}
 	stop()
 }
-
-// The content batcher acks on flush whatever the sink's ack mode, and keeps
-// few submissions queued, so a blob is remembered as written only once it
-// is stored and queued content stays bounded.
-func TestContentBatcherOptions(t *testing.T) {
-	o := contentOpts(BatcherOptions{QueueSize: 10_000, WaitForFlush: false})
-	if !o.WaitForFlush || o.BatchBytes != 8<<20 || o.QueueSize != 16 {
-		t.Fatalf("content options = %+v", o)
-	}
-	r := LlmContentRow{Path: "/x", Hashes: []string{"h"}, Blobs: []LlmContentBlob{{Hash: "h", Message: "0123456789"}}}
-	if got := LlmContentBytes(r); got != 2+256+1+1+10 {
-		t.Errorf("LlmContentBytes = %d", got)
-	}
-}

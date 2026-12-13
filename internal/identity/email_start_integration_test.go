@@ -126,9 +126,10 @@ func TestEmailStartIntegration(t *testing.T) {
 			t.Fatal(r.Code)
 		}
 		r = start("cool@example.com", "signup")
-		var body EmailStartResponse
+		var body Problem
 		_ = json.Unmarshal([]byte(read(r)), &body)
-		if r.Code != http.StatusOK || !body.Sent || body.RetryAfter < 1 || body.RetryAfter > 30 {
+		if r.Code != http.StatusTooManyRequests || body.Code != CodeResendCooldown || body.RetryAfter < 1 || body.RetryAfter > 30 ||
+			r.Header().Get("Retry-After") == "" {
 			t.Fatalf("inside cooldown: %d %+v", r.Code, body)
 		}
 		if n := len(emailJobs()) - before; n != 1 {
@@ -153,9 +154,16 @@ func TestEmailStartIntegration(t *testing.T) {
 	})
 
 	t.Run("rate limited per email", func(t *testing.T) {
-		for i := range 3 {
-			if r := start("limited@example.com", "signin"); r.Code != http.StatusOK {
-				t.Fatalf("request %d: %d", i+1, r.Code)
+		// The first sends; the next two land in the resend cooldown but
+		// still count against the per-email limit.
+		if r := start("limited@example.com", "signin"); r.Code != http.StatusOK {
+			t.Fatalf("request 1: %d", r.Code)
+		}
+		for i := range 2 {
+			r := start("limited@example.com", "signin")
+			var p Problem
+			if err := json.Unmarshal(r.Body.Bytes(), &p); err != nil || r.Code != http.StatusTooManyRequests || p.Code != CodeResendCooldown {
+				t.Fatalf("request %d: %d %+v", i+2, r.Code, p)
 			}
 		}
 		r := start("LIMITED@example.com", "signin")

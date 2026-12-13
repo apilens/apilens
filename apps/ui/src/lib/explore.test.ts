@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   relativeText,
   stampText,
+  spanLabel,
   logCaption,
   logPages,
   LOG_LIMIT,
@@ -261,5 +262,15 @@ describe("stampText / relativeText (the time hover card)", () => {
     expect(relativeText(at, at + 30 * 3_600_000)).toBe("a day ago");
     expect(relativeText(at, at + 3 * 86_400_000)).toBe("3 days ago");
     expect(relativeText(at, at - 5 * 60_000)).toBe("in 5 minutes");
+  });
+});
+
+describe("spanLabel", () => {
+  it("reads a bucket's day once, then its start and end", () => {
+    expect(spanLabel(Date.UTC(2026, 11, 9, 3, 30), Date.UTC(2026, 11, 9, 3, 45), "UTC")).toBe("09 Dec 26, 03:30 – 03:45");
+  });
+  it("gives the end its own day past midnight, in the time zone", () => {
+    expect(spanLabel(Date.UTC(2026, 11, 9, 23, 45), Date.UTC(2026, 11, 10, 0, 0), "UTC")).toBe("09 Dec 26, 23:45 – 10 Dec 26, 00:00");
+    expect(spanLabel(Date.UTC(2026, 11, 9, 22, 0), Date.UTC(2026, 11, 9, 22, 15), "Asia/Kolkata")).toBe("10 Dec 26, 03:30 – 03:45");
   });
 });

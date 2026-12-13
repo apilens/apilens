@@ -31,13 +31,16 @@ func setupPasskeyLogin(t *testing.T, perIP config.RateLimit) *passkeyFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cfg config.IdentityConfig
+	cfg := config.IdentityConfig{Issuer: "https://id.example.com"}
 	cfg.RateLimits.PasskeyLoginPerIP = perIP
 	NewPasskeyLogin(cfg, PasskeyLoginDeps{
 		Login:    passkey.NewLogin(f.rp, passkey.NewValkeyChallengeStore(f.vk), f.pool),
 		Users:    NewPGSignInUsers(f.pool),
 		Sessions: f.sessions,
 		Audit:    audit.New(f.pool),
+		Confirm:  NewValkeyPasskeyConfirmStore(f.vk),
+		Accounts: db.New(f.pool),
+		SSO:      NewSSOEnforcement(db.New(f.pool), cfg.Issuer),
 	}, limiter, testutil.Logger(t)).Register(f.api)
 	return f
 }
@@ -227,6 +230,95 @@ func TestPasskeyLoginIntegration(t *testing.T) {
 	var meta map[string]any
 	if err := json.Unmarshal(failed[0].Metadata, &meta); err != nil || meta["reason"] != "sign_count_regressed" || meta["method"] != "passkey" {
 		t.Fatalf("login.failed meta = %s (%v)", failed[0].Metadata, err)
+	}
+}
+
+// K6: a passkey of another account than the typed address waits for the
+// person to confirm, behind a single-use token in its own Valkey namespace.
+func TestPasskeyLoginAccountMismatchIntegration(t *testing.T) {
+	f := setupPasskeyLogin(t, config.RateLimit{Limit: 1000, Window: time.Minute})
+	u, auth := f.signIn(t, "amit@example.com")
+	authr := f.registerAuthenticator(t, auth)
+	before := len(f.events(t, u.ID, audit.LoginSucceeded))
+
+	r := f.login(t, authr, map[string]any{"email": "neel@acme.dev", "remember": true, "next": "/projects"})
+	if r.Code != http.StatusConflict {
+		t.Fatalf("mismatch: %d %s", r.Code, r.Body)
+	}
+	var p Problem
+	if err := json.Unmarshal(r.Body.Bytes(), &p); err != nil || p.Code != CodePasskeyAccountMismatch || p.Email != u.Email || p.PendingToken == "" {
+		t.Fatalf("problem = %s (%v)", r.Body, err)
+	}
+	// Stored hashed under its own prefix with the pre-auth lifetime; never a
+	// pre-auth token the 2FA exchange would accept.
+	ttl, err := f.vk.Do(f.ctx, f.vk.B().Ttl().Key(NewValkeyPasskeyConfirmStore(f.vk).key(p.PendingToken)).Build()).AsInt64()
+	if err != nil || ttl <= 0 || ttl > int64(defaultPreAuthTTL/time.Second) {
+		t.Fatalf("pending ttl = %d (%v)", ttl, err)
+	}
+	if n, err := f.vk.Do(f.ctx, f.vk.B().Exists().Key(PreAuthKey(p.PendingToken)).Build()).AsInt64(); err != nil || n != 0 {
+		t.Fatalf("pending token readable as a pre-auth token: %d (%v)", n, err)
+	}
+	if got := len(f.events(t, u.ID, audit.LoginSucceeded)); got != before {
+		t.Fatalf("signed in before confirming: %d events", got)
+	}
+
+	r = f.api.Post(PasskeyLoginPrefix+"/confirm", map[string]any{"pending_token": p.PendingToken})
+	if r.Code != http.StatusOK {
+		t.Fatalf("confirm: %d %s", r.Code, r.Body)
+	}
+	var out SignInResponse
+	if err := json.Unmarshal(r.Body.Bytes(), &out); err != nil || out.AccessToken == "" || out.User == nil || out.User.Email != u.Email || out.Next != "/projects" {
+		t.Fatalf("confirm = %s (%v)", r.Body, err)
+	}
+	me := f.api.Get(MePath, "Authorization: Bearer "+out.AccessToken)
+	var m Me
+	if err := json.Unmarshal(me.Body.Bytes(), &m); err != nil || me.Code != http.StatusOK || !slices.Equal(m.AMR, []string{token.AMRPasskey}) {
+		t.Fatalf("me = %d %s", me.Code, me.Body)
+	}
+	if got := len(f.events(t, u.ID, audit.LoginSucceeded)); got != before+1 {
+		t.Fatalf("login.succeeded events = %d, want %d", got, before+1)
+	}
+
+	// Spent.
+	if r := f.api.Post(PasskeyLoginPrefix+"/confirm", map[string]any{"pending_token": p.PendingToken}); r.Code != http.StatusUnauthorized || passkeyProblemCode(t, r) != CodeInvalidToken {
+		t.Fatalf("reused token: %d %s", r.Code, r.Body)
+	}
+	// The passkey's own address signs in straight away.
+	if r := f.login(t, authr, map[string]any{"email": "Amit@Example.com"}); r.Code != http.StatusOK {
+		t.Fatalf("same account: %d %s", r.Code, r.Body)
+	}
+}
+
+// K7: an organization that enforces SSO for the account's domain refuses
+// the passkey, pointing at its identity provider.
+func TestPasskeyLoginSSOEnforcedIntegration(t *testing.T) {
+	f := setupPasskeyLogin(t, config.RateLimit{Limit: 1000, Window: time.Minute})
+	u, auth := f.signIn(t, "neel@acme.example.com")
+	authr := f.registerAuthenticator(t, auth)
+	if r := f.login(t, authr, nil); r.Code != http.StatusOK {
+		t.Fatalf("before enforcement: %d %s", r.Code, r.Body)
+	}
+
+	org := uuid.New()
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO organizations (id, slug, name) VALUES ($1, 'acme', 'Acme')`, org); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO org_sso_connections (org_id, issuer, client_id, client_secret_enc, domains, enforce)
+		VALUES ($1, 'https://idp.example.com', 'client', '\x01', ARRAY['acme.example.com'], true)`, org); err != nil {
+		t.Fatal(err)
+	}
+	r := f.login(t, authr, nil)
+	if r.Code != http.StatusForbidden {
+		t.Fatalf("enforced: %d %s", r.Code, r.Body)
+	}
+	var p Problem
+	if err := json.Unmarshal(r.Body.Bytes(), &p); err != nil || p.Code != CodeSSORequired || p.StartURL != "https://id.example.com/api/v1/auth/sso/acme/start" || p.Email != u.Email {
+		t.Fatalf("problem = %s (%v)", r.Body, err)
+	}
+	failed := f.events(t, u.ID, audit.LoginFailed)
+	var meta map[string]any
+	if len(failed) != 1 || json.Unmarshal(failed[0].Metadata, &meta) != nil || meta["reason"] != "sso_required" {
+		t.Fatalf("login.failed = %+v", failed)
 	}
 }
 

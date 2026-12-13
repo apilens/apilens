@@ -183,5 +183,4 @@ def test_retryable_failure_counts_retries_exhausted(monkeypatch):
         "shutdown": 0,
         "span_cap": 0,
         "truncated": 0,
-        "llm_content_overflow": 0,
     }

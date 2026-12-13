@@ -96,6 +96,8 @@ type DbCall = {
   spanId: string;
   system: string;
   operation: string;
+  /** Database name, "" when the driver does not say. */
+  target: string;
   statement: string;
   name: string;
   startedAt: Date;
@@ -108,7 +110,11 @@ type DbCall = {
  * undefined otherwise (outside a request, or spans off). `name` overrides
  * the span name (Prisma's `Model.operation`).
  */
-function beginDb(system: string, rawStatement: string, extra?: { operation?: string; name?: string }): DbCall | undefined {
+function beginDb(
+  system: string,
+  rawStatement: string,
+  extra?: { operation?: string; name?: string; target?: string },
+): DbCall | undefined {
   const ctx = currentTraceContext();
   if (!ctx?.sink) {
     return undefined;
@@ -120,6 +126,7 @@ function beginDb(system: string, rawStatement: string, extra?: { operation?: str
     spanId: generateSpanId(),
     system,
     operation,
+    target: String(extra?.target || "").slice(0, MAX_DB_NAME_CHARS),
     statement,
     name: (extra?.name || statement || `${system} ${operation}`.trim()).slice(0, MAX_DB_NAME_CHARS),
     startedAt: new Date(),
@@ -135,16 +142,27 @@ function finishDb(call: DbCall | undefined, error: unknown): void {
   call.done = true;
   try {
     const failed = error !== undefined && error !== null;
+    const durationMs = Math.max(performance.now() - call.t0, 0);
+    // Counted before sampling decides whether the span below is kept.
+    call.ctx.sink?.dependency?.({
+      kind: "db",
+      system: call.system,
+      target: call.target,
+      operation: call.operation,
+      durationMs,
+      error: failed,
+    });
     call.ctx.sink?.childSpan({
       spanId: call.spanId,
       name: call.name,
       kind: "db",
       startedAt: call.startedAt,
-      durationMs: Math.max(performance.now() - call.t0, 0),
+      durationMs,
       status: failed ? "error" : "ok",
       statusCode: 0,
       attributes: {
         "db.system": call.system,
+        ...(call.target ? { "db.name": call.target } : {}),
         ...(call.operation ? { "db.operation": call.operation } : {}),
         ...(call.statement ? { "db.statement": call.statement } : {}),
         ...(failed ? { "error.type": errorType(error) } : {}),
@@ -160,6 +178,18 @@ function errorType(error: unknown): string {
     return error.name || "Error";
   }
   return typeof error;
+}
+
+/**
+ * The database a connection is on: `pg.Client#database`, or mysql2's
+ * `Connection#config.database`. "" when neither is a string.
+ */
+function databaseOf(connection: unknown): string {
+  const conn = connection as { database?: unknown; config?: { database?: unknown } } | undefined;
+  if (typeof conn?.database === "string") {
+    return conn.database;
+  }
+  return typeof conn?.config?.database === "string" ? conn.config.database : "";
 }
 
 /** The SQL text of a driver call's first argument (string or `{ text }` / `{ sql }`). */
@@ -213,7 +243,7 @@ function wrapQuery(original: QueryFn, system: string): QueryFn {
   const wrapped = function apilensQuery(this: unknown, ...args: unknown[]): unknown {
     let call: DbCall | undefined;
     try {
-      call = beginDb(system, statementOf(args[0]));
+      call = beginDb(system, statementOf(args[0]), { target: databaseOf(this) });
     } catch {
       call = undefined;
     }

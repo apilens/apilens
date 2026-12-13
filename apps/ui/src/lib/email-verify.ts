@@ -14,6 +14,8 @@ export function verifyNext(asked: string | undefined): string | undefined {
 }
 /** Wrong guesses identity tolerates per emailed code (`emailauth.MaxAttempts`). */
 export const MAX_CODE_ATTEMPTS = 5;
+/** How long an emailed code works (`emailauth.TTL`). */
+export const CODE_TTL_MINUTES = 15;
 
 export interface EmailVerifyInput {
   email: string;
@@ -28,8 +30,17 @@ export type EmailVerifyResult =
   | { kind: "signed_in"; next: string }
   /** First factor accepted; finish at `next` (the 2FA step). */
   | { kind: "2fa_required"; next: string }
-  /** Wrong code (or no outstanding code for the address). */
-  | { kind: "invalid_code" }
+  /**
+   * Wrong code (or no outstanding code for the address). `attemptsLeft` is identity's own count
+   * of wrong guesses the code still tolerates, so a reload cannot reset it; null when the guess
+   * was not counted (no live code).
+   */
+  | { kind: "invalid_code"; attemptsLeft: number | null }
+  /**
+   * The code's email was already used (most likely by its magic link) or a resend replaced it.
+   * Identity counts no attempt for it.
+   */
+  | { kind: "code_used" }
   /** The code is past its lifetime: ask for a new one. */
   | { kind: "code_expired" }
   /** Too many wrong guesses: the code is locked until a new one is requested. */
@@ -98,7 +109,11 @@ export async function verifyEmailCode(input: EmailVerifyInput, fetcher: typeof f
   switch (code) {
     case "2fa_required":
       return { kind: "2fa_required", next: twoFactorPath(localPath(body.next) ?? input.next ?? null) };
-    case "invalid_code":
+    case "invalid_code": {
+      const left = seconds(body.attempts_left);
+      return { kind: "invalid_code", attemptsLeft: left != null && left > 0 ? left : null };
+    }
+    case "code_used":
     case "code_expired":
     case "too_many_attempts":
       // `too_many_attempts` is a 429 too: match the code before the status.
@@ -114,10 +129,25 @@ export async function verifyEmailCode(input: EmailVerifyInput, fetcher: typeof f
   return { kind: "error", code };
 }
 
-/** Inline copy for a wrong code, counting what identity still allows. */
-export function wrongCodeMessage(attemptsLeft: number): string {
-  if (attemptsLeft <= 0) return "Wrong code.";
-  return `Wrong code. ${attemptsLeft} ${attemptsLeft === 1 ? "attempt" : "attempts"} left.`;
+/** The lead under "Check your email" (Figma 78:614). */
+export const VERIFY_LEAD = `We sent a 6-digit code to the address below. It works for ${CODE_TTL_MINUTES} minutes.`;
+
+/**
+ * Inline copy for a wrong code, counting what identity still allows (Figma 87:1065). The last
+ * attempt warns that one more wrong code locks this one (V4, 113:2676).
+ */
+export function wrongCodeMessage(attemptsLeft: number | null): string {
+  if (attemptsLeft == null || attemptsLeft <= 0) return "Wrong code.";
+  if (attemptsLeft === 1) return "Wrong code. 1 attempt left. One more wrong code locks this one.";
+  return `Wrong code. ${attemptsLeft} attempts left.`;
+}
+
+/** Inline copy for a code already used elsewhere, most likely by its own link (V14, 115:3927). */
+export const USED_MESSAGE = "This code was already used, likely by the link in the same email. To sign in here, send a new code.";
+
+/** Inline copy for an older code typed after a resend (V7, 113:2863). Identity counted nothing for it. */
+export function oldCodeMessage(attemptsLeft: number | null): string {
+  return `${wrongCodeMessage(attemptsLeft)} Use the code from the newest email.`;
 }
 
 /** Inline copy for an expired code. */

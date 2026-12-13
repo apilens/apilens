@@ -49,7 +49,7 @@ func setupReauth(t *testing.T, perUser config.RateLimit, sso SSOLookupStore) *re
 	if err != nil {
 		t.Fatal(err)
 	}
-	NewTwoFactor(tf, logger).Register(f.api)
+	NewTwoFactor(tf, logger).WithRateLimit(limiter, ratelimit.Rate(perUser)).Register(f.api)
 	var cfg config.IdentityConfig
 	cfg.RateLimits.SecondFactorPerUser = perUser
 	cfg.RateLimits.EmailStartPerEmail = config.RateLimit{Limit: 100, Window: time.Minute}
@@ -391,6 +391,28 @@ func TestReauthLockoutAfterRepeatedFailuresIntegration(t *testing.T) {
 	}
 	if evs := f.events(t, u.ID, audit.SessionReauthenticated); len(evs) != 0 {
 		t.Fatal("re-authenticated while locked out")
+	}
+}
+
+func TestTwoFactorSettingsRateLimitedIntegration(t *testing.T) {
+	f := setupReauth(t, config.RateLimit{Limit: 3, Window: time.Minute}, nil)
+	u, auth, _ := f.staleSignIn(t, "tf-limit@example.com")
+	secret := f.enableTOTP(t, u)
+
+	// Turning it on spent one check; regenerate and disable share the
+	// same bucket.
+	for _, path := range []string{"/backup-codes/regenerate", "/disable"} {
+		resp := f.api.Post(TwoFactorPrefix+path, auth, map[string]any{"code": wrongCode(code(t, secret))})
+		expectProblem(t, "wrong code", resp, http.StatusUnauthorized, CodeInvalidTOTP)
+	}
+	// Locked out for the window: even the right code is refused.
+	resp := f.api.Post(TwoFactorPrefix+"/disable", auth, map[string]any{"code": code(t, secret)})
+	expectProblem(t, "locked out", resp, http.StatusTooManyRequests, CodeRateLimited)
+	if resp.Header().Get("Retry-After") == "" {
+		t.Fatal("lockout must carry Retry-After")
+	}
+	if evs := f.events(t, u.ID, audit.TOTPDisabled); len(evs) != 0 {
+		t.Fatal("turned off while locked out")
 	}
 }
 

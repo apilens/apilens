@@ -190,19 +190,30 @@ func TestApdex(t *testing.T) {
 		if code := do(http.MethodGet, "/api/v1/traffic/latency?range=1h", "", nil, &perf); code != 200 || !near(perf.Summary.Apdex, summary) {
 			t.Fatalf("%s: traffic latency apdex = %d %v, want %v", stage, code, perf.Summary.Apdex, summary)
 		}
+		// The list has one row per app: backoffice GET /a never gets a
+		// threshold of its own, so it stays at the default's 0.625 and
+		// storefront's GET /a is the rest of a, the score across both apps.
 		var eps struct {
 			Endpoints []struct {
+				AppID string   `json:"app_id"`
 				Path  string   `json:"path"`
 				Apdex *float64 `json:"apdex"`
 			} `json:"endpoints"`
 		}
-		if code := do(http.MethodGet, "/api/v1/traffic/endpoints?range=1h", "", nil, &eps); code != 200 || len(eps.Endpoints) != 2 {
+		if code := do(http.MethodGet, "/api/v1/traffic/endpoints?range=1h", "", nil, &eps); code != 200 || len(eps.Endpoints) != 3 {
 			t.Fatalf("%s: endpoints = %d %+v", stage, code, eps)
 		}
+		wants := map[string]float64{
+			seed.AppID.String() + " /a": 2*a - 0.625,
+			seed.AppID.String() + " /b": b,
+			other.String() + " /a":      0.625,
+		}
 		for _, e := range eps.Endpoints {
-			if want := map[string]float64{"/a": a, "/b": b}[e.Path]; !near(e.Apdex, want) {
-				t.Fatalf("%s: endpoint %s apdex = %v, want %v", stage, e.Path, e.Apdex, want)
+			want, ok := wants[e.AppID+" "+e.Path]
+			if !ok || !near(e.Apdex, want) {
+				t.Fatalf("%s: endpoint %s of app %s apdex = %v, want %v", stage, e.Path, e.AppID, e.Apdex, want)
 			}
+			delete(wants, e.AppID+" "+e.Path)
 		}
 		for path, want := range map[string]float64{"/a": a, "/b": b} {
 			var l struct {

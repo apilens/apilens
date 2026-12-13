@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_POLICY,
+  SLOW_TRACE_MAX_MS,
+  SLOW_TRACE_MIN_MS,
   capPresets,
   DEFAULT_RESOURCES,
   captureError,
@@ -91,6 +93,75 @@ describe("checkPolicy", () => {
     for (const bad of [null, "x", { ...DEFAULT_POLICY, enabled: "yes" }, { ...DEFAULT_POLICY, sample_rate: 1.5 }, { ...DEFAULT_POLICY, sample_rate: 0.12345 }, { ...DEFAULT_POLICY, max_payload_bytes: 0 }, { ...DEFAULT_POLICY, max_payload_bytes: 2.5 }, { ...DEFAULT_POLICY, max_payload_bytes: 3_000_000_000 }]) {
       expect(checkPolicy(bad).ok).toBe(false);
     }
+  });
+});
+
+describe("slow traces", () => {
+  it("keeps slow traces at the SDK's own threshold by default", () => {
+    expect(DEFAULT_POLICY).toMatchObject({ keep_slow_traces: true, slow_trace_ms: null });
+    expect([SLOW_TRACE_MIN_MS, SLOW_TRACE_MAX_MS]).toEqual([1000, 600000]);
+    expect(draftOf(DEFAULT_POLICY)).toMatchObject({ keep_slow_traces: true, slowMs: "" });
+    expect(draftOf({ ...DEFAULT_POLICY, keep_slow_traces: false, slow_trace_ms: 5000 })).toMatchObject({ keep_slow_traces: false, slowMs: "5000" });
+  });
+
+  it("reads a policy from a server older than the fields as kept, with no threshold", () => {
+    const old = stored();
+    delete old.keep_slow_traces;
+    delete old.slow_trace_ms;
+    expect(policyValues(old)).toMatchObject({ keep_slow_traces: true, slow_trace_ms: null });
+    expect(samePolicy(policyValues(old), DEFAULT_POLICY)).toBe(true);
+    const { keep_slow_traces: _k, slow_trace_ms: _m, ...bare } = DEFAULT_POLICY;
+    expect(draftOf(bare)).toMatchObject({ keep_slow_traces: true, slowMs: "" });
+    expect(samePolicy(bare, DEFAULT_POLICY)).toBe(true);
+  });
+
+  it("turns the draft into the API's fields", () => {
+    const d = draftOf(DEFAULT_POLICY);
+    expect(checkDraft({ ...d, slowMs: " 2500 " })).toMatchObject({ ok: true, policy: { keep_slow_traces: true, slow_trace_ms: 2500 } });
+    expect(checkDraft({ ...d, slowMs: "" })).toMatchObject({ ok: true, policy: { keep_slow_traces: true, slow_trace_ms: null } });
+    expect(checkDraft({ ...d, keep_slow_traces: false, slowMs: "600000" })).toMatchObject({ ok: true, policy: { keep_slow_traces: false, slow_trace_ms: 600000 } });
+    expect(checkDraft({ ...d, slowMs: "1000" }).ok).toBe(true);
+  });
+
+  it("refuses thresholds outside 1000 to 600000 ms, with the switch on or off", () => {
+    const d = draftOf(DEFAULT_POLICY);
+    for (const slowMs of ["0", "999", "600001", "1500.5", "-1000", "2s", "1e4"]) {
+      for (const keep_slow_traces of [true, false]) {
+        const r = checkDraft({ ...d, keep_slow_traces, slowMs });
+        expect(r.ok, slowMs).toBe(false);
+        if (!r.ok) expect(r.errors).toEqual({ slowMs: expect.stringMatching(/1000 to 600000 ms/) });
+      }
+    }
+  });
+
+  it("sees a change of either field", () => {
+    expect(samePolicy({ ...DEFAULT_POLICY, keep_slow_traces: false }, DEFAULT_POLICY)).toBe(false);
+    expect(samePolicy({ ...DEFAULT_POLICY, slow_trace_ms: 2000 }, DEFAULT_POLICY)).toBe(false);
+    expect(samePolicy(policyValues(stored({ keep_slow_traces: false, slow_trace_ms: 2000 })), { ...DEFAULT_POLICY, keep_slow_traces: false, slow_trace_ms: 2000 })).toBe(true);
+  });
+
+  it("checks what a Server Action received", () => {
+    expect(checkPolicy({ ...DEFAULT_POLICY, keep_slow_traces: false, slow_trace_ms: 30000 })).toEqual({ ok: true, policy: { ...DEFAULT_POLICY, keep_slow_traces: false, slow_trace_ms: 30000 } });
+    expect(checkPolicy({ ...DEFAULT_POLICY, slow_trace_ms: undefined })).toMatchObject({ ok: true, policy: { keep_slow_traces: true, slow_trace_ms: null } });
+    // A caller that names neither field sends neither: the API keeps the stored ones.
+    const { keep_slow_traces: _k, slow_trace_ms: _m, ...bare } = DEFAULT_POLICY;
+    const r = checkPolicy(bare);
+    expect(r).toEqual({ ok: true, policy: bare });
+    if (r.ok) expect("keep_slow_traces" in r.policy || "slow_trace_ms" in r.policy).toBe(false);
+    for (const bad of [
+      { ...DEFAULT_POLICY, keep_slow_traces: "yes" },
+      { ...DEFAULT_POLICY, keep_slow_traces: null },
+      { ...DEFAULT_POLICY, slow_trace_ms: 999 },
+      { ...DEFAULT_POLICY, slow_trace_ms: 600001 },
+      { ...DEFAULT_POLICY, slow_trace_ms: 1500.5 },
+      { ...DEFAULT_POLICY, slow_trace_ms: "2000" },
+    ]) {
+      expect(checkPolicy(bad).ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it("names the threshold when values are refused", () => {
+    expect(captureError("invalid_request")).toMatch(/slow threshold/);
   });
 });
 

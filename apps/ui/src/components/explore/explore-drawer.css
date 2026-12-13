@@ -1,0 +1,122 @@
+/* Explore's drawers as the Figma draws them (5.1 Explore: Request drawer 111:8495, Selected
+   requests 64:3265). Loaded by request-panel.tsx; every rule sits under .exd-sheet so it wins over
+   the older .exd-* rules in explore.css whichever file loads first. Tokens from tokens.css only. */
+
+/* The sheet: under the 48px top bar, from the right; 640px for a request, 420px for a selection. */
+.exd-sheet.exd-sheet { top: 48px; width: min(100vw, 640px); background: var(--surface-1); box-shadow: var(--shadow-frame); }
+.exd-sheet.exd-sheet:has(> .exd-sel) { width: min(100vw, 420px); }
+
+/* Header (111:8496): 44px, 16px left and 12px right, 10px gaps: the status pill (code only), the
+   method (mono 12/16, secondary ink), the path (mono 13/20), then toolbar buttons and a 24px close. */
+.exd-sheet .exd-head { gap: 10px; height: 44px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border); }
+.exd-sheet .exd-title { gap: 10px; font: 400 13px/20px var(--font-sans); }
+.exd-sheet .exd-code { flex: none; }
+.exd-sheet .exd-method { font: 400 12px/16px var(--font-mono); color: var(--ink-soft); }
+.exd-sheet .exd-path { font: 400 13px/20px var(--font-mono); color: var(--ink); }
+.exd-sheet .exd-actions { gap: 10px; height: 26px; margin-right: 0; }
+.exd-sheet .exd-act { height: 26px; padding: 0 10px; gap: 6px; border-color: var(--control-border); border-radius: 6px; font: 400 12px/16px var(--font-sans); color: var(--ink); }
+.exd-sheet .exd-act .cp-ic { width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink); }
+.exd-sheet .exd-close { width: 24px; height: 24px; border-radius: 6px; color: var(--ink-soft); }
+.exd-sheet .exd-close .cp-ic { width: 16px; height: 16px; stroke-width: 1.5; }
+
+/* Tabs (111:8505): 16px left, 20px between; 13/20 secondary ink, 10px above and 9px below; the
+   open one 13 medium ink on a 2px accent rule; counts a subtle pill (mono 12/16). */
+.exd-sheet .exd-menu { gap: 20px; padding: 0 16px; border-bottom: 1px solid var(--border); }
+.exd-sheet .exd-menu button { gap: 6px; height: 39px; padding: 10px 0 9px; box-sizing: border-box; font: 400 13px/20px var(--font-sans); color: var(--ink-soft); }
+.exd-sheet .exd-menu button:hover { color: var(--ink); }
+.exd-sheet .exd-menu button[aria-selected="true"] { color: var(--ink); font-weight: 500; }
+.exd-sheet .exd-menu button[aria-selected="true"]::after { left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 0; background: var(--accent); }
+.exd-sheet .exd-menu__n { padding: 0 6px; border-radius: var(--radius-pill); background: var(--surface-2); font: 400 12px/16px var(--font-mono); color: var(--ink-soft); }
+
+/* Facts (111:8517): 196px on the subtle surface with a hairline after it, 16px inside, 14px between
+   facts; labels 12/16 muted 2px above values; values 13/20 text, or 12/16 mono for times, sizes
+   and ids. Status reads in its class's colour; the trace id wraps. */
+.exd-sheet .exd-side { width: 196px; background: var(--surface-2); border-right: 1px solid var(--border); }
+.exd-sheet .exd-facts { gap: 14px; padding: 16px; }
+.exd-sheet .exd-fact { display: flex; flex-direction: column; gap: 2px; }
+.exd-sheet .exd-fact dt { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exd-sheet .exd-fact dd { font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.exd-sheet .exd-fact.is-mono dd { font: 400 12px/16px var(--font-mono); }
+.exd-sheet .exd-fact.is-wrap dd { overflow: visible; white-space: normal; word-break: break-all; text-overflow: clip; }
+.exd-sheet .exd-fact__status--4xx { color: var(--warn); }
+.exd-sheet .exd-fact__status--5xx { color: var(--error); }
+.exd-sheet .exd-fact .exd-consumer-trigger { border-bottom: 0; color: var(--accent-ink); }
+
+/* The section (111:8542): 16px inside, blocks 14px apart. */
+.exd-sheet .exd-main { padding: 16px 16px 24px; }
+.exd-sheet .exd-resp { gap: 14px; }
+.exd-sheet .exd-resp > .rd-block + .rd-block, .exd-sheet .exd-resp > * + .rd-block { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* The error card (111:8543): error-soft, 8px radius, 10px 12px; the title 13 medium in the error
+   colour, the detail mono 12/16 in ink, 4px apart. */
+.exd-sheet .exd-error { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 0; border-radius: 8px; background: var(--error-soft); }
+.exd-sheet .exd-error__title { font: 500 13px/16px var(--font-sans); color: var(--error); }
+.exd-sheet .exd-error__detail { font: 400 12px/16px var(--font-mono); color: var(--ink); }
+
+/* The overview table (111:8546): bordered, 8px radius; 33px rows (8px 12px) under hairlines; the
+   label 100px, 12/16 muted; the value mono 12/16. */
+.exd-sheet .exd-dl { grid-template-columns: 100px minmax(0, 1fr); border-radius: 8px; }
+.exd-sheet .exd-field dt, .exd-sheet .exd-field dd { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.exd-sheet .exd-field dt { padding-right: 0; font: 400 12px/16px var(--font-sans); }
+.exd-sheet .exd-field dd { padding-left: 0; font: 400 12px/16px var(--font-mono); color: var(--ink); }
+.exd-sheet .exd-field:last-child dt, .exd-sheet .exd-field:last-child dd { border-bottom: 0; }
+.exd-sheet .exd-field .exa-btn { height: 16px; }
+.exd-sheet .exd-field code { font: 400 12px/16px var(--font-mono); }
+
+/* Exception (111:8556-8557): a 13 medium heading, then the stack on the subtle surface (8px radius,
+   10px 12px, mono 12/16, 6px between lines); the type in the error colour. */
+.exd-sheet .exd-xsec { display: flex; flex-direction: column; gap: 14px; }
+.exd-sheet .exd-sec__h { margin: 0; font: 500 13px/16px var(--font-sans); color: var(--ink); }
+.exd-sheet .exd-xsec .rd-xcard { padding: 10px 12px; border: 0; border-radius: 8px; background: var(--surface-2); font: 400 12px/16px var(--font-mono); }
+.exd-sheet .exd-xsec .rd-xcard__type { color: var(--error); font: 400 12px/16px var(--font-mono); }
+.exd-sheet .exd-xsec .rd-xcard__msg { font: 400 12px/16px var(--font-mono); color: var(--ink); }
+.exd-sheet .exd-xsec .rd-xcard__h { padding: 0; background: none; border-bottom: 0; }
+.exd-sheet .exd-xsec .rd-xcard__what { gap: 6px; }
+.exd-sheet .exd-xsec .rd-xcard__frames { display: grid; gap: 6px; max-height: 420px; margin-top: 6px; padding: 0; }
+.exd-sheet .exd-xsec .rd-cframe { padding: 0 0 0 16px; font: 400 12px/16px var(--font-mono); color: var(--ink-muted); background: none; box-shadow: none; }
+.exd-sheet .exd-xsec .rd-cframe.is-app { color: var(--ink); }
+.exd-sheet .exd-xsec .rd-cframe.is-app .rd-cframe__fn { font-weight: 400; }
+.exd-sheet .exd-xsec .rd-cframe__at { margin-left: 0; font-size: 12px; }
+.exd-sheet .exd-xsec .rd-cframe__at::before { content: "("; }
+.exd-sheet .exd-xsec .rd-cframe__at::after { content: ")"; }
+.exd-sheet .exd-xsec .rd-cframe__fn::before { content: "at "; }
+.exd-sheet .exd-xsec .rd-cframe__code { padding-left: 16px; color: var(--ink-muted); }
+
+/* Body | Headers (111:8562): plain text tabs 16px apart, the open one 13 medium ink, the other
+   13/20 secondary ink with its count; no segmented box. */
+.exd-sheet .exd-subtabs { gap: 16px; padding: 0; border: 0; border-radius: 0; background: none; }
+.exd-sheet .exd-subtabs button { gap: 4px; height: 20px; padding: 0; border-radius: 0; background: none; box-shadow: none; font: 400 13px/20px var(--font-sans); color: var(--ink-soft); }
+.exd-sheet .exd-subtabs button[aria-selected="true"] { background: none; box-shadow: none; font-weight: 500; color: var(--ink); }
+.exd-sheet .exd-subtabs .exd-menu__n { padding: 0; background: none; font: inherit; color: inherit; }
+.exd-sheet .exd-subsec { gap: 14px; }
+/* The JSON block (111:8565): bordered, 8px radius, on the page's surface. */
+.exd-sheet .rd-json { border-radius: 8px; background: var(--surface-1); }
+.exd-sheet .rd-json__bar { border-bottom-color: var(--border); }
+
+/* Footer (219:13375): 40px, 16px sides; the keys 12/16 muted, then 24px bordered ↑ ↓. */
+.exd-sheet .exd-foot { gap: 6px; height: 40px; box-sizing: border-box; padding: 0 16px; }
+.exd-sheet .exd-nav { width: 24px; height: 24px; border: 1px solid var(--control-border); border-radius: 6px; color: var(--ink); }
+.exd-sheet .exd-nav .cp-ic { width: 14px; height: 14px; stroke-width: 1.5; }
+
+/* Selected requests (64:3265): the header 10px 12px 10px 16px, 8px gaps, title 13 medium; the
+   stats 12px 16px, a 110px label column, values mono 12/16, 8px apart; the list under a hairline
+   (6px 8px 8px), rows 5px 8px with 12px gaps; the footer 10px 16px. */
+.exd-sheet .exd-sel .exd-head { gap: 8px; height: auto; padding: 10px 12px 10px 16px; }
+.exd-sheet .exd-sel .exd-title { font: 500 13px/16px var(--font-sans); }
+.exd-sheet .exd-sel .exd-actions { gap: 8px; }
+.exd-sheet .exd-sel__body { padding: 0; gap: 0; }
+.exd-sheet .exd-sel__stats { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.exd-sheet .exd-sel__stats > div { display: flex; align-items: flex-start; }
+.exd-sheet .exd-sel__stats dt { flex: none; width: 110px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exd-sheet .exd-sel__stats dd { margin: 0; font: 400 12px/16px var(--font-mono); color: var(--ink); }
+.exd-sheet .exd-sel__list { padding: 6px 8px 8px; }
+.exd-sheet .exd-sel__list button { display: flex; gap: 12px; height: auto; padding: 5px 8px; border-radius: 4px; font: 400 12px/16px var(--font-mono); }
+.exd-sheet .exd-sel__list .exl-status { flex: none; }
+.exd-sheet .exd-sel__t, .exd-sheet .exd-sel__m { flex: none; color: var(--ink-soft); }
+.exd-sheet .exd-sel__p { color: var(--ink); }
+.exd-sheet .exd-sel__more { padding: 0; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exd-sheet .exd-sel .exd-foot { height: auto; padding: 10px 16px; }
+
+@media (max-width: 640px) {
+  .exd-sheet .exd-side { width: auto; }
+}

@@ -6,7 +6,7 @@
 // (owners, admins and members). When the API refuses a pattern, `row` names it.
 import { isProjectSlug } from "@/lib/api-keys";
 import { type ListKey, checkLists, privacyError, rowOfDetail } from "@/lib/privacy-policy";
-import { type PrivacyPolicy, type ProjectAiContent, identity, isApiError } from "@/lib/identity";
+import { type PrivacyPolicy, identity, isApiError } from "@/lib/identity";
 import { withActionSession } from "@/lib/server-session";
 
 export type SavePrivacyPolicyResult =
@@ -26,23 +26,6 @@ export async function savePrivacyPolicy(project: string, input: unknown): Promis
       if (!isApiError(err)) throw err;
       const row = err.code === "invalid_request" ? rowOfDetail(err.problem?.detail) : null;
       return { ok: false, error: privacyError(err.code), code: err.code, ...(row ? { row } : {}) };
-    }
-  });
-}
-
-export type SaveAiContentResult = { ok: true; content: ProjectAiContent } | { ok: false; error: string; code?: string };
-
-/** Sets whether `project` stores the prompts and replies of its LLM calls (P8.3). */
-export async function saveAiContent(project: string, store: unknown): Promise<SaveAiContentResult> {
-  if (!isProjectSlug(project)) return { ok: false, error: privacyError("not_found"), code: "not_found" };
-  if (typeof store !== "boolean") return { ok: false, error: privacyError(""), code: "invalid_request" };
-  return withActionSession(async (session) => {
-    try {
-      const content = await session.call((o) => identity().putProjectAiContent(project, store, o));
-      return { ok: true, content };
-    } catch (err) {
-      if (!isApiError(err)) throw err;
-      return { ok: false, error: privacyError(err.code), code: err.code };
     }
   });
 }

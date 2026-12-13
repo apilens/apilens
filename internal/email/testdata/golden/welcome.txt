@@ -1,0 +1,22 @@
+Subject: Welcome to APILens, Neel
+
+APILens
+
+Welcome
+
+Welcome to APILens, Neel
+
+Acme <Labs> is ready. Create a project and send your first request. It takes about 5 minutes.
+
+1. Create a project
+   One per API or service you want to watch.
+2. Add the SDK to your app
+   pip install 'apilenss[fastapi]'
+3. Watch the first request arrive
+   Traffic, errors and traces show up live.
+
+Create your first project: https://app.example.com/org/acme/projects/new
+
+--
+You're getting this because you created an APILens account. We send this once.
+APILens · API observability for teams · apilens.ai

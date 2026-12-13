@@ -95,6 +95,8 @@ type HeartbeatPolicy struct {
 	CaptureResponseBody bool                     `json:"capture_response_body" doc:"Whether response bodies are captured."`
 	MaxPayloadBytes     *int                     `json:"max_payload_bytes" required:"true" nullable:"true" doc:"Cap on each captured body in bytes; the SDK applies the smaller of this and its own cap. Null means the policy sets none: the SDK keeps its own cap, and ingest still stores at most the server default (64 KiB) of each body."`
 	Resources           HeartbeatResourcesPolicy `json:"resources" doc:"Runtime resources sampling. It only narrows the SDK's local config: an SDK never turns on what its own config turned off."`
+	KeepSlowTraces      bool                     `json:"keep_slow_traces" doc:"False tells the SDK to stop keeping the detail of slow requests that lost the sampling draw. It only narrows: true never turns on what the SDK's own config turned off."`
+	SlowTraceMs         *int                     `json:"slow_trace_ms,omitempty" minimum:"1000" maximum:"600000" doc:"Duration from which a request is slow, in milliseconds; left out when the policy sets none. It only narrows: the SDK uses the larger of this and its own threshold (1 s by default), so it can raise the floor, never lower it."`
 }
 
 // HeartbeatResourcesPolicy is the resources part of the heartbeat policy.
@@ -122,6 +124,8 @@ func toHeartbeatPolicy(p capture.Policy) HeartbeatPolicy {
 			MinIntervalS:       p.Resources.MinIntervalS,
 			DisabledCollectors: p.Resources.Disabled.Names(),
 		},
+		KeepSlowTraces: p.KeepSlowTraces,
+		SlowTraceMs:    p.SlowTraceMs,
 	}
 }
 

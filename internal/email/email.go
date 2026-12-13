@@ -33,6 +33,14 @@ type Message struct {
 	Text     string
 	HTML     string // optional; when set the message is multipart/alternative
 	Template string // template name, for logs only
+	// From overrides the sender's From (alert emails come from
+	// email.alerts_from); empty keeps it.
+	From string
+	// ReplyTo overrides the sender's Reply-To; empty keeps it.
+	ReplyTo string
+	// Unsubscribe is the one-click unsubscribe URL (RFC 8058), sent as
+	// List-Unsubscribe with List-Unsubscribe-Post; empty sends neither.
+	Unsubscribe string
 }
 
 // Sender delivers a rendered message.
@@ -137,14 +145,22 @@ func (s *SMTPSender) Send(ctx context.Context, msg *Message) error {
 
 func (s *SMTPSender) build(msg *Message) (*gomail.Msg, error) {
 	m := gomail.NewMsg(gomail.WithNoDefaultUserAgent())
-	if err := m.From(s.cfg.From); err != nil {
+	from := s.cfg.From
+	if msg.From != "" {
+		from = msg.From
+	}
+	if err := m.From(from); err != nil {
 		return nil, fmt.Errorf("email: from: %w", err)
 	}
 	if err := m.To(msg.To); err != nil {
 		return nil, fmt.Errorf("email: to: %w", err)
 	}
-	if s.cfg.ReplyTo != "" {
-		if err := m.ReplyTo(s.cfg.ReplyTo); err != nil {
+	replyTo := s.cfg.ReplyTo
+	if msg.ReplyTo != "" {
+		replyTo = msg.ReplyTo
+	}
+	if replyTo != "" {
+		if err := m.ReplyTo(replyTo); err != nil {
 			return nil, fmt.Errorf("email: reply-to: %w", err)
 		}
 	}
@@ -154,6 +170,12 @@ func (s *SMTPSender) build(msg *Message) (*gomail.Msg, error) {
 	m.SetUserAgent("APILens")
 	// RFC 3834: tell auto-responders (out-of-office) not to reply.
 	m.SetGenHeader(gomail.Header("Auto-Submitted"), "auto-generated")
+	if msg.Unsubscribe != "" {
+		// RFC 8058 one-click: mail clients POST "List-Unsubscribe=One-Click"
+		// to the URL.
+		m.SetGenHeader(gomail.Header("List-Unsubscribe"), "<"+msg.Unsubscribe+">")
+		m.SetGenHeader(gomail.Header("List-Unsubscribe-Post"), "List-Unsubscribe=One-Click")
+	}
 	m.SetBodyString(gomail.TypeTextPlain, msg.Text)
 	if msg.HTML != "" {
 		m.AddAlternativeString(gomail.TypeTextHTML, msg.HTML)

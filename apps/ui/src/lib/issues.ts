@@ -1,6 +1,6 @@
 // The Errors page's Issues (Incidents ticket 11): exceptions grouped by Fingerprint. Pure helpers
 // (URL state, labels), unit-tested in issues.test.ts.
-import type { IssueEnvironment, IssueRange, IssueSummary } from "./identity";
+import type { IssueEnvironment, IssueRange, IssueSummary, PerformanceDetector } from "./identity";
 import { projectHref } from "./routes";
 
 export const ISSUE_RANGES: readonly IssueRange[] = ["1h", "6h", "24h", "7d", "30d"];
@@ -12,9 +12,53 @@ export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 export const ISSUE_SORTS = ["last_seen", "occurrences"] as const;
 export type IssueSort = (typeof ISSUE_SORTS)[number];
 
-export const ISSUE_SOURCES = ["exception", "response"] as const;
+export const ISSUE_SOURCES = ["exception", "response", "performance"] as const;
 export type IssueSource = (typeof ISSUE_SOURCES)[number];
-export const ISSUE_SOURCE_LABEL: Record<IssueSource, string> = { exception: "Exceptions", response: "Error responses" };
+export const ISSUE_SOURCE_LABEL: Record<IssueSource, string> = { exception: "Exceptions", response: "Error responses", performance: "Performance" };
+
+/** What each performance detector finds, as people read it (ADR 0018). */
+export const DETECTOR_LABEL: Record<PerformanceDetector, string> = {
+  n_plus_one_query: "N+1 query",
+  slow_query: "Slow query",
+  repeated_http_call: "Repeated outbound call",
+};
+
+/** A detector's label; one this build does not know reads as a performance issue. */
+export function detectorLabel(detector: string | undefined): string {
+  return DETECTOR_LABEL[detector as PerformanceDetector] ?? "Performance issue";
+}
+
+/** The header's kind of an Issue: `Exception`, `Error response 412`, or a performance Issue's detector. */
+export function issueKind(i: Pick<IssueSummary, "source" | "status_code" | "detector">): string {
+  if (i.source === "performance") return detectorLabel(i.detector);
+  if (i.source === "response") return `Error response${i.status_code ? ` ${i.status_code}` : ""}`;
+  return "Exception";
+}
+
+/** Said wherever a performance Issue's count shows: it is a count of stored traces, not of all traffic. */
+export const PERFORMANCE_COUNT_NOTE = "Occurrences are counted in stored traces only. Traces that were sampled out are not looked at, so the real number can be higher.";
+
+/** `12 calls`, `1 call`: how often the offender ran in one trace. */
+export function callsText(calls: number): string {
+  return `${calls.toLocaleString("en-US")} ${calls === 1 ? "call" : "calls"}`;
+}
+
+/** One trace's page with a span opened in its waterfall; without a span id, the trace alone. */
+export function traceSpanHref(project: string, traceId: string, spanId: string): string {
+  const base = projectHref(project, "traces", encodeURIComponent(traceId));
+  return /^[0-9a-f]{16}$/.test(spanId) ? `${base}?span=${spanId}` : base;
+}
+
+/** A trace's findings by the span they sit on, in the order the trace gave them. */
+export function findingsBySpan<F extends { span_id: string }>(findings: readonly F[] | null | undefined): Map<string, F[]> {
+  const out = new Map<string, F[]>();
+  for (const f of findings ?? []) {
+    const at = out.get(f.span_id);
+    if (at) at.push(f);
+    else out.set(f.span_id, [f]);
+  }
+  return out;
+}
 
 export type ServerCaused = "suggested" | "confirmed" | "rejected";
 

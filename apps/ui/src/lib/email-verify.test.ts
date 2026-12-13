@@ -50,10 +50,19 @@ describe("verifyEmailCode", () => {
   });
 
   it("maps the identity codes", async () => {
-    for (const code of ["invalid_code", "code_expired"] as const) {
-      const fetcher = vi.fn<typeof fetch>(async () => json(400, { ok: false, code }));
-      expect(await verifyEmailCode(input, fetcher)).toEqual({ kind: code });
-    }
+    const used = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "code_used" }));
+    expect(await verifyEmailCode(input, used)).toEqual({ kind: "code_used" });
+    const expired = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "code_expired" }));
+    expect(await verifyEmailCode(input, expired)).toEqual({ kind: "code_expired" });
+    const wrong = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "invalid_code" }));
+    expect(await verifyEmailCode(input, wrong)).toEqual({ kind: "invalid_code", attemptsLeft: null });
+  });
+
+  it("keeps identity's count of attempts left", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "invalid_code", attempts_left: 2 }));
+    expect(await verifyEmailCode(input, fetcher)).toEqual({ kind: "invalid_code", attemptsLeft: 2 });
+    const junk = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "invalid_code", attempts_left: "x" }));
+    expect(await verifyEmailCode(input, junk)).toEqual({ kind: "invalid_code", attemptsLeft: null });
   });
 
   it("reads too_many_attempts by code even though it is a 429", async () => {
@@ -90,8 +99,9 @@ describe("verifyEmailCode", () => {
 describe("copy", () => {
   it("counts attempts left", () => {
     expect(wrongCodeMessage(4)).toBe("Wrong code. 4 attempts left.");
-    expect(wrongCodeMessage(1)).toBe("Wrong code. 1 attempt left.");
+    expect(wrongCodeMessage(1)).toBe("Wrong code. 1 attempt left. One more wrong code locks this one.");
     expect(wrongCodeMessage(0)).toBe("Wrong code.");
+    expect(wrongCodeMessage(null)).toBe("Wrong code.");
   });
 
   it("counts the rate limit down", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { environmentsText, issueActions, issueHistory, issueHref, issuesHref, parseIssuesQuery, serverCausedActions, serverCausedLabel } from "./issues";
+import { ISSUE_SOURCE_LABEL, callsText, detectorLabel, environmentsText, findingsBySpan, issueActions, issueHistory, issueHref, issueKind, issuesHref, parseIssuesQuery, serverCausedActions, serverCausedLabel, traceSpanHref } from "./issues";
 
 describe("parseIssuesQuery", () => {
   it("defaults to the last 7 days, newest first", () => {
@@ -88,5 +88,47 @@ describe("serverCausedLabel", () => {
     expect(serverCausedLabel("suggested")).toBe("Server-caused (suggested)");
     expect(serverCausedLabel("confirmed")).toBe("Server-caused");
     expect(serverCausedLabel("rejected")).toBe("Client error");
+  });
+});
+
+describe("performance issues", () => {
+  it("takes performance as a source filter", () => {
+    expect(parseIssuesQuery({ source: "performance" }).source).toBe("performance");
+    expect(issuesHref("shop", parseIssuesQuery({}), { source: "performance" })).toBe("/project/shop/errors?source=performance");
+    expect(ISSUE_SOURCE_LABEL.performance).toBe("Performance");
+  });
+  it("labels each detector", () => {
+    expect(detectorLabel("n_plus_one_query")).toBe("N+1 query");
+    expect(detectorLabel("slow_query")).toBe("Slow query");
+    expect(detectorLabel("repeated_http_call")).toBe("Repeated outbound call");
+    expect(detectorLabel("something_new")).toBe("Performance issue");
+    expect(detectorLabel(undefined)).toBe("Performance issue");
+  });
+  it("names an Issue's kind", () => {
+    expect(issueKind({ source: "exception", status_code: 0 })).toBe("Exception");
+    expect(issueKind({ source: "response", status_code: 412 })).toBe("Error response 412");
+    expect(issueKind({ source: "response", status_code: 0 })).toBe("Error response");
+    expect(issueKind({ source: "performance", status_code: 0, detector: "slow_query" })).toBe("Slow query");
+  });
+  it("counts calls", () => {
+    expect(callsText(1)).toBe("1 call");
+    expect(callsText(1200)).toBe("1,200 calls");
+  });
+  it("links evidence to the trace with its offender span opened", () => {
+    const trace = "0af7651916cd43dd8448eb211c80319c";
+    expect(traceSpanHref("shop", trace, "b7ad6b7169203331")).toBe(`/project/shop/traces/${trace}?span=b7ad6b7169203331`);
+    expect(traceSpanHref("shop", trace, "")).toBe(`/project/shop/traces/${trace}`);
+    expect(traceSpanHref("shop", trace, "not a span")).toBe(`/project/shop/traces/${trace}`);
+  });
+  it("groups a trace's findings by span, in order", () => {
+    const by = findingsBySpan([
+      { span_id: "a", n: 1 },
+      { span_id: "b", n: 2 },
+      { span_id: "a", n: 3 },
+    ]);
+    expect([...by.keys()]).toEqual(["a", "b"]);
+    expect(by.get("a")?.map((f) => f.n)).toEqual([1, 3]);
+    expect(findingsBySpan(null).size).toBe(0);
+    expect(findingsBySpan(undefined).size).toBe(0);
   });
 });

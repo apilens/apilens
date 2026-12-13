@@ -3,6 +3,9 @@ fastapi==0.159.1
 uvicorn==0.54.0
 python-multipart==0.0.33
 httpx==0.28.1
+# GET /reports/orders: an in-memory SQLite database (stdlib driver) whose
+# statements the SDK reads through SQLAlchemy.
+sqlalchemy==2.0.57
 # gunicorn --preload -w 4 in the resource-limited run (compose.examples.limits.yaml).
 gunicorn==25.3.0
 uvicorn-worker==0.4.0

@@ -48,19 +48,23 @@ class _RequestTrace:
     request. Marking the shared object ended hides it from those copies too.
     """
 
-    __slots__ = ("trace_id", "span_id", "budget", "ended", "response_sent", "llm")
+    __slots__ = ("trace_id", "span_id", "budget", "ended", "deps", "sampled", "rate")
 
     def __init__(self, trace_id: str, span_id: str) -> None:
         self.trace_id = trace_id
         self.span_id = span_id
         self.budget = SpanBudget()
         self.ended = False
-        # The last response byte went out; work after it (background tasks)
-        # is not part of the request's latency.
-        self.response_sent = False
-        # LLM calls of this request, held until its endpoint and consumer are
-        # known (``llm._context``); created on the first call.
-        self.llm = None
+        # What the request called, per dependency (``deps.DepSummary``);
+        # created on the first call.
+        self.deps = None
+        # Whether the detail was kept when the request started: the flag of
+        # the ``traceparent`` sent downstream (ADR 0018).
+        self.sampled = True
+        # The trace's sample rate, sent downstream as ``tracestate:
+        # apilens=r:<rate>``: the caller's when it sent one, else this
+        # service's. None: no member is sent.
+        self.rate: float | None = None
 
 
 _trace_ctx: contextvars.ContextVar[_RequestTrace | None] = contextvars.ContextVar(
@@ -126,39 +130,16 @@ def begin_request_trace(traceparent: str | None) -> tuple[str, str, str, context
     return trace_id, span_id, parent_span_id, token
 
 
-# Called with the request's trace when it ends (the LLM capture sends calls
-# still held for a request that was never captured, e.g. an excluded path).
-_end_hooks: list = []
-
-
-def on_request_end(hook) -> None:
-    """Register ``hook(trace)`` to run when a request's trace ends."""
-    if hook not in _end_hooks:
-        _end_hooks.append(hook)
-
-
 def end_request_trace(token: contextvars.Token) -> None:
     trace = _trace_ctx.get()
     if trace is not None:
         trace.ended = True
-        for hook in _end_hooks:
-            try:
-                hook(trace)
-            except Exception:  # pragma: no cover - a hook must never break a request
-                pass
     _trace_ctx.reset(token)
 
 
 def current_request_trace() -> _RequestTrace | None:
     """The request trace in this context, ended or not (None outside one)."""
     return _trace_ctx.get()
-
-
-def mark_response_sent() -> None:
-    """Record that the current request's response has been sent."""
-    trace = _trace_ctx.get()
-    if trace is not None:
-        trace.response_sent = True
 
 
 def set_detail_sampled(sampled: bool) -> contextvars.Token:
@@ -168,6 +149,15 @@ def set_detail_sampled(sampled: bool) -> contextvars.Token:
 
 def reset_detail_sampled(token: contextvars.Token) -> None:
     _detail_sampled_ctx.reset(token)
+
+
+def set_trace_sampling(sampled: bool, rate: float | None) -> None:
+    """Record the current trace's request-start decision and its sample rate
+    (what outbound calls send as the ``traceparent`` flag and ``tracestate``)."""
+    trace = _trace_ctx.get()
+    if trace is not None:
+        trace.sampled = bool(sampled)
+        trace.rate = rate
 
 
 def detail_sampled() -> bool:
@@ -197,12 +187,39 @@ def current_span_id() -> str:
     return ctx.span_id if ctx else ""
 
 
+def traceparent_for(span_id: str) -> str:
+    """The ``traceparent`` for an outbound call whose span is ``span_id``
+    ("" outside a request). The flag is ``01`` when the request's detail was
+    kept at request start, ``00`` otherwise."""
+    ctx = _live_trace()
+    if not ctx:
+        return ""
+    return f"00-{ctx.trace_id}-{span_id}-{'01' if ctx.sampled else '00'}"
+
+
 def current_traceparent() -> str:
     """A ``traceparent`` header value for propagating to downstream services.
 
-    Returns "" when called outside a request.
+    Returns "" when called outside a request. Send
+    :func:`current_tracestate` with it, so the downstream service samples
+    the trace at the same rate.
     """
     ctx = _live_trace()
     if not ctx:
         return ""
-    return f"00-{ctx.trace_id}-{ctx.span_id}-01"
+    return traceparent_for(ctx.span_id)
+
+
+def current_tracestate(existing: str = "") -> str:
+    """The ``tracestate`` header value to send with
+    :func:`current_traceparent`: ``apilens=r:<rate>`` (the trace's sample
+    rate) ahead of the other members of ``existing``.
+
+    Returns ``existing`` unchanged outside a request.
+    """
+    ctx = _live_trace()
+    if not ctx or ctx.rate is None:
+        return existing
+    from ._sampling import build_tracestate
+
+    return build_tracestate(ctx.rate, existing)

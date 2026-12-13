@@ -44,6 +44,19 @@ describe("parseAvailability", () => {
     });
   });
 
+  it("reads why, the company-domain hint and a deleted organization of yours", () => {
+    expect(parseAvailability({ ok: true, available: false, suggestions: [], reason: "reserved" })).toEqual({ kind: "taken", suggestions: [], reason: "reserved" });
+    expect(parseAvailability({ ok: true, available: false, suggestions: [], reason: "taken", same_domain: true })).toEqual({
+      kind: "taken",
+      suggestions: [],
+      reason: "taken",
+      sameDomain: true,
+    });
+    const mine = { name: "Acme", deleted_at: "2026-12-08T10:00:00Z", restore_before: "2026-12-15T10:00:00Z" };
+    expect(parseAvailability({ ok: true, available: true, suggestions: [], yours_deleted: mine })).toEqual({ kind: "available", yoursDeleted: mine });
+    expect(parseAvailability({ ok: true, available: true, suggestions: [], yours_deleted: { name: 1 } })).toEqual({ kind: "available" });
+  });
+
   it.each([null, "x", { ok: false, code: "rate_limited" }, { ok: true }])("treats %s as unknown", (body) => {
     expect(parseAvailability(body)).toEqual({ kind: "unknown" });
   });

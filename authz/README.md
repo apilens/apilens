@@ -46,7 +46,6 @@ permission:
 | Capture policy, alert rules and channels, health checks (`manage_capture`, `manage_alerts`) | | | ✓ |
 | Manage access: grant, change role, remove, default access (`manage_access`) | | | ✓ |
 | Read the activity log (`view_audit`) | | | ✓ |
-| Read the prompts and replies of LLM calls (`read_ai_content`) | | | ✓ |
 | Danger zone: pause, rename slug, delete (`delete`) | | | ✓ |
 
 Org owners and org admins are Admin on every project. Restoring a deleted
@@ -69,7 +68,6 @@ The UI gates on the `Action` vocabulary (`docs/architecture/identity.md`, mirror
 | `incidents.respond` | `project#respond_incidents` | ✓ | ✓ | ✓ | | ✓ | ✓ | |
 | `access.manage` | `project#manage_access` | ✓ | ✓ | | | ✓ | | |
 | `audit.read` | `project#view_audit` | ✓ | ✓ | | | ✓ | | |
-| `ai.content.read` | `project#read_ai_content` | ✓ | ✓ | | | ✓ | | |
 | `members.invite` | `organization#invite` | ✓ | ✓ | | | | | |
 | `members.remove` | `organization#manage_members` | ✓ | ✓ | | | | | |
 | `billing.manage` | `organization#manage_billing` | ✓ | | | | | | |
@@ -92,7 +90,6 @@ Project-level permissions outside the UI vocabulary:
 | `project#manage_alerts` (alert rules and notification channels, `POST/PUT/DELETE /api/v1/projects/{project}/alerts/...`) | ✓ | ✓ | | | ✓ | | |
 | `project#manage_access` (grant, change and remove project roles, change the default access) | ✓ | ✓ | | | ✓ | | |
 | `project#view_audit` (read the project's activity log) | ✓ | ✓ | | | ✓ | | |
-| `project#read_ai_content` (read LLM call prompts and replies in the AI view; the query API omits content without it) | ✓ | ✓ | | | ✓ | | |
 
 The two tables above assume the default access `org_role`. With `viewer`, the org member column reads like the org viewer column (only `project#view`). With `none`, org members and org viewers have no project permission at all unless they hold a direct role. Org owner, org admin and the direct project roles do not depend on the default. `schema.validation.yaml` asserts every cell for all three defaults (projects `web`, `docs`, `vault`).
 

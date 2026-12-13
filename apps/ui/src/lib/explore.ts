@@ -215,6 +215,18 @@ export function stampText(at: number, tz: string): string {
 }
 
 /**
+ * A bucket's span for the chart tooltip, in `tz`: `09 Dec 26, 03:30 – 03:45`; the end carries its
+ * own day when it falls on another one (`09 Dec 26, 23:45 – 10 Dec 26, 00:00`).
+ */
+export function spanLabel(start: number, end: number, tz: string): string {
+  const a = zonedParts(start, tz);
+  const b = zonedParts(end, tz);
+  const day = (d: typeof a) => `${pad(d.day)} ${MONTHS[d.month]} ${pad(d.year % 100)}`;
+  const clock = (d: typeof a) => `${pad(d.hour)}:${pad(d.minute)}`;
+  return `${day(a)}, ${clock(a)} – ${day(a) === day(b) ? "" : `${day(b)}, `}${clock(b)}`;
+}
+
+/**
  * How long ago `at` was at `now`, in dayjs' `fromNow` words (TimestampInfo's Relative row):
  * `a few seconds ago`, `11 minutes ago`, `an hour ago`, `3 days ago`; `in …` for the future.
  */

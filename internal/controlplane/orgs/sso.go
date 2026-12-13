@@ -46,6 +46,10 @@ func (s *Service) JoinViaSSO(ctx context.Context, org, user uuid.UUID, role stri
 	if err := outbox.Emit(ctx, tx, outbox.MembershipUpserted, org, outbox.MembershipUpsertedPayload{OrgID: org, UserID: user, Role: role}); err != nil {
 		return false, err
 	}
+	// A pending invitation to the organization has nothing left to join.
+	if _, err := q.CloseMemberInvitations(ctx, db.CloseMemberInvitationsParams{UserID: user, OrgID: &org}); err != nil {
+		return false, fmt.Errorf("orgs: close member invitations: %w", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, fmt.Errorf("orgs: commit: %w", err)
 	}

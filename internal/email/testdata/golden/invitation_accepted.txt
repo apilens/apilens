@@ -1,0 +1,19 @@
+Subject: Neel Bhatt joined Acme <Labs>
+
+APILens
+
+Team
+
+Neel Bhatt joined Acme <Labs>
+
+Neel Bhatt (neel@acme.dev) accepted your invitation and joined Acme <Labs> as a Member.
+
+Projects: payments-api · Editor
+Joined: 10 Dec 2026, 14:58 UTC
+
+Open Team: https://app.example.com/org/acme/team
+
+--
+You're getting this because you invited Neel Bhatt. Turn these off in your email preferences.
+Email preferences: https://app.example.com/settings/preferences
+APILens · API observability for teams · apilens.ai

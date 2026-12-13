@@ -88,6 +88,13 @@ func TestSSOConnectionCRUD(t *testing.T) {
 		t.Fatalf("put without secret: %d %s", resp.Code, resp.Body)
 	}
 
+	// A domain must be the owner's own verified one or one the organization
+	// already allows.
+	if resp := f.api.Put(path, as(owner), ssoBody("https://idp.example.com", ptr("s3cret-one"), false, "example.com", "example.org")); resp.Code != http.StatusUnprocessableEntity || decode[problem](t, resp).Code != "domain_not_verified" {
+		t.Fatalf("put with a domain that is not the owner's: %d %s", resp.Code, resp.Body)
+	}
+	f.exec(t, `UPDATE organizations SET allowed_domains = '{example.org}' WHERE slug = 'acme'`)
+
 	resp := f.api.Put(path, as(owner), ssoBody("https://idp.example.com", ptr("s3cret-one"), false, "example.com", "example.org", "example.com"))
 	if resp.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", resp.Code, resp.Body)
@@ -211,8 +218,8 @@ func mustJSON(t *testing.T, v any) string {
 
 func TestSSOEnforceNeedsTestedSignIn(t *testing.T) {
 	f := setupOrgs(t, ratelimit.Rate{})
-	owner := f.user(t, "enf-owner@example.com")
-	other := f.user(t, "enf-other@example.com")
+	owner := f.user(t, "enf-owner@acme.example")
+	other := f.user(t, "enf-other@globex.example")
 	acme := f.mustCreate(t, owner, "Acme", "acme")
 	globex := f.mustCreate(t, other, "Globex", "globex")
 	path := OrgsPath + "/acme/sso"
@@ -268,17 +275,23 @@ func TestSSOEnforceNeedsTestedSignIn(t *testing.T) {
 		t.Fatalf("enforce recreated after sign-in: %d %s", resp.Code, resp.Body)
 	}
 
-	// Another organization cannot enforce a domain Acme enforces; it may
-	// still list it without enforcing.
+	// Another organization cannot list a domain of Acme's connection,
+	// enforcing or not: its owner is not at it, and once the organization
+	// allows it the domain is still Acme's.
 	gpath := OrgsPath + "/globex/sso"
-	if resp := f.api.Put(gpath, as(other), ssoBody("https://idp.globex.example", ptr("g"), false, "globex.example", "acme.example")); resp.Code != http.StatusOK {
+	resp = f.api.Put(gpath, as(other), ssoBody("https://idp.globex.example", ptr("g"), false, "globex.example", "acme.example"))
+	if resp.Code != http.StatusUnprocessableEntity || decode[problem](t, resp).Code != "domain_not_verified" {
+		t.Fatalf("globex lists a domain its owner is not at: %d %s", resp.Code, resp.Body)
+	}
+	f.exec(t, `UPDATE organizations SET allowed_domains = '{acme.example}' WHERE slug = 'globex'`)
+	resp = f.api.Put(gpath, as(other), ssoBody("https://idp.globex.example", ptr("g"), false, "globex.example", "acme.example"))
+	if resp.Code != http.StatusConflict || decode[problem](t, resp).Code != "sso_domain_taken" {
+		t.Fatalf("globex lists a taken domain: %d %s", resp.Code, resp.Body)
+	}
+	if resp := f.api.Put(gpath, as(other), ssoBody("https://idp.globex.example", ptr("g"), false, "globex.example")); resp.Code != http.StatusOK {
 		t.Fatalf("globex create: %d %s", resp.Code, resp.Body)
 	}
 	f.ssoSignIn(t, other, globex.ID)
-	resp = f.api.Put(gpath, as(other), ssoBody("https://idp.globex.example", nil, true, "globex.example", "acme.example"))
-	if resp.Code != http.StatusConflict || decode[problem](t, resp).Code != "sso_domain_taken" {
-		t.Fatalf("globex enforce taken domain: %d %s", resp.Code, resp.Body)
-	}
 	if resp := f.api.Put(gpath, as(other), ssoBody("https://idp.globex.example", nil, true, "globex.example")); resp.Code != http.StatusOK {
 		t.Fatalf("globex enforce own domain: %d %s", resp.Code, resp.Body)
 	}
@@ -286,7 +299,7 @@ func TestSSOEnforceNeedsTestedSignIn(t *testing.T) {
 
 func TestSSOConnectionTest(t *testing.T) {
 	f := setupOrgs(t, ratelimit.Rate{})
-	owner := f.user(t, "test-owner@example.com")
+	owner := f.user(t, "test-owner@acme.example")
 	admin := f.user(t, "test-admin@example.com")
 	f.mustCreate(t, owner, "Acme", "acme")
 	f.join(t, "acme", admin, "admin")

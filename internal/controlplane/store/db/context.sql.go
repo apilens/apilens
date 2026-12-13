@@ -14,7 +14,7 @@ import (
 
 const getContextUser = `-- name: GetContextUser :one
 
-SELECT id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after FROM users
+SELECT id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at FROM users
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -39,6 +39,7 @@ func (q *Queries) GetContextUser(ctx context.Context, id uuid.UUID) (User, error
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }

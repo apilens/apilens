@@ -24,6 +24,7 @@ import (
 	"github.com/apilens/apilens/internal/identity/session"
 	"github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/identity/token"
+	"github.com/apilens/apilens/internal/identity/twofactor"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/testutil"
 )
@@ -70,7 +71,7 @@ func setupMe(t *testing.T) *meFixture {
 		t.Fatal(err)
 	}
 	logger := testutil.Logger(t)
-	sessions, err := session.New(pool, issuer, session.Options{RefreshTTL: time.Hour, RefreshTTLShort: time.Hour}, logger)
+	sessions, err := session.New(pool, issuer, session.Options{RefreshTTL: time.Hour, RefreshTTLShort: time.Hour, TwoFactor: twofactor.NewPolicy(pool)}, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +85,7 @@ func setupMe(t *testing.T) *meFixture {
 	_, api := humatest.New(t)
 	authn.AddSecurityScheme(api)
 	api.UseMiddleware(authn.Middleware(api, authn.NewSessionVerifier(src, meIssuer, nil)))
+	api.UseMiddleware(TwoFactorSetupGate(api))
 	accounts := account.New(pool, owners)
 	NewAccount(accounts, logger).Register(api)
 	NewOnboarding(accounts, logger).Register(api)

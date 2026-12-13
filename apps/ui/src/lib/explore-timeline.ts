@@ -213,6 +213,26 @@ export function timelineTotals(t: Pick<RequestTimeline, "buckets">): Pick<Reques
   return sum;
 }
 
+/**
+ * The title row's summary (Explore, Figma 5.1 Final): `48,219 requests · 0.44% errors · last 24
+ * hours`, errors being 5xx. Without totals (the timeline could not be read) only the range shows;
+ * without requests the error share is left out.
+ */
+export function exploreSummary(t: Pick<RequestTimelineBucket, "requests" | "server_errors"> | null, range: string): string {
+  if (!t) return range;
+  const n = `${t.requests.toLocaleString("en-US")} ${t.requests === 1 ? "request" : "requests"}`;
+  if (t.requests === 0) return `${n} · ${range}`;
+  return `${n} · ${errorShare(t.server_errors / t.requests)} errors · ${range}`;
+}
+
+/** A share as a percentage with two significant decimals at most: 0.44%, 12.5%, <0.01%, 0%. */
+export function errorShare(share: number): string {
+  if (!Number.isFinite(share) || share <= 0) return "0%";
+  const pct = share * 100;
+  if (pct < 0.01) return "<0.01%";
+  return `${Number(pct.toFixed(pct < 10 ? 2 : 1))}%`;
+}
+
 // ---------------------------------------------------------------- Supabase TimelineChart (#1061)
 // apps/studio/components/ui/DataTable/TimelineChart.tsx (supabase/supabase master): the chart's
 // tick and tooltip formats by the span of its buckets, and recharts' default tick thinning.

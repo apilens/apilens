@@ -191,7 +191,7 @@ func TestEmailVerifyIntegration(t *testing.T) {
 		}
 
 		// The code is single use.
-		if status, _, p := verify("new@example.com", code, true); status != http.StatusBadRequest || p.Code != CodeInvalidCode {
+		if status, _, p := verify("new@example.com", code, true); status != http.StatusBadRequest || p.Code != CodeCodeUsed {
 			t.Fatalf("reuse: %d %+v", status, p)
 		}
 	})
@@ -341,7 +341,7 @@ func TestEmailVerifyIntegration(t *testing.T) {
 		if status, _, p := verifyLink(iss.LinkToken, true); status != http.StatusUnauthorized || p.Code != CodeInvalidToken {
 			t.Fatalf("reuse: %d %+v", status, p)
 		}
-		if status, _, p := verify("link@example.com", iss.Code, true); status != http.StatusBadRequest || p.Code != CodeInvalidCode {
+		if status, _, p := verify("link@example.com", iss.Code, true); status != http.StatusBadRequest || p.Code != CodeCodeUsed {
 			t.Fatalf("code after link: %d %+v", status, p)
 		}
 

@@ -58,12 +58,11 @@ type Service struct {
 	issues       db.DBTX            // nil: the Issue operations answer 503
 	deployStore  db.DBTX            // nil: the deploy operations answer 503
 	pathCheck    PathMappingChecker // nil: saving an app's path mapping does not check it
+	replays      ReplayPayloads     // nil: replay payloads kept in an object store cannot be read
 
 	healthChecksPrivate bool // health check URLs may point to private addresses
 
 	audit *auditDeps // nil: changes are not audited
-
-	priceOverrides priceOverrideCache // each project's AI price overrides, briefly
 }
 
 // NewService builds a Service.
@@ -85,9 +84,6 @@ const ParamProject = "project"
 // scope is the project every query of a request is filtered on.
 type scope struct {
 	ProjectID uuid.UUID
-	// content reports whether the caller may read LLM call content
-	// (ai.content.read); nil for a read key, which never may.
-	content contentGate
 }
 
 type principalKey struct{}
@@ -193,7 +189,7 @@ func authorizeProject(api huma.API, ctx huma.Context, projects ProjectAuthorizer
 	}
 	switch {
 	case err == nil:
-		c := context.WithValue(ctx.Context(), principalKey{}, scope{ProjectID: t.ProjectID, content: projectContentGate(projects, p, slug)})
+		c := context.WithValue(ctx.Context(), principalKey{}, scope{ProjectID: t.ProjectID})
 		next(huma.WithContext(ctx, authn.WithPrincipal(c, p)))
 	case errors.Is(err, authz.ErrNoResource), errors.Is(err, authz.ErrForbidden):
 		_ = huma.WriteErr(api, ctx, http.StatusNotFound, "project not found")
@@ -374,4 +370,12 @@ func quantile(q []float32, i int) float64 {
 
 func internalError(op string, err error) error {
 	return huma.Error500InternalServerError(fmt.Sprintf("%s failed", op), err)
+}
+
+// wrapErr is internalError for a non-nil err, nil otherwise.
+func wrapErr(what string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return internalError(what, err)
 }

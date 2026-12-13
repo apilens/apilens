@@ -129,6 +129,8 @@ export function inviteSummary(results: readonly InviteResult[]): string {
   const parts: string[] = [];
   if (sent > 0) parts.push(`Sent ${sent === 1 ? "1 invitation" : `${sent} invitations`}.`);
   if (members.length > 0) parts.push(`${members.join(", ")} ${members.length === 1 ? "is already a member" : "are already members"}.`);
+  const invalid = results.filter((r) => r.status === "invalid_email").map((r) => r.email);
+  if (invalid.length > 0) parts.push(`${invalid.join(", ")} ${invalid.length === 1 ? "isn’t an email address" : "aren’t email addresses"}.`);
   return parts.join(" ") || "No invitations were sent.";
 }
 

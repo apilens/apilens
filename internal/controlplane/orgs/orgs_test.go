@@ -51,3 +51,23 @@ func TestCandidatesAreValid(t *testing.T) {
 		t.Fatalf("worded repeats the ending: %v", got)
 	}
 }
+
+func TestPersonalCandidates(t *testing.T) {
+	for _, tc := range []struct {
+		slug, domain, first string
+		want                []string
+	}{
+		{"taken", "acme.dev", "ada", []string{"acme", "taken-ada"}},
+		{"acme", "acme.dev", "ada", []string{"acme-ada"}},
+		{"acme-ada", "", "ada", nil},
+		{"taken", "", "", nil},
+		{"taken", "my-co.io", "", []string{"myco"}},
+	} {
+		if got := personalCandidates(tc.slug, tc.domain, tc.first); !slices.Equal(got, tc.want) {
+			t.Errorf("personalCandidates(%q, %q, %q) = %v, want %v", tc.slug, tc.domain, tc.first, got, tc.want)
+		}
+	}
+	if got := slugWord("Zoë"); got != "zo" {
+		t.Errorf("slugWord = %q", got)
+	}
+}

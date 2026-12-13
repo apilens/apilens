@@ -43,6 +43,38 @@ This page is the contract the Python, TypeScript and Java SDKs implement.
 `status` is `reporting` (a heartbeat in the last 2 minutes), `stale` (in the last hour), `silent` (older) or `never`. `instances` lists the 100 most recently seen.
 `sdk_latest_version` is the latest release of that SDK; `sdk_stats` sums the `stats` counters of the instances seen in the last hour, and `ingest_today` is today's (UTC) counters from `GET /api/v1/apps/{id}/ingest-stats`, left out when that store is not configured.
 
+## Capture policy in the response
+
+A `200` answers the app's capture policy:
+
+```json
+{
+  "policy": {
+    "enabled": true,
+    "sample_rate": 0.25,
+    "capture_headers": true,
+    "capture_request_body": false,
+    "capture_response_body": true,
+    "max_payload_bytes": 4096,
+    "resources": { "enabled": true, "min_interval_s": 15, "disabled_collectors": [] },
+    "keep_slow_traces": true,
+    "slow_trace_ms": 5000
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `enabled` | `false` tells the SDK to stop sending records. Heartbeats continue. |
+| `sample_rate` | Fraction of requests whose detail is kept, 0 to 1. The SDK uses the lower of this and its own rate. |
+| `capture_headers`, `capture_request_body`, `capture_response_body` | `false` drops that part of the detail. |
+| `max_payload_bytes` | Cap on each captured body, in bytes; `null` when the policy sets none. The SDK uses the smaller of this and its own cap. |
+| `resources` | Runtime resources sampling: off, a longer interval, or single collectors off. |
+| `keep_slow_traces` | `false` tells the SDK to stop keeping the trace of a slow request that sampling dropped. `true` never turns it on for an SDK whose own config turned it off. |
+| `slow_trace_ms` | Duration from which a request is slow, in milliseconds, 1000 to 600000. Left out when the policy sets none. The SDK uses the larger of this and its own threshold (1 s by default), so the policy can raise the floor and never lower it. |
+
+Every field only narrows what the SDK's local config allows. An app without a saved policy gets capture everything: `enabled` and the three capture flags `true`, `sample_rate` 1, `max_payload_bytes` null, `keep_slow_traces` true and no `slow_trace_ms`. An SDK that does not know a field ignores it. On `503` the SDK keeps its previous policy.
+
 ## Drop counters
 
 The heartbeat body may carry `dropped`: the records the SDK dropped since its previous heartbeat was answered `200`, per signal and reason.

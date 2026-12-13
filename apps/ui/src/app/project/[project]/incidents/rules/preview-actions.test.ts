@@ -5,7 +5,6 @@ const api = {
   trafficTimeseries: vi.fn(),
   appResources: vi.fn(),
   instanceEvents: vi.fn(),
-  aiOverview: vi.fn(),
 };
 
 vi.mock("@/lib/identity", async (orig) => ({
@@ -59,22 +58,6 @@ describe("rule preview", () => {
     expect(got).toMatchObject({ ok: true, kind: "values", bucket_seconds: 3600 });
     expect(got.ok && got.kind === "values" && got.points.map((p) => p.value)).toEqual([0, 1, 0]);
     expect(api.instanceEvents).toHaveBeenCalledWith("shop", APP, { range: "24h", environment: "production" }, A);
-  });
-
-  it("reads an AI metric from one overview per hour of the last day", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-11-16T10:30:00Z"));
-    try {
-      api.aiOverview.mockResolvedValue({ totals: { calls: 4, cost_nusd: 1_000_000_000, unpriced_calls: 0, input_tokens: 0, output_tokens: 0 }, errors: 1, ttft_p95_ms: 900 });
-      const got = await loadRulePreview("shop", APP, "production", "ai_error_rate");
-      expect(api.aiOverview).toHaveBeenCalledTimes(24);
-      expect(api.aiOverview).toHaveBeenCalledWith("shop", { app: APP, env: "production", from: "2026-11-15T10:00:00.000Z", to: "2026-11-15T11:00:00.000Z" }, A);
-      expect(api.aiOverview).toHaveBeenLastCalledWith("shop", { app: APP, env: "production", from: "2026-11-16T09:00:00.000Z", to: "2026-11-16T10:00:00.000Z" }, A);
-      expect(got).toMatchObject({ ok: true, kind: "values", bucket_seconds: 3600 });
-      expect(got.ok && got.kind === "values" && got.points.every((p) => p.value === 0.25)).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it("refuses bad input and metrics without a series, and says so when a read fails", async () => {

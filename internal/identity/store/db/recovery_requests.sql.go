@@ -146,6 +146,56 @@ func (q *Queries) CreateRecoveryRequest(ctx context.Context, arg CreateRecoveryR
 	return i, err
 }
 
+const getPendingRecoveryRequestForUser = `-- name: GetPendingRecoveryRequestForUser :one
+SELECT id, user_id, token_hash, requested_at, ready_at, confirmed_at, cancelled_at, ip, user_agent FROM recovery_requests
+WHERE user_id = $1 AND confirmed_at IS NULL AND cancelled_at IS NULL
+ORDER BY requested_at DESC
+LIMIT 1
+`
+
+// A user's newest pending request (not confirmed or cancelled), whether or
+// not it is ready yet. Returns pgx.ErrNoRows when there is none.
+func (q *Queries) GetPendingRecoveryRequestForUser(ctx context.Context, userID uuid.UUID) (RecoveryRequest, error) {
+	row := q.db.QueryRow(ctx, getPendingRecoveryRequestForUser, userID)
+	var i RecoveryRequest
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.TokenHash,
+		&i.RequestedAt,
+		&i.ReadyAt,
+		&i.ConfirmedAt,
+		&i.CancelledAt,
+		&i.Ip,
+		&i.UserAgent,
+	)
+	return i, err
+}
+
+const getRecoveryRequestByID = `-- name: GetRecoveryRequestByID :one
+SELECT id, user_id, token_hash, requested_at, ready_at, confirmed_at, cancelled_at, ip, user_agent FROM recovery_requests
+WHERE id = $1
+`
+
+// Returns the row whatever its state (the recovery_ready job checks it is
+// still pending before emailing).
+func (q *Queries) GetRecoveryRequestByID(ctx context.Context, id uuid.UUID) (RecoveryRequest, error) {
+	row := q.db.QueryRow(ctx, getRecoveryRequestByID, id)
+	var i RecoveryRequest
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.TokenHash,
+		&i.RequestedAt,
+		&i.ReadyAt,
+		&i.ConfirmedAt,
+		&i.CancelledAt,
+		&i.Ip,
+		&i.UserAgent,
+	)
+	return i, err
+}
+
 const getRecoveryRequestByTokenHash = `-- name: GetRecoveryRequestByTokenHash :one
 SELECT id, user_id, token_hash, requested_at, ready_at, confirmed_at, cancelled_at, ip, user_agent FROM recovery_requests
 WHERE token_hash = $1

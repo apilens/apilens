@@ -7,20 +7,19 @@ import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = process.env.FAKE_IDENTITY_URL ?? "http://localhost:18080";
 const INVITE = "/invite/inv_globex";
-const WELCOME = "Welcome to APILens";
 
 /** Signs up through the redirect the page offers: the SSO domain's own button. */
 async function ssoUp(page: Page) {
   await page.getByLabel("Work email").fill("ada@acme.example.com");
-  await page.getByRole("link", { name: "Continue with Acme SSO" }).click();
+  await page.getByRole("button", { name: "Continue with SSO" }).click();
   await page.getByRole("link", { name: "Sign in" }).click();
 }
 
 const accept = (page: Page) => page.getByRole("link", { name: "Accept invitation" });
 const acceptButton = (page: Page) => page.getByRole("button", { name: "Accept invitation" });
 
-/** Signs in through the fake handoff and lands on `next`. */
-async function signIn(page: Page, next: string) {
+/** Signs in through the fake handoff, asking to go to `next`. */
+async function handoff(page: Page, next: string) {
   const res = await fetch(`${IDENTITY}/__fake/handoff`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -28,14 +27,16 @@ async function signIn(page: Page, next: string) {
   });
   const { code } = (await res.json()) as { code: string };
   await page.goto(`/auth/callback?code=${code}`);
+}
+
+/** Signs in through the fake handoff and lands on `next`. */
+async function signIn(page: Page, next: string) {
+  await handoff(page, next);
   await page.waitForURL((url) => url.pathname === next);
 }
 
-/** After accepting: Welcome, which offers the organization just joined, then its project. */
+/** After accepting: straight into the organization's project, with onboarding finished. */
 async function finishAsInvited(page: Page) {
-  await page.waitForURL((url) => url.pathname === "/onboarding/welcome");
-  await expect(page.getByRole("heading", { name: WELCOME })).toBeVisible();
-  await page.getByRole("button", { name: "Continue to Globex" }).click();
   await page.waitForURL((url) => url.pathname.startsWith("/project/storefront/"));
 
   // Onboarding is finished: its pages send the user to their project now.
@@ -43,7 +44,7 @@ async function finishAsInvited(page: Page) {
   await page.waitForURL((url) => !url.pathname.startsWith("/onboarding/"));
 }
 
-test("new account: invitation → sign up → accept → Welcome → the organization's project", async ({ page }) => {
+test("new account: invitation → sign up → accept → the organization's project", async ({ page }) => {
   await page.goto(INVITE);
   await expect(page.getByRole("heading", { name: "Join Globex on APILens" })).toBeVisible();
   await expect(page.getByText("Olive Owner invited you to join Globex as a Member.")).toBeVisible();
@@ -55,14 +56,11 @@ test("new account: invitation → sign up → accept → Welcome → the organiz
   await page.waitForURL((url) => url.pathname === "/sign-up" && url.searchParams.get("next") === INVITE);
   await ssoUp(page);
 
-  // Back on the invitation, signed in: accepting now joins.
-  await page.waitForURL((url) => url.pathname === INVITE);
-  await expect(page.getByText("Signed in as you@example.com")).toBeVisible();
-  await acceptButton(page).click();
+  // Signing in joins on the way back: no second stop on the invitation.
   await finishAsInvited(page);
 });
 
-test("remembered account: invitation → sign in → accept → Welcome → the organization's project", async ({ page }) => {
+test("remembered account: invitation → sign in → accept → the organization's project", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("apilens.remembered-account", JSON.stringify({ email: "you@example.com", at: Date.now() }));
   });
@@ -71,8 +69,7 @@ test("remembered account: invitation → sign in → accept → Welcome → the 
   await accept(page).click();
   await page.waitForURL((url) => url.pathname === "/sign-in" && url.searchParams.get("next") === INVITE);
 
-  await signIn(page, INVITE);
-  await acceptButton(page).click();
+  await handoff(page, INVITE);
   await finishAsInvited(page);
 });
 
@@ -103,9 +100,7 @@ const OTP = process.env.FAKE_IDENTITY_OTP || "211226";
 
 async function codeIn(page: Page, address: string, next: string) {
   await page.goto(`/sign-up?${new URLSearchParams({ next })}`);
-  // Sign-up asks for the name before it will send a code.
-  await page.getByLabel("First name").fill("Ada");
-  await page.getByLabel("Last name").fill("Lovelace");
+  // Sign-up asks only for the work email; a name comes after the code, and the fake's user has one.
   await page.getByLabel("Work email").fill(address);
   await page.getByRole("button", { name: "Continue with email" }).click();
   await page.waitForURL((url) => url.pathname === "/verify");
@@ -118,15 +113,9 @@ test("the code accepts the invitation: no second landing", async ({ page }) => {
 
   await codeIn(page, "you@example.com", INVITE);
 
-  // Straight to Welcome — the invitation landing does not render a second time.
-  await page.waitForURL((url) => url.pathname === "/onboarding/welcome");
-  // The invitation landing does not render a second time; the code already accepted it.
-  await expect(page.getByRole("heading", { name: "Join Globex on APILens" })).toHaveCount(0);
-
-  // Joined: Globex is one of the organizations on offer, as a membership rather than an invitation.
-  await expect(page.getByTestId("welcome-org").filter({ hasText: "Globex" })).toContainText("You’re already a member");
-  await page.getByRole("button", { name: "Continue to Globex" }).click();
+  // Straight into Globex's project: the code already accepted it, so the landing doesn't render again.
   await page.waitForURL((url) => url.pathname.startsWith("/project/storefront/"));
+  await expect(page.getByRole("heading", { name: "Join Globex on APILens" })).toHaveCount(0);
 });
 
 test("the code cannot accept an invitation addressed to someone else", async ({ page }) => {

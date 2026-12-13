@@ -35,15 +35,17 @@ type Preferences struct {
 	Home            string `json:"home,omitempty" enum:"endpoints,requests,exceptions" doc:"Screen a project opens on, chosen during onboarding."`
 	LastProjectSlug string `json:"last_project_slug,omitempty" doc:"Slug of the project the user last opened."`
 	SecurityEmails  bool   `json:"security_emails" doc:"Whether the user gets an email when a project they administer changes (API keys, default access, pause, restore). On unless turned off; deletion emails are always sent."`
+	TeamEmails      bool   `json:"team_emails" doc:"Whether the user gets an email when someone they invited joins an organization. On unless turned off."`
 	TimeZone        string `json:"timezone,omitempty" doc:"IANA time zone the dashboard shows times in, such as Asia/Kolkata. Absent means UTC."`
 }
 
 // storedPreferences is the stored form of Preferences; a missing
-// security_emails means on.
+// security_emails or team_emails means on.
 type storedPreferences struct {
 	Home            string `json:"home"`
 	LastProjectSlug string `json:"last_project_slug"`
 	SecurityEmails  *bool  `json:"security_emails"`
+	TeamEmails      *bool  `json:"team_emails"`
 	TimeZone        string `json:"timezone"`
 }
 
@@ -53,6 +55,7 @@ type PreferencesPatch struct {
 	Home            *string `json:"home,omitempty" enum:"endpoints,requests,exceptions" doc:"Screen a project opens on."`
 	LastProjectSlug *string `json:"last_project_slug,omitempty" pattern:"^([a-z0-9][a-z0-9-]{0,62})?$" doc:"Slug of the project the user last opened, or empty to clear it. It is not checked against the user's projects; /users/me/context drops one they cannot see."`
 	SecurityEmails  *bool   `json:"security_emails,omitempty" doc:"Turn the project change emails sent to project admins on or off. Deletion emails are always sent."`
+	TeamEmails      *bool   `json:"team_emails,omitempty" doc:"Turn the email sent when someone you invited joins an organization on or off."`
 	TimeZone        *string `json:"timezone,omitempty" maxLength:"64" doc:"IANA time zone to show times in, such as Asia/Kolkata, or empty to go back to UTC."`
 }
 
@@ -169,6 +172,9 @@ func (a *Account) update(ctx context.Context, in *MePatchInput) (*MeOutput, erro
 		if pp.SecurityEmails != nil {
 			patch.Preferences[account.PreferenceSecurityEmails] = *pp.SecurityEmails
 		}
+		if pp.TeamEmails != nil {
+			patch.Preferences[account.PreferenceTeamEmails] = *pp.TeamEmails
+		}
 		if pp.TimeZone != nil {
 			patch.Preferences[account.PreferenceTimeZone] = *pp.TimeZone
 		}
@@ -223,6 +229,7 @@ func NewMe(u db.User, amr []string) Me {
 		m.AMR = []string{}
 	}
 	m.Preferences.SecurityEmails = true
+	m.Preferences.TeamEmails = true
 	var stored storedPreferences
 	if json.Unmarshal(u.Preferences, &stored) == nil {
 		m.Preferences.LastProjectSlug = stored.LastProjectSlug
@@ -231,6 +238,9 @@ func NewMe(u db.User, amr []string) Me {
 		}
 		if stored.SecurityEmails != nil {
 			m.Preferences.SecurityEmails = *stored.SecurityEmails
+		}
+		if stored.TeamEmails != nil {
+			m.Preferences.TeamEmails = *stored.TeamEmails
 		}
 		if account.ValidTimeZone(stored.TimeZone) {
 			m.Preferences.TimeZone = stored.TimeZone

@@ -5,7 +5,7 @@ import { navGroups, viewLabel, viewOffered } from "./nav-sections";
 describe("navGroups", () => {
   it("puts every page under Monitor, Catalog or Configure, in that order", () => {
     expect(navGroups().map((g) => [g.section, g.views.map((v) => v.label)])).toEqual([
-      ["Monitor", ["Incidents", "Explore", "Traffic", "Errors", "Performance", "Consumers", "AI"]],
+      ["Monitor", ["Incidents", "Explore", "Traffic", "Errors", "Performance", "Traces", "Logs", "Consumers", "Session replay"]],
       ["Catalog", ["Apps", "Deploys"]],
       ["Configure", ["Access"]],
     ]);
@@ -35,10 +35,17 @@ describe("viewLabel", () => {
 });
 
 describe("viewOffered", () => {
-  it("offers AI only once the project has an LLM call, or while it is open", () => {
-    expect(viewOffered("ai", { ai: false }, "traffic")).toBe(false);
-    expect(viewOffered("ai", { ai: true }, "traffic")).toBe(true);
-    expect(viewOffered("ai", { ai: false }, "ai")).toBe(true);
-    expect(viewOffered("traffic", { ai: false }, "consumers")).toBe(true);
+  it("always offers the views without a data gate", () => {
+    expect(viewOffered("traffic", { rum: false }, "consumers")).toBe(true);
+  });
+
+  it("offers Session replay only once the install released it, or while it is open", () => {
+    expect(viewOffered("replays", { rum: false }, "traffic")).toBe(false);
+    expect(viewOffered("replays", { rum: true }, "traffic")).toBe(true);
+    expect(viewOffered("replays", { rum: false }, "replays")).toBe(true);
+    // Logs (ADR 0025) waits for sections.logs too.
+    expect(viewOffered("logs", { rum: false }, "traffic")).toBe(false);
+    expect(viewOffered("logs", { rum: false, logs: true }, "traffic")).toBe(true);
+    expect(viewOffered("logs", { rum: false }, "logs")).toBe(true);
   });
 });

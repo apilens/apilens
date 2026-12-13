@@ -11,6 +11,8 @@ The Consumers page breaks your traffic down by *who* is calling: customers, tena
 
 For each consumer you get total requests, client 4xx and server 5xx rates (split, like everywhere else in APILens), average response time, and when they were last seen. Group tags (e.g. `premium`, `standard`, `admin`) come from the optional `group` you set in the SDK and make plan- or tier-level comparisons easy. Groups come only from the SDK: there is nothing to create or assign in the dashboard, and a consumer who moves to another group simply reports the new one on their next requests. Alert rules scoped to a consumer group match it by this same name.
 
+The **DB time** and **Outbound time** columns show how much database time and outbound HTTP time one request of that consumer costs on average. They are computed from the [dependency summary](/getting-started/data-privacy#dependency-summary) that every request carries, sampled or not, so they do not depend on which traces were kept. The average covers only the consumer's requests that reported a summary, and the cell's tooltip says how many that was. A dash means none of the consumer's requests reported one in the range, which is different from 0 ms. Both columns sort, largest first, with consumers that have no value last.
+
 Clicking a consumer drills into their requests, and every request detail view links back the other way — from a single failing request to that consumer's whole history.
 
 ## Reporting consumers from your API

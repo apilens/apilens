@@ -33,7 +33,7 @@ func TestImpactSidesClipAnOpenAfterWindow(t *testing.T) {
 }
 
 func TestSideOfWithoutRequestsIsZero(t *testing.T) {
-	if s := sideOf(0, 0, nil); s != (sideStats{}) {
+	if s := sideOf(0, 0, nil); s != (SideStats{}) {
 		t.Fatalf("empty side = %+v", s)
 	}
 	s := sideOf(200, 10, []float32{10, 20, 30, 120.456, 300})

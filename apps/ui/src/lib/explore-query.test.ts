@@ -470,3 +470,34 @@ describe("pickedScope", () => {
     expect(asExploreQuery({ range: "6h", from: "", to: "" })).toEqual({ range: "6h", from: undefined, to: undefined, conds: [] });
   });
 });
+
+describe("dependency time filters", () => {
+  it("parses db_ms and http_ms as millisecond bounds", () => {
+    expect(parseCond("db_ms:gt:100")).toEqual({ field: "db_ms", op: "gt", value: "100" });
+    expect(parseCond("HTTP_MS:lt:2.5")).toEqual({ field: "http_ms", op: "lt", value: "2.5" });
+    expect(parseCond("http_ms:between:100 - 500")).toEqual({ field: "http_ms", op: "between", value: "100-500" });
+    for (const bad of ["db_ms:eq:5", "db_ms:contains:5", "db_ms:gt:fast", "db_ms:gt:-1", "http_ms:between:9-1", "http_ms:neq:5"]) {
+      expect(parseCond(bad), bad).toBeNull();
+    }
+  });
+
+  it("reads what is typed in the filter bar", () => {
+    expect(typedCond("db_ms > 100")).toEqual(c("db_ms:gt:100"));
+    expect(typedCond("http_ms > 500")).toEqual(c("http_ms:gt:500"));
+    expect(typedCond("http_ms < 20")).toEqual(c("http_ms:lt:20"));
+    expect(typedCond("db_ms=10-50")).toEqual(c("db_ms:between:10-50"));
+    expect(typedCond("db_time > 100")).toEqual(c("db_ms:gt:100"));
+    expect(typedCond("outbound_time > 500")).toEqual(c("http_ms:gt:500"));
+    expect(typedCond("outbound > 500")).toEqual(c("http_ms:gt:500"));
+  });
+
+  it("sends them to the API as written and words them in milliseconds", () => {
+    expect(condString(c("db_ms:gt:100"))).toBe("db_ms:gt:100");
+    expect(condWords(c("db_ms:gt:100"))).toContain("DB time");
+    expect(condWords(c("db_ms:gt:100"))).toContain("100 ms");
+    expect(condWords(c("http_ms:between:100-500"))).toBe("Outbound time between 100–500 ms");
+    expect(fieldDef("http_ms").label).toBe("Outbound time");
+    expect(suggestsValues("db_ms")).toBe(false);
+    expect(suggestsValues("http_ms")).toBe(false);
+  });
+});

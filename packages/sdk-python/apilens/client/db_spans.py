@@ -31,6 +31,7 @@ import time
 from typing import Any
 
 from . import spans as _spans
+from .deps import record_dependency
 from .trace import current_span_id, current_trace_id, generate_span_id
 
 MAX_STATEMENT_CHARS = 2048
@@ -110,9 +111,9 @@ def statement_operation(statement: str) -> str:
 
 
 class _DbSpan:
-    __slots__ = ("token", "trace_id", "span_id", "parent", "started", "system", "statement")
+    __slots__ = ("token", "trace_id", "span_id", "parent", "started", "system", "statement", "target")
 
-    def __init__(self, token, trace_id, span_id, parent, started, system, statement) -> None:
+    def __init__(self, token, trace_id, span_id, parent, started, system, statement, target="") -> None:
         self.token = token
         self.trace_id = trace_id
         self.span_id = span_id
@@ -120,12 +121,14 @@ class _DbSpan:
         self.started = started
         self.system = system
         self.statement = statement
+        self.target = target
 
 
-def start_db_span(system: str, statement: Any) -> _DbSpan | None:
+def start_db_span(system: str, statement: Any, target: Any = "") -> _DbSpan | None:
     """Begin a span for one statement; ``None`` when nothing should be
     recorded (db spans off, no request in flight, or an outer layer already
-    records this statement). Pass the result to :func:`finish_db_span`."""
+    records this statement). ``target`` is the database name when the driver
+    knows it. Pass the result to :func:`finish_db_span`."""
     if not _enabled or _spans._recorder is None:
         return None
     trace_id = current_trace_id()
@@ -144,6 +147,7 @@ def start_db_span(system: str, statement: Any) -> _DbSpan | None:
         time.perf_counter(),
         system,
         text,
+        str(target or "")[:255],
     )
 
 
@@ -157,12 +161,24 @@ def finish_db_span(span: _DbSpan | None, error: BaseException | None = None) -> 
         # Finished in another context (an event pair split across tasks).
         _in_db_span.set("")
     try:
+        duration_ms = (time.perf_counter() - span.started) * 1000.0
         operation = statement_operation(span.statement)
+        # Counted before sampling decides whether the span below is kept.
+        record_dependency(
+            "db",
+            system=span.system,
+            target=span.target,
+            operation=operation,
+            duration_ms=duration_ms,
+            error=error is not None,
+        )
         attributes = {
             "db.system": span.system,
             "db.operation": operation,
             "db.statement": span.statement,
         }
+        if span.target:
+            attributes["db.name"] = span.target
         if error is not None:
             attributes["error.type"] = f"{type(error).__module__}.{type(error).__qualname__}"
         _spans.record_span(
@@ -171,7 +187,7 @@ def finish_db_span(span: _DbSpan | None, error: BaseException | None = None) -> 
             trace_id=span.trace_id,
             span_id=span.span_id,
             parent_span_id=span.parent,
-            duration_ms=(time.perf_counter() - span.started) * 1000.0,
+            duration_ms=duration_ms,
             status="error" if error is not None else "ok",
             attributes=attributes,
         )
@@ -220,7 +236,7 @@ _SA_KEY = "apilens_db_spans"
 
 
 def _sa_before(conn, cursor, statement, parameters, context, executemany) -> None:
-    span = start_db_span(_sa_system(conn), statement)
+    span = start_db_span(_sa_system(conn), statement, _sa_database(conn))
     if span is not None:
         conn.info.setdefault(_SA_KEY, []).append(span)
 
@@ -245,6 +261,13 @@ def _sa_system(conn) -> str:
         return "other_sql"
 
 
+def _sa_database(conn) -> str:
+    try:
+        return conn.engine.url.database or ""
+    except Exception:
+        return ""
+
+
 def _patch_sqlalchemy() -> bool:
     try:
         from sqlalchemy import event
@@ -262,7 +285,7 @@ def _patch_sqlalchemy() -> bool:
 
 def _django_wrapper(execute, sql, params, many, context):
     connection = context.get("connection") if isinstance(context, dict) else None
-    span = start_db_span(_system_name(getattr(connection, "vendor", "")), sql)
+    span = start_db_span(_system_name(getattr(connection, "vendor", "")), sql, _django_database(connection))
     try:
         result = execute(sql, params, many, context)
     except BaseException as exc:
@@ -270,6 +293,13 @@ def _django_wrapper(execute, sql, params, many, context):
         raise
     finish_db_span(span)
     return result
+
+
+def _django_database(connection) -> str:
+    try:
+        return str(connection.settings_dict.get("NAME") or "")
+    except Exception:
+        return ""
 
 
 def _install_django_wrapper(connection) -> None:
@@ -317,12 +347,19 @@ def _psycopg_text(cursor, query) -> Any:
         return ""
 
 
-def _wrap_sync(original, system: str, text_of):
+def _psycopg_database(cursor) -> str:
+    try:
+        return cursor.connection.info.dbname or ""
+    except Exception:
+        return ""
+
+
+def _wrap_sync(original, system: str, text_of, database_of):
     if getattr(original, _WRAPPED, False):
         return original
 
     def wrapper(self, query, *args, **kwargs):
-        span = start_db_span(system, text_of(self, query))
+        span = start_db_span(system, text_of(self, query), database_of(self))
         try:
             result = original(self, query, *args, **kwargs)
         except BaseException as exc:
@@ -337,12 +374,12 @@ def _wrap_sync(original, system: str, text_of):
     return wrapper
 
 
-def _wrap_async(original, system: str, text_of):
+def _wrap_async(original, system: str, text_of, database_of):
     if getattr(original, _WRAPPED, False):
         return original
 
     async def wrapper(self, query, *args, **kwargs):
-        span = start_db_span(system, text_of(self, query))
+        span = start_db_span(system, text_of(self, query), database_of(self))
         try:
             result = await original(self, query, *args, **kwargs)
         except BaseException as exc:
@@ -369,7 +406,7 @@ def _patch_psycopg() -> bool:
         for method in ("execute", "executemany"):
             original = getattr(cls, method, None)
             if original is not None:
-                setattr(cls, method, wrap(original, "postgresql", _psycopg_text))
+                setattr(cls, method, wrap(original, "postgresql", _psycopg_text, _psycopg_database))
     return True
 
 
@@ -380,6 +417,13 @@ def _asyncpg_text(connection, query) -> Any:
     return query if isinstance(query, (str, bytes)) else ""
 
 
+def _asyncpg_database(connection) -> str:
+    try:
+        return connection._params.database or ""
+    except Exception:
+        return ""
+
+
 def _patch_asyncpg() -> bool:
     try:
         from asyncpg.connection import Connection
@@ -388,7 +432,7 @@ def _patch_asyncpg() -> bool:
     for method in ("execute", "executemany", "fetch", "fetchrow", "fetchval"):
         original = getattr(Connection, method, None)
         if original is not None:
-            setattr(Connection, method, _wrap_async(original, "postgresql", _asyncpg_text))
+            setattr(Connection, method, _wrap_async(original, "postgresql", _asyncpg_text, _asyncpg_database))
     return True
 
 

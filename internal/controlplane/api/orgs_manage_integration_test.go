@@ -116,8 +116,8 @@ func TestGetOrg(t *testing.T) {
 
 func TestUpdateOrg(t *testing.T) {
 	f := setupOrgs(t, ratelimit.Rate{})
-	owner := f.user(t, "upd-owner@example.com")
-	admin := f.user(t, "upd-admin@example.com")
+	owner := f.user(t, "upd-owner@acme.io")
+	admin := f.user(t, "upd-admin@acme.com")
 	member := f.user(t, "upd-member@example.com")
 	viewer := f.user(t, "upd-viewer@example.com")
 	stranger := f.user(t, "upd-stranger@example.com")
@@ -129,7 +129,16 @@ func TestUpdateOrg(t *testing.T) {
 		return f.api.Patch(OrgsPath+"/acme", as(u), body)
 	}
 
-	resp := patch(admin, map[string]any{"name": "  Acme Corp ", "allowed_domains": []string{"acme.com", "acme.io", "acme.com"}})
+	// A domain can only be added by someone whose own verified email is at it.
+	resp := patch(admin, map[string]any{"allowed_domains": []string{"acme.com", "acme.io"}})
+	if resp.Code != http.StatusUnprocessableEntity || decode[problem](t, resp).Code != "domain_not_verified" {
+		t.Fatalf("admin adds a domain they are not at: %d %s", resp.Code, resp.Body)
+	}
+	if resp := patch(owner, map[string]any{"allowed_domains": []string{"acme.io"}}); resp.Code != http.StatusOK {
+		t.Fatalf("owner adds own domain: %d %s", resp.Code, resp.Body)
+	}
+
+	resp = patch(admin, map[string]any{"name": "  Acme Corp ", "allowed_domains": []string{"acme.com", "acme.io", "acme.com"}})
 	if resp.Code != http.StatusOK {
 		t.Fatalf("admin patch: %d %s", resp.Code, resp.Body)
 	}
@@ -184,14 +193,14 @@ func TestUpdateOrg(t *testing.T) {
 		t.Fatalf("rejected patches changed the org: %+v", got)
 	}
 
-	if n := f.count(t, `SELECT count(*) FROM audit_events WHERE event = 'org.updated'`); n != 3 {
-		t.Fatalf("org.updated audit events = %d, want 3", n)
+	if n := f.count(t, `SELECT count(*) FROM audit_events WHERE event = 'org.updated'`); n != 4 {
+		t.Fatalf("org.updated audit events = %d, want 4", n)
 	}
 	var meta map[string]any
 	if err := f.pool.QueryRow(f.ctx, `SELECT metadata FROM audit_events WHERE event = 'org.updated' AND actor_user_id = $1`, admin).Scan(&meta); err != nil {
 		t.Fatal(err)
 	}
-	if fields, _ := meta["fields"].([]any); len(fields) != 3 || meta["slug"] != "acme" {
+	if fields, _ := meta["fields"].([]any); len(fields) != 2 || meta["slug"] != "acme" {
 		t.Fatalf("audit meta = %v", meta)
 	}
 }

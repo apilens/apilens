@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { LinkProblem, SignedInAs } from "@/components/onboarding/link-landing";
+import { LinkOpening, LinkProblem, SignedInAs } from "@/components/onboarding/link-landing";
 import { Verify } from "@/components/onboarding/verify";
 import { identity } from "@/lib/identity";
+import { inviteJoin } from "@/lib/invite-accept";
 import { type VerifyQuery, linkNext, verifyLanding } from "@/lib/magic-link";
 import { componentSession } from "@/lib/server-session";
 
@@ -19,6 +21,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Ver
 
   switch (landing.kind) {
     case "exchange":
+      return <LinkOpening email={landing.email} location={landing.location} />;
     case "continue":
       redirect(landing.location);
     case "signed_in_as":
@@ -33,7 +36,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Ver
       }
       return (
         <Suspense>
-          <Verify />
+          <Verify invite={await inviteJoin(await headers(), linkNext(query.next))} />
         </Suspense>
       );
   }

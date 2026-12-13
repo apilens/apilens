@@ -46,7 +46,8 @@ const getCapturePolicy = `-- name: GetCapturePolicy :one
 SELECT cp.app_id, cp.enabled, cp.sample_rate::float8 AS sample_rate,
        cp.capture_headers, cp.capture_request_body, cp.capture_response_body,
        cp.max_payload_bytes, cp.updated_at, cp.updated_by,
-       cp.resources_enabled, cp.resources_min_interval_s, cp.resources_disabled
+       cp.resources_enabled, cp.resources_min_interval_s, cp.resources_disabled,
+       cp.keep_slow_traces, cp.slow_trace_ms
 FROM capture_policies cp
 JOIN apps a ON a.id = cp.app_id
 WHERE cp.app_id = $1 AND a.deleted_at IS NULL
@@ -65,6 +66,8 @@ type GetCapturePolicyRow struct {
 	ResourcesEnabled      bool
 	ResourcesMinIntervalS int32
 	ResourcesDisabled     []string
+	KeepSlowTraces        bool
+	SlowTraceMs           *int32
 }
 
 // The capture policy row of an active app; no row means capture everything.
@@ -84,6 +87,8 @@ func (q *Queries) GetCapturePolicy(ctx context.Context, appID uuid.UUID) (GetCap
 		&i.ResourcesEnabled,
 		&i.ResourcesMinIntervalS,
 		&i.ResourcesDisabled,
+		&i.KeepSlowTraces,
+		&i.SlowTraceMs,
 	)
 	return i, err
 }
@@ -140,10 +145,12 @@ func (q *Queries) ListAppMetadata(ctx context.Context, appID uuid.UUID) ([]ListA
 const upsertCapturePolicy = `-- name: UpsertCapturePolicy :one
 INSERT INTO capture_policies (app_id, enabled, sample_rate, capture_headers, capture_request_body,
                               capture_response_body, max_payload_bytes, updated_at, updated_by,
-                              resources_enabled, resources_min_interval_s, resources_disabled)
+                              resources_enabled, resources_min_interval_s, resources_disabled,
+                              keep_slow_traces, slow_trace_ms)
 VALUES ($1, $2, $3::float8, $4, $5,
         $6, $7::integer, now(), $8,
-        $9, $10, $11::text[])
+        $9, $10, $11::text[],
+        $12, $13::integer)
 ON CONFLICT (app_id)
 DO UPDATE SET enabled               = EXCLUDED.enabled,
               sample_rate           = EXCLUDED.sample_rate,
@@ -155,11 +162,14 @@ DO UPDATE SET enabled               = EXCLUDED.enabled,
               updated_by            = EXCLUDED.updated_by,
               resources_enabled        = EXCLUDED.resources_enabled,
               resources_min_interval_s = EXCLUDED.resources_min_interval_s,
-              resources_disabled       = EXCLUDED.resources_disabled
+              resources_disabled       = EXCLUDED.resources_disabled,
+              keep_slow_traces         = EXCLUDED.keep_slow_traces,
+              slow_trace_ms            = EXCLUDED.slow_trace_ms
 RETURNING app_id, enabled, sample_rate::float8 AS sample_rate,
           capture_headers, capture_request_body, capture_response_body,
           max_payload_bytes, updated_at, updated_by,
-          resources_enabled, resources_min_interval_s, resources_disabled
+          resources_enabled, resources_min_interval_s, resources_disabled,
+          keep_slow_traces, slow_trace_ms
 `
 
 type UpsertCapturePolicyParams struct {
@@ -174,6 +184,8 @@ type UpsertCapturePolicyParams struct {
 	ResourcesEnabled      bool
 	ResourcesMinIntervalS int32
 	ResourcesDisabled     []string
+	KeepSlowTraces        bool
+	SlowTraceMs           *int32
 }
 
 type UpsertCapturePolicyRow struct {
@@ -189,6 +201,8 @@ type UpsertCapturePolicyRow struct {
 	ResourcesEnabled      bool
 	ResourcesMinIntervalS int32
 	ResourcesDisabled     []string
+	KeepSlowTraces        bool
+	SlowTraceMs           *int32
 }
 
 func (q *Queries) UpsertCapturePolicy(ctx context.Context, arg UpsertCapturePolicyParams) (UpsertCapturePolicyRow, error) {
@@ -204,6 +218,8 @@ func (q *Queries) UpsertCapturePolicy(ctx context.Context, arg UpsertCapturePoli
 		arg.ResourcesEnabled,
 		arg.ResourcesMinIntervalS,
 		arg.ResourcesDisabled,
+		arg.KeepSlowTraces,
+		arg.SlowTraceMs,
 	)
 	var i UpsertCapturePolicyRow
 	err := row.Scan(
@@ -219,6 +235,8 @@ func (q *Queries) UpsertCapturePolicy(ctx context.Context, arg UpsertCapturePoli
 		&i.ResourcesEnabled,
 		&i.ResourcesMinIntervalS,
 		&i.ResourcesDisabled,
+		&i.KeepSlowTraces,
+		&i.SlowTraceMs,
 	)
 	return i, err
 }

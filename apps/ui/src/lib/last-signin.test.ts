@@ -1,4 +1,4 @@
-import { REMEMBERED_ACCOUNT_KEY, readRememberedAccount } from "./remembered-account";
+import { REMEMBERED_ACCOUNT_KEY, readRememberedAccount, readRememberedAccounts } from "./remembered-account";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetSignIn, lastSignIn, markPending, recordEmailSignIn, rememberSignIn, settlePending } from "./last-signin";
 
@@ -176,7 +176,7 @@ describe("recordEmailSignIn", () => {
     expect(readRememberedAccount()?.email).toBe("ada@example.com");
   });
 
-  it("one that goes on to a second factor records nothing and clears what named someone else", () => {
+  it("one that goes on to a second factor records nothing and clears the hint, keeping the device's other accounts", () => {
     const s = memory();
     withStorage({ ...s });
     vi.stubGlobal("window", { localStorage: s, sessionStorage: memory() });
@@ -184,7 +184,7 @@ describe("recordEmailSignIn", () => {
     s.m.set(REMEMBERED_ACCOUNT_KEY, JSON.stringify({ email: "old@example.com", at: 1 }));
     recordEmailSignIn("2fa_required", "ada@example.com");
     expect(lastSignIn()).toBeNull();
-    expect(readRememberedAccount()).toBeNull();
+    expect(readRememberedAccounts().map((a) => a.email)).toEqual(["old@example.com"]);
   });
 
   it("the completed second factor records both the row and the hint as email", () => {

@@ -110,54 +110,19 @@
       <version>${log4j2.version}</version>
       <optional>true</optional>
     </dependency>
-    <!-- OkHttp: the OpenAI Java SDK's transport. Optional: the interceptor is only loaded when
-         the app has OkHttp. -->
-    <dependency>
-      <groupId>com.squareup.okhttp3</groupId>
-      <artifactId>okhttp</artifactId>
-      <version>4.12.0</version>
-      <optional>true</optional>
-    </dependency>
-    <!-- OpenTelemetry trace SDK: framework GenAI spans (Spring AI, LangChain4j) become LLM calls
-         through ApiLensGenAiSpanProcessor. Optional: only loaded when the app runs the OTel SDK. -->
-    <dependency>
-      <groupId>io.opentelemetry</groupId>
-      <artifactId>opentelemetry-sdk-trace</artifactId>
-      <version>1.68.0</version>
-      <optional>true</optional>
-    </dependency>
-    <!-- AWS SDK v2 core: Bedrock calls are read by an execution interceptor. Optional: only
-         loaded by the AWS SDK itself, when the app has it. -->
-    <dependency>
-      <groupId>software.amazon.awssdk</groupId>
-      <artifactId>sdk-core</artifactId>
-      <version>2.32.16</version>
-      <optional>true</optional>
-    </dependency>
-    <!-- Anthropic Java SDK core: its HTTP interceptor interface. Provided: the adapter is only
-         loaded when the app has the SDK (which brings its own Jackson and Kotlin). -->
-    <dependency>
-      <groupId>com.anthropic</groupId>
-      <artifactId>anthropic-java-core</artifactId>
-      <version>3.15.0</version>
-      <scope>provided</scope>
-      <optional>true</optional>
-      <exclusions>
-        <exclusion><groupId>com.fasterxml.jackson.core</groupId><artifactId>*</artifactId></exclusion>
-        <exclusion><groupId>com.fasterxml.jackson.datatype</groupId><artifactId>*</artifactId></exclusion>
-        <exclusion><groupId>com.fasterxml.jackson.module</groupId><artifactId>*</artifactId></exclusion>
-        <exclusion><groupId>com.github.victools</groupId><artifactId>*</artifactId></exclusion>
-        <exclusion><groupId>com.google.errorprone</groupId><artifactId>*</artifactId></exclusion>
-        <exclusion><groupId>com.standardwebhooks</groupId><artifactId>*</artifactId></exclusion>
-        <exclusion><groupId>io.swagger.core.v3</groupId><artifactId>*</artifactId></exclusion>
-        <exclusion><groupId>io.opentelemetry</groupId><artifactId>*</artifactId></exclusion>
-      </exclusions>
-    </dependency>
     <dependency>
       <groupId>jakarta.servlet</groupId>
       <artifactId>jakarta.servlet-api</artifactId>
       <version>6.0.0</version>
       <scope>provided</scope>
+      <optional>true</optional>
+    </dependency>
+    <!-- OkHttp: ApiLensOkHttpInterceptor spans. Optional: the interceptor is only loaded when the
+         app has OkHttp. -->
+    <dependency>
+      <groupId>com.squareup.okhttp3</groupId>
+      <artifactId>okhttp</artifactId>
+      <version>4.12.0</version>
       <optional>true</optional>
     </dependency>
 
@@ -189,25 +154,6 @@
       <groupId>org.springframework</groupId>
       <artifactId>spring-jdbc</artifactId>
       <version>6.2.19</version>
-      <scope>test</scope>
-    </dependency>
-    <!-- What anthropic-java-core needs at runtime in its tests, at this SDK's Jackson version. -->
-    <dependency>
-      <groupId>com.fasterxml.jackson.datatype</groupId>
-      <artifactId>jackson-datatype-jdk8</artifactId>
-      <version>${jackson.version}</version>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>com.fasterxml.jackson.datatype</groupId>
-      <artifactId>jackson-datatype-jsr310</artifactId>
-      <version>${jackson.version}</version>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>com.fasterxml.jackson.module</groupId>
-      <artifactId>jackson-module-kotlin</artifactId>
-      <version>${jackson.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>

@@ -75,17 +75,15 @@ type AlertRule struct {
 }
 
 type AlertRuleState struct {
-	RuleID          uuid.UUID
-	EvaluatedAt     time.Time
-	WindowStart     time.Time
-	WindowEnd       time.Time
-	Value           *float64
-	Requests        int64
-	Breached        bool
-	Status          string
-	StatusSince     time.Time
-	UnpricedCalls   int64
-	PricingDegraded bool
+	RuleID      uuid.UUID
+	EvaluatedAt time.Time
+	WindowStart time.Time
+	WindowEnd   time.Time
+	Value       *float64
+	Requests    int64
+	Breached    bool
+	Status      string
+	StatusSince time.Time
 }
 
 type ApiKey struct {
@@ -109,6 +107,7 @@ type ApiKey struct {
 	RotatedTo          *uuid.UUID
 	ExpiryNotifiedAt   *time.Time
 	ExpiredRecordedAt  *time.Time
+	AllowedOrigins     []string
 }
 
 type ApiKeyApp struct {
@@ -236,6 +235,8 @@ type AuthEmailToken struct {
 	CreatedAt     time.Time
 	ExpiresAt     time.Time
 	ConsumedAt    *time.Time
+	FirstName     *string
+	LastName      *string
 }
 
 type BackupCode struct {
@@ -259,6 +260,8 @@ type CapturePolicy struct {
 	ResourcesEnabled      bool
 	ResourcesMinIntervalS int32
 	ResourcesDisabled     []string
+	KeepSlowTraces        bool
+	SlowTraceMs           *int32
 }
 
 type Deploy struct {
@@ -322,6 +325,14 @@ type DetectorState struct {
 	Status      string
 	StatusSince time.Time
 	EvaluatedAt time.Time
+}
+
+type EmailUnsubscribe struct {
+	Token          string
+	ChannelID      uuid.UUID
+	Address        string
+	CreatedAt      time.Time
+	UnsubscribedAt *time.Time
 }
 
 type EndpointSetting struct {
@@ -519,6 +530,12 @@ type InvitationProjectGrant struct {
 	Role         string
 }
 
+type InvitationReplacedToken struct {
+	TokenHash    string
+	InvitationID uuid.UUID
+	ReplacedAt   time.Time
+}
+
 type Issue struct {
 	ID                 uuid.UUID
 	ProjectID          uuid.UUID
@@ -543,6 +560,7 @@ type Issue struct {
 	IgnoredBy          *uuid.UUID
 	ServerCaused       *string
 	Example            string
+	Detector           string
 	FirstSeenRelease   *string
 	RegressedInRelease *string
 	StackFrames        []byte
@@ -567,22 +585,6 @@ type IssueEscalationLimit struct {
 type IssueUpkeepState struct {
 	ProjectID     uuid.UUID
 	SyncedThrough time.Time
-}
-
-type LlmPriceOverride struct {
-	ID            uuid.UUID
-	ProjectID     uuid.UUID
-	Provider      string
-	Model         string
-	Operation     string
-	Kind          string
-	DiscountPct   *float64
-	Rates         []byte
-	EffectiveFrom pgtype.Date
-	Note          string
-	CreatedBy     *uuid.UUID
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
 }
 
 type Membership struct {
@@ -681,15 +683,15 @@ type OrgSsoConnection struct {
 }
 
 type Organization struct {
-	ID              uuid.UUID
-	Slug            string
-	Name            string
-	CreatedAt       time.Time
-	DeletedAt       *time.Time
-	AllowedDomains  []string
-	DomainJoin      bool
-	CreatedBy       *uuid.UUID
-	StoreLlmContent bool
+	ID               uuid.UUID
+	Slug             string
+	Name             string
+	CreatedAt        time.Time
+	DeletedAt        *time.Time
+	AllowedDomains   []string
+	DomainJoin       bool
+	CreatedBy        *uuid.UUID
+	RequireTwoFactor bool
 }
 
 type Outbox struct {
@@ -717,6 +719,12 @@ type PasskeyCredential struct {
 	LastUsedAt      *time.Time
 }
 
+type PerfIssueState struct {
+	ProjectID      uuid.UUID
+	ScannedThrough time.Time
+	ScannedTraceID string
+}
+
 type PrivacyPolicy struct {
 	ID              uuid.UUID
 	ProjectID       uuid.UUID
@@ -728,22 +736,20 @@ type PrivacyPolicy struct {
 }
 
 type Project struct {
-	ID              uuid.UUID
-	OrgID           uuid.UUID
-	Slug            string
-	Name            string
-	CreatedAt       time.Time
-	DeletedAt       *time.Time
-	DefaultAccess   string
-	Description     string
-	UpdatedAt       time.Time
-	CreatedBy       *uuid.UUID
-	RepositoryUrl   *string
-	PausedAt        *time.Time
-	PausedBy        *uuid.UUID
-	PurgeAfter      *time.Time
-	StoreLlmContent bool
-	LlmContentEpoch int64
+	ID            uuid.UUID
+	OrgID         uuid.UUID
+	Slug          string
+	Name          string
+	CreatedAt     time.Time
+	DeletedAt     *time.Time
+	DefaultAccess string
+	Description   string
+	UpdatedAt     time.Time
+	CreatedBy     *uuid.UUID
+	RepositoryUrl *string
+	PausedAt      *time.Time
+	PausedBy      *uuid.UUID
+	PurgeAfter    *time.Time
 }
 
 type ProjectMember struct {
@@ -872,6 +878,17 @@ type SuspectCommitFile struct {
 	Files      []string
 }
 
+type TrustedBrowser struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	TokenHash  string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	LastUsedAt *time.Time
+	Ip         *netip.Addr
+	UserAgent  string
+}
+
 type UptimeMonitor struct {
 	AppID       uuid.UUID
 	Environment string
@@ -897,11 +914,15 @@ type User struct {
 	UpdatedAt       time.Time
 	DeletedAt       *time.Time
 	DeleteAfter     *time.Time
+	WelcomeSentAt   *time.Time
 }
 
 type UserTotp struct {
-	UserID      uuid.UUID
-	SecretEnc   []byte
-	ConfirmedAt *time.Time
-	CreatedAt   time.Time
+	UserID           uuid.UUID
+	SecretEnc        []byte
+	ConfirmedAt      *time.Time
+	CreatedAt        time.Time
+	LastUsedStep     *int64
+	PendingSecretEnc []byte
+	PendingCreatedAt *time.Time
 }

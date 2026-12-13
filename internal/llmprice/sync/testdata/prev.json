@@ -1,7 +1,0 @@
-{"source":"litellm@old","generated":"2026-11-01","models":[
- {"provider":"anthropic","model":"claude-x","operation":"chat","rates":{"":{"input":3,"cache_read":0.3,"output":15}}},
- {"provider":"gemini","model":"gem-x","operation":"chat","rates":{"":{"input":1.25,"output":10}}},
- {"provider":"openai","model":"gpt-old","operation":"chat","rates":{"":{"input":5,"output":15}}},
- {"provider":"openai","model":"gpt-same","operation":"chat","rates":{"":{"input":0.15,"output":0.6},"batch":{"input":0.075}}},
- {"provider":"openai","model":"dall-x","operation":"image_generation","rates":{"":{"units":{"image":0.04}}}}
-]}

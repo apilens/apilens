@@ -24,14 +24,16 @@ async function handoffCode(next: string): Promise<string> {
   return ((await res.json()) as { code: string }).code;
 }
 
-// Review Focus: a Google or GitHub button reappearing on either page is a regression. The stack is
-// asserted present first, so a page that failed to render cannot pass by having no buttons at all.
+// Review Focus: a GitHub button reappearing on either page is a regression; Google is back as
+// "Continue with Google". The stack is asserted present first, so a page that failed to render
+// cannot pass by having no buttons at all.
 for (const path of ["/sign-in", "/sign-up"] as const) {
-  test(`${path} offers no Google or GitHub button`, async ({ page }) => {
+  test(`${path} offers Google but no GitHub button`, async ({ page }) => {
     await page.goto(path);
     await expect(page.locator("a.ah-btn, button.ah-btn").filter({ hasText: /Continue with/ }).first()).toBeVisible();
     await expect(page.locator('a[href*="/auth/oauth/"]')).toHaveCount(0);
-    await expect(page.getByRole("link", { name: /Google|GitHub/ })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Continue with Google" })).toHaveCount(1);
+    await expect(page.getByRole("link", { name: /GitHub/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Google|GitHub/ })).toHaveCount(0);
   });
 }

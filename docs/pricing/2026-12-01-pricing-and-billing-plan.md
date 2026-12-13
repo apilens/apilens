@@ -2,6 +2,8 @@
 
 Dec 1, 2026 · Draft, not yet approved
 
+> **2026-12-09:** the AI module was removed to be redesigned from scratch, so the LLM-call meter below has nothing to count. Revisit it with the new AI design.
+
 APILens Cloud bills per **captured request** (a request stored with its bodies, headers and spans) and per **LLM call**, while metrics stay unlimited and unsampled on every plan. Four plans differ only in volume, retention, support and hosting: Free $0 (1M captures), Team $29 (5M), Business $149 (25M), and Enterprise on contract; annual saves 17%. At a limit, capture narrows to metrics and errors instead of billing a surprise or breaking the app, and customers control the bill with sampling and a monthly budget. Self-hosting stays free and unlimited.
 
 ## What a request costs us
@@ -91,6 +93,8 @@ We bill **captured requests** (a request stored with its detail: headers, bodies
 | Body and span bytes | fair use: 20 GB per 1M captured requests, then $0.10 per GB | Only a customer with very large payloads ever sees it (the SDK caps a body at 64 KB) |
 | Heartbeats, metadata, deploys, resources | free | Tiny; charging for liveness punishes good behaviour |
 | Rejected (429, 403, invalid) and deduplicated batches | free | Never stored |
+
+A **dependency summary** (ADR 0012: what a request called, with counts and durations) is not a signal of its own. It is a set of columns on the request record, sent on every record including the free base record, and counts 0 extra events on either meter. Spans are metered as they already are: they are part of a captured request's detail, and their bytes fall under the body and span bytes line above.
 
 Sampling now lowers the bill for real: a customer who samples 10% of successful requests pays for 10% of them plus every error, and still sees exact counts, latency and error rates.
 

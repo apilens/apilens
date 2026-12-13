@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/identity/audit"
+	"github.com/apilens/apilens/internal/identity/recovery"
 	"github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/identity/twofactor"
 )
@@ -42,6 +44,17 @@ func (f *fakeRedeemer) Attempt(_ context.Context, raw string, maxAttempts int) (
 	return *p, nil
 }
 
+func (f *fakeRedeemer) Peek(_ context.Context, raw string) (PreAuth, time.Duration, error) {
+	if f.attemptErr != nil {
+		return PreAuth{}, 0, f.attemptErr
+	}
+	p, ok := f.tokens[raw]
+	if !ok {
+		return PreAuth{}, 0, ErrPreAuthNotFound
+	}
+	return *p, 4 * time.Minute, nil
+}
+
 func (f *fakeRedeemer) Delete(_ context.Context, raw string) (bool, error) {
 	if f.deleteErr != nil {
 		return false, f.deleteErr
@@ -56,6 +69,11 @@ type fakeSecondFactor struct {
 	user  db.User
 	err   error
 	calls []twofactor.Proof
+	left  int
+}
+
+func (f *fakeSecondFactor) BackupCodesLeft(context.Context, uuid.UUID) (int, error) {
+	return f.left, nil
 }
 
 func (f *fakeSecondFactor) SignIn(_ context.Context, id uuid.UUID, p twofactor.Proof) (db.User, string, error) {
@@ -235,6 +253,216 @@ func TestTwoFactorExchangeFailures(t *testing.T) {
 			status, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456"})
 			if status != tc.status || body["code"] != string(tc.code) {
 				t.Fatalf("%d %v, want %d %s", status, body, tc.status, tc.code)
+			}
+		})
+	}
+}
+
+func TestTwoFactorExchangeUsedCodes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		body map[string]any
+		code ErrCode
+	}{
+		"replayed code":    {twofactor.ErrCodeUsed, map[string]any{"pre_auth_token": "pre", "code": "123456"}, CodeCodeUsed},
+		"spent backup":     {twofactor.ErrBackupCodeUsed, map[string]any{"pre_auth_token": "pre", "backup_code": "abcd-efgh"}, CodeBackupCodeUsed},
+		"wrong code stays": {twofactor.ErrInvalidCode, map[string]any{"pre_auth_token": "pre", "code": "000000"}, CodeInvalidCode},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newExchangeHarness(t)
+			h.factor.err = tc.err
+			if status, body := h.exchange(t, tc.body); status != http.StatusBadRequest || body["code"] != string(tc.code) {
+				t.Fatalf("exchange: %d %v", status, body)
+			}
+			// A refused reuse counts as an attempt and is audited.
+			if h.pre.tokens["pre"].Attempts != 1 {
+				t.Fatalf("attempts = %d", h.pre.tokens["pre"].Attempts)
+			}
+			if len(h.audit.events) != 1 || h.audit.events[0].Meta["reason"] != string(tc.code) {
+				t.Fatalf("audit = %+v", h.audit.events)
+			}
+		})
+	}
+	t.Run("last attempt locks", func(t *testing.T) {
+		h := newExchangeHarness(t)
+		h.factor.err = twofactor.ErrCodeUsed
+		h.pre.tokens["pre"].Attempts = PreAuthMaxAttempts - 1
+		if status, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456"}); status != http.StatusTooManyRequests || body["code"] != string(CodeTooManyAttempts) {
+			t.Fatalf("exchange: %d %v", status, body)
+		}
+	})
+}
+
+func TestTwoFactorExchangeBackupCodesRemaining(t *testing.T) {
+	h := newExchangeHarness(t)
+	h.factor.left = 0
+	_, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "backup_code": "abcd-efgh"})
+	// 0 is sent: the last code was just spent.
+	if n, ok := body["backup_codes_remaining"].(float64); !ok || n != 0 {
+		t.Fatalf("backup_codes_remaining = %v in %v", body["backup_codes_remaining"], body)
+	}
+	h = newExchangeHarness(t)
+	_, body = h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456"})
+	if _, ok := body["backup_codes_remaining"]; ok {
+		t.Fatalf("totp sign-in carries backup_codes_remaining: %v", body)
+	}
+}
+
+func TestTwoFactorPending(t *testing.T) {
+	h := newExchangeHarness(t)
+	pending := func(token string) map[string]any {
+		t.Helper()
+		resp := h.api.Post(TwoFactorPrefix+"/pending", map[string]any{"pre_auth_token": token})
+		if resp.Code != http.StatusOK {
+			t.Fatalf("pending: %d %s", resp.Code, resp.Body)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(resp.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if out := pending("pre"); out["status"] != PendingActive || out["attempts_left"] != float64(PreAuthMaxAttempts) || out["expires_in"] != float64(240) {
+		t.Fatalf("active = %v", out)
+	}
+	// Checking spends no attempt.
+	if h.pre.tokens["pre"].Attempts != 0 {
+		t.Fatalf("attempts = %d", h.pre.tokens["pre"].Attempts)
+	}
+	h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "000000"})
+	if out := pending("pre"); out["attempts_left"] != float64(PreAuthMaxAttempts-1) {
+		t.Fatalf("after a wrong code = %v", out)
+	}
+	if out := pending("nope"); out["status"] != PendingExpired || out["expires_in"] != nil {
+		t.Fatalf("unknown = %v", out)
+	}
+}
+
+// fakeTrust trusts the browser token "browser" for knownUser.
+type fakeTrust struct {
+	allowed bool
+	issued  int
+}
+
+func (f *fakeTrust) TrustAllowed(context.Context, uuid.UUID) (bool, error) { return f.allowed, nil }
+
+func (f *fakeTrust) TrustBrowser(context.Context, uuid.UUID) (twofactor.TrustedBrowser, error) {
+	f.issued++
+	return twofactor.TrustedBrowser{Token: "browser", ExpiresAt: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}, nil
+}
+
+func (f *fakeTrust) BrowserTrusted(_ context.Context, user uuid.UUID, raw string) (db.User, bool, error) {
+	return knownUser, user == knownUser.ID && raw == "browser", nil
+}
+
+func newTrustHarness(t *testing.T, allowed bool) (*exchangeHarness, *fakeTrust) {
+	t.Helper()
+	h := newExchangeHarness(t)
+	trust := &fakeTrust{allowed: allowed}
+	x := NewTwoFactorExchange(TwoFactorExchangeDeps{
+		PreAuth: h.pre, TwoFactor: h.factor, Users: h.users, Sessions: h.sessions, Audit: h.audit, Trust: trust,
+	}, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
+	_, h.api = humatest.New(t)
+	x.Register(h.api)
+	return h, trust
+}
+
+func TestTwoFactorExchangeTrustsBrowser(t *testing.T) {
+	h, trust := newTrustHarness(t, true)
+	status, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456", "trust_browser": true})
+	if status != http.StatusOK || body["trusted_browser_token"] != "browser" || body["trusted_browser_expires_at"] != "2026-12-04T12:00:00Z" {
+		t.Fatalf("exchange: %d %v", status, body)
+	}
+	// Not asked: not trusted.
+	h, trust = newTrustHarness(t, true)
+	if _, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456"}); body["trusted_browser_token"] != nil || trust.issued != 0 {
+		t.Fatalf("unasked trust: %v", body)
+	}
+	// Policy says every time: never trusted, even when asked.
+	h, trust = newTrustHarness(t, false)
+	if _, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456", "trust_browser": true}); body["trusted_browser_token"] != nil || trust.issued != 0 {
+		t.Fatalf("trust against policy: %v", body)
+	}
+}
+
+func TestTwoFactorTrustedBrowser(t *testing.T) {
+	trusted := func(h *exchangeHarness, browser string) (int, map[string]any) {
+		resp := h.api.Post(TwoFactorPrefix+"/trusted", map[string]any{"pre_auth_token": "pre", "trusted_browser_token": browser})
+		var out map[string]any
+		if err := json.Unmarshal(resp.Body.Bytes(), &out); err != nil {
+			t.Fatalf("body %q: %v", resp.Body, err)
+		}
+		return resp.Code, out
+	}
+
+	h, _ := newTrustHarness(t, true)
+	if status, body := trusted(h, "stranger"); status != http.StatusBadRequest || body["code"] != string(CodeInvalidCode) {
+		t.Fatalf("untrusted browser: %d %v", status, body)
+	}
+	// The pending sign-in is still there, with every attempt left.
+	if p, ok := h.pre.tokens["pre"]; !ok || p.Attempts != 0 {
+		t.Fatalf("pending after an untrusted browser = %+v", p)
+	}
+	status, body := trusted(h, "browser")
+	if status != http.StatusOK || body["access_token"] != "access-token" || body["next"] != "/acme" {
+		t.Fatalf("trusted browser: %d %v", status, body)
+	}
+	// No second factor was presented: the first factor's amr only.
+	if !slices.Equal(h.sessions.metas[0].AMR, []string{"email"}) || !h.sessions.remember[0] {
+		t.Fatalf("session = %+v", h.sessions.metas)
+	}
+	if e := h.audit.events[0]; e.Kind != audit.LoginSucceeded || e.Meta["second_factor"] != "trusted_browser" {
+		t.Fatalf("audit = %+v", h.audit.events)
+	}
+	if status, body := trusted(h, "browser"); status != http.StatusUnauthorized || body["code"] != string(CodeInvalidToken) {
+		t.Fatalf("pending sign-in reused: %d %v", status, body)
+	}
+
+	// A policy requiring the second factor every time ignores trust.
+	h, _ = newTrustHarness(t, false)
+	if status, body := trusted(h, "browser"); status != http.StatusBadRequest || body["code"] != string(CodeInvalidCode) {
+		t.Fatalf("against policy: %d %v", status, body)
+	}
+	resp := h.api.Post(TwoFactorPrefix+"/pending", map[string]any{"pre_auth_token": "pre"})
+	if strings.Contains(resp.Body.String(), "trust_allowed") {
+		t.Fatalf("pending offers trust against policy: %s", resp.Body)
+	}
+	h, _ = newTrustHarness(t, true)
+	resp = h.api.Post(TwoFactorPrefix+"/pending", map[string]any{"pre_auth_token": "pre"})
+	if !strings.Contains(resp.Body.String(), `"trust_allowed":true`) {
+		t.Fatalf("pending hides trust: %s", resp.Body)
+	}
+}
+
+type fakePendingRecovery struct {
+	st recovery.Status
+	ok bool
+}
+
+func (f fakePendingRecovery) Pending(context.Context, uuid.UUID) (recovery.Status, bool, error) {
+	return f.st, f.ok, nil
+}
+
+func TestTwoFactorPendingRecovery(t *testing.T) {
+	ready := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		rec  fakePendingRecovery
+		want string
+	}{
+		"none":    {fakePendingRecovery{}, ""},
+		"waiting": {fakePendingRecovery{st: recovery.Status{State: recovery.StatePending, ReadyAt: ready}, ok: true}, `"recovery":{"status":"pending","ready_at":"2026-11-05T12:00:00Z"}`},
+		"ready":   {fakePendingRecovery{st: recovery.Status{State: recovery.StateReady, ReadyAt: ready}, ok: true}, `"recovery":{"status":"ready","ready_at":"2026-11-05T12:00:00Z"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newExchangeHarness(t)
+			x := NewTwoFactorExchange(TwoFactorExchangeDeps{
+				PreAuth: h.pre, TwoFactor: h.factor, Users: h.users, Sessions: h.sessions, Audit: h.audit, Recovery: tc.rec,
+			}, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
+			_, h.api = humatest.New(t)
+			x.Register(h.api)
+			body := h.api.Post(TwoFactorPrefix+"/pending", map[string]any{"pre_auth_token": "pre"}).Body.String()
+			if tc.want == "" && strings.Contains(body, "recovery") || tc.want != "" && !strings.Contains(body, tc.want) {
+				t.Fatalf("pending = %s, want %s", body, tc.want)
 			}
 		})
 	}

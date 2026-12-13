@@ -16,6 +16,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/incidents"
+	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
 )
@@ -279,6 +280,10 @@ func (s *Service) setIncidentCause(ctx context.Context, in *causeInput) (*incide
 		}
 		if err != nil {
 			return err
+		}
+		// An Incident is a failure; a performance Issue (ADR 0018) explains none.
+		if issue.Source == issues.SourcePerformance {
+			return huma.Error422UnprocessableEntity("issue_id must be an exception or response Issue; a performance Issue cannot be an Incident's Cause")
 		}
 		_, err = incidents.ChooseCause(ctx, q, inc, by, incidents.ChosenCause{Fingerprint: issue.Fingerprint, Title: issue.Title})
 		return err

@@ -70,7 +70,11 @@ export function IssuesView({ project, query: q, list, environments, now }: { pro
           <ErrorState text={ISSUES_LOAD_FAILED} href={issuesHref(project, q)} />
         </div>
       ) : list.issues.length === 0 ? (
-        <p className="st-empty">No issues in the last {ISSUE_RANGE_LABEL[q.range]}. Exceptions your app raises and server-side error responses show up here, grouped into issues.</p>
+        <p className="st-empty">
+          {q.source === "performance"
+            ? `No performance issues in the last ${ISSUE_RANGE_LABEL[q.range]}. N+1 queries, slow queries and repeated outbound calls found in stored traces show up here.`
+            : `No issues in the last ${ISSUE_RANGE_LABEL[q.range]}. Exceptions your app raises and server-side error responses show up here, grouped into issues.`}
+        </p>
       ) : (
         <div className="st-wrap">
           <table className="st-table is-stream">

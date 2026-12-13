@@ -4,14 +4,26 @@ package api
 
 import (
 	"encoding/csv"
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/apilens/apilens/internal/identity/audit"
 )
+
+// jsonEqual reports whether a and b hold the same JSON value: the export
+// passes Postgres' jsonb text through, whose spacing is not the compact form.
+func jsonEqual(a, b string) bool {
+	var x, y any
+	if json.Unmarshal([]byte(a), &x) != nil || json.Unmarshal([]byte(b), &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
+}
 
 // exportAudit GETs an export as user and parses the CSV, failing on any
 // status but 200.
@@ -87,11 +99,11 @@ func TestProjectAuditExport(t *testing.T) {
 		}
 		if r[col("action")] != "app.renamed" || r[col("actor_id")] != owner.String() || r[col("actor_email")] != email ||
 			r[col("actor_name")] == "" || r[col("user_agent")] != "export-agent" || r[col("request_id")] != "req-2" ||
-			r[col("previous")] != `{"name":"old"}` || !strings.HasPrefix(r[col("next")], `{"name":`) {
+			!jsonEqual(r[col("previous")], `{"name":"old"}`) || !strings.HasPrefix(r[col("next")], `{"name":`) {
 			t.Fatalf("row = %v", r)
 		}
 	}
-	if r := labels["'-2+3"]; r[col("next")] != `{"name":"-2+3"}` {
+	if r := labels["'-2+3"]; !jsonEqual(r[col("next")], `{"name":"-2+3"}`) {
 		t.Fatalf("next = %q", r[col("next")])
 	}
 	// A system event has no actor.

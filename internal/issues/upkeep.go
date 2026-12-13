@@ -41,6 +41,9 @@ const AutoResolveAfter = 14 * 24 * time.Hour
 const (
 	SourceException = "exception"
 	SourceResponse  = "response"
+	// SourcePerformance is a finding of the performance detectors in a stored
+	// trace (ADR 0018); see performance.go.
+	SourcePerformance = "performance"
 )
 
 const maxTitleChars = 200
@@ -143,6 +146,10 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 		if err := u.ch.QueryRow(ctx, `SELECT min(bucket) FROM api_errors_1m WHERE project_id = ? AND source IN ('exception', 'response')`, project).Scan(&oldest); err != nil {
 			return fmt.Errorf("oldest bucket: %w", err)
 		}
+		// A project whose first findings are performance findings starts there.
+		if oldest, err = u.oldestPerformance(ctx, project, oldest); err != nil {
+			return err
+		}
 		if oldest.IsZero() || oldest.Unix() <= 0 {
 			return nil // nothing fingerprinted yet
 		}
@@ -175,6 +182,13 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 		return fmt.Errorf("read rollups: %w", err)
 	}
 	_ = rows.Close()
+	// Performance findings are read by when they were detected: their own
+	// time is the offender span's, which is behind the watermark by then.
+	perf, err := u.performanceGroups(ctx, project, from, upTo)
+	if err != nil {
+		return err
+	}
+	groups = append(groups, perf...)
 
 	ids := map[identity]uuid.UUID{}
 	exceptions := map[identity]uuid.UUID{}
@@ -260,6 +274,9 @@ func (u *Upkeep) recordReleases(ctx context.Context, tx pgx.Tx, project, id uuid
 // Fingerprint in its environment in [since, upTo): nil when it reports none or
 // the raw row has aged out.
 func (u *Upkeep) releaseSince(ctx context.Context, project uuid.UUID, g group, since, upTo time.Time) (*string, error) {
+	if g.source == SourcePerformance {
+		return nil, nil // performance findings carry no Release
+	}
 	table := "api_logs"
 	if g.source == SourceResponse {
 		table = "api_requests"
@@ -352,6 +369,9 @@ func (u *Upkeep) issueFor(ctx context.Context, tx pgx.Tx, project uuid.UUID, g g
 	}
 	if g.source == SourceResponse {
 		return u.responseIssueFor(ctx, tx, project, g, from, upTo)
+	}
+	if g.source == SourcePerformance {
+		return u.performanceIssueFor(ctx, tx, project, g)
 	}
 	var message, payload, excType string
 	if err := u.ch.QueryRow(ctx, `

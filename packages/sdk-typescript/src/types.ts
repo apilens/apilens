@@ -1,6 +1,9 @@
 import type { SampleOnRequest, SampleOnResponse } from "./sampling.js";
 import type { RequestBodyMasker, ResponseBodyMasker } from "./sanitize.js";
 
+/** The `captureLogs` modes, from fewest logs to most. */
+export type CaptureLogs = "off" | "errors" | "warning" | "info" | "debug";
+
 export type Logger = {
   debug?: (...args: unknown[]) => void;
   info?: (...args: unknown[]) => void;
@@ -42,6 +45,27 @@ export type ApiLensRecordInput = {
    * (it counts in metrics) but headers and payloads are dropped. Default true.
    */
   sampled?: boolean;
+  /** The request's dependency summary (see `captureDependencies`). */
+  deps?: ApiLensDependency[];
+};
+
+/**
+ * One dependency of a request, as sent in the request record's `deps`: the
+ * calls it made to one `(kind, system, target, operation)` and their time.
+ */
+export type ApiLensDependency = {
+  /** `db` or `http`. */
+  kind: string;
+  /** `postgresql`, `mysql`, `prisma`, ...; `http` for outbound HTTP; `other` for folded groups. */
+  system: string;
+  /** Database name or HTTP host ("" when unknown). */
+  target: string;
+  /** `SELECT`, `INSERT`, ... or the HTTP method. */
+  operation: string;
+  calls: number;
+  total_ms: number;
+  max_ms: number;
+  errors: number;
 };
 
 export type ApiLensRecord = {
@@ -72,6 +96,8 @@ export type ApiLensRecord = {
   sampled: boolean;
   /** The SDK process that served the request (its heartbeat `instance_id`). */
   instance_id?: string;
+  /** Dependency summary; left out when the request made no calls. */
+  deps?: ApiLensDependency[];
 };
 
 /** One span, as sent to `POST /v1/traces` (`{"spans": [...]}`). */
@@ -94,6 +120,22 @@ export type ApiLensSpanRecord = {
   attributes: Record<string, string>;
   release: string;
   commit: string;
+  /**
+   * `request` on a span emitted inside a request, with that request's
+   * endpoint and consumer below. All five are left out otherwise.
+   */
+  attribution?: "request";
+  root_method?: string;
+  /** The request's route template (`/orders/{id}`). */
+  root_path?: string;
+  consumer_id?: string;
+  consumer_group?: string;
+  /**
+   * The probability, in (0, 1], that this request's detail was stored (ADR
+   * 0018). Left out when it is 1: a failed request, a slow one kept as a
+   * slow trace, one a sampling callback kept, or no sampling at all.
+   */
+  sample_rate?: number;
 };
 
 /** One log, as sent to `POST /v1/logs` (`{"logs": [...]}`). */
@@ -118,121 +160,24 @@ export type ApiLensLogRecord = {
    * head+tail cap), when the request failed with an error.
    */
   payload: string;
-  /** `exception.type`, `exception.message`, `exception.chain_depth` on an exception log. */
-  attributes?: Record<string, string>;
-  release: string;
-  commit: string;
-};
-
-/**
- * Token buckets of one LLM call. They never overlap: `input` excludes cache
- * reads and writes, `output` excludes reasoning (ADR 0011).
- */
-export type ApiLensLlmUsage = {
-  input: number;
-  cache_read: number;
-  cache_write_5m: number;
-  cache_write_1h: number;
-  output: number;
-  reasoning: number;
-  audio_in: number;
-  audio_out: number;
-  image_in: number;
-};
-
-/**
- * One call the app made to an LLM provider, as sent to `POST /v1/llm-calls`
- * (`{"llm_calls": [...]}`). Never sampled: every call is sent so tokens and
- * cost per endpoint stay exact. Prompts and completions are read only with
- * `captureLlmContent` (`content`).
- */
-export type ApiLensLlmCallRecord = {
-  /** Start of the call (ISO 8601). */
-  timestamp: string;
-  environment: string;
-  project_slug: string;
-  app_id: string;
-  trace_id: string;
-  /** The outbound HTTP span of the call, when one was recorded. */
-  span_id: string;
-  /** The provider's id of the response (`chatcmpl-…`, `msg_…`), the dedupe key. */
-  response_id: string;
-  /** `request`, `job`, `propagated` or `none`. */
-  attribution: string;
-  method: string;
-  /** The endpoint (route template) of the request that made the call. */
-  path: string;
-  consumer_id: string;
-  consumer_name: string;
-  consumer_group: string;
-  job_name: string;
-  provider: string;
-  request_model: string;
-  response_model: string;
-  operation: string;
-  service_tier: string;
-  usage: ApiLensLlmUsage;
-  /** Non-token billing (images, web searches), with its `unit_kind`. */
-  units: number;
-  unit_kind: string;
-  /** The cost a gateway reported (OpenRouter, LiteLLM proxy), USD. */
-  provider_cost_usd: number | null;
-  status: "ok" | "error";
-  error_type: string;
-  finish_reason: string;
-  attempt: number;
-  streaming: boolean;
-  /** Tokens counted from the text because the stream reported none. */
-  usage_estimated: boolean;
-  /** Finished after the response was sent: in the request's cost, not its latency. */
-  after_response: boolean;
-  duration_ms: number;
-  ttft_ms: number | null;
-  agent_name: string;
-  conversation_id: string;
-  tool_calls: string[];
-  /** `http` for calls read on `fetch` / `http`. */
-  capture_layer: string;
-  sdk: string;
-  release: string;
-  commit: string;
   /**
-   * The prompt messages and the reply (P8.2), only with `captureLlmContent`
-   * on, for a chat-like call of a request sampled in. Media are markers,
-   * secrets redacted, strings capped.
+   * `exception.type`, `exception.message`, `exception.chain_depth` on an
+   * exception log; the fields of an app log. Numbers and booleans stay typed
+   * (ingest keeps numbers searchable as numbers), objects are flattened by
+   * ingest.
    */
-  content?: ApiLensLlmContent;
-};
-
-/** One tool call of a message in `ApiLensLlmContent`. */
-export type ApiLensLlmToolCall = {
-  /** Left out when the provider gave none (Gemini). */
-  id?: string;
-  name: string;
-  /** The arguments as compact JSON (redacted, capped). */
-  arguments: string;
-};
-
-/** One message of an LLM call's content, normalised across providers. */
-export type ApiLensLlmMessage = {
-  role: "system" | "user" | "assistant" | "tool";
-  /** Text parts joined with a newline; media as `[image 3 KB sha256:…]` markers. */
-  text: string;
-  name?: string;
-  tool_call_id?: string;
-  tool_calls?: ApiLensLlmToolCall[];
-  /** Set when a cap cut this message's text or arguments. */
-  truncated?: boolean;
-};
-
-/** The `content` member of an LLM call record (`captureLlmContent`). */
-export type ApiLensLlmContent = {
-  /** The input as sent, in order; system / instructions first. */
-  messages: ApiLensLlmMessage[];
-  /** The model's answer; null when the call failed or had none. */
-  reply: ApiLensLlmMessage | null;
-  /** True when any cap cut anything. */
-  truncated: boolean;
+  attributes?: Record<string, unknown>;
+  release: string;
+  commit: string;
+  /** The message before its parameters were filled in (`"order {id} paid"`). */
+  message_template?: string;
+  /** What produced the log: `auto.log.console`, `auto.log.pino`, `manual.logger`, ... */
+  origin?: string;
+  /**
+   * The span id of the request row this log was written in, which the
+   * dashboard uses to show the request (and its payload) next to the log.
+   */
+  request_span_id?: string;
 };
 
 /** Options for `captureException`. */
@@ -329,6 +274,21 @@ export type ApiLensClientConfig = {
    * bounded by `shutdownTimeoutMs`; an app listener stays in charge.
    */
   captureUnhandled?: boolean;
+  /**
+   * The lowest level of app logs shipped to `/v1/logs` (default `"errors"`):
+   * `"errors"`, `"warning"`, `"info"`, `"debug"`, or `"off"`. It applies to
+   * `logger`, `logStream()` and, with `captureConsole`, to `console`.
+   * Inside a request a log carries the request's trace, so the dashboard
+   * shows it next to the request and its payload. `APILENS_CAPTURE_LOGS`
+   * sets it from the environment. The error log of a failed request and
+   * `captureException` are sent whatever it says.
+   */
+  captureLogs?: CaptureLogs | boolean;
+  /**
+   * Also ship `console.error` / `warn` / `info` / `log` / `debug` calls, at
+   * the `captureLogs` level (default false). The calls still print.
+   */
+  captureConsole?: boolean;
   /** Full-jitter exponential backoff for 408/429/5xx/network errors. */
   retryBackoffBaseMs?: number;
   retryBackoffMaxMs?: number;
@@ -372,42 +332,6 @@ export type ApiLensClientConfig = {
    * only, off by itself on a host PID namespace (default true).
    */
   captureProcessList?: boolean;
-  /**
-   * Capture the calls the app makes to LLM providers (OpenAI, Azure OpenAI,
-   * Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama,
-   * ...) with their tokens, model, latency and the endpoint and consumer that
-   * made them (default true). Read on `fetch` and `http`/`https`; never
-   * sampled; prompts and completions are read only with `captureLlmContent`.
-   * `APILENS_CAPTURE_LLM_CALLS=false` also turns it off.
-   */
-  captureLlmCalls?: boolean;
-  /**
-   * Extra hosts to read as LLM calls, e.g. `{ "llm-gateway.internal:4000":
-   * "litellm" }` (a gateway, a self-hosted model server). The path picks the
-   * API shape (`/chat/completions`, `/messages`, ...). Process-wide: the
-   * hosts of every client add up.
-   */
-  llmHosts?: Record<string, string>;
-  /**
-   * Add `stream_options.include_usage` to OpenAI-compatible streamed chat
-   * requests sent with `fetch` that do not ask for it, so their usage is
-   * exact rather than estimated (default false: the extra final chunk has no
-   * `choices`, which breaks code that indexes `chunk.choices[0]`). Per
-   * client: a request uses the setting of the middleware that captured it.
-   * `APILENS_INJECT_STREAM_USAGE`.
-   */
-  injectStreamUsage?: boolean;
-  /**
-   * Also send the prompt messages and the reply of chat-like LLM calls
-   * (default false). Only for a request sampled in (a call outside a request
-   * always, while on); base64 media become `[image 3 KB sha256:…]` markers,
-   * emails and API keys `[redacted]`, JSON tool arguments and results get
-   * the `redactBodyFields` rules, and each string is capped at 64 KB (256 KB
-   * per call). Per client. `APILENS_CAPTURE_LLM_CONTENT`.
-   */
-  captureLlmContent?: boolean;
-  /** Path of the LLM calls endpoint, relative to `baseUrl` (default `llm-calls`). */
-  llmCallsPath?: string;
 };
 
 export type ApiLensDropReason =
@@ -418,11 +342,10 @@ export type ApiLensDropReason =
   | "shutdown"
   | "span_cap"
   | "server_rejected"
-  | "truncated"
-  | "llm_content_overflow";
+  | "truncated";
 
 /** The signals the client queues and reports drops for. */
-export type ApiLensSignal = "requests" | "spans" | "logs" | "llm_calls";
+export type ApiLensSignal = "requests" | "spans" | "logs";
 
 export type ApiLensClientStats = {
   queuedRecords: number;
@@ -566,6 +489,28 @@ export type ApiLensExpressConfig = ApiLensClientConfig & {
    * `?`. Prisma: use the client returned by `instrumentPrisma(prisma)`.
    */
   captureDbSpans?: boolean;
+  /**
+   * Dependency summary (default true, needs `captureSpans`): every database
+   * statement and outbound HTTP call a request makes is counted per
+   * dependency (system, database or host, operation) and sent on the request
+   * record as `deps`. Never sampled, so time per dependency is exact at any
+   * `sampleRate`. `APILENS_CAPTURE_DEPENDENCIES`.
+   */
+  captureDependencies?: boolean;
+  /**
+   * Default true: a request slower than twice its endpoint's recent p95, and
+   * slower than 1 s, keeps its spans even when `sampleRate` dropped its
+   * detail. Its headers and bodies stay dropped. `APILENS_KEEP_SLOW_TRACES`.
+   */
+  keepSlowTraces?: boolean;
+  /**
+   * Default true: when the caller sends `tracestate: apilens=r:<rate>` (an
+   * API Lens SDK upstream does), that rate decides this request's detail in
+   * place of `sampleRate`, so a trace is kept or dropped as a whole. False
+   * for a service that must not follow its callers.
+   * `APILENS_CONTINUE_TRACE_SAMPLING`.
+   */
+  continueTraceSampling?: boolean;
   /**
    * `Error.stackTraceLimit` applied at init (default 50, V8's own is 10) so
    * the exception log carries deep stacks. Never lowers a limit the app

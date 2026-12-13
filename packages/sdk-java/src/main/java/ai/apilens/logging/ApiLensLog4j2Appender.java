@@ -11,27 +11,45 @@ import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Configuration;
 import org.apache.logging.log4j.core.config.Property;
+import org.apache.logging.log4j.message.MapMessage;
+import org.apache.logging.log4j.message.Message;
 
 /**
- * Log4j2 appender that ships every event logged at ERROR with a throwable as an {@code
- * apilens.exception} log, tied to the current request's trace. Events without a throwable and
- * below ERROR are ignored.
+ * Log4j2 appender that ships application logs at the {@link CaptureLogs} level (ERROR by
+ * default), tied to the current request's trace (see {@link AppLogs}). An event with a throwable
+ * becomes an {@code apilens.exception} log with the full exception; a {@code MapMessage}'s
+ * entries become attributes.
  *
  * <p>Spring Boot attaches it to the root logger automatically when Log4j2 is the logging system
- * ({@code apilens.capture-logs}); in other apps call {@link #attach(ApiLensClient)}. It is
- * re-attached when Log4j2 reloads its configuration.
+ * ({@code apilens.capture-logs}); in other apps call {@link #attach(ApiLensClient, CaptureLogs)}.
+ * It is re-attached when Log4j2 reloads its configuration.
  */
 public class ApiLensLog4j2Appender extends AbstractAppender {
   public static final String NAME = "APILENS";
 
+  /** {@link AppLogs.Event#origin()} of the logs this appender ships. */
+  public static final String ORIGIN = "auto.log.log4j2";
+
   private final ApiLensClient client;
+  private final CaptureLogs mode;
   private LoggerContext attachedTo;
   private PropertyChangeListener reattach;
   private volatile boolean detaching;
 
+  /** An appender that ships ERROR and above ({@link CaptureLogs#ERRORS}). */
   public ApiLensLog4j2Appender(ApiLensClient client) {
+    this(client, CaptureLogs.ERRORS);
+  }
+
+  public ApiLensLog4j2Appender(ApiLensClient client, CaptureLogs mode) {
     super(NAME, null, null, true, Property.EMPTY_ARRAY);
     this.client = client;
+    this.mode = mode == null ? CaptureLogs.ERRORS : mode;
+  }
+
+  /** The lowest level this appender ships. */
+  public CaptureLogs mode() {
+    return mode;
   }
 
   /**
@@ -39,7 +57,12 @@ public class ApiLensLog4j2Appender extends AbstractAppender {
    * backed by log4j-core the appender is returned unattached and {@link #detach()} does nothing.
    */
   public static ApiLensLog4j2Appender attach(ApiLensClient client) {
-    ApiLensLog4j2Appender appender = new ApiLensLog4j2Appender(client);
+    return attach(client, CaptureLogs.ERRORS);
+  }
+
+  /** {@link #attach(ApiLensClient)} shipping events at {@code mode}'s level and above. */
+  public static ApiLensLog4j2Appender attach(ApiLensClient client, CaptureLogs mode) {
+    ApiLensLog4j2Appender appender = new ApiLensLog4j2Appender(client, mode);
     if (LogManager.getContext(false) instanceof LoggerContext context) {
       appender.attachTo(context);
     }
@@ -92,20 +115,42 @@ public class ApiLensLog4j2Appender extends AbstractAppender {
       return;
     }
     configuration.addAppender(this);
-    configuration.getRootLogger().addAppender(this, Level.ERROR, null);
+    configuration.getRootLogger().addAppender(this, threshold(mode), null);
+  }
+
+  /** The appender-ref level of {@code mode} (Log4j2 filters below it before calling append). */
+  static Level threshold(CaptureLogs mode) {
+    switch (mode) {
+      case DEBUG:
+        return Level.DEBUG;
+      case INFO:
+        return Level.INFO;
+      case WARNING:
+        return Level.WARN;
+      case OFF:
+        return Level.OFF;
+      default:
+        return Level.ERROR;
+    }
   }
 
   @Override
   public void append(LogEvent event) {
-    if (event == null || event.getThrown() == null || !event.getLevel().isMoreSpecificThan(Level.ERROR)) {
+    if (event == null || !AppLogs.wanted(mode, event.getLevel().name(), event.getLoggerName())) {
       return;
     }
-    LoggedExceptions.capture(
-        client,
+    Message message = event.getMessage();
+    AppLogs.capture(client, mode, new AppLogs.Event(
         Instant.ofEpochMilli(event.getTimeMillis()),
+        event.getLevel().name(),
         event.getLoggerName(),
-        event.getMessage() == null ? "" : event.getMessage().getFormattedMessage(),
+        message == null ? "" : message.getFormattedMessage(),
+        message == null ? "" : message.getFormat(),
+        message == null ? null : message.getParameters(),
+        message instanceof MapMessage<?, ?> map ? map.getData() : null,
         event.getThreadName(),
-        event.getThrown());
+        event.getThrown(),
+        event.getSource(),
+        ORIGIN));
   }
 }

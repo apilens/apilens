@@ -1,15 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { pricingDegradedNote } from "@/lib/ai-view";
 import { copyText } from "@/lib/clipboard";
 import { consumerOf, formatBytes, isSampledOut, latencyTone, logTime, stampText, statusClass } from "@/lib/explore";
-import { TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
+import { TIMELINE_FIRST, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
-import type { LlmCall, LlmCallsSummary, RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
-import { ESTIMATED_NOTE, callModel, chipLabel, chipText, costText, summaryText, tokenRows } from "@/lib/llm-calls";
+import { traceLogsHref } from "@/lib/logs";
+import { isTraceId, traceHref } from "@/lib/traces";
+import type { RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
 import {
   type Body,
   type BodyCut,
@@ -23,10 +24,12 @@ import {
   bodyCut,
   contentTypeOf,
   curlCommand,
+  declaredSize,
   defaultExpanded,
   detailRead,
   formatExact,
   formatPartialJson,
+  isBinaryType,
   jsonLines,
   looksLikeJson,
   markerSegments,
@@ -43,15 +46,18 @@ import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { isEventStream, parseEventStream } from "@/lib/event-stream";
 import { projectHref } from "@/lib/routes";
+import { Icon } from "../icons";
 import { ObIcon } from "../onboarding/ob";
 import { capturePath } from "@/lib/capture-policy";
 import { useAppName, useAppSlug } from "./app-names";
 import { ServicesTab } from "./service-map";
+import { DepsSummary } from "../traces/deps-summary";
 import { CopyAction } from "./copy-action";
 import { SseEvents } from "./sse-view";
 import { type FilterApi, filterActions } from "./field-actions";
 import { type FieldAction, FieldMenu } from "./field-menu";
 import { Tip } from "./tip";
+import "./explore-drawer.css";
 
 /** Height of one JSON line in px; the viewer's virtual window depends on it, so the CSS uses the same number. */
 const LINE_HEIGHT = 20;
@@ -179,8 +185,8 @@ export function RequestPanel({
         <h2 id={titleId} className="exd-title">
           {r ? (
             <>
-              <span className={`exd-badge exd-badge--${cls}`} title={statusText(r.status_code)}>
-                {badgeText(r.status_code)}
+              <span className={`exl-status exl-status--${cls} exd-code`} title={statusText(r.status_code)}>
+                {r.status_code}
               </span>
               <span className="exd-method">{r.method.toUpperCase()}</span>
               <span className="exl-clip exd-path" title={path}>
@@ -201,9 +207,18 @@ export function RequestPanel({
               text={() => `${window.location.origin}${link}`}
             />
           </Tip>
+          {r?.trace_id ? (
+            <Tip label="Every log of this request's trace, on the Logs page">
+              <Link className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" href={traceLogsHref(project, r.trace_id)} prefetch={false}>
+                <Icon name="explore" />
+                Logs
+              </Link>
+            </Tip>
+          ) : null}
           <Tip label="Copy as a cURL command; redacted values stay [redacted]">
             <CopyAction
               className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act"
+              icon="terminal"
               label="cURL"
               ariaLabel="Copy as cURL"
               disabled={!detail}
@@ -212,9 +227,7 @@ export function RequestPanel({
           </Tip>
           <Tip label="Close" keys={["Esc"]}>
             <button type="button" className="exd-close" aria-label="Close request details" aria-keyshortcuts="Escape" onClick={onClose}>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M4 4l8 8M12 4l-8 8" />
-              </svg>
+              <Icon name="x" />
             </button>
           </Tip>
         </div>
@@ -273,18 +286,17 @@ export function RequestPanel({
           ) : tab === "response" ? (
             <ResponseTab key={id} data={load.data} project={project} api={api} />
           ) : tab === "timeline" ? (
-            <Timeline
+            <>
+              <DepsSummary deps={load.data.deps} />
+              <Timeline
               spans={load.data.spans ?? []}
               logs={load.data.logs ?? []}
               at={load.data.request.timestamp}
               requestSpanId={load.data.request.span_id}
               traced={Boolean(load.data.request.trace_id)}
-              llmCalls={load.data.llm_calls ?? []}
-              llmSummary={load.data.llm_summary}
-              llmNote={load.data.llm_unavailable ? "unavailable" : load.data.llm_truncated ? "truncated" : null}
-              pricingNote={pricingDegradedNote(load.data)}
-              sampled={load.data.request.sampled !== false}
-            />
+              openHref={isTraceId(load.data.request.trace_id) ? traceHref(project, load.data.request.trace_id) : undefined}
+              />
+            </>
           ) : tab === "services" ? (
             <ServicesTab key={id} project={project} request={load.data.request} spans={load.data.spans ?? []} />
           ) : (
@@ -297,16 +309,12 @@ export function RequestPanel({
         <span className="exd-keys">↑ ↓ to move · Shift ↑ ↓ to select · Esc to close</span>
         <Tip label="Previous request" keys={["↑"]}>
           <button type="button" className="exd-nav" aria-label="Previous request" aria-keyshortcuts="ArrowUp" disabled={!canPrev} onClick={() => onMove(-1)}>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M4 10l4-4 4 4" />
-            </svg>
+            <Icon name="chevronUp" />
           </button>
         </Tip>
         <Tip label="Next request" keys={["↓"]}>
           <button type="button" className="exd-nav" aria-label="Next request" aria-keyshortcuts="ArrowDown" disabled={!canNext} onClick={() => onMove(1)}>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M4 6l4 4 4-4" />
-            </svg>
+            <Icon name="chevronDown" />
           </button>
         </Tip>
       </footer>
@@ -324,20 +332,21 @@ function Facts({ r, tz, project, api }: { r: RequestRow; tz: string; project: st
   const app = useAppName(r.app_id);
   const cls = statusClass(r.status_code);
   const at = Date.parse(r.timestamp);
-  const facts: [string, ReactNode, string][] = [
-    ["Status", <span key="s" className={`exl-status exl-status--${cls}`}>{r.status_code} {reasonPhrase(r.status_code)}</span>, statusText(r.status_code)],
-    ["Time", Number.isNaN(at) ? r.timestamp : stampText(at, tz), formatExact(r.timestamp, tz)],
-    ["Latency", <span key="l" className={`exl-lat--${latencyTone(r.response_time_ms)}`}>{formatLatency(r.response_time_ms)}</span>, `${r.response_time_ms} ms`],
-    ["Sent · received", `${formatBytes(r.request_size)} · ${formatBytes(r.response_size)}`, `Request ${r.request_size ?? 0} B, response ${r.response_size ?? 0} B`],
-    ["App", app ?? r.app_id ?? "", app ?? r.app_id ?? ""],
-    ["Environment", r.environment, r.environment],
-    ["Consumer", r.consumer_id ? <ConsumerHover key="c" project={project} r={r} api={api} /> : (consumerOf(r) ?? ""), ""],
-    ["Trace ID", r.trace_id, r.trace_id],
+  // Figma 111:8517: Status, App, Environment and Consumer read as text (13/20), the rest in mono (12/16).
+  const facts: [string, ReactNode, string, boolean][] = [
+    ["Status", <span key="s" className={`exd-fact__status exd-fact__status--${cls}`}>{r.status_code} {reasonPhrase(r.status_code)}</span>, statusText(r.status_code), false],
+    ["Time", Number.isNaN(at) ? r.timestamp : stampText(at, tz), formatExact(r.timestamp, tz), true],
+    ["Latency", <span key="l" className={`exl-lat--${latencyTone(r.response_time_ms)}`}>{formatLatency(r.response_time_ms)}</span>, `${r.response_time_ms} ms`, true],
+    ["Sent · received", `${formatBytes(r.request_size)} · ${formatBytes(r.response_size)}`, `Request ${r.request_size ?? 0} B, response ${r.response_size ?? 0} B`, true],
+    ["App", app ?? r.app_id ?? "", app ?? r.app_id ?? "", false],
+    ["Environment", r.environment, r.environment, false],
+    ["Consumer", r.consumer_id ? <ConsumerHover key="c" project={project} r={r} api={api} /> : (consumerOf(r) ?? ""), "", false],
+    ["Trace ID", r.trace_id, r.trace_id, true],
   ];
   return (
     <dl className="exd-facts">
-      {facts.map(([k, v, title]) => (
-        <div key={k} className="exd-fact">
+      {facts.map(([k, v, title, mono]) => (
+        <div key={k} className={`exd-fact${mono ? " is-mono" : ""}${k === "Trace ID" ? " is-wrap" : ""}`}>
           <dt>{k}</dt>
           <dd title={title || undefined}>{v === "" || v === null || v === undefined ? <span className="exl-faint">–</span> : v}</dd>
         </div>
@@ -583,7 +592,7 @@ function RequestTab({ data, project, api }: { data: RequestDetailRead; project: 
           <Field label="Time" copy={r.timestamp} actions={timeActions}>
             <code>{formatExact(r.timestamp, tz)}</code>
           </Field>
-          <Field label="Body">{r.request_size || contentTypeOf(r.request_headers) ? <code>{[r.request_size ? formatBytes(r.request_size) : null, contentTypeOf(r.request_headers) || null].filter(Boolean).join(" · ")}</code> : null}</Field>
+          <Field label="Body">{bodySummary(r.request_size, r.request_headers, r.request_body)}</Field>
           <Field label="Client IP" copy={r.ip_address} actions={fa("ip", r.ip_address ?? "")}>
             {r.ip_address ? <code>{r.ip_address}</code> : null}
           </Field>
@@ -630,32 +639,42 @@ function ResponseTab({ data, project, api }: { data: RequestDetailRead; project:
   // The Body block shows the response body; the Error block repeats it only when that block can't.
   const bodyBelow = !isSampledOut(r) && Boolean(r.response_body);
 
+  // Figma 111:8542: the failure first (an error card), then the overview table, the exception's
+  // stack, then Body | Headers.
   return (
-    <div className="rd-blocks">
-      <Block title="Overview" collapsible>
-        <dl className="exd-dl">
-          <Field label="Status" copy={String(r.status_code)} actions={filterActions(api, "status", String(r.status_code))}>
-            <span className={`exl-status exl-status--${statusClass(r.status_code)}`}>{statusText(r.status_code)}</span>
-          </Field>
-          <Field label="Latency" copy={String(r.response_time_ms)}>
-            <span className={`exl-lat--${latencyTone(r.response_time_ms)}`}>{formatLatency(r.response_time_ms)}</span>
-          </Field>
-          <Field label="Body">{r.response_size || contentTypeOf(r.response_headers) ? <code>{[r.response_size ? formatBytes(r.response_size) : null, contentTypeOf(r.response_headers) || null].filter(Boolean).join(" · ")}</code> : null}</Field>
-        </dl>
-      </Block>
+    <div className="rd-blocks exd-resp">
       {summary ? (
-        <Block title="Error" tone="error">
-          <div className="exd-error">
-            <p className="exd-error__title">{summary.title}</p>
-            {summary.detail ? <p className="exd-error__detail">{summary.detail}</p> : null}
-            {excs.length ? (
-              <p className="exd-error__detail">
-                {excs.length === 1 ? "1 exception was" : `${excs.length} exceptions were`} raised: see Exceptions below.
-              </p>
-            ) : null}
-            {summary.body && !bodyBelow ? <ErrorBody text={r.response_body} start={summary.body} more={summary.more} /> : null}
-          </div>
-        </Block>
+        <section className="exd-error" aria-label="Error">
+          {/* The code is in the header and the facts; the card names the failure, then what raised it. */}
+          <p className="exd-error__title">{summary.title.replace(/^\d{3}\s+/, "")}</p>
+          {summary.detail ? <p className="exd-error__detail">{summary.detail}</p> : null}
+          {excs.length && !summary.detail ? <p className="exd-error__detail">{excLine(excs[0])}</p> : null}
+          {excs.length > 1 ? <p className="exd-error__detail">{excs.length} exceptions were raised: see Exceptions below.</p> : null}
+          {summary.body && !bodyBelow ? <ErrorBody text={r.response_body} start={summary.body} more={summary.more} /> : null}
+        </section>
+      ) : null}
+      <dl className="exd-dl" aria-label="Overview">
+        <Field label="Status" copy={String(r.status_code)} actions={filterActions(api, "status", String(r.status_code))}>
+          {statusText(r.status_code)}
+        </Field>
+        <Field label="Latency" copy={String(r.response_time_ms)}>
+          {r.response_time_ms.toLocaleString("en-US")} ms
+        </Field>
+        <Field label="Body">{bodySummary(r.response_size, r.response_headers, r.response_body)}</Field>
+      </dl>
+      {excs.length ? (
+        <section className="exd-xsec" aria-label={excs.length === 1 ? "Exception" : "Exceptions"}>
+          <h3 className="exd-sec__h">{excs.length === 1 ? "Exception" : `Exceptions · ${excs.length}`}</h3>
+          {excs.map((l, i) => (
+            <ExceptionCard
+              key={`${l.timestamp}-${i}`}
+              index={excs.length > 1 ? `${i + 1}/${excs.length}` : null}
+              payload={l.payload || l.message}
+              type={l.attributes?.["exception.type"]}
+              message={l.attributes?.["exception.message"]}
+            />
+          ))}
+        </section>
       ) : null}
       {validation.length ? (
         <Block title="Validation" meta={[`${validation.length} ${validation.length === 1 ? "field" : "fields"}`]} tone="error">
@@ -670,10 +689,16 @@ function ResponseTab({ data, project, api }: { data: RequestDetailRead; project:
         captureHref={appSlug ? capturePath(project, appSlug) : null}
         first="body"
         sampled={isSampledOut(r)}
-        exceptions={excs}
       />
     </div>
   );
+}
+
+/** An exception in one line for the error card: `CardDeclinedError: card_declined — …`. */
+function excLine(l: TraceLog): string {
+  const type = l.attributes?.["exception.type"] ?? "";
+  const msg = l.attributes?.["exception.message"] ?? l.message ?? "";
+  return type && msg ? `${type}: ${msg}` : type || msg;
 }
 
 /**
@@ -691,7 +716,6 @@ function HeadersBodyTabs({
   first,
   query,
   sampled = false,
-  exceptions,
 }: {
   what: "request" | "response";
   headersText: string;
@@ -704,10 +728,8 @@ function HeadersBodyTabs({
   query?: [string, string][];
   /** Sampled out: the tabs stay, each saying its part was not kept. */
   sampled?: boolean;
-  /** The trace's exceptions: a tab of their own on Response, shown (with 0) even when there are none. */
-  exceptions?: TraceLog[];
 }) {
-  type Sub = "headers" | "query" | "body" | "exceptions";
+  type Sub = "headers" | "query" | "body";
   const [sub, setSub] = useState<Sub>(first);
   const headers = parseHeaders(headersText);
   const parsed = useMemo(() => parseBody(body, contentTypeOf(headersText)), [body, headersText]);
@@ -729,16 +751,13 @@ function HeadersBodyTabs({
       return next;
     });
   // The view switch only where there is something to switch.
-  const view = sub === "exceptions" || sampled ? null : sub === "body" ? (sse ? "Events" : partial ? "Pretty" : bodyViewName(parsed.kind)) : sub === "headers" ? (headers?.length ? "Table" : null) : query?.length ? "Table" : null;
+  const view = sampled ? null : sub === "body" ? (sse ? "Events" : partial ? "Pretty" : bodyViewName(parsed.kind)) : sub === "headers" ? (headers?.length ? "Table" : null) : query?.length ? "Table" : null;
   const id = useId();
   // Every tab is always there, with its count (0 too), so nothing appears or vanishes per request.
   const headersTab = { slug: "headers" as Sub, label: "Headers", n: sampled ? 0 : (headers?.length ?? 0) };
   const queryTab = query ? [{ slug: "query" as Sub, label: "Query parameters", n: sampled ? 0 : query.length }] : [];
   const bodyTab = { slug: "body" as Sub, label: "Body" };
-  // Exceptions are trace logs, kept whether or not the request was sampled out.
-  const exceptionsTab = exceptions ? [{ slug: "exceptions" as Sub, label: "Exceptions", n: exceptions.length, tone: exceptions.length ? "error" : undefined }] : [];
-  const tabs: { slug: Sub; label: string; n?: number; tone?: string }[] =
-    first === "body" ? [bodyTab, headersTab, ...queryTab, ...exceptionsTab] : [headersTab, ...queryTab, bodyTab, ...exceptionsTab];
+  const tabs: { slug: Sub; label: string; n?: number; tone?: string }[] = first === "body" ? [bodyTab, headersTab, ...queryTab] : [headersTab, ...queryTab, bodyTab];
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const k = tabs.findIndex((x) => x.slug === sub);
     const n = tabs.length;
@@ -783,23 +802,7 @@ function HeadersBodyTabs({
         </span>
       </div>
       <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${sub}`}>
-        {sub === "exceptions" ? (
-          exceptions?.length ? (
-            <div className="rd-excs">
-              {exceptions.map((l, i) => (
-                <ExceptionCard
-                  key={`${l.timestamp}-${i}`}
-                  index={exceptions.length > 1 ? `${i + 1}/${exceptions.length}` : null}
-                  payload={l.payload || l.message}
-                  type={l.attributes?.["exception.type"]}
-                  message={l.attributes?.["exception.message"]}
-                />
-              ))}
-            </div>
-          ) : (
-            <Empty>No exception was recorded for this request.</Empty>
-          )
-        ) : sampled ? (
+        {sampled ? (
           <Empty>Not kept: this request was sampled out, so the SDK stored a base record without its headers, query parameters or bodies.</Empty>
         ) : sub === "headers" ? (
           headers ? (
@@ -825,7 +828,7 @@ function HeadersBodyTabs({
             {sse && !raw ? (
               <SseEvents parse={sse} renderJson={(v) => <JsonView value={v} />} />
             ) : (
-              <BodyView text={body} body={parsed} size={size} what={what} raw={raw} partial={partial} />
+              <BodyView text={body} body={parsed} size={size || declaredSize(headersText)} contentType={contentTypeOf(headersText)} what={what} raw={raw} partial={partial} />
             )}
           </div>
         )}
@@ -867,51 +870,69 @@ function ErrorBody({ text, start, more }: { text: string; start: string; more: b
 
 // ---------------------------------------------------------------- timeline
 
+/** A performance finding as a span's row shows it: the detector's label, a sentence, and its Issue's page (empty until the Issue exists). */
+export interface SpanFinding {
+  label: string;
+  text: string;
+  href: string;
+}
+
 /**
  * The Timeline tab: the trace as a tree, spans under their parent and logs under their span,
  * siblings by time. A row is its marker (a span's bar, a log's dot), its name, its place on the
  * waterfall, its duration and its start from the request. The first TIMELINE_FIRST show, then
  * "Show N more" under them. A row opens what it reported (attributes, events, payload).
- *
- * LLM calls (ADR 0011): a call's span reads by its model with a chip of its cost (or error) and
- * opens to the call's detail; a call whose span was not recorded is a row of its own, with a note
- * when the request's spans were sampled out. The head adds up the request's calls.
  */
-function Timeline({
+export function Timeline({
   spans,
   logs,
   at: requestAt,
   requestSpanId,
   traced,
-  llmCalls,
-  llmSummary,
-  llmNote,
-  pricingNote = "",
-  sampled,
+  empty,
+  openHref,
+  inlineExceptions = false,
+  serviceFills,
+  findings,
+  focusSpanId = "",
 }: {
   spans: TraceSpan[];
   logs: TraceLog[];
   at: string;
   requestSpanId: string;
   traced: boolean;
-  llmCalls: LlmCall[];
-  llmSummary?: LlmCallsSummary;
-  llmNote: "unavailable" | "truncated" | null;
-  /** Said when some of the project's price overrides could not be read (pricing_degraded). */
-  pricingNote?: string;
-  sampled: boolean;
+  /** What to say when there is nothing to show, in place of the request drawer's wording (the trace page). */
+  empty?: string;
+  /** The trace's own page, linked from the head as "Open trace"; left out on that page. */
+  openHref?: string;
+  /** Show an exception log's stack trace in the log itself: the trace page has no Response tab to point at. */
+  inlineExceptions?: boolean;
+  /**
+   * The trace page of a trace with more than one service: the fill class of each service name.
+   * Each span row then carries its service's colour, on its label and on its bar (a failed span
+   * keeps the error colour). Left out by the request drawer, which draws rows as before.
+   */
+  serviceFills?: ReadonlyMap<string, string>;
+  /**
+   * The trace page's performance findings (ADR 0018) by the span they sit on: the span's row
+   * carries a badge per finding, and its detail says what was found and links to the Issue.
+   */
+  findings?: ReadonlyMap<string, SpanFinding[]>;
+  /** A span to open when the Timeline mounts (the trace page's `?span=`); rows up to it are shown. */
+  focusSpanId?: string;
 }) {
   const at = useMemo(() => timelineOrigin(spans, requestSpanId, requestAt), [spans, requestSpanId, requestAt]);
-  const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls), [spans, logs, at, llmCalls]);
-  const [all, setAll] = useState(false);
-  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
+  const steps = useMemo(() => timelineSteps(spans, logs, at), [spans, logs, at]);
+  const focus = focusSpanId ? steps.findIndex((s) => s.kind === "span" && s.span.span_id === focusSpanId) : -1;
+  const [all, setAll] = useState(focus >= TIMELINE_FIRST);
+  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(focus >= 0 ? [focus] : []));
   const id = useId();
   if (!steps.length) {
-    return <p className="rd-empty">{traced ? "No spans or logs were reported for this request’s trace." : "This request has no trace id, so there are no spans or logs to show."}</p>;
+    return <p className="rd-empty">{empty ? empty : traced ? "No spans or logs were reported for this request’s trace." : "This request has no trace id, so there are no spans or logs to show."}</p>;
   }
   const shown = all ? steps : steps.slice(0, TIMELINE_FIRST);
   // The waterfall's scale: from the earliest step (or the request) to the latest end.
-  const dur = (s: (typeof steps)[number]) => (s.kind === "span" ? s.span.duration_ms : s.kind === "llm" ? s.llm.duration_ms : 0);
+  const dur = (s: (typeof steps)[number]) => (s.kind === "span" ? s.span.duration_ms : 0);
   const lo = Math.min(0, ...steps.map((s) => s.offset));
   const hi = Math.max(1, ...steps.map((s) => s.offset + dur(s)));
   const range = hi - lo;
@@ -930,39 +951,47 @@ function Timeline({
         <span>
           {nSpans} {nSpans === 1 ? "span" : "spans"} · {nLogs} {nLogs === 1 ? "log" : "logs"}
         </span>
-        <span>{formatLatency(range)}</span>
+        <span>
+          {formatLatency(range)}
+          {openHref ? (
+            <>
+              {" · "}
+              <a className="exd-tl__open" href={openHref}>
+                Open trace
+              </a>
+            </>
+          ) : null}
+        </span>
       </p>
-      {llmSummary && llmSummary.calls ? <p className="exd-tl__ai">{summaryText(llmSummary)}</p> : null}
-      {llmNote === "unavailable" ? <p className="exd-tl__note">This request’s AI calls couldn’t be loaded just now. Reopen it to try again.</p> : null}
-      {llmNote === "truncated" ? <p className="exd-tl__note">This request made more than 600 AI calls; the first 600 show and are summed here.</p> : null}
-      {pricingNote ? <p className="exd-tl__note">{pricingNote}</p> : null}
-      {!sampled && llmCalls.length ? <p className="exd-tl__note">This request’s spans were sampled out. Its AI calls are always kept, so they show here on their own.</p> : null}
       <ol className="exd-rail">
         {shown.map((s, i) => {
           const tone = s.kind === "log" ? s.level : s.failed ? "error" : "plain";
           const isOpen = open.has(i);
-          const llm = s.kind === "log" ? undefined : s.llm;
-          // An AI call reads by its model; the span's name (its URL) stays in the title.
           const name = stepName(s);
-          const title = llm ? `${name} · ${llm.provider}${s.kind === "span" ? ` · ${s.span.name}` : ""}` : name;
+          const fill = serviceFills && s.kind === "span" ? (serviceFills.get(s.span.service_name) ?? "") : "";
+          const found = (s.kind === "span" && findings?.get(s.span.span_id)) || [];
           return (
-            <li key={`${s.kind}${s.at}#${i}`} className={`exd-step exd-step--${s.kind} exd-step--${tone}${llm ? " exd-step--ai" : ""}${isOpen ? " is-open" : ""}`}>
+            <li key={`${s.kind}${s.at}#${i}`} className={`exd-step exd-step--${s.kind} exd-step--${tone}${isOpen ? " is-open" : ""}`}>
               <button type="button" className="exd-step__row" aria-expanded={isOpen} aria-controls={`${id}-${i}`} onClick={() => toggle(i)}>
-                <span className="exd-step__name" style={{ paddingLeft: `${s.depth * 14}px` }} title={title}>
+                <span className="exd-step__name" style={{ paddingLeft: `${s.depth * 14}px` }} title={name}>
                   <span className="exd-step__mark" aria-hidden="true" />
                   {s.kind === "log" && s.level !== "plain" ? <span className="exd-step__lvl">{s.log.level.toLowerCase()}</span> : null}
                   <span className="exd-step__text">{s.kind === "log" ? <Marked text={name} /> : name}</span>
-                  {!llm && s.kind === "span" && s.span.service_name ? <span className="exd-step__svc">{s.span.service_name}</span> : null}
-                  {llm ? (
-                    <span className="exd-ai-chip" title={chipLabel(llm)}>
-                      <span aria-hidden="true">{chipText(llm)}</span>
-                      <span className="sr-only">{chipLabel(llm)}</span>
+                  {s.kind === "span" && s.span.service_name ? (
+                    <span className="exd-step__svc">
+                      {fill ? <span className={`tr-swatch exd-step__swatch ${fill}`} aria-hidden="true" /> : null}
+                      {s.span.service_name}
                     </span>
                   ) : null}
+                  {found.map((f) => (
+                    <span key={f.label} className="exd-perf-chip" title={f.text}>
+                      {f.label}
+                    </span>
+                  ))}
                 </span>
                 <span className="exd-step__track" aria-hidden="true">
                   <span
-                    className={`exd-step__bar${s.kind === "log" ? " is-tick" : ""}`}
+                    className={`exd-step__bar${s.kind === "log" ? " is-tick" : ""}${fill && tone !== "error" ? ` ${fill}` : ""}`}
                     style={{ left: `${((s.offset - lo) / range) * 100}%`, width: s.kind === "log" ? undefined : `max(2px, ${(dur(s) / range) * 100}%)` }}
                   />
                 </span>
@@ -971,8 +1000,17 @@ function Timeline({
               </button>
               {isOpen ? (
                 <div className="exd-step__detail" id={`${id}-${i}`} style={{ marginLeft: `${s.depth * 14 + 16}px` }}>
-                  {llm ? <LlmCallDetail call={llm} /> : null}
-                  {s.kind === "span" ? <SpanDetail span={s.span} at={at} /> : s.kind === "log" ? <LogDetail log={s.log} /> : null}
+                  {found.map((f) => (
+                    <p key={f.label} className="exd-tl__note exd-perf-note">
+                      <strong>{f.label}.</strong> {f.text}{" "}
+                      {f.href ? (
+                        <a className="exd-tl__open" href={f.href}>
+                          Open issue
+                        </a>
+                      ) : null}
+                    </p>
+                  ))}
+                  {s.kind === "span" ? <SpanDetail span={s.span} at={at} /> : <LogDetail log={s.log} inlineException={inlineExceptions} />}
                 </div>
               ) : null}
             </li>
@@ -988,72 +1026,9 @@ function Timeline({
   );
 }
 
-/** A Timeline row's name: a log's message, an LLM call's model, else the span's name. */
+/** A Timeline row's name: a log's message, else the span's name. */
 function stepName(s: ReturnType<typeof timelineSteps>[number]): string {
-  switch (s.kind) {
-    case "log":
-      return s.log.message;
-    case "llm":
-      return callModel(s.llm);
-    default:
-      return s.llm ? callModel(s.llm) : s.span.name || s.span.span_id;
-  }
-}
-
-/**
- * What an LLM call reported: model asked for and answering, tokens by bucket, cost and where the
- * price came from, time to first token, how it ended. Prompts and replies, when captured, are the
- * AI call drawer's (components/ai/transcript.tsx).
- */
-export function LlmCallDetail({ call: c }: { call: LlmCall }) {
-  const model = c.response_model && c.response_model !== c.request_model ? `${c.response_model} (asked for ${c.request_model || "—"})` : callModel(c);
-  const tokens = tokenRows(c.usage);
-  const items: [string, ReactNode][] = [
-    ["Provider", c.provider],
-    ["Model", model],
-    ["Operation", c.operation],
-    ["Cost", costText(c)],
-    ["Duration", formatLatency(c.duration_ms)],
-    ["Time to first token", c.ttft_ms !== null ? formatLatency(c.ttft_ms) : null],
-    ["Finished", c.finish_reason || null],
-    ["Error", c.status === "error" ? c.error_type || "failed" : null],
-    ["Attempt", c.attempt > 1 ? `${c.attempt} (retry)` : null],
-    ["Tools called", c.tool_calls.length ? c.tool_calls.join(", ") : null],
-    ["Billed units", c.units ? `${c.units} ${c.unit_kind.replaceAll("_", " ")}` : null],
-    ["Service tier", c.service_tier || null],
-    ["Agent", c.agent_name || null],
-    ["Conversation", c.conversation_id ? <code key="conv">{c.conversation_id}</code> : null],
-    ["Response ID", c.response_id ? <code key="rid">{c.response_id}</code> : null],
-  ];
-  return (
-    <section className="rd-section rd-span exd-ai" aria-label={`AI call to ${callModel(c)}`}>
-      <dl className="rd-dl">
-        {items
-          .filter(([, v]) => v !== null && v !== undefined && v !== "")
-          .map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </div>
-          ))}
-      </dl>
-      {tokens.length ? (
-        <>
-          <h4 className="rd-h rd-h--sub">Tokens{c.usage_estimated ? " (estimated)" : ""}</h4>
-          <dl className="rd-dl exd-ai__tokens">
-            {tokens.map(([k, n]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{n.toLocaleString("en-US")}</dd>
-              </div>
-            ))}
-          </dl>
-        </>
-      ) : null}
-      {c.after_response ? <p className="exd-ai__note">Made after the response was sent: counted in this request’s cost, not its latency.</p> : null}
-      {c.usage_estimated ? <p className="exd-ai__note">{`${ESTIMATED_NOTE.charAt(0).toUpperCase()}${ESTIMATED_NOTE.slice(1)}.`}</p> : null}
-    </section>
-  );
+  return s.kind === "log" ? s.log.message : s.span.name || s.span.span_id;
 }
 
 // ---------------------------------------------------------------- consumer
@@ -1227,6 +1202,14 @@ function RawText({ text, what }: { text: string; what: string }) {
   );
 }
 
+/** The Overview's Body line: size (the stored one, else the declared content-length) and type, "binary" marked. */
+function bodySummary(size: number | undefined, headersText: string, body: string) {
+  const bytes = size || declaredSize(headersText);
+  const type = contentTypeOf(headersText);
+  const parts = [bytes ? formatBytes(bytes) : null, type || null, !body && isBinaryType(type) ? "binary, not captured" : null].filter(Boolean);
+  return parts.length ? <code>{parts.join(" · ")}</code> : null;
+}
+
 /** How a body can be shown besides as stored ("Raw"): its parsed view's name, or null for plain text. */
 const bodyViewName = (kind: Body["kind"]) => (kind === "json" ? "Pretty" : kind === "form" ? "Fields" : null);
 
@@ -1235,8 +1218,12 @@ const bodyViewName = (kind: Body["kind"]) => (kind === "json" ? "Pretty" : kind 
  * event stream too) as stored text; `raw` shows a JSON or form body as stored instead. Its size,
  * type and Copy live elsewhere (the Overview, the tab row). "No request body" when there was none.
  */
-function BodyView({ text, body, size, what, raw, partial }: { text: string; body: Body; size: number | undefined; what: "request" | "response"; raw: boolean; partial: boolean }) {
-  if (body.kind === "empty") return <Empty>{size ? `The ${what} body (${formatBytes(size)}) was not captured.` : `No ${what} body.`}</Empty>;
+function BodyView({ text, body, size, contentType, what, raw, partial }: { text: string; body: Body; size: number | undefined; contentType: string; what: "request" | "response"; raw: boolean; partial: boolean }) {
+  if (body.kind === "empty") {
+    // Capture keeps text bodies only; a binary one (protobuf, a file) is never stored, so say so.
+    if (isBinaryType(contentType)) return <Empty>{`The ${what} body${size ? ` (${formatBytes(size)})` : ""} is binary (${contentType}), so it was not captured. Only text bodies are kept.`}</Empty>;
+    return <Empty>{size ? `The ${what} body (${formatBytes(size)}) was not captured.` : `No ${what} body.`}</Empty>;
+  }
   return (
     <div className="rd-bare">
       {partial && !raw ? (
@@ -1703,10 +1690,17 @@ function AttrTable({ attrs, label }: { attrs: [string, string][]; label: string 
   return <KvTable pairs={attrs} label={label} />;
 }
 
-function LogDetail({ log: l }: { log: TraceLog }) {
+function LogDetail({ log: l, inlineException = false }: { log: TraceLog; inlineException?: boolean }) {
   const attrs = Object.entries(l.attributes ?? {});
   const payload = l.payload ?? "";
   if (!payload && !attrs.length && l.logger_name !== EXCEPTION_LOGGER) return <p className="rd-empty">This log reported only its message.</p>;
+  if (inlineException && l.logger_name === EXCEPTION_LOGGER && payload) {
+    return (
+      <div className="rd-logdetail">
+        <ExceptionCard index={null} payload={payload} type={l.attributes?.["exception.type"]} message={l.attributes?.["exception.message"]} />
+      </div>
+    );
+  }
   return (
     <div className="rd-logdetail">
       {l.logger_name === EXCEPTION_LOGGER ? <p className="rd-logdetail__exc">This log is the request’s exception; Response shows it in full.</p> : null}

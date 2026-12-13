@@ -33,6 +33,26 @@ The path from "5xx is elevated" to a fix is short by design:
   <img src="/images/exceptions-tab.png" alt="Exceptions tab with the automatically captured stack trace" />
 </Frame>
 
+## Performance issues
+
+Not every problem is a failed request. A request can answer 200 and still do far more work than it should. APILens looks through the spans of stored traces for three such patterns and files each one as an issue on the Errors page, next to exceptions and error responses. Pick **Performance** in the Source filter to see only these.
+
+| Issue | What it means | When it is raised |
+|---|---|---|
+| **N+1 query** | The same database statement runs many times under one parent span, usually a query inside a loop | 10 or more calls of the same statement under one parent, taking 50 ms or more together |
+| **Slow query** | One database call takes a long time | A single call of 1,000 ms or more |
+| **Repeated outbound call** | The same outbound HTTP call is made many times under one parent span | 10 or more calls with the same method and URL shape under one parent |
+
+Statements are compared after their literal values are replaced with `?`, and URLs after their ids are replaced with placeholders, so `WHERE id = 1` and `WHERE id = 2` count as the same statement. The same pattern under two different endpoints is two issues, one per endpoint.
+
+Open a performance issue to see the latest traces it was found in: when, under which endpoint, how many calls, how long they took together, and the statement or URL shape. Each row opens the trace with the offending span opened in the waterfall. On the trace page the span carries a badge with the issue's name and a link back to the issue.
+
+Three things to keep in mind:
+
+- **Stored traces only.** The detectors read spans that were stored. A trace that was sampled out is never looked at, so the occurrence count of a performance issue is a count of stored traces and the real number can be higher. Read it as "seen at least this often".
+- **A short delay.** A trace is looked at once, about two minutes after it starts, so that its spans have time to arrive. The issue appears a minute or so after that. A trace with more than 2,000 stored spans is skipped.
+- **No alerts.** A performance issue does not raise an alert and does not open an incident. You can resolve or archive it like any other issue, and it reopens as regressed if the pattern is found again.
+
 <Note>
 Threshold-based **alerting** on error rates isn't built yet — today the split is a dashboard tool, not a paging tool. See the [roadmap](/roadmap).
 </Note>

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/identity/emailauth"
@@ -37,10 +38,18 @@ type SessionCreator interface {
 	Create(ctx context.Context, user db.User, remember bool, meta session.Meta) (session.Tokens, error)
 }
 
+// EmailVerifyUsers is SignInUsers plus naming a new user from the sign-up
+// form; *PGSignInUsers satisfies it.
+type EmailVerifyUsers interface {
+	SignInUsers
+	// SetNameIfEmpty gives the user a name unless they already have one.
+	SetNameIfEmpty(ctx context.Context, user uuid.UUID, name string) error
+}
+
 // EmailVerifyDeps are the collaborators of the email-verify endpoint.
 type EmailVerifyDeps struct {
 	Codes    EmailCodes
-	Users    SignInUsers
+	Users    EmailVerifyUsers
 	Sessions SessionCreator
 	PreAuth  PreAuthStore
 	Audit    AuditRecorder
@@ -107,10 +116,12 @@ func (e *EmailVerify) Register(api huma.API) {
 			"when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`. " +
 			"Either answer carries the `next` path the email was requested with; a new user who requested none gets `/onboarding/welcome`. " +
 			"A wrong code, an unknown address and an address with no outstanding email all answer `invalid_code`; " +
+			"a wrong guess counted against a live code also carries `attempts_left`, kept on the server so a page refresh does not reset it; " +
+			"a code whose email was already used (by its link or code) or superseded by a resend answers `code_used` and counts no attempt; " +
 			"the fifth wrong code locks the email (`too_many_attempts`) until a new one is requested. " +
 			"Rate-limited per email address (429 `rate_limited` with Retry-After).",
 		Tags: []string{server.TagAuth},
-	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeExpired, CodeTooManyAttempts, CodeRateLimited, CodeInternal), e.verify)
+	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeUsed, CodeCodeExpired, CodeTooManyAttempts, CodeRateLimited, CodeInternal), e.verify)
 	e.registerLink(api)
 }
 
@@ -132,8 +143,14 @@ func (e *EmailVerify) verify(ctx context.Context, in *EmailVerifyInput) (*SignIn
 	row, err := e.deps.Codes.VerifyCode(ctx, addr, in.Body.Code)
 	switch {
 	case err == nil:
+	case errors.Is(err, emailauth.ErrCodeUsed):
+		return nil, e.fail(ctx, addr, CodeCodeUsed)
 	case errors.Is(err, emailauth.ErrInvalidCode):
-		return nil, e.fail(ctx, addr, CodeInvalidCode)
+		p := e.fail(ctx, addr, CodeInvalidCode)
+		if left, ok := emailauth.AttemptsLeft(err); ok {
+			p.AttemptsLeft = left
+		}
+		return nil, p
 	case errors.Is(err, emailauth.ErrCodeExpired):
 		return nil, e.fail(ctx, addr, CodeCodeExpired)
 	case errors.Is(err, emailauth.ErrTooManyAttempts):
@@ -175,6 +192,18 @@ func (e *EmailVerify) signIn(ctx context.Context, addr string, row db.AuthEmailT
 	if created && next == "" {
 		next = users.OnboardingPath
 	}
+	// The names typed on sign up name only the account this code created; an
+	// account that already existed keeps its own. The sign-in goes on without
+	// them on failure: onboarding's name step asks again.
+	if created {
+		if name := signUpName(row); name != "" {
+			if err := e.deps.Users.SetNameIfEmpty(ctx, user.ID, name); err != nil {
+				e.logger.ErrorContext(ctx, op+": set sign-up name", "error", err, "user_id", user.ID)
+			} else {
+				user.Name = name
+			}
+		}
+	}
 	amr := []string{token.AMREmail}
 
 	twoFactor, err := e.deps.Users.TOTPConfirmed(ctx, user.ID)
@@ -212,9 +241,25 @@ func (e *EmailVerify) signIn(ctx context.Context, addr string, row db.AuthEmailT
 	return &SignInOutput{Body: NewSignInSession(t, next, e.now())}, nil
 }
 
+// signUpName is the display name from the names a sign-up email carries:
+// "First Last", or the first name alone when the two do not fit users.name's
+// 100 characters. Empty when the email carries none.
+func signUpName(row db.AuthEmailToken) string {
+	var parts []string
+	for _, p := range []*string{row.FirstName, row.LastName} {
+		if p != nil && strings.TrimSpace(*p) != "" {
+			parts = append(parts, strings.TrimSpace(*p))
+		}
+	}
+	if name := users.CleanName(strings.Join(parts, " ")); name != "" || len(parts) == 0 {
+		return name
+	}
+	return users.CleanName(parts[0])
+}
+
 // fail audits login.failed and returns the problem for code. The user is not
 // looked up, so the audit trail costs no extra query per guess.
-func (e *EmailVerify) fail(ctx context.Context, addr string, code ErrCode) error {
+func (e *EmailVerify) fail(ctx context.Context, addr string, code ErrCode) *Problem {
 	if err := e.deps.Audit.Record(ctx, audit.Event{
 		Kind: audit.LoginFailed,
 		Meta: map[string]any{"method": "email", "email": addr, "reason": string(code)},

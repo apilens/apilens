@@ -15,6 +15,9 @@
 .os-card__foot .os-status { margin-right: auto; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
 .os-card__foot .os-status.ok { color: var(--ok); }
 .os-card__foot .os-status.err { color: var(--error); }
+/* A footer holding only its status region, still empty, takes no room: the region stays in the
+   accessibility tree (display: none would drop the message announced into it later). */
+.os-card__foot:has(> .os-status:only-child:empty) { min-height: 0; padding: 0; border-top: 0; background: none; }
 
 /* 12px in, like the domain chips and the role select, so every field's text starts on one line. */
 .os .ob-in { height: 40px; padding: 0 12px; font-size: 14px; }

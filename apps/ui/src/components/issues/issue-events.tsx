@@ -8,6 +8,7 @@ import { exploreUrl, makeCond } from "@/lib/explore-query";
 import { formatAgo } from "@/lib/first-data";
 import { statusText } from "@/lib/http-status";
 import type { IssueSample, NamedApp, ServerStack } from "@/lib/identity";
+import { traceLogsHref } from "@/lib/logs";
 import { formatExact } from "@/lib/passkey-settings";
 import { AppNamesProvider } from "../explore/app-names";
 import { RequestDrawer, RequestPanel } from "../explore/request-panel";
@@ -116,7 +117,10 @@ export function IssueEvents({ project, samples, stack, apps, now, tz }: { projec
             <div>
               <dt>Trace</dt>
               <dd className="inc-mono" title={sample.trace_id}>
-                {sample.trace_id.slice(0, 12)}…
+                {sample.trace_id.slice(0, 12)}…{" "}
+                <Link href={traceLogsHref(project, sample.trace_id)} prefetch={false}>
+                  Open in Logs
+                </Link>
               </dd>
             </div>
           ) : null}

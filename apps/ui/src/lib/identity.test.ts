@@ -116,6 +116,13 @@ describe("errorFromResponse", () => {
     expect(err.problem?.title).toBe("Bad Request");
   });
 
+  it("keeps attempts_left from an email-code problem", async () => {
+    const err = await errorFromResponse(problem(400, { status: 400, code: "invalid_code", attempts_left: 3 }));
+    expect(err.problem?.attempts_left).toBe(3);
+    const junk = await errorFromResponse(problem(400, { status: 400, code: "invalid_code", attempts_left: "3" }));
+    expect(junk.problem?.attempts_left).toBeUndefined();
+  });
+
   it("prefers the Retry-After header over the body", async () => {
     const err = await errorFromResponse(
       problem(429, { status: 429, code: "rate_limited", retry_after: 5 }, { "retry-after": "60" }),
@@ -322,6 +329,8 @@ describe("operations", () => {
     ["POST", "/auth/email/verify-link", (c) => c.emailVerifyLink({ token: "t" })],
     ["POST", "/auth/handoff", (c) => c.handoff({ code: "h" })],
     ["POST", "/auth/2fa/exchange", (c) => c.twoFactorExchange({ pre_auth_token: "p", code: "1" })],
+    ["POST", "/auth/2fa/pending", (c) => c.twoFactorPending({ pre_auth_token: "p" })],
+    ["POST", "/auth/2fa/trusted", (c) => c.twoFactorTrusted({ pre_auth_token: "p", trusted_browser_token: "b" })],
     ["POST", "/auth/passkeys/login/options", (c) => c.passkeyLoginOptions()],
     [
       "POST",
@@ -425,11 +434,6 @@ describe("operations", () => {
     ["DELETE", "/projects/{slug}/environments/{name}", (c) => c.removeEnvironment("a/b?c", "a/b?c", authed)],
     ["GET", "/projects/{project}/retention", (c) => c.projectRetention("a/b?c", authed)],
     ["GET", "/projects/{project}/usage", (c) => c.projectUsage("a/b?c", 30, authed)],
-    ["GET", "/projects/{project}/ai/price-overrides", (c) => c.listPriceOverrides("a/b?c", authed)],
-    ["POST", "/projects/{project}/ai/price-overrides", (c) => c.createPriceOverride("a/b?c", { provider: "openai", kind: "discount", discount_pct: 10 }, authed)],
-    ["PUT", "/projects/{project}/ai/price-overrides/{id}", (c) => c.updatePriceOverride("a/b?c", "a/b?c", { provider: "openai", kind: "discount", discount_pct: 10 }, authed)],
-    ["DELETE", "/projects/{project}/ai/price-overrides/{id}", (c) => c.deletePriceOverride("a/b?c", "a/b?c", authed)],
-    ["GET", "/projects/{project}/ai/price-catalog", (c) => c.searchPriceCatalog("a/b?c", { q: "gpt" }, authed)],
     ["GET", "/projects/{slug}/privacy-policy", (c) => c.getPrivacyPolicy("a/b?c", authed)],
     [
       "PUT",

@@ -45,7 +45,6 @@ const (
 	ActionIncidentsRespond = "incidents.respond"
 	ActionAccessManage     = "access.manage"
 	ActionAuditRead        = "audit.read"
-	ActionAIContentRead    = "ai.content.read"
 	ActionMembersInvite    = "members.invite"
 	ActionMembersRemove    = "members.remove"
 	ActionBillingManage    = "billing.manage"
@@ -75,7 +74,6 @@ var Vocabulary = []Grant{
 	{ActionIncidentsRespond, authz.ProjectRespondIncidents, false},
 	{ActionAccessManage, authz.ProjectManageAccess, false},
 	{ActionAuditRead, authz.ProjectViewAudit, false},
-	{ActionAIContentRead, authz.ProjectReadAIContent, false},
 	{ActionMembersInvite, authz.OrgInvite, true},
 	{ActionMembersRemove, authz.OrgManageMembers, true},
 	{ActionBillingManage, authz.OrgManageBilling, true},
@@ -121,6 +119,9 @@ type Org struct {
 	Name     string
 	Role     string
 	Projects []Project // the ones the user can view, by name, never nil
+	// RequireTwoFactor: the organization requires two-factor authentication
+	// of its members.
+	RequireTwoFactor bool
 }
 
 // Context is the signed-in user's context.
@@ -195,7 +196,7 @@ func (s *Service) Get(ctx context.Context, user uuid.UUID) (Context, error) {
 	index := make(map[uuid.UUID]int, len(orgRows))
 	for _, o := range orgRows {
 		index[o.ID] = len(out.Orgs)
-		out.Orgs = append(out.Orgs, Org{ID: o.ID, Slug: o.Slug, Name: o.Name, Role: o.Role, Projects: []Project{}})
+		out.Orgs = append(out.Orgs, Org{ID: o.ID, Slug: o.Slug, Name: o.Name, Role: o.Role, Projects: []Project{}, RequireTwoFactor: o.RequireTwoFactor})
 	}
 	for _, p := range projectRows {
 		i, ok := index[p.OrgID]

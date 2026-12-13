@@ -16,11 +16,12 @@ export function matchOrgs(orgs: readonly ContextOrg[], q: string): ContextOrg[] 
 }
 
 /**
- * `/organizations`, Supabase's (`routes/_app/organizations.tsx`): no rail, a centred page at most
- * 1200px wide, "Your organizations", a toolbar (search on the left, "New organization" on the right),
- * then one card per organization in a grid
- * (one, two or three columns) with your role and how many of its projects you can see; each opens
- * the organization's projects (`/org/<org>`). A search that matches nothing says so.
+ * `/organizations` (Figma "4.1 App shell" → "Screen — 6 · Organizations (account scope)", 170:612;
+ * no-match state 170:770): where sign-in lands. No rail, a centred page at most 1200px wide, the
+ * title "Organizations" with a one-line lead, a toolbar (search on the left, "New organization" on
+ * the right), then one card per organization in a grid (one, two or three columns): its mark, name,
+ * your role and how many of its projects you can see. A card opens the organization's projects
+ * (`/org/<org>`); nothing opens one by itself. A search that matches nothing says so.
  */
 export function Organizations({ orgs }: { orgs: ContextOrg[] }) {
   const [q, setQ] = useState("");
@@ -28,7 +29,7 @@ export function Organizations({ orgs }: { orgs: ContextOrg[] }) {
   const shown = matchOrgs(orgs, q);
   return (
     <div className="page os org-page org-page--all">
-      <PageHeader title="Your organizations" />
+      <PageHeader title="Organizations" lead="Pick an organization to open its projects." />
 
       <div className="org-tools">
         <label className="org-search" htmlFor={searchId}>

@@ -8,8 +8,8 @@ export { ONBOARDING_SIGN_UP_PATH } from "./auth-gate";
 export type OnboardingDecision = { kind: "show" } | { kind: "redirect"; location: string };
 
 /**
- * What to do with a signed-in request for `/onboarding/welcome`: onboarding finished → the
- * user's project (as `/` would pick it), unless there is nothing to open; otherwise show it.
+ * What to do with a signed-in request for `/onboarding/welcome`: onboarding finished → where `/`
+ * lands (the organizations list), unless that is onboarding itself; otherwise show it.
  */
 export function onboardingDecision(ctx: UserContext): OnboardingDecision {
   if (ctx.onboarding?.completed) {

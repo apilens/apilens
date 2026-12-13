@@ -85,6 +85,8 @@ export function passkeySettingsError(code: string): string | null {
       return "The passkey couldn’t be verified. Try again.";
     case "passkey_gone":
       return "That passkey was already removed.";
+    case "two_factor_required":
+      return "You can’t remove your only passkey: your organization requires two-step sign-in. Set up an authenticator app or add another passkey first.";
     case "validation_failed":
     case "invalid_request":
       return "Enter a name of at most 64 characters.";

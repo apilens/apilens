@@ -598,24 +598,38 @@ class ApiLensSpringFilterTest {
   }
 
   @Test
-  void sampleRateUsesTheRandomSourcePerRequest() throws Exception {
+  void sampleRateDecidesOnTheTraceIdPerRequest() throws Exception {
     try (IngestServer server = IngestServer.start()) {
       ApiLensClient client = testClient(server);
-      double[] rolls = {0.1, 0.6, 0.2, 0.9};
-      AtomicInteger next = new AtomicInteger();
+      // Sampling is deterministic in the trace id (ADR 0018): the last 13 hex digits below
+      // rate * 2^52 keep the request. A random source that is consulted fails the test.
+      String[] traceIds = {
+          "4bf92f3577b34da6a3a0000000000001",
+          "4bf92f3577b34da6a3a8000000000000",
+          "4bf92f3577b34da6a3a7ffffffffffff",
+          "4bf92f3577b34da6a3afffffffffffff"};
+      boolean[] kept = {true, false, true, false};
       ApiLensSpringFilter filter = new ApiLensSpringFilter(
           client,
           ApiLensSpringOptions.builder().sampleRate(0.5).captureSpans(false).build(),
           null,
-          () -> rolls[next.getAndIncrement()]);
-      for (int i = 0; i < rolls.length; i++) {
-        filter.doFilter(new MockHttpServletRequest("GET", "/r" + i), new MockHttpServletResponse(), okChain());
+          () -> {
+            throw new AssertionError("random must not be consulted");
+          });
+      for (int i = 0; i < traceIds.length; i++) {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/r" + i);
+        request.addHeader("traceparent", "00-" + traceIds[i] + "-b7ad6b7169203331-01");
+        filter.doFilter(request, new MockHttpServletResponse(), okChain());
       }
       client.flushAll();
 
-      String body = server.bodies().get(0);
-      assertEquals(2, count(body, "\"sampled\":true"), body);
-      assertEquals(2, count(body, "\"sampled\":false"), body);
+      com.fasterxml.jackson.databind.JsonNode records =
+          new com.fasterxml.jackson.databind.ObjectMapper().readTree(server.bodies().get(0)).get("requests");
+      assertEquals(traceIds.length, records.size());
+      for (int i = 0; i < traceIds.length; i++) {
+        assertEquals(traceIds[i], records.get(i).get("trace_id").asText());
+        assertEquals(kept[i], records.get(i).get("sampled").asBoolean(), traceIds[i]);
+      }
 
       client.shutdown(false);
     }

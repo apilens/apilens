@@ -96,8 +96,8 @@ func serverRequest(sp pipeline.SpanRow, pl spanPayload) (pipeline.RequestRow, bo
 		RawPath:         truncate(raw, maxPayloadChars),
 		StatusCode:      sp.StatusCode,
 		ResponseTimeMs:  nonNegative(sp.DurationMs),
-		RequestSize:     sizeOrBody(attrSize(attrs, "http.request.body.size", "http.request_content_length"), pl.requestBody),
-		ResponseSize:    sizeOrBody(attrSize(attrs, "http.response.body.size", "http.response_content_length"), pl.responseBody),
+		RequestSize:     sizeOrBody(bodySize(attrs, pl.requestHeaders, "http.request.body.size", "http.request_content_length"), pl.requestBody),
+		ResponseSize:    sizeOrBody(bodySize(attrs, pl.responseHeaders, "http.response.body.size", "http.response_content_length"), pl.responseBody),
 		IPAddress:       truncate(strings.TrimSpace(firstNonEmpty(attrs["client.address"], attrs["http.client_ip"], attrs["network.peer.address"])), 64),
 		UserAgent:       short(firstNonEmpty(attrs["user_agent.original"], attrs["http.user_agent"])),
 		BaseURL:         short(baseURL(attrs)),
@@ -206,6 +206,35 @@ func attrSize(attrs map[string]string, keys ...string) uint64 {
 	for _, k := range keys {
 		if n, err := strconv.ParseInt(attrs[k], 10, 64); err == nil {
 			return sizeOf(n)
+		}
+	}
+	return 0
+}
+
+// bodySize is the span's body size attribute, else the content-length the
+// agent captured with the headers: agents that set no size attribute (the
+// Vert.x one) still record what was sent, also for a body they did not keep
+// (a binary one).
+func bodySize(attrs map[string]string, headersJSON string, keys ...string) uint64 {
+	if n := attrSize(attrs, keys...); n > 0 {
+		return n
+	}
+	return headerSize(headersJSON)
+}
+
+func headerSize(headersJSON string) uint64 {
+	if headersJSON == "" {
+		return 0
+	}
+	var headers map[string]string
+	if json.Unmarshal([]byte(headersJSON), &headers) != nil {
+		return 0
+	}
+	for k, v := range headers {
+		if strings.EqualFold(k, "content-length") {
+			if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
+				return sizeOf(n)
+			}
 		}
 	}
 	return 0

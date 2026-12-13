@@ -4,7 +4,7 @@ import { type FormEvent, useEffect, useRef, useState, useTransition } from "reac
 import { type ProfileResult, confirmEmailChange, requestEmailChange, saveProfileName } from "@/app/settings/profile-actions";
 import type { User } from "@/lib/identity";
 import { CODE_LENGTH, MAX_NAME, checkName, checkNewEmail, cleanCode, isCode } from "@/lib/profile";
-import { readRememberedAccount, rememberAccount } from "@/lib/remembered-account";
+import { renameRememberedAccount } from "@/lib/remembered-account";
 import { userLabel } from "@/lib/scope";
 import { ObIcon } from "../onboarding/ob";
 import { TimeZoneCard } from "./time-zone";
@@ -177,9 +177,8 @@ function EmailCard({ email, onChanged }: { email: string; onChanged: (email: str
       }
       const old = email;
       onChanged(result.user.email);
-      // The sign-in page suggests the last account used on this browser; keep it pointing here.
-      const remembered = readRememberedAccount();
-      if (remembered && remembered.email.toLowerCase() === old.toLowerCase()) rememberAccount(result.user.email, remembered.method);
+      // The sign-in page lists the accounts used on this browser; keep this one's entry pointing here.
+      renameRememberedAccount(old, result.user.email);
       cancel();
       setStatus({ tone: "ok", text: "Email changed. Your other devices were signed out." });
     });

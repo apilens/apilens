@@ -32,7 +32,6 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
 - [Consumer attribution](#consumer-attribution)
 - [Request attributes](#request-attributes)
 - [Distributed tracing](#distributed-tracing)
-- [AI calls](#ai-calls)
 - [Configuration reference](#configuration-reference)
 - [Manual capture](#manual-capture)
 - [Reliability & performance](#reliability--performance)
@@ -453,8 +452,15 @@ except PaymentError:
     logger.exception("charge failed")   # full stack on this request's trace
 ```
 
-Turn it off with `capture_logs="off"` (Django: `APILENS_CAPTURE_LOGS = "off"`,
-env: `APILENS_CAPTURE_LOGS=off`).
+`capture_logs` sets the lowest level shipped: `"errors"` (the default),
+`"warning"`, `"info"` or `"debug"`; `"off"` turns it off (Django:
+`APILENS_CAPTURE_LOGS = "info"`, env: `APILENS_CAPTURE_LOGS=info`). A record
+must still pass its own logger's level. Inside a request each log carries the
+request's span id (`request_span_id`), so the Logs page shows the request and
+its payload next to the log. A record logged with arguments
+(`logger.info("order %s paid", 42)`) keeps its format string as the message
+template and the arguments as `message.parameter.<n>`; `extra=` fields become
+attributes, numbers stay numbers.
 
 ### Database spans
 
@@ -472,7 +478,9 @@ read. Turn them off with `capture_db_spans=False` (Django:
 `apilens.current_trace_id()`, `current_span_id()`, and `current_traceparent()`
 return the active context (empty strings outside a request). Use
 `current_traceparent()` if you propagate the trace across a boundary the SDK
-doesn't patch (a message queue, a gRPC call, a manually built client).
+doesn't patch (a message queue, a gRPC call, a manually built client). Send
+`apilens.current_tracestate()` as the `tracestate` header next to it, so the
+service on the other side samples the trace at the same rate.
 
 ### Turning tracing on and off
 
@@ -505,38 +513,25 @@ ingestion for a whole process or fleet:
 export APILENS_CAPTURE_SPANS=false
 ```
 
----
+### Background jobs
 
-## AI calls
-
-Calls your app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini,
-Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) are captured with their
-model, tokens, latency and the **endpoint and consumer of the request that made
-them**. They are read on the HTTP client (`httpx`, `httpx2`, `requests`) and on
-`boto3` for Bedrock, so the OpenAI and Anthropic SDKs, LiteLLM, LangChain,
-LlamaIndex and other frameworks built on them are covered with no code.
-Prompts and completions are never read, and calls are never sampled.
-
-The framework integrations turn it on. Outside a web request:
+Work that no request started can be the root of a trace of its own:
 
 ```python
 import apilens
 
-apilens.instrument_llm_calls(client, app_id="worker")
-
-with apilens.job("nightly_digest"):      # attribute the calls to a background job
+with apilens.job("nightly_digest"):
     summarise_everything()
 
-apilens.set_conversation("chat-123")     # group a chat session or agent run
+@apilens.job("embed_documents")
+def embed(batch): ...
 ```
 
-A consumer set after the call still counts; calls in a request's thread pool
-or background tasks stay with the request, and Celery tasks carry the
-consumer of the request that enqueued them. Turn it off with
-`capture_llm_calls=False` (env `APILENS_CAPTURE_LLM_CALLS=false`). Prompts
-and replies are sent only with the opt-in `capture_llm_content=True` (env
-`APILENS_CAPTURE_LLM_CONTENT=true`), redacted and capped. Details:
-[AI calls](https://apilens.ai/docs/sdk-reference/llm-calls).
+The job gets a root `job` span named after it, over the spans recorded
+inside. Inside a request the request stays the root. A Celery task is a job
+root too, linked to the request that enqueued it.
+
+---
 
 ## Configuration reference
 
@@ -572,16 +567,14 @@ Passed to `ApiLensClient(ApiLensConfig(...))`, or expressed as keyword arguments
 | `capture_resources` | `True` | Sample runtime resources (process CPU and memory, container cgroup CPU/memory/limits, GC, DB pools, the container's top processes) on a daemon thread and send them in each heartbeat's `resources` block. Env `APILENS_CAPTURE_RESOURCES`. The remote policy can only narrow it. See [Runtime resources](#runtime-resources). |
 | `resources_interval` | `15.0` | Seconds between resource samples (minimum 15). A remote `min_interval_s` can lengthen it, never shorten it. Env `APILENS_RESOURCES_INTERVAL`. |
 | `capture_process_list` | `True` | Include the top 20 processes of the SDK's own container by RSS (`pid`, `ppid`, `comm`, CPU, RSS; never command lines or environments), every 60 s, Linux only. Env `APILENS_CAPTURE_PROCESS_LIST`. |
-| `capture_llm_calls` | `True` | Capture the calls the app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) with their tokens, model, latency and the endpoint and consumer that made them. Never sampled; prompts and completions are read only with `capture_llm_content`. Env `APILENS_CAPTURE_LLM_CALLS`. |
-| `capture_llm_content` | `False` | Also send each LLM call's prompt messages and reply (chat-like calls only). Follows the request's sample decision (a request sampled out when it starts never builds content, even if an error keeps it later; at most 1 MiB is held per request, the rest is counted as `llm_content_overflow`); base64 media become size+hash markers, emails and API keys become `[redacted]`, tool arguments and results go through `redact_body_fields`, and text is capped at 64 KiB per string and 256 KiB per call (the reply, the system prompt and the newest messages first). Env `APILENS_CAPTURE_LLM_CONTENT`. |
-| `llm_hosts` | `None` | Extra hosts to read as LLM calls, e.g. `{"llm-gateway.internal:4000": "litellm"}` for a gateway or a self-hosted model server. |
-| `inject_stream_usage` | `False` | Ask OpenAI-compatible streamed chat calls for their usage chunk (`stream_options.include_usage`) so their tokens are exact, not estimated. Off by default: the extra final chunk has no `choices`. Env `APILENS_INJECT_STREAM_USAGE`. |
+| `capture_dependencies` | `True` | Count every database statement and outbound HTTP call a request makes, per dependency (system, database or host, operation), and send the counts and time on the request record. Never sampled, so time per dependency is exact at any `sample_rate`. Needs `capture_spans`. |
+| `keep_slow_traces` | `True` | A request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its spans even when `sample_rate` dropped its detail. Its headers and bodies stay dropped. |
 | `on_stats` | `None` | `(ClientStats) -> None`, called on the flush thread every `flush_interval` with a stats snapshot, e.g. to export to Prometheus or StatsD. Exceptions are logged at DEBUG and ignored. See [SDK health & stats](#sdk-health--stats). |
 | `retry_backoff_base` / `retry_backoff_max` | `0.25` / `5.0` | Base and ceiling, in seconds, of the exponential retry backoff. |
 | `mask_log_record` | `None` | `(LogRecord) -> LogRecord \| None` applied to every log record (auto error-trace logs) before it is queued: edit and return it, or return `None` to drop it. Built-in `key=value` masking runs afterwards; a callback that raises drops the record. |
 | `release` / `commit` | `""` | Deploy correlation stamped on every record. Empty auto-detects from `APILENS_RELEASE` / `APILENS_COMMIT` (also `GIT_COMMIT`, `SOURCE_VERSION`, `RENDER_GIT_COMMIT`). |
 | `user_agent` | `"apilenss/<version>"` | `User-Agent` header the SDK sends to ingest. |
-| `ingest_path` / `spans_path` / `logs_path` / `llm_calls_path` | `"/requests"` / `"/traces"` / `"/logs"` / `"/llm-calls"` | Endpoint paths, relative to `base_url`. |
+| `ingest_path` / `spans_path` / `logs_path` | `"/requests"` / `"/traces"` / `"/logs"` | Endpoint paths, relative to `base_url`. |
 | `metadata_path` / `heartbeat_path` | `"/metadata"` / `"/heartbeat"` | Metadata and heartbeat endpoint paths, relative to `base_url`. |
 
 ### Capture profiles
@@ -641,7 +634,7 @@ Accepted by `ApiLensASGIMiddleware` / `ApiLensWSGIMiddleware`, and by the
 | `capture_content_types` | `DEFAULT_CAPTURE_CONTENT_TYPES` | Media-type globs whose bodies are captured (default `application/json`, `application/*+json`, `text/*`, `application/x-www-form-urlencoded`); replaces the defaults. Other bodies are never buffered and are stored as `[<content-type>, N bytes omitted]`. |
 | `capture_spans` | `True` | Emit trace spans for this app. |
 | `capture_db_spans` | `True` | Database statements become `db` spans (needs `capture_spans`). |
-| `capture_logs` | `"errors"` | Ship `ERROR` log records (with `logger.exception` stacks) to the trace; `"off"` disables. |
+| `capture_logs` | `"errors"` | Lowest level of log records shipped (with `logger.exception` stacks): `"errors"`, `"warning"`, `"info"`, `"debug"`; `"off"` disables. |
 | `service_name` | `app_id` | Service name shown on spans. |
 | `get_consumer` | `None` | Optional resolver callback (see [consumer attribution](#consumer-attribution)). |
 | `mask_request_body` / `mask_response_body` | `None` | `(info, body: bytes) -> bytes \| None` callbacks on the captured (truncated) raw body; see [body mask callbacks](#security--privacy). |
@@ -653,6 +646,7 @@ Accepted by `ApiLensASGIMiddleware` / `ApiLensWSGIMiddleware`, and by the
 | `sample_rate` | `1.0` | Fraction (0.0–1.0) of requests whose detail — headers, bodies, spans, auto error log — is kept. Failed requests (exception or 5xx) are always kept. See [sampling](#sampling). A value outside the range raises at startup. |
 | `sample_on_request` | `None` | `(RequestInfo) -> bool \| float \| None` evaluated before the handler; overrides `sample_rate` per request. See [sampling](#sampling). |
 | `sample_on_response` | `None` | `(ResponseInfo) -> bool \| float \| None` evaluated after the response; can drop a kept request's detail, never un-drop one, and never drops a failed request. See [sampling](#sampling). |
+| `continue_trace_sampling` | `True` | When the caller sent its sample rate (`tracestate: apilens=r:<rate>`), decide with that rate instead of `sample_rate`, so every service keeps or drops the same traces. `False`: always decide with this service's own `sample_rate`. |
 | `route_resolver` | `None` | `(scope_or_environ) -> str \| None` returning the route template for a request; overrides the framework template. See [endpoint grouping](#endpoint-grouping-path-templating). |
 | `parametrize_paths` | `True` | Heuristic templating fallback (`/orders/123` → `/orders/{id}`) when no framework template is known. `APILENS_PARAMETRIZE_PATHS=false` (env var) disables it. |
 
@@ -673,8 +667,26 @@ policy turns this off.
 
 `1.0` (the default) sends exactly what earlier SDK versions sent, and `0.0`
 sends the base record only. A sampled-out request still continues the
-caller's `traceparent` and propagates it downstream, so child services decide
-independently.
+caller's `traceparent` and propagates it downstream.
+
+The decision is made from the trace id, not a random draw, so every service
+that sees the same trace at the same rate makes the same choice and a trace is
+kept or dropped as a whole. The service that starts a trace sends its rate on
+outbound calls (`tracestate: apilens=r:<rate>`, next to `traceparent`), and a
+service that receives it decides with that rate instead of its own
+`sample_rate`, then passes it on. Set `continue_trace_sampling=False` to
+always decide with the local `sample_rate`. The remote policy still caps the
+rate each service decides at. The outbound `traceparent` ends in `-01` when
+this request's detail was kept at request start and `-00` when it was not.
+
+Each span carries the `sample_rate` its request was kept at, when that is
+below 1, so the server can estimate totals from sampled spans. It is 1 (not
+sent) for a failed request, for a slow request kept by `keep_slow_traces`,
+and when sampling is off. A probability returned by `sample_on_request` or
+`sample_on_response` is also decided from the trace id.
+
+The remote policy can turn `keep_slow_traces` off and raise the 1 s slow
+floor (`slow_trace_ms`); it can never turn slow keeping on or lower the floor.
 
 `sample_on_request` decides per request, at request start — before the handler
 runs and before any body is buffered. It receives an `apilens.RequestInfo`
@@ -824,16 +836,16 @@ parsed values as a dict.
 | `APILENS_ANONYMIZE_IP` | `anonymize_ip` | bool; `true` wins over code | `false` |
 | `APILENS_CAPTURE_SPANS` | `capture_spans` | bool; `false` wins over code | `true` |
 | `APILENS_CAPTURE_DB_SPANS` | `capture_db_spans` | bool | `true` |
-| `APILENS_CAPTURE_LOGS` | `capture_logs` | `errors` or `off` | `errors` |
+| `APILENS_CAPTURE_LOGS` | `capture_logs` | `errors`, `warning`, `info`, `debug` or `off` | `errors` |
 | `APILENS_BATCH_SIZE` | `batch_size` | int | `200` |
 | `APILENS_FLUSH_INTERVAL` | `flush_interval` | float (seconds) | `3.0` |
 | `APILENS_MODE` | `mode` | `thread` or `inline` | `thread` |
 | `APILENS_CAPTURE_RESOURCES` | `capture_resources` | bool | `true` |
 | `APILENS_RESOURCES_INTERVAL` | `resources_interval` | float (seconds, minimum 15) | `15.0` |
 | `APILENS_CAPTURE_PROCESS_LIST` | `capture_process_list` | bool | `true` |
-| `APILENS_CAPTURE_LLM_CALLS` | `capture_llm_calls` | bool | `true` |
-| `APILENS_CAPTURE_LLM_CONTENT` | `capture_llm_content` | bool | `false` |
-| `APILENS_INJECT_STREAM_USAGE` | `inject_stream_usage` | bool | `false` |
+| `APILENS_CAPTURE_DEPENDENCIES` | `capture_dependencies` | bool | `true` |
+| `APILENS_KEEP_SLOW_TRACES` | `keep_slow_traces` | bool | `true` |
+| `APILENS_CONTINUE_TRACE_SAMPLING` | `continue_trace_sampling` | bool | `true` |
 
 `APILENS_EXCLUDE_PATHS` / `APILENS_EXCLUDE_USER_AGENTS` add to the patterns
 passed in code. `APILENS_CAPTURE_SPANS=false`, `APILENS_CAPTURE_IP=false` and
@@ -865,7 +877,7 @@ the setting wins when both are set.
 | `APILENS_REDACT_QUERY_PARAMS` / `APILENS_REDACT_HEADERS` / `APILENS_REDACT_BODY_FIELDS` | `[]` | Redaction regexes (list, or comma-separated in the env var). |
 | `APILENS_CAPTURE_IP` / `APILENS_ANONYMIZE_IP` | `True` / `False` | Client IP privacy. |
 | `APILENS_CAPTURE_SPANS` | `True` | Emit trace spans. |
-| `APILENS_CAPTURE_LOGS` | `"errors"` | Ship `ERROR` log records to the trace; `"off"` disables. |
+| `APILENS_CAPTURE_LOGS` | `"errors"` | Lowest level of log records shipped (`"errors"`, `"warning"`, `"info"`, `"debug"`); `"off"` disables. |
 | `APILENS_SERVICE_NAME` | `APILENS_APP_ID` | Service name on spans. |
 | `APILENS_GET_CONSUMER` | `None` | Consumer resolver (callable or dotted path). |
 | `APILENS_MASK_REQUEST_BODY` / `APILENS_MASK_RESPONSE_BODY` | `None` | Body mask callbacks (callable or dotted path). An unimportable path raises at startup. |

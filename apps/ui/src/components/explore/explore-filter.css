@@ -1,0 +1,30 @@
+/* Explore filter popover (Figma 5.1 Explore, dropdowns board). Loaded after explore.css. */
+/* The add-filter popover (Popover/Explore/Add filter · 1 Field 63:3773, · 2 Operator 63:3860,
+   · 3 Value 63:3926): 300px, the strong border, 12px radius, 6px inside, the frame shadow. On top
+   what is typed behind a filter icon in a 32px focused field, then the stage's label (12px muted),
+   32px rows (13px medium; a 16px icon on fields and values, the symbol on operators) and the keys
+   of the stage as caps under a hairline. Scoped to Explore's bar (.exp-menu--x): Traffic and
+   Consumers keep the shared .exp-menu. */
+.exp-menu.exp-menu--x { top: calc(100% + 4px); left: -10px; width: 300px; min-width: 0; max-width: none; max-height: min(460px, 70vh); box-sizing: border-box; padding: 6px; border-color: var(--border-strong); border-radius: 12px; background: var(--surface-1); box-shadow: var(--shadow-frame); }
+.exp-menu--x li { gap: 8px; padding: 0 8px; border-radius: 6px; }
+.exp-menu--x li[role="option"] { justify-content: flex-start; height: 32px; min-height: 32px; padding: 0 8px; font: 500 13px/16px var(--font-sans); color: var(--ink); }
+.exp-menu--x li[role="option"].is-active { background: var(--surface-2); }
+/* What is typed (Figma's focused Input): 32px, 1.5px accent-ink ring at 55%, 6px radius, 10px sides. */
+.exp-menu--x .exp-menu__input { position: sticky; top: 0; z-index: 1; justify-content: flex-start; gap: 8px; box-sizing: border-box; height: 32px; margin: 0 0 6px; padding: 0 10px; border: 1.5px solid color-mix(in srgb, var(--accent-ink) 55%, transparent); border-radius: 6px; background: var(--surface-1); box-shadow: 0 -6px 0 var(--surface-1); cursor: default; }
+.exp-menu--x .exp-menu__input .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-muted); }
+.exp-menu__prompt, .exp-menu__typed { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/20px var(--font-sans); }
+.exp-menu__prompt { color: var(--ink-muted); }
+.exp-menu__typed { color: var(--ink); }
+.exp-menu__typed.is-mono { font-family: var(--font-mono); font-size: 12px; }
+.exp-menu--x .exp-menu__head { justify-content: flex-start; height: 20px; box-sizing: border-box; padding: 4px 8px 2px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exp-menu__ic { flex: none; display: grid; place-items: center; width: 16px; height: 16px; }
+.exp-menu__ic .cp-ic { width: 16px; height: 16px; stroke-width: 1.5; color: var(--ink-soft); }
+.exp-menu__sym { flex: none; min-width: 14px; font: 500 13px/16px var(--font-sans); color: var(--ink); }
+.exp-menu--x .exp-menu__text { flex: 1; }
+.exp-menu--x .exp-menu__text.is-mono { font: 400 12px/16px var(--font-mono); }
+.exp-menu--x .exp-menu__count, .exp-menu--x .exp-menu__detail { flex: none; margin-left: auto; font: 400 12px/16px var(--font-mono); color: var(--ink-muted); }
+.exp-menu--x .exp-menu__note { justify-content: flex-start; padding: 6px 8px; font: 400 12px/16px var(--font-sans); }
+/* The key legend (Figma "Key legend"): under a hairline, 8px above and 4px below, 10px apart. */
+.exp-menu--x .exp-menu__keys { bottom: -6px; justify-content: flex-start; gap: 10px; margin: 6px -6px -6px; padding: 8px 14px 10px; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface-1); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exp-menu--x .exp-menu__keys span { display: inline-flex; align-items: center; gap: 4px; }
+.exp-menu--x .exp-menu__keys kbd { display: inline-block; min-width: 0; height: auto; margin: 0; padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--ink-soft); font: 400 12px/16px var(--font-mono); }

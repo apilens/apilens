@@ -202,7 +202,8 @@ func TestEmailSignInEndToEnd(t *testing.T) {
 
 	// emailedCode starts a sign-in and waits for the log provider to write
 	// the auth_code email the worker sent for it, returning its code.
-	codeRE := regexp.MustCompile(`\b(\d{6})\b`)
+	// The email shows the code in two groups of three ("482 913").
+	codeRE := regexp.MustCompile(`\b(\d{3}) (\d{3})\b`)
 	seen := 0
 	emailedCode := func(t *testing.T, intent string) string {
 		t.Helper()
@@ -232,11 +233,11 @@ func TestEmailSignInEndToEnd(t *testing.T) {
 				m := msgs[len(msgs)-1]
 				subject, _ := m["subject"].(string)
 				text, _ := m["text"].(string)
-				code := codeRE.FindString(subject)
-				if code == "" || !strings.Contains(text, code) {
-					t.Fatalf("no code in email: subject %q text %q", subject, text)
+				match := codeRE.FindStringSubmatch(text)
+				if match == nil || strings.Contains(subject, match[1]+match[2]) {
+					t.Fatalf("no code in the body (or one in the subject): subject %q text %q", subject, text)
 				}
-				return code
+				return match[1] + match[2]
 			}
 			if time.Now().After(deadline) {
 				t.Fatalf("no auth_code email logged within 20s; log: %s", mail.String())
@@ -254,8 +255,8 @@ func TestEmailSignInEndToEnd(t *testing.T) {
 		if out.Status != "" || out.AccessToken == "" || out.RefreshToken == "" || out.User == nil || out.User.Email != addr || !out.User.EmailVerified {
 			t.Fatalf("verify body = %+v", out)
 		}
-		// A code works once.
-		if status, p := do(t, http.MethodPost, AuthPrefix+"/email/verify", "", map[string]any{"email": addr, "code": code}, nil); status != http.StatusBadRequest || p.Code != CodeInvalidCode {
+		// A code works once; replayed, it is told apart as used.
+		if status, p := do(t, http.MethodPost, AuthPrefix+"/email/verify", "", map[string]any{"email": addr, "code": code}, nil); status != http.StatusBadRequest || p.Code != CodeCodeUsed {
 			t.Fatalf("code reuse: %d %+v", status, p)
 		}
 		return out
@@ -448,7 +449,7 @@ func TestEmailSignInEndToEnd(t *testing.T) {
 			t.Fatalf("login.requested metadata = %v, %v", got[0].meta, got[5].meta)
 		}
 		for _, i := range []int{3, 7} {
-			if got[i].meta["reason"] != string(CodeInvalidCode) {
+			if got[i].meta["reason"] != string(CodeCodeUsed) {
 				t.Fatalf("login.failed metadata = %v", got[i].meta)
 			}
 		}

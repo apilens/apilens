@@ -72,7 +72,18 @@ type Claims struct {
 	// session: its created_at, kept across refreshes. The API compares it
 	// with identity.sensitive_action_max_age (authz.RequireRecentAuth).
 	AuthTime *jwt.NumericDate `json:"auth_time,omitempty"`
+	// SetupTwoFactor (`setup_2fa`) restricts the session to setting up
+	// two-factor authentication: an organization of the user requires it and
+	// they have no second factor yet. Absent otherwise.
+	SetupTwoFactor bool `json:"setup_2fa,omitempty"`
 	jwt.RegisteredClaims
+}
+
+// Restrictions limit what an access token may do.
+type Restrictions struct {
+	// SetupTwoFactor: only setting up two-factor authentication (the
+	// `setup_2fa` claim).
+	SetupTwoFactor bool
 }
 
 // Options configures an Issuer.
@@ -110,6 +121,11 @@ func New(ks KeySource, opts Options) (*Issuer, error) {
 // Issue signs an access token for user in session, authenticated by amr.
 // It returns the compact JWT and its expiry.
 func (i *Issuer) Issue(user db.User, session db.Session, amr []string) (string, time.Time, error) {
+	return i.IssueRestricted(user, session, amr, Restrictions{})
+}
+
+// IssueRestricted is Issue for a token carrying r.
+func (i *Issuer) IssueRestricted(user db.User, session db.Session, amr []string, r Restrictions) (string, time.Time, error) {
 	if session.UserID != user.ID {
 		return "", time.Time{}, errors.New("token: session belongs to another user")
 	}
@@ -130,9 +146,10 @@ func (i *Issuer) Issue(user db.User, session db.Session, amr []string) (string, 
 	now := i.now().Truncate(time.Second)
 	exp := now.Add(i.ttl)
 	claims := Claims{
-		SessionID: session.ID.String(),
-		AMR:       slices.Clone(amr),
-		AuthTime:  jwt.NewNumericDate(session.CreatedAt.Truncate(time.Second)),
+		SessionID:      session.ID.String(),
+		AMR:            slices.Clone(amr),
+		AuthTime:       jwt.NewNumericDate(session.CreatedAt.Truncate(time.Second)),
+		SetupTwoFactor: r.SetupTwoFactor,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    i.issuer,
 			Subject:   user.ID.String(),

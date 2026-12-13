@@ -16,16 +16,16 @@ import (
 
 func TestCheckHealthCheckBody(t *testing.T) {
 	off := false
-	ok := healthCheckBody{Environment: " production ", URL: " https://api.example.com/healthz "}
+	ok := HealthCheckBody{Environment: " production ", URL: " https://api.example.com/healthz "}
 	s := NewService(nil, nil)
 	v, err := s.checkHealthCheckBody(ok)
 	if err != nil || v.environment != "production" || v.url != "https://api.example.com/healthz" || v.expected != 200 || !v.enabled {
 		t.Fatalf("defaults = %+v, %v", v, err)
 	}
-	if v, err := s.checkHealthCheckBody(healthCheckBody{Environment: "staging", URL: "http://api.example.com/", ExpectedStatus: 204, Enabled: &off}); err != nil || v.expected != 204 || v.enabled {
+	if v, err := s.checkHealthCheckBody(HealthCheckBody{Environment: "staging", URL: "http://api.example.com/", ExpectedStatus: 204, Enabled: &off}); err != nil || v.expected != 204 || v.enabled {
 		t.Errorf("explicit = %+v, %v", v, err)
 	}
-	for name, b := range map[string]healthCheckBody{
+	for name, b := range map[string]HealthCheckBody{
 		"blank environment":       {Environment: "  ", URL: "https://api.example.com/"},
 		"expected status too low": {Environment: "production", URL: "https://api.example.com/", ExpectedStatus: 99},
 		"not http":                {Environment: "production", URL: "ftp://api.example.com/"},
@@ -47,10 +47,10 @@ func TestCheckHealthCheckBody(t *testing.T) {
 	}
 	// A self-hosted install that allows private networks.
 	private := NewService(nil, nil).WithHealthCheckPrivateNetworks(true)
-	if v, err := private.checkHealthCheckBody(healthCheckBody{Environment: "production", URL: "http://10.1.2.3:8080/healthz"}); err != nil || v.url != "http://10.1.2.3:8080/healthz" {
+	if v, err := private.checkHealthCheckBody(HealthCheckBody{Environment: "production", URL: "http://10.1.2.3:8080/healthz"}); err != nil || v.url != "http://10.1.2.3:8080/healthz" {
 		t.Errorf("private allowed = %+v, %v", v, err)
 	}
-	if _, err := private.checkHealthCheckBody(healthCheckBody{Environment: "production", URL: "file:///etc/passwd"}); err == nil {
+	if _, err := private.checkHealthCheckBody(HealthCheckBody{Environment: "production", URL: "file:///etc/passwd"}); err == nil {
 		t.Error("file URL accepted with private networks allowed")
 	}
 }

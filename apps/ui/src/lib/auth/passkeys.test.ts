@@ -3,12 +3,15 @@ import {
   type PasskeyEnv,
   assertionToJSON,
   conditionalMediationAvailable,
+  confirmPasskeyAccount,
   fromBase64Url,
   passkeyError,
   passkeysSupported,
   requestOptionsFromJSON,
   signInWithPasskey,
   toBase64Url,
+  immediatePasskeysAvailable,
+  PASSKEY_NOT_HERE,
 } from "./passkeys";
 
 const bytes = (...b: number[]) => new Uint8Array(b).buffer;
@@ -112,7 +115,79 @@ describe("JSON <-> WebAuthn", () => {
   });
 });
 
+describe("Immediate UI mode (Chrome 149+)", () => {
+  const withCaps = (caps: unknown) => {
+    class PKC {
+      static getClientCapabilities = async () => caps;
+    }
+    return { PublicKeyCredential: PKC as never, credentials: { get: vi.fn() } };
+  };
+
+  it("is used only when the browser reports immediateGet", async () => {
+    expect(await immediatePasskeysAvailable(withCaps({ immediateGet: true }))).toBe(true);
+    expect(await immediatePasskeysAvailable(withCaps({ immediateGet: false }))).toBe(false);
+    expect(await immediatePasskeysAvailable(withCaps({}))).toBe(false);
+    expect(await immediatePasskeysAvailable({ PublicKeyCredential: class {} as never, credentials: { get: vi.fn() } })).toBe(false);
+    class Throws {
+      static getClientCapabilities = async () => {
+        throw new Error("nope");
+      };
+    }
+    expect(await immediatePasskeysAvailable({ PublicKeyCredential: Throws as never, credentials: { get: vi.fn() } })).toBe(false);
+  });
+
+  it("asks discoverably with uiMode immediate, no mediation, no signal; the typed address goes with the assertion", async () => {
+    const { e, fetchMock, get } = env(
+      [
+        { status: 200, body: OPTIONS },
+        { status: 200, body: { ok: true, next: "/", email: "neel@acme.dev" } },
+      ],
+      async () => fakeAssertion(),
+    );
+    const res = await signInWithPasskey({ mediation: "immediate", typed: "neel@acme.dev", email: "neel@acme.dev", signal: new AbortController().signal }, e);
+    expect(res).toEqual({ ok: true, next: "/", email: "neel@acme.dev", onDevice: true });
+    expect(bodyOf(fetchMock.mock.calls[0])).toEqual({});
+    const req = get.mock.calls[0][0] as CredentialRequestOptions & { uiMode?: string };
+    expect(req.uiMode).toBe("immediate");
+    expect(req.mediation).toBeUndefined();
+    expect(req.signal).toBeUndefined();
+    expect(req.publicKey?.allowCredentials).toEqual([]);
+    expect(bodyOf(fetchMock.mock.calls[1]).email).toBe("neel@acme.dev");
+  });
+
+  it("no passkey here (or dismissed) is passkey_not_here, never an error", async () => {
+    const refused = env([{ status: 200, body: OPTIONS }], async () => {
+      throw new DOMException("no credentials", "NotAllowedError");
+    });
+    expect(await signInWithPasskey({ mediation: "immediate" }, refused.e)).toEqual({ ok: false, code: PASSKEY_NOT_HERE });
+    const empty = env([{ status: 200, body: OPTIONS }], async () => null);
+    expect(await signInWithPasskey({ mediation: "immediate" }, empty.e)).toEqual({ ok: false, code: PASSKEY_NOT_HERE });
+  });
+});
+
 describe("signInWithPasskey", () => {
+  it("a passkey from a phone (QR) or a security key is not on this device", async () => {
+    const { e } = env(
+      [
+        { status: 200, body: OPTIONS },
+        { status: 200, body: { ok: true, next: "/" } },
+      ],
+      async () => ({ ...fakeAssertion(), authenticatorAttachment: "cross-platform" }) as unknown as PublicKeyCredential,
+    );
+    expect(await signInWithPasskey({ mediation: "optional" }, e)).toEqual({ ok: true, next: "/", onDevice: false });
+  });
+
+  it("an attachment the browser does not report counts as not on this device", async () => {
+    const { e } = env(
+      [
+        { status: 200, body: OPTIONS },
+        { status: 200, body: { ok: true, next: "/" } },
+      ],
+      async () => ({ ...fakeAssertion(), authenticatorAttachment: null }) as unknown as PublicKeyCredential,
+    );
+    expect(await signInWithPasskey({ mediation: "optional" }, e)).toEqual({ ok: true, next: "/", onDevice: false });
+  });
+
   it("runs options -> get -> verify and returns next", async () => {
     const { e, fetchMock, get } = env(
       [
@@ -122,7 +197,7 @@ describe("signInWithPasskey", () => {
       async () => fakeAssertion(),
     );
     const res = await signInWithPasskey({ mediation: "optional", email: " ada@example.com ", next: "/acme/requests" }, e);
-    expect(res).toEqual({ ok: true, next: "/acme/requests" });
+    expect(res).toEqual({ ok: true, next: "/acme/requests", onDevice: true });
 
     expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/passkeys/login/options");
     expect(bodyOf(fetchMock.mock.calls[0])).toEqual({ email: "ada@example.com" });
@@ -133,6 +208,19 @@ describe("signInWithPasskey", () => {
     expect(fetchMock.mock.calls[1][0]).toBe("/api/auth/passkeys/login/verify");
     const verify = bodyOf(fetchMock.mock.calls[1]);
     expect(verify).toMatchObject({ challenge_id: "ch_1", next: "/acme/requests", credential: { id: "AQI", type: "public-key" } });
+  });
+
+  it("sends the assertion to another route when asked (the two-factor step's)", async () => {
+    const { e, fetchMock } = env(
+      [
+        { status: 200, body: OPTIONS },
+        { status: 200, body: { ok: true, next: "/acme" } },
+      ],
+      async () => fakeAssertion(),
+    );
+    expect(await signInWithPasskey({ mediation: "optional", verifyPath: "/api/auth/2fa/passkey" }, e)).toEqual({ ok: true, next: "/acme", onDevice: true });
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/passkeys/login/options");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/auth/2fa/passkey");
   });
 
   it("asks for fully discoverable options without an email, passing conditional mediation and the signal", async () => {
@@ -220,6 +308,34 @@ describe("signInWithPasskey", () => {
     expect(await signInWithPasskey({ mediation: "optional" }, throwing.e)).toEqual({ ok: false, code: "passkey_unknown" });
   });
 
+  it("K6: sends the typed address and reports another account's passkey without signing in", async () => {
+    const { e, fetchMock } = env(
+      [
+        { status: 200, body: OPTIONS },
+        { status: 409, body: { ok: false, code: "passkey_account_mismatch", email: "amit@gmail.com" } },
+      ],
+      async () => fakeAssertion(),
+    );
+    expect(await signInWithPasskey({ mediation: "optional", typed: " neel@acme.dev " }, e)).toEqual({
+      ok: false,
+      code: "passkey_account_mismatch",
+      email: "amit@gmail.com",
+    });
+    // The options stay discoverable: the typed address only goes with the assertion.
+    expect(bodyOf(fetchMock.mock.calls[0])).toEqual({});
+    expect(bodyOf(fetchMock.mock.calls[1])).toMatchObject({ email: "neel@acme.dev" });
+  });
+
+  it("K6: confirming signs in the passkey's account", async () => {
+    const ok = env([{ status: 200, body: { ok: true, next: "/acme", email: "amit@gmail.com" } }], async () => null);
+    expect(await confirmPasskeyAccount(ok.e)).toEqual({ ok: true, next: "/acme", email: "amit@gmail.com" });
+    expect(ok.fetchMock.mock.calls[0][0]).toBe("/api/auth/passkeys/login/confirm");
+
+    const spent = env([{ status: 401, body: { ok: false, code: "invalid_token" } }], async () => null);
+    expect(await confirmPasskeyAccount(spent.e)).toEqual({ ok: false, code: "invalid_token" });
+    expect(passkeyError("invalid_token")).toBe("That sign-in timed out. Try the passkey again.");
+  });
+
   it("returns the signed-in account's email when the server names it", async () => {
     const { e } = env(
       [
@@ -228,7 +344,7 @@ describe("signInWithPasskey", () => {
       ],
       async () => fakeAssertion(),
     );
-    expect(await signInWithPasskey({ mediation: "optional" }, e)).toEqual({ ok: true, next: "/", email: "ada@example.com" });
+    expect(await signInWithPasskey({ mediation: "optional" }, e)).toEqual({ ok: true, next: "/", email: "ada@example.com", onDevice: true });
   });
 
   it("maps a failed options call, a transport failure and an off-origin next", async () => {

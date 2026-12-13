@@ -13,3 +13,20 @@
 .wc-muted { color: var(--ink-muted); }
 .wc-bad { color: var(--error); }
 .sx .ob-f + .wc-addr { margin-top: 8px; }
+/* The address field's label row: "Reset address" on the right (O10). */
+.wc-lrow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.wc-lrow .cp-link { padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); cursor: pointer; }
+/* A callout under the address (O7 colleagues already here, O8 restore yours): icon, title, text. */
+.wc-callout { display: flex; gap: 12px; margin-top: var(--sx-gap-next); padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--sx-r, 6px); background: color-mix(in srgb, var(--accent) 6%, var(--surface-1)); }
+.wc-callout > .ob-ic { flex: none; margin-top: 2px; color: var(--accent-ink); }
+.wc-callout .t { display: grid; gap: 2px; min-width: 0; }
+.wc-callout b { font: 500 14px/20px var(--font-sans); color: var(--ink); }
+.wc-callout small { font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.wc-callout .cp-link { justify-self: start; margin-top: 4px; padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); cursor: pointer; }
+/* Suggestion badges: the address only, in mono, with a check (O5, O6). */
+.wc-sugg { margin-top: var(--sx-gap-next); }
+.wc-sugg-l { margin: 0 0 var(--sx-gap-helper); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.wc-badge { font: 400 12.5px/20px var(--font-mono); cursor: pointer; }
+.wc-badge .ob-ic { width: 12px; height: 12px; color: var(--ok); }
+/* The name's countdown from 80 characters (O16), on the right under the field. */
+.wc-count { text-align: right; font-variant-numeric: tabular-nums; }

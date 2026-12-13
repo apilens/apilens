@@ -25,6 +25,8 @@ type requestLog struct {
 		ResponseSize  uint64    `json:"response_size"`
 		Sampled       bool      `json:"sampled"`
 		TraceID       string    `json:"trace_id"`
+		DBMs          *float64  `json:"db_ms"`
+		HTTPMs        *float64  `json:"http_ms"`
 	} `json:"requests"`
 	NextCursor string `json:"next_cursor"`
 }
@@ -69,6 +71,19 @@ func TestRequestLogFilters(t *testing.T) {
 			RequestPayload: f.reqBody, ResponsePayload: f.respBody, Sampled: f.sampled, TraceID: f.trace,
 		})
 	}
+	// Dependency summaries (ADR 0012): two database groups and an outbound
+	// call, a small one of each, and a request that only called a cache. The
+	// other three carry no summary.
+	rows[2].Deps = []pipeline.Dependency{
+		{Kind: "db", System: "postgresql", Target: "shop", Operation: "SELECT", Calls: 4, TotalMs: 100.25, MaxMs: 60},
+		{Kind: "db", System: "postgresql", Target: "shop", Operation: "INSERT", Calls: 1, TotalMs: 50, MaxMs: 50},
+		{Kind: "http", System: "http", Target: "api.stripe.com", Operation: "POST", Calls: 1, TotalMs: 600, MaxMs: 600},
+	}
+	rows[0].Deps = []pipeline.Dependency{
+		{Kind: "db", System: "postgresql", Target: "shop", Operation: "SELECT", Calls: 1, TotalMs: 30, MaxMs: 30},
+		{Kind: "http", System: "http", Target: "api.stripe.com", Operation: "GET", Calls: 1, TotalMs: 5, MaxMs: 5},
+	}
+	rows[4].Deps = []pipeline.Dependency{{Kind: "cache", System: "redis", Target: "cache", Operation: "GET", Calls: 2, TotalMs: 4, MaxMs: 3}}
 	// Another project's rows match every filter below; none may show.
 	for _, r := range slices.Clone(rows) {
 		r.ProjectID, r.AppID = theirs.ProjectID, theirs.AppID
@@ -123,6 +138,13 @@ func TestRequestLogFilters(t *testing.T) {
 		{"filter response_size lt", "filter=" + url.QueryEscape("response_size:lt:64"), []string{"/orders/2", "/payments/9", "/payments/10"}},
 		{"filter payload", "filter=" + url.QueryEscape("payload:contains:red-shoe"), []string{"/orders/1?expand=items"}},
 		{"filter sampled", "filter=" + url.QueryEscape("sampled:eq:false"), []string{"/payments/9"}},
+		{"filter db_ms gt", "filter=" + url.QueryEscape("db_ms:gt:100"), []string{"/orders"}},
+		// A request without a summary has no database time: it is not "at most 100 ms".
+		{"filter db_ms lt", "filter=" + url.QueryEscape("db_ms:lt:100"), []string{"/orders/1?expand=items", "/payments/9"}},
+		{"filter db_ms lt zero", "filter=" + url.QueryEscape("db_ms:lt:0"), []string{"/payments/9"}},
+		{"filter http_ms gt", "filter=" + url.QueryEscape("http_ms:gt:500"), []string{"/orders"}},
+		{"filter http_ms between", "filter=" + url.QueryEscape("http_ms:between:1-10"), []string{"/orders/1?expand=items"}},
+		{"filter db_ms and http_ms", "filter=" + url.QueryEscape("db_ms:gt:20") + "&filter=" + url.QueryEscape("http_ms:lt:10"), []string{"/orders/1?expand=items"}},
 		{"filter with legacy", "filter=" + url.QueryEscape("status:eq:4xx") + "&consumer_group=pro", []string{"/orders/2", "/orders"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -148,7 +170,30 @@ func TestRequestLogFilters(t *testing.T) {
 		t.Fatalf("row = %+v", r)
 	}
 
-	for _, bad := range []string{"status=6xx", "status=" + url.QueryEscape("503-500"), "cursor=" + url.QueryEscape("%%"), "limit=201", "sampled=maybe", "method=" + url.QueryEscape("G T"),
+	// Database and outbound time: the summed groups of the kind, 0 for a
+	// request whose summary has none of it, absent without a summary.
+	if r := one.Requests[0]; r.DBMs == nil || *r.DBMs != 150.25 || r.HTTPMs == nil || *r.HTTPMs != 600 {
+		t.Fatalf("dependency time = %v %v", r.DBMs, r.HTTPMs)
+	}
+	var all requestLog
+	if code := get(mine.ReadKey, "/api/v1/requests?range=1h", &all); code != http.StatusOK || len(all.Requests) != 6 {
+		t.Fatalf("all = %d %+v", code, all)
+	}
+	for i, r := range all.Requests {
+		switch i {
+		case 0, 2:
+		case 4:
+			if r.DBMs == nil || *r.DBMs != 0 || r.HTTPMs == nil || *r.HTTPMs != 0 {
+				t.Fatalf("cache-only request: %v %v", r.DBMs, r.HTTPMs)
+			}
+		default:
+			if r.DBMs != nil || r.HTTPMs != nil {
+				t.Fatalf("request %d has no summary but db_ms %v http_ms %v", i, *r.DBMs, r.HTTPMs)
+			}
+		}
+	}
+
+	for _, bad := range []string{"filter=" + url.QueryEscape("db_ms:eq:5"), "filter=" + url.QueryEscape("http_ms:gt:slow"), "status=6xx", "status=" + url.QueryEscape("503-500"), "cursor=" + url.QueryEscape("%%"), "limit=201", "sampled=maybe", "method=" + url.QueryEscape("G T"),
 		"filter=" + url.QueryEscape("nope:eq:1"), "filter=" + url.QueryEscape("method:contains:G"), "filter=" + url.QueryEscape("status:eq:7xx"),
 		"filter=" + url.QueryEscape("app:eq:not-a-uuid"), "filter=" + url.QueryEscape("latency:between:9-1"), "filter=status"} {
 		if code := get(mine.ReadKey, "/api/v1/requests?range=1h&"+bad, nil); code != http.StatusUnprocessableEntity {

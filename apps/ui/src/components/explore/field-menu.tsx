@@ -2,6 +2,7 @@
 
 import { type MouseEvent, useId, useRef, useState } from "react";
 import { copyText } from "@/lib/clipboard";
+import { Icon, type IconName } from "../icons";
 import { PopMenu } from "../pop-menu";
 import { Tip } from "./tip";
 
@@ -10,14 +11,17 @@ export interface FieldAction {
   label: string;
   run?: () => void;
   href?: string;
+  /** A 16px icon before the label (Figma's field menu: filter for "Show only this", x for "Exclude"). */
+  icon?: IconName;
 }
 
 /**
- * The ⋯ menu of a value (#986, after Supabase's DataTableSheetRowAction): Show only this, Exclude,
- * Copy, and what else the field offers (Same minute, Open endpoint, …). It shows on hover or focus
- * of its row; on touch screens it is always there.
+ * The ⋯ menu of a value (#986; Figma 5.1 Explore, Popover/Explore/Field menu 64:3214): a muted
+ * "Field · value" header, then Show only this and Exclude (and what else the field offers: Same
+ * minute, Open endpoint, …), a rule, and Copy. It shows on hover or focus of its row; on touch
+ * screens it is always there. `shown` is the value as people read it (an app's name), else `copy`.
  */
-export function FieldMenu({ label, copy, actions }: { label: string; copy?: string; actions: readonly FieldAction[] }) {
+export function FieldMenu({ label, copy, actions, shown }: { label: string; copy?: string; actions: readonly FieldAction[]; shown?: string }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -57,10 +61,16 @@ export function FieldMenu({ label, copy, actions }: { label: string; copy?: stri
       <span className="ex-sr" role="status">
         {said}
       </span>
-      <PopMenu open={open} onClose={close} triggerRef={trigger} label={`Actions for ${label}`} id={`${id}-menu`} align="end">
+      <PopMenu open={open} onClose={close} triggerRef={trigger} label={`Actions for ${label}`} id={`${id}-menu`} align="end" width={220} className="exa-menu">
+        {shown ?? copy ? (
+          <p className="exa-menu__label">
+            {label} · {shown ?? copy}
+          </p>
+        ) : null}
         {actions.map((a) =>
           a.href ? (
             <a key={a.label} role="menuitem" className="cp-sitem" href={a.href} onClick={close}>
+              {a.icon ? <Icon name={a.icon} /> : null}
               <span className="lb">{a.label}</span>
             </a>
           ) : (
@@ -74,14 +84,19 @@ export function FieldMenu({ label, copy, actions }: { label: string; copy?: stri
                 a.run?.();
               }}
             >
+              {a.icon ? <Icon name={a.icon} /> : null}
               <span className="lb">{a.label}</span>
             </button>
           ),
         )}
         {copy !== undefined ? (
-          <button type="button" role="menuitem" className="cp-sitem" onClick={doCopy}>
-            <span className="lb">Copy {label.toLowerCase()}</span>
-          </button>
+          <>
+            {actions.length ? <hr /> : null}
+            <button type="button" role="menuitem" className="cp-sitem" onClick={doCopy}>
+              <Icon name="link" />
+              <span className="lb">Copy {label.toLowerCase()}</span>
+            </button>
+          </>
         ) : null}
       </PopMenu>
     </span>

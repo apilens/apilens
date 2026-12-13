@@ -6,6 +6,7 @@ import ai.apilens.TraceContext;
 import ai.apilens.internal.ExceptionInfo;
 import ai.apilens.internal.Strings;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -19,7 +20,8 @@ public final class LoggedExceptions {
   public static final String LOGGER_NAME = "apilens.exception";
 
   private static final int MAX_LOG_MESSAGE_CHARS = 4000;
-  private static final ThreadLocal<Boolean> SENDING = new ThreadLocal<>();
+  /** Set while a log is being shipped on this thread (recursion guard, shared with AppLogs). */
+  static final ThreadLocal<Boolean> SENDING = new ThreadLocal<>();
 
   private LoggedExceptions() {}
 
@@ -64,6 +66,21 @@ public final class LoggedExceptions {
       String loggedMessage,
       String threadName,
       Throwable throwable) {
+    return builder(client, timestamp, loggerName, loggedMessage, threadName, throwable, Map.of()).build();
+  }
+
+  /**
+   * The {@code apilens.exception} record for a logged throwable, as a builder, with {@code fields}
+   * (the event's arguments and key-value pairs) under the exception's own attributes.
+   */
+  static LogRecord.Builder builder(
+      ApiLensClient client,
+      Instant timestamp,
+      String loggerName,
+      String loggedMessage,
+      String threadName,
+      Throwable throwable,
+      Map<String, ?> fields) {
     ExceptionInfo exception = ExceptionInfo.of(throwable);
     TraceContext trace = TraceContext.current();
     LogRecord.Builder builder = LogRecord.builder()
@@ -73,15 +90,17 @@ public final class LoggedExceptions {
         .loggerName(LOGGER_NAME)
         .traceId(trace.traceId())
         .spanId(trace.spanId())
+        .requestSpanId(trace.spanId())
         .projectSlug(client.config().projectSlug())
         .appId(client.config().appId())
         .payload(exception.payload());
-    Map<String, String> attributes = exception.attributes();
+    Map<String, Object> attributes = new LinkedHashMap<>(fields);
+    attributes.putAll(exception.attributes());
     attributes.put("log.logger", Strings.clean(loggerName));
     attributes.put("log.message", Strings.truncate(loggedMessage, MAX_LOG_MESSAGE_CHARS));
     if (!Strings.isBlank(threadName)) {
       attributes.put("thread.name", threadName);
     }
-    return builder.attributes(attributes).build();
+    return builder.attributes(attributes);
   }
 }

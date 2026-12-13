@@ -17,6 +17,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/identity/audit"
+	"github.com/apilens/apilens/internal/replaystore"
 )
 
 // How a project is purged.
@@ -95,6 +96,12 @@ type FileRemover interface {
 	Remove(ctx context.Context, key string) error
 }
 
+// ReplayObjects deletes the session replay payloads kept in an object store
+// (ADR 0021); replaystore.Store satisfies it.
+type ReplayObjects interface {
+	DeletePrefix(ctx context.Context, prefix string) (int, error)
+}
+
 // Auditor records audit events; *audit.Recorder satisfies it.
 type Auditor interface {
 	Record(ctx context.Context, e audit.Event) error
@@ -102,21 +109,25 @@ type Auditor interface {
 
 // Purger removes deleted projects' data.
 type Purger struct {
-	pool   Pool
-	ch     ClickHouse
-	valkey valkey.Client
-	files  FileRemover
-	audit  Auditor
-	grace  time.Duration
-	logger *slog.Logger
+	pool    Pool
+	ch      ClickHouse
+	valkey  valkey.Client
+	files   FileRemover
+	replays ReplayObjects
+	audit   Auditor
+	grace   time.Duration
+	logger  *slog.Logger
 }
 
 // Options are the Purger's optional parts.
 type Options struct {
 	// Valkey is where the ingest counters live; nil when Valkey is disabled.
 	Valkey valkey.Client
-	// Files stores request export files; nil skips the files step.
+	// Files stores request export files; nil leaves them alone.
 	Files FileRemover
+	// Replays is the object store of session replay payloads; nil when
+	// none is configured.
+	Replays ReplayObjects
 	// Audit records project.purged; nil records nothing.
 	Audit Auditor
 	// OrgGrace is how long after an organization delete its projects are
@@ -130,7 +141,7 @@ func New(pool Pool, ch ClickHouse, opts Options, logger *slog.Logger) *Purger {
 		logger = slog.Default()
 	}
 	return &Purger{
-		pool: pool, ch: ch, valkey: opts.Valkey, files: opts.Files, audit: opts.Audit,
+		pool: pool, ch: ch, valkey: opts.Valkey, files: opts.Files, replays: opts.Replays, audit: opts.Audit,
 		grace: max(opts.OrgGrace, 0), logger: logger,
 	}
 }
@@ -307,18 +318,23 @@ func NamesAny(key string, ids []string) bool {
 	return false
 }
 
-// purgeFiles removes the stored files of the project's request exports.
+// purgeFiles removes what the project keeps outside the databases: the
+// stored files of its request exports and its session replay objects.
 func (p *Purger) purgeFiles(ctx context.Context, id uuid.UUID) error {
-	if p.files == nil {
-		return nil
+	if p.files != nil {
+		keys, err := db.New(p.pool).ListPurgeExportFiles(ctx, id)
+		if err != nil {
+			return fmt.Errorf("list export files: %w", err)
+		}
+		for _, k := range keys {
+			if err := p.files.Remove(ctx, k); err != nil {
+				return fmt.Errorf("remove export file: %w", err)
+			}
+		}
 	}
-	keys, err := db.New(p.pool).ListPurgeExportFiles(ctx, id)
-	if err != nil {
-		return fmt.Errorf("list export files: %w", err)
-	}
-	for _, k := range keys {
-		if err := p.files.Remove(ctx, k); err != nil {
-			return fmt.Errorf("remove export file: %w", err)
+	if p.replays != nil {
+		if _, err := p.replays.DeletePrefix(ctx, replaystore.ProjectPrefix(id)); err != nil {
+			return fmt.Errorf("remove replay objects: %w", err)
 		}
 	}
 	return nil

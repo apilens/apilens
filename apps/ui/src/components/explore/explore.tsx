@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import type { ExploreQuery } from "@/lib/explore-query";
-import type { NamedApp, RequestRow, RequestTimeline } from "@/lib/identity";
+import type { NamedApp, RequestRow, RequestTimeline, SavedView } from "@/lib/identity";
 import { SidePanel } from "../shell/side-panel";
 import { ExploreApp } from "./explore-app";
 import { FACETS_ACTIONS_ID, FACETS_SLOT_ID } from "./slots";
 import "./explore.css";
+import "./explore-filter.css";
+import "./explore-columns.css";
 
 /**
  * `/project/<project>/explore` (#585; revamped after Supabase Unified Logs in #1052, #1061): every
@@ -22,6 +24,11 @@ export function ExploreView(props: {
   cursor: string;
   timeline: RequestTimeline | null;
   now: number;
+  /** The project's saved Explore views; null when they could not be read. */
+  views: SavedView[] | null;
+  userId: string;
+  /** The saved view the URL names (`?view=`); null on a fresh visit. */
+  view: string | null;
   notice?: ReactNode;
 }) {
   return <ExploreApp {...props} />;

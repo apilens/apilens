@@ -1,5 +1,6 @@
 import { formatCount, formatPerMinute } from "@/lib/consumers";
 import { bucketHrefs, exploreHrefFor } from "@/lib/explore";
+import { endpointTracesHref } from "@/lib/traces";
 import { formatPercent, ratio } from "@/lib/format";
 import type { ReactNode } from "react";
 import type { EndpointTraffic, NamedApp, TrafficPoint, TrafficSummary } from "@/lib/identity";
@@ -331,6 +332,9 @@ function EndpointsTable({
                 <span className="tr-cell">
                   <a className="tr-ep__link" href={drill({})} title="Open its requests in Explore">
                     <b>{ep.method.toUpperCase()}</b> <code>{ep.path}</code>
+                  </a>
+                  <a className="tr-drill tr-ep__traces" href={endpointTracesHref(project, ep, { range: q.range, from: q.from, to: q.to, env: q.env, app: ep.app_id || q.app })} title="See this endpoint's stored traces">
+                    Traces
                   </a>
                 </span>
               </td>

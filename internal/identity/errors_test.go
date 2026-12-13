@@ -133,6 +133,12 @@ func TestNoEnumerationLeak(t *testing.T) {
 			// and one the caller cannot see, so it reveals nothing.
 			continue
 		}
+		if code == CodeAccountExists {
+			// Decision D1: sign up says an account exists so the UI can offer
+			// sign in. It is the one deliberate disclosure, answered only to
+			// email start with intent signup, behind its rate limits.
+			continue
+		}
 		for _, word := range []string{"exist", "not found", "no account", "unknown email", "registered email"} {
 			if strings.Contains(strings.ToLower(e.title+" "+e.detail), word) {
 				t.Errorf("%s copy %q hints at account existence", code, e.detail)

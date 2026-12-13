@@ -1,5 +1,6 @@
 "use client";
 
+import { zoned } from "@/lib/time-zone";
 import { useTimeZone } from "@/lib/time-zone-context";
 
 import { type ReactNode, useEffect, useId, useRef } from "react";
@@ -20,7 +21,7 @@ import {
 } from "@/lib/resources";
 import { CopyValue } from "../copy-value";
 
-const TIME = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone: "UTC" });
+const TIME = zoned("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }, "UTC");
 const at = (iso: string | null | undefined) => {
   const t = iso ? Date.parse(iso) : Number.NaN;
   return Number.isNaN(t) ? "" : `${TIME.format(t)} UTC`;

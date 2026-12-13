@@ -12,8 +12,8 @@
  * When a request fails (the handler threw, or a 5xx response) the
  * middleware also emits one log correlated to the trace, with the stack when
  * there was an error: ERROR for a 5xx, WARN for a thrown error the app
- * answered below 500. That is the only thing sent to `/v1/logs`; it is not a
- * general logging API. A failed request is never sampled out.
+ * answered below 500. App logs (`logger`, `logStream`, `console`) go to
+ * `/v1/logs` through `logs.ts`. A failed request is never sampled out.
  *
  * `captureSpans: false` (or `APILENS_CAPTURE_SPANS=false`, which wins over
  * code) turns off trace ids, spans and propagation, never the error log (it
@@ -27,6 +27,7 @@ import type * as nodeModule from "node:module";
 
 import type { ApiLensClient } from "./client.js";
 import { builtin, processEnv } from "./runtime.js";
+import { buildTracestate } from "./sampling.js";
 import {
   currentTraceContext,
   formatTraceparent,
@@ -36,8 +37,9 @@ import {
   type TraceContext,
 } from "./trace.js";
 import { MAX_DB_STATEMENT_CHARS } from "./db.js";
-import { exceptionContent, MAX_EXCEPTION_PAYLOAD_CHARS, truncateHeadTail } from "./exception.js";
-import type { ApiLensLogRecord, ApiLensSpanRecord } from "./types.js";
+import { DepSummary, type DependencyCall } from "./deps.js";
+import { exceptionContent, markReported, MAX_EXCEPTION_PAYLOAD_CHARS, truncateHeadTail } from "./exception.js";
+import type { ApiLensDependency, ApiLensLogRecord, ApiLensSpanRecord } from "./types.js";
 
 export const ENV_CAPTURE_SPANS = "APILENS_CAPTURE_SPANS";
 
@@ -111,6 +113,25 @@ export function stripUrl(url: string): string {
   return text.slice(0, MAX_URL_CHARS);
 }
 
+/** The request a span belongs to: its endpoint and consumer, known when it ends. */
+export type SpanStamp = {
+  rootMethod: string;
+  /** Route template (`/orders/{id}`). */
+  rootPath: string;
+  consumerId: string;
+  consumerGroup: string;
+  /**
+   * The probability that the request's detail was stored (ADR 0018), sent as
+   * `sample_rate` when it is not 1.
+   */
+  sampleRate?: number;
+};
+
+/** `sample_rate` for the wire: only a rate in (0, 1), since absent means 1. */
+function wireSampleRate(rate: number | undefined): { sample_rate?: number } {
+  return typeof rate === "number" && rate > 0 && rate < 1 ? { sample_rate: rate } : {};
+}
+
 /** Where one middleware's spans and error logs go. */
 export class SpanRecorder {
   constructor(
@@ -120,7 +141,10 @@ export class SpanRecorder {
     readonly serviceName: string,
   ) {}
 
-  /** Queue one finished span of `ctx`'s trace. */
+  /**
+   * Queue one finished span of `ctx`'s trace. `stamp` is the request it was
+   * emitted in (attribution `request`).
+   */
   span(
     ctx: TraceContext,
     span: {
@@ -134,6 +158,7 @@ export class SpanRecorder {
       statusCode: number;
       attributes?: Record<string, unknown>;
     },
+    stamp?: SpanStamp,
   ): void {
     const record: ApiLensSpanRecord = {
       timestamp: span.startedAt.toISOString(),
@@ -152,6 +177,16 @@ export class SpanRecorder {
       attributes: cleanAttributes(span.attributes),
       release: "",
       commit: "",
+      ...(stamp
+        ? {
+            attribution: "request" as const,
+            root_method: String(stamp.rootMethod || "").toUpperCase(),
+            root_path: stamp.rootPath || "",
+            consumer_id: stamp.consumerId || "",
+            consumer_group: stamp.consumerGroup || "",
+            ...wireSampleRate(stamp.sampleRate),
+          }
+        : {}),
     };
     this.client.captureSpan(record);
   }
@@ -169,6 +204,8 @@ export class SpanRecorder {
       loggerName: string;
       /** `exception.type`, `exception.message`, `exception.chain_depth` for a thrown error. */
       attributes?: Record<string, string>;
+      /** What produced it (default `auto.http`, the failed request). */
+      origin?: string;
       method: string;
       path: string;
       statusCode: number;
@@ -197,6 +234,9 @@ export class SpanRecorder {
       ...(log.attributes ? { attributes: cleanAttributes(log.attributes) } : {}),
       release: "",
       commit: "",
+      origin: log.origin || "auto.http",
+      // The request row's span id: the dashboard shows the request next to the log.
+      request_span_id: ctx?.spanId || "",
     };
     this.client.captureLog(record);
   }
@@ -208,6 +248,9 @@ export class SpanRecorder {
  * too); spans of work that outlives the response follow the same decision.
  * At most `MAX_SPANS_PER_REQUEST` are kept; the rest of a sent request are
  * counted as `span_cap` drops (spans of a sampled-out request are not drops).
+ *
+ * It also counts the request's dependency summary (`deps.ts`): every call,
+ * whatever happens to its span, until the request is recorded.
  */
 export class RequestSpans implements SpanSink {
   private pending: ChildSpan[] = [];
@@ -218,10 +261,14 @@ export class RequestSpans implements SpanSink {
   private seen = 0;
   /** Spans past the cap while the request was undecided. */
   private overflow = 0;
+  /** The request's endpoint and consumer, put on every span it sends. */
+  private stamp?: SpanStamp;
+  private deps?: DepSummary;
 
   constructor(
     private readonly recorder: SpanRecorder,
     private readonly maxSpans: number = MAX_SPANS_PER_REQUEST,
+    private readonly countDependencies: boolean = true,
   ) {}
 
   bind(ctx: TraceContext): void {
@@ -248,10 +295,29 @@ export class RequestSpans implements SpanSink {
     this.emit(span);
   }
 
-  /** The request finished: send (`keep`) or discard its child spans. */
-  finish(keep: boolean): void {
+  /** Count one finished call (not after the request was recorded). */
+  dependency(call: DependencyCall): void {
+    if (!this.countDependencies || this.decided) {
+      return;
+    }
+    this.deps ??= new DepSummary();
+    this.deps.add(call);
+  }
+
+  /** The dependency groups counted so far, as sent in `deps` (undefined when none). */
+  dependencies(): ApiLensDependency[] | undefined {
+    const wire = this.deps?.toWire();
+    return wire && wire.length > 0 ? wire : undefined;
+  }
+
+  /**
+   * The request finished: send (`keep`) or discard its child spans. `stamp`
+   * goes on each of them, the ones that finish later too.
+   */
+  finish(keep: boolean, stamp?: SpanStamp): void {
     this.decided = true;
     this.keep = keep;
+    this.stamp = stamp;
     const pending = this.pending;
     const overflow = this.overflow;
     this.pending = [];
@@ -279,7 +345,7 @@ export class RequestSpans implements SpanSink {
     if (!this.ctx) {
       return;
     }
-    this.recorder.span(this.ctx, { ...span, parentSpanId: this.ctx.spanId });
+    this.recorder.span(this.ctx, { ...span, parentSpanId: this.ctx.spanId }, this.stamp);
   }
 }
 
@@ -314,13 +380,25 @@ function finishCall(call: OutboundCall, statusCode: number, error: boolean): voi
   }
   call.done = true;
   try {
+    const durationMs = Math.max(performance.now() - call.t0, 0);
+    const failed = error || statusCode >= 500;
+    // Counted before sampling decides whether the span below is kept.
+    if (call.ctx.sink?.dependency) {
+      call.ctx.sink.dependency({
+        kind: "http",
+        target: call.url,
+        operation: call.method,
+        durationMs,
+        error: failed,
+      });
+    }
     call.ctx.sink?.childSpan({
       spanId: call.spanId,
       name: `${call.method} ${call.url}`,
       kind: "http",
       startedAt: call.startedAt,
-      durationMs: Math.max(performance.now() - call.t0, 0),
-      status: error || statusCode >= 500 ? "error" : "ok",
+      durationMs,
+      status: failed ? "error" : "ok",
       statusCode,
       attributes: {
         "http.method": call.method,
@@ -342,7 +420,15 @@ function traceClientRequest(req: http.ClientRequest, ctx: TraceContext): void {
   const protocol = String(req.protocol || "http:");
   const call = beginCall(ctx, req.method, `${protocol}//${host}${req.path || "/"}`);
   if (!req.headersSent && req.getHeader("traceparent") === undefined) {
-    req.setHeader("traceparent", formatTraceparent(ctx.traceId, call.spanId));
+    req.setHeader("traceparent", formatTraceparent(ctx.traceId, call.spanId, ctx.sampled !== false));
+    if (ctx.sampleRate !== undefined) {
+      // The trace's rate, so the callee keeps or drops the same traces.
+      const existing = req.getHeader("tracestate");
+      req.setHeader(
+        "tracestate",
+        buildTracestate(ctx.sampleRate, typeof existing === "number" ? String(existing) : existing),
+      );
+    }
   }
   // Wrapping emit instead of adding listeners keeps Node's semantics: an
   // unhandled 'error' still throws, an unread response is still dumped.
@@ -411,6 +497,30 @@ function hasHeader(headers: string | string[] | undefined, name: string): boolea
   return false;
 }
 
+/**
+ * Put `tracestate: apilens=r:<rate>` on an undici request, in front of the
+ * members of a `tracestate` the caller already set (its own `apilens`
+ * member replaced).
+ */
+function setUndiciTracestate(request: UndiciRequest, rate: number): void {
+  const headers = request.headers;
+  if (Array.isArray(headers)) {
+    for (let i = 0; i + 1 < headers.length; i += 2) {
+      if (String(headers[i]).toLowerCase() === "tracestate") {
+        headers[i + 1] = buildTracestate(rate, String(headers[i + 1]));
+        return;
+      }
+    }
+  } else if (typeof headers === "string" && hasHeader(headers, "tracestate")) {
+    const lines = headers.split("\r\n");
+    const at = lines.findIndex((line) => line.toLowerCase().startsWith("tracestate:"));
+    lines[at] = `tracestate: ${buildTracestate(rate, lines[at].slice("tracestate:".length))}`;
+    request.headers = lines.join("\r\n");
+    return;
+  }
+  request.addHeader?.("tracestate", buildTracestate(rate));
+}
+
 function onUndiciCreate(message: unknown): void {
   const request = (message as { request?: UndiciRequest } | undefined)?.request;
   const ctx = currentTraceContext();
@@ -420,7 +530,10 @@ function onUndiciCreate(message: unknown): void {
   try {
     const call = beginCall(ctx, request.method || "GET", `${String(request.origin || "")}${request.path || "/"}`);
     if (typeof request.addHeader === "function" && !hasHeader(request.headers, "traceparent")) {
-      request.addHeader("traceparent", formatTraceparent(ctx.traceId, call.spanId));
+      request.addHeader("traceparent", formatTraceparent(ctx.traceId, call.spanId, ctx.sampled !== false));
+      if (ctx.sampleRate !== undefined) {
+        setUndiciTracestate(request, ctx.sampleRate);
+      }
     }
     undiciCalls.set(request as object, call);
   } catch {
@@ -499,6 +612,7 @@ export function errorLogContent(
   path: string,
 ): { message: string; payload: string; loggerName: string; attributes?: Record<string, string> } {
   if (error !== undefined && error !== null) {
+    markReported(error);
     return { ...exceptionContent(error), loggerName: "apilens.exception" };
   }
   return { message: `HTTP ${statusCode} on ${method} ${path}`, payload: "", loggerName: "apilens.http" };

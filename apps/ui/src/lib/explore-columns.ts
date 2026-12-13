@@ -4,7 +4,7 @@
 // explore-columns.test.ts.
 import type { RequestRow } from "./identity";
 
-export type ColumnId = "time" | "status" | "method" | "path" | "app" | "env" | "latency" | "consumer" | "size";
+export type ColumnId = "time" | "status" | "method" | "path" | "app" | "env" | "latency" | "consumer" | "size" | "db_ms" | "http_ms";
 
 export interface ColumnDef {
   id: ColumnId;
@@ -14,29 +14,41 @@ export interface ColumnDef {
   align?: "end";
 }
 
-/** Every column in the default order, with Supabase-like widths. Path takes the rest. */
+/** Every column in the default order, at the Figma's widths (5.1 Final · Explore, Log row 54:293; 12px gaps between). Path takes the rest. */
 export const COLUMNS: readonly ColumnDef[] = [
   { id: "time", label: "Time", width: "150px" },
-  { id: "status", label: "Status", width: "70px" },
+  { id: "status", label: "Status", width: "64px" },
   { id: "method", label: "Method", width: "64px" },
-  { id: "path", label: "Endpoint", width: "minmax(250px, 1fr)" },
-  { id: "app", label: "App", width: "140px" },
-  { id: "env", label: "Env", width: "100px" },
+  { id: "path", label: "Endpoint", width: "minmax(140px, 1fr)" },
+  { id: "app", label: "App", width: "120px" },
+  { id: "env", label: "Env", width: "96px" },
   { id: "latency", label: "Latency", width: "80px", align: "end" },
-  { id: "consumer", label: "Consumer", width: "160px" },
-  { id: "size", label: "Size", width: "80px", align: "end" },
+  { id: "consumer", label: "Consumer", width: "140px" },
+  { id: "size", label: "Size", width: "72px", align: "end" },
+  { id: "db_ms", label: "DB time", width: "90px", align: "end" },
+  { id: "http_ms", label: "Outbound time", width: "120px", align: "end" },
 ];
+
+/** The columns that are off until the viewer turns them on: a request's database and outbound HTTP time (its dependency summary). */
+export const OPT_IN: ReadonlySet<ColumnId> = new Set<ColumnId>(["db_ms", "http_ms"]);
 
 export const columnDef = (id: ColumnId): ColumnDef => COLUMNS.find((c) => c.id === id) ?? COLUMNS[0];
 const isColumn = (v: unknown): v is ColumnId => COLUMNS.some((c) => c.id === v);
 
-/** The viewer's choices: the order, and the columns turned on (true) or off (false) by hand. */
+/** How tall the table's rows are: compact 32px, comfortable 40px (the Columns menu's Density). */
+export type Density = "compact" | "comfortable";
+
+/** The row height of a density, in px. */
+export const densityRowH = (d: Density | undefined) => (d === "comfortable" ? 40 : 32);
+
+/** The viewer's choices: the order, the columns turned on (true) or off (false) by hand, and the density. */
 export interface ColumnPrefs {
   order: ColumnId[];
   shown: Partial<Record<ColumnId, boolean>>;
+  density: Density;
 }
 
-export const DEFAULT_PREFS: ColumnPrefs = { order: COLUMNS.map((c) => c.id), shown: {} };
+export const DEFAULT_PREFS: ColumnPrefs = { order: COLUMNS.map((c) => c.id), shown: {}, density: "compact" };
 
 /** A remembered value as prefs: unknown columns dropped, missing ones added at the end. */
 export function readPrefs(v: unknown): ColumnPrefs {
@@ -47,7 +59,9 @@ export function readPrefs(v: unknown): ColumnPrefs {
   if (typeof o.shown === "object" && o.shown !== null) {
     for (const [k, val] of Object.entries(o.shown)) if (isColumn(k) && typeof val === "boolean") shown[k] = val;
   }
-  return { order, shown };
+  // Prefs stored before Density existed read as compact.
+  const density: Density = o.density === "comfortable" ? "comfortable" : "compact";
+  return { order, shown, density };
 }
 
 export const isPrefs = (v: unknown): v is ColumnPrefs => typeof v === "object" && v !== null && Array.isArray((v as ColumnPrefs).order);
@@ -66,13 +80,13 @@ export function autoHidden(rows: readonly Pick<RequestRow, "app_id" | "environme
   return out;
 }
 
-/** Whether a column is on: as the viewer set it, else on unless it hides itself. */
-export const isShown = (prefs: ColumnPrefs, auto: ReadonlySet<ColumnId>, id: ColumnId) => prefs.shown[id] ?? !auto.has(id);
+/** Whether a column is on: as the viewer set it, else on unless it hides itself or is one the viewer has to turn on. */
+export const isShown = (prefs: ColumnPrefs, auto: ReadonlySet<ColumnId>, id: ColumnId) => prefs.shown[id] ?? (!auto.has(id) && !OPT_IN.has(id));
 
-/** The columns narrow tables drop: App, Env and Size under 860px, Method too under 640px. */
+/** The columns narrow tables drop: App, Env, Size, DB time and Outbound time under 860px, Method too under 640px. */
 export function droppedAt(width: number): Set<ColumnId> {
   const out = new Set<ColumnId>();
-  if (width > 0 && width < 860) for (const id of ["app", "env", "size"] as const) out.add(id);
+  if (width > 0 && width < 860) for (const id of ["app", "env", "size", "db_ms", "http_ms"] as const) out.add(id);
   if (width > 0 && width < 640) out.add("method");
   return out;
 }
@@ -83,8 +97,8 @@ export function visibleColumns(prefs: ColumnPrefs, auto: ReadonlySet<ColumnId>, 
   return prefs.order.filter((id) => id === "path" || id === "time" || (isShown(prefs, auto, id) && !dropped.has(id)));
 }
 
-/** The grid tracks of a row: the status dot, then each column. */
-export const gridTemplate = (cols: readonly ColumnId[]) => ["40px", ...cols.map((id) => columnDef(id).width)].join(" ");
+/** The grid tracks of a row: the 28px status dot, then each column. */
+export const gridTemplate = (cols: readonly ColumnId[]) => ["28px", ...cols.map((id) => columnDef(id).width)].join(" ");
 
 /** `order` with `id` moved to `to` (an index, clamped). */
 export function moveColumn(order: readonly ColumnId[], id: ColumnId, to: number): ColumnId[] {

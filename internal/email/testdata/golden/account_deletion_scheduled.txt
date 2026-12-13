@@ -1,0 +1,19 @@
+Subject: Your APILens account will be deleted on 9 Jan 2027
+
+APILens
+
+Account
+
+Your account will be deleted on 9 Jan 2027
+
+You deleted your APILens account and were signed out everywhere. It's removed for good on 9 Jan 2027.
+
+Changed your mind? Sign in before then and choose to restore it.
+
+Restore my account: https://app.example.com/sign-in?email=neel%40acme.dev
+
+Didn't delete your account? Restore it now, secure your email inbox, then turn on two-step verification.
+
+--
+You're getting this because the account neel@acme.dev was deleted. This email is always sent.
+APILens · API observability for teams · apilens.ai

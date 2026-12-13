@@ -24,6 +24,8 @@ export type FieldKey =
   | "latency"
   | "request_size"
   | "response_size"
+  | "db_ms"
+  | "http_ms"
   | "payload"
   | "sampled"
   | "release"
@@ -83,6 +85,8 @@ export const FIELDS: readonly FieldDef[] = [
   { key: "latency", label: "Latency", ops: NUM_OPS, mono: true, placeholder: "500", hint: "Milliseconds; a range is 100-500." },
   { key: "request_size", label: "Request size", ops: NUM_OPS, mono: true, placeholder: "1024", hint: "Bytes; a range is 0-1024." },
   { key: "response_size", label: "Response size", ops: NUM_OPS, mono: true, placeholder: "1024", hint: "Bytes; a range is 0-1024." },
+  { key: "db_ms", label: "DB time", ops: NUM_OPS, mono: true, placeholder: "100", hint: "Milliseconds the request spent in database calls; a range is 100-500. Only requests that reported their calls match." },
+  { key: "http_ms", label: "Outbound time", ops: NUM_OPS, mono: true, placeholder: "500", hint: "Milliseconds the request spent in outbound HTTP calls; a range is 100-500. Only requests that reported their calls match." },
   {
     key: "payload",
     label: "Payload",
@@ -176,9 +180,11 @@ export function normalizeValue(field: FieldKey, op: Op, raw: string): string | n
     case "sampled":
       return v === "true" || v === "false" ? v : null;
     case "latency":
+    case "db_ms":
+    case "http_ms":
     case "request_size":
     case "response_size": {
-      const whole = field !== "latency";
+      const whole = field === "request_size" || field === "response_size";
       if (op === "between") {
         const m = v.replace(/\s+/g, "").match(/^(\d+(?:\.\d+)?)[-–](\d+(?:\.\d+)?)$/);
         if (!m) return null;
@@ -540,6 +546,8 @@ export function valueText(c: Cond, names: { app?: (id: string) => string | null;
     case "consumer":
       return c.op === "eq" || c.op === "neq" ? (names.consumer?.(c.value) ?? c.value) : c.value;
     case "latency":
+    case "db_ms":
+    case "http_ms":
       return `${c.value.replace("-", "–")} ms`;
     case "request_size":
     case "response_size":
@@ -790,7 +798,7 @@ const TYPED_OPS: [string, Op][] = [
   [":", "eq"],
 ];
 
-const FIELD_ALIASES: Record<string, FieldKey> = { environment: "env", consumer_id: "consumer", group: "consumer_group", trace: "trace_id", ua: "user_agent", size: "response_size" };
+const FIELD_ALIASES: Record<string, FieldKey> = { environment: "env", consumer_id: "consumer", group: "consumer_group", trace: "trace_id", ua: "user_agent", size: "response_size", db: "db_ms", db_time: "db_ms", http: "http_ms", http_time: "http_ms", outbound: "http_ms", outbound_ms: "http_ms", outbound_time: "http_ms" };
 
 /**
  * What the filter bar makes of typed text: `status:500`, `method != GET`, `latency > 500`,

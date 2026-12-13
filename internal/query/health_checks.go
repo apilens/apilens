@@ -87,7 +87,10 @@ type HealthCheckEvent struct {
 	Failure    HealthCheckProbe `json:"failure" doc:"The failed request that opened the event."`
 }
 
-type healthCheckBody struct {
+// HealthCheckBody is what a health check is created and updated with. It is
+// exported because Huma leaves the fields of an embedded unexported struct
+// out of the schema, which refused them on create with a 422.
+type HealthCheckBody struct {
 	Environment    string `json:"environment" minLength:"1" maxLength:"64" doc:"The environment the URL serves."`
 	URL            string `json:"url" minLength:"1" maxLength:"2048" doc:"The URL to send GET to: http or https, no credentials or fragment, a public address unless the install allows private networks."`
 	ExpectedStatus int32  `json:"expected_status,omitempty" minimum:"100" maximum:"599" doc:"The status a healthy response has; omitted means 200. Redirects are not followed."`
@@ -98,14 +101,14 @@ type createHealthCheckInput struct {
 	Project string `path:"project" maxLength:"63" doc:"Project slug."`
 	Body    struct {
 		AppID string `json:"app_id" format:"uuid" doc:"The app the URL belongs to; it never changes."`
-		healthCheckBody
+		HealthCheckBody
 	}
 }
 
 type updateHealthCheckInput struct {
 	Project string `path:"project" maxLength:"63" doc:"Project slug."`
 	ID      string `path:"id" format:"uuid"`
-	Body    healthCheckBody
+	Body    HealthCheckBody
 }
 
 type healthCheckEventsInput struct {
@@ -217,7 +220,7 @@ func (s *Service) createHealthCheck(ctx context.Context, in *createHealthCheckIn
 	if err := s.checkRuleApp(ctx, project, appID); err != nil {
 		return nil, err
 	}
-	v, err := s.checkHealthCheckBody(in.Body.healthCheckBody)
+	v, err := s.checkHealthCheckBody(in.Body.HealthCheckBody)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +363,7 @@ type validHealthCheck struct {
 
 // checkHealthCheckBody checks a body beyond its schema: the environment
 // and the URL (alerts.ValidateHealthCheckURL, the SSRF guard's first line).
-func (s *Service) checkHealthCheckBody(b healthCheckBody) (validHealthCheck, error) {
+func (s *Service) checkHealthCheckBody(b HealthCheckBody) (validHealthCheck, error) {
 	bad := huma.Error422UnprocessableEntity
 	v := validHealthCheck{environment: strings.TrimSpace(b.Environment), expected: b.ExpectedStatus, enabled: b.Enabled == nil || *b.Enabled}
 	if v.environment == "" || utf8.RuneCountInString(v.environment) > 64 {

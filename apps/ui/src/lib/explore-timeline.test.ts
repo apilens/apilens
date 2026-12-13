@@ -22,6 +22,8 @@ import {
   timelinePoll,
   windowText,
   timelineTotals,
+  errorShare,
+  exploreSummary,
 } from "./explore-timeline";
 import type { RequestTimeline } from "./identity";
 
@@ -211,5 +213,30 @@ describe("Supabase TimelineChart formats (#1061)", () => {
     }
     // A plot too narrow for one whole label gets none.
     expect(chartTickIndices(2, 10, 30)).toEqual([]);
+  });
+});
+
+describe("exploreSummary", () => {
+  it("reads requests, the 5xx share and the range", () => {
+    expect(exploreSummary({ requests: 48219, server_errors: 212 }, "last 24 hours")).toBe("48,219 requests · 0.44% errors · last 24 hours");
+  });
+  it("leaves the share out without requests, and everything but the range without totals", () => {
+    expect(exploreSummary({ requests: 0, server_errors: 0 }, "last 1 hour")).toBe("0 requests · last 1 hour");
+    expect(exploreSummary({ requests: 1, server_errors: 0 }, "last 1 hour")).toBe("1 request · 0% errors · last 1 hour");
+    expect(exploreSummary(null, "last 1 hour")).toBe("last 1 hour");
+  });
+});
+
+describe("errorShare", () => {
+  it("keeps two decimals under 10% and one above, without trailing zeros", () => {
+    expect(errorShare(0.0044)).toBe("0.44%");
+    expect(errorShare(0.004)).toBe("0.4%");
+    expect(errorShare(0.125)).toBe("12.5%");
+    expect(errorShare(1)).toBe("100%");
+  });
+  it("marks tiny shares and treats nothing as 0%", () => {
+    expect(errorShare(0.00001)).toBe("<0.01%");
+    expect(errorShare(0)).toBe("0%");
+    expect(errorShare(Number.NaN)).toBe("0%");
   });
 });

@@ -138,6 +138,8 @@
 //                                                  default unless seeded); PATCH/DELETE .../apps/{id} and
 //                                                  POST .../apps/{id}/{archive|restore|acknowledge|merge}
 //                                                  need capture.manage (403 otherwise)
+//   GET|POST /api/v1/projects/shop/views[?surface=]  saved views (Explore's Views menu): the caller's own and
+//                                                  the shared ones; PUT|DELETE .../views/{id} by their creator
 //   GET  /api/v1/projects/shop/app-rejections      records rejected for app names, as /__fake/apps seeded them
 //   GET  /api/v1/projects/{slug}/ingest-status     {received, first_at, last_at, count_1h} of shop or a
 //                                                  project the user created (#334); 403 otherwise
@@ -198,17 +200,7 @@
 //   GET  /api/v1/consumer-groups?project=          the seeded consumers rolled up by consumer_group
 //   GET  /api/v1/anonymous-callers?project=&limit= requests without a consumer and their top callers (#989), as
 //                                                  seeded by /__fake/consumers {anonymous}; zero when not seeded
-//   GET  /api/v1/ai/presence?project=              whether /__fake/ai seeded the project (ADR 0011)
-//   GET  /api/v1/ai/overview?project=              the overview /__fake/ai seeded, else one without calls
-//   GET  /api/v1/ai/calls?project=&...            the seeded calls, narrowed by model, status, consumer and path, paged
-//   GET  /api/v1/ai/calls/{id}?project=            one seeded call, with its seeded request id ("" when none) and content (a row's `content`, else state none)
-//   GET  /api/v1/ai/models?project=                the seeded models
-//   GET  /api/v1/ai/sessions?project=             the seeded sessions, narrowed by agent and tool, paged
-//   GET  /api/v1/ai/sessions/{key}?project=       one seeded session thread (404 when not seeded)
-//   GET  /api/v1/ai/tools-agents?project=         the seeded agents and tools (P7.7)
-//   POST /__fake/ai {project, overview, calls?, models?, sessions?, threads?, agents?, tools?}  test hook: what those answer, seeded by hand for screenshots
-//   POST /__fake/consumers {project, summary, points, consumers, details, anonymous?, ai_totals?}
-//     (ai_totals: the AI spend column, seeded by hand for screenshots of the Consumers page)
+//   POST /__fake/consumers {project, summary, points, consumers, details, anonymous?}
 //                                                  test hook: what those answer
 //   POST /__fake/requests {project, rows}          test hook: `GET /api/v1/requests` answers `rows` for
 //                                                  `project` (narrowed by method, path, consumer_id,
@@ -216,7 +208,7 @@
 //                                                  edge stored (#585); rows null forgets it;
 //                                                  `environments` sets shop's in the context (#975)
 //   GET  /api/v1/requests/{id}?project=            one request (#588): the seeded row with that `id`, merged with
-//                                                  its `detail` ({request?, spans?, logs?, llm_calls?, llm_summary?}); 404 for any other id
+//                                                  its `detail` ({request?, spans?, logs?}); 404 for any other id
 //   POST /__fake/query-down {project, down}        test hook: those reads answer 503 for `project`
 //   GET  /api/v1/requests/timeline?project=        the Explore timeline (#587): the seeded request rows in the
 //                                                  window counted per bucket by status class; the log's seed
@@ -291,12 +283,7 @@
 //                                                  any ManagedApp field), plus {rejections?}
 //   POST /__fake/ingested {project?, last_at}      test hook (#817): when the edge last stored data for a
 //                                                  project (default shop); null forgets it
-//   GET|POST /api/v1/projects/shop/ai/price-overrides, PUT|DELETE .../{id}   shop's AI prices (P9.1);
-//                                                  writes answer 403 without capture.manage
-//   GET  /api/v1/projects/shop/ai/price-catalog?q= a few list prices matching every word of q
-//   POST /__fake/price-overrides {overrides}       test hook: shop's AI prices, seeded by hand for screenshots
 //   GET|PUT /api/v1/projects/shop/privacy-policy   shop's server-side deny list (#599): only the defaults
-//   GET|PUT /api/v1/projects/shop/ai-content       whether shop stores LLM call prompts and replies (P8.3): on, the org allows it
 //                                                  until saved; PUT answers 403 without project.update and
 //                                                  invalid_request naming a pattern JavaScript cannot compile
 //   POST /__fake/privacy {}                        test hook: forgets shop's saved deny list
@@ -706,7 +693,7 @@ const roleOf = (id: string): Role => membersByUser.get(id)?.find((m) => m.user.i
 
 /** What `users/me/context` lists for the shop project, as SpiceDB would answer for `role`. */
 function capabilitiesFor(role: Role): string[] {
-  const all = ["project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "incidents.respond", "access.manage", "audit.read", "ai.content.read", "members.invite", "members.remove", "billing.manage"];
+  const all = ["project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "incidents.respond", "access.manage", "audit.read", "members.invite", "members.remove", "billing.manage"];
   if (role === "owner") return all;
   if (role === "admin") return all.filter((a) => a !== "project.delete" && a !== "billing.manage");
   if (role === "member") return ["project.read", "project.update", "api_keys.create", "api_keys.revoke", "incidents.respond"];
@@ -830,6 +817,8 @@ let sections: Record<(typeof SECTION_NAMES)[number], boolean> = { incidents: fal
 const facetsDown = new Set<string>();
 /** Projects whose `GET /requests/timeline` alone answers 503, set by `/__fake/timeline-down` (#587). */
 const timelineDown = new Set<string>();
+/** Saved views of shop (`/api/v1/projects/shop/views`), kept for the server's life. */
+const savedViews: { id: string; name: string; surface: string; filter: Record<string, unknown> | null; shared: boolean; created_by: string; created_at: string; updated_at: string }[] = [];
 /** Project slug → the rows `GET /api/v1/requests` answers instead, as seeded by `/__fake/requests` (#585). */
 const requestsSeed = new Map<string, Record<string, unknown>[]>();
 /** Project slug → the deploys `GET /deploys/changes` answers, as seeded by `/__fake/deploys` (#597). */
@@ -1045,34 +1034,8 @@ const consumersSeed = new Map<
     details: Record<string, Record<string, unknown>>;
     /** `GET /anonymous-callers` (#989): {totals, callers}. */
     anonymous?: { totals: Record<string, number>; callers: unknown[] };
-    /** The list's AI spend total (ADR 0011); rows carry their own `ai`. */
-    ai_totals?: unknown;
   }
 >();
-/** shop's AI price overrides (P9.1), as saved or seeded by `/__fake/price-overrides`. */
-// biome-ignore lint/suspicious/noExplicitAny: the fake keeps overrides as the API answers them.
-let priceOverrides: Record<string, any>[] = [];
-/** A few list prices for `GET /projects/shop/ai/price-catalog` (USD per million tokens). */
-const PRICE_CATALOG = [
-  { provider: "anthropic", model: "claude-sonnet-4-5", operation: "chat", standard: { input: 3, cache_read: 0.3, cache_write_5m: 3.75, output: 15 }, service_tiers: ["batch"], context_tiers: ["above_200k"] },
-  { provider: "anthropic", model: "claude-haiku-4-5", operation: "chat", standard: { input: 1, cache_read: 0.1, output: 5 }, service_tiers: ["batch"], context_tiers: [] },
-  { provider: "openai", model: "gpt-4o", operation: "chat", standard: { input: 2.5, cache_read: 1.25, output: 10 }, service_tiers: ["batch", "priority"], context_tiers: [] },
-  { provider: "openai", model: "gpt-4o-mini", operation: "chat", standard: { input: 0.15, cache_read: 0.075, output: 0.6 }, service_tiers: ["batch"], context_tiers: [] },
-  { provider: "openai", model: "text-embedding-3-small", operation: "embeddings", standard: { input: 0.02 }, service_tiers: [], context_tiers: [] },
-  { provider: "gemini", model: "gemini-2.5-flash", operation: "chat", standard: { input: 0.3, output: 2.5 }, service_tiers: [], context_tiers: [] },
-];
-/** Project slug → `GET /ai/overview`'s answer (ADR 0011), as seeded by `/__fake/ai`. */
-const aiSeed = new Map<string, Record<string, unknown>>();
-/** Project slug → `GET /ai/calls` rows (each may carry `request_id` for its detail) and `GET /ai/models` rows. */
-const aiCallsSeed = new Map<string, Record<string, unknown>[]>();
-const aiModelsSeed = new Map<string, unknown[]>();
-/** Project slug → `GET /ai/tools-agents`'s agents and tools. */
-const aiToolsAgentsSeed = new Map<string, { agents: unknown[]; tools: unknown[] }>();
-/** Project slug → `GET /ai/sessions` rows, and `GET /ai/sessions/{key}` threads by key. */
-const aiSessionsSeed = new Map<string, Record<string, unknown>[]>();
-const aiThreadsSeed = new Map<string, Record<string, unknown>>();
-/** Whether shop stores LLM call prompts and replies (`/projects/shop/ai-content`, P8.3). */
-let shopStoresAiContent = true;
 /** shop's apps (#598), their saved capture policies and what their SDKs reported, by app id. */
 const DEFAULT_APP: FakeApp = { id: "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d", slug: PROJECT, name: "Shop" };
 /** An app of shop; the lifecycle fields (`GET /projects/shop/apps`) default to an active app a person added. */
@@ -1668,6 +1631,8 @@ function capturePolicyOf(app: { id: string; slug: string }): Record<string, unkn
     capture_response_body: true,
     max_payload_bytes: null,
     resources: { enabled: true, min_interval_s: 15, disabled_collectors: [] },
+    keep_slow_traces: true,
+    slow_trace_ms: null,
     updated_at: null,
     updated_by: null,
     ...capturePolicies.get(app.id),
@@ -2642,20 +2607,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   // shop's deny list (#599). Like the API: another project answers forbidden, saving needs
   // `project.update`, and a pattern that does not compile answers invalid_request naming it.
-  // shop's LLM content switch (P8.3): saving needs `project.update`, like the API.
-  const aiContentPath = path.match(/^\/api\/v1\/projects\/([^/]+)\/ai-content$/);
-  if (aiContentPath) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    if (decodeURIComponent(aiContentPath[1]) !== PROJECT) return problem(res, 404, "not_found");
-    if (req.method === "PUT") {
-      if (!capabilitiesOf(user).includes("project.update")) return problem(res, 403, "forbidden");
-      const body = await readBody(req);
-      if (typeof body.store !== "boolean") return problem(res, 422, "validation_failed");
-      shopStoresAiContent = body.store;
-    } else if (req.method !== "GET") return problem(res, 404, "not_found");
-    return send(res, 200, { store: shopStoresAiContent, org_store: true, stored: shopStoresAiContent });
-  }
   const privacyPath = path.match(/^\/api\/v1\/projects\/([^/]+)\/privacy-policy$/);
   if (privacyPath) {
     const user = signedInUser(req);
@@ -2682,58 +2633,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     privacyPolicy = saved;
     return send(res, 200, privacyPolicyOf());
-  }
-  // shop's AI price overrides (P9.1). Like the API: another project answers not_found, writes
-  // need capture.manage, the same provider/model/operation/day twice answers conflict.
-  const pricePath = path.match(/^\/api\/v1\/projects\/([^/]+)\/ai\/(price-overrides|price-catalog)(?:\/([^/]+))?$/);
-  if (pricePath) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    if (decodeURIComponent(pricePath[1]) !== PROJECT) return problem(res, 404, "not_found");
-    if (pricePath[2] === "price-catalog") {
-      const words = (url.searchParams.get("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      const hits = PRICE_CATALOG.filter((m) => words.every((w) => `${m.provider} ${m.model} ${m.operation}`.includes(w)));
-      return send(res, 200, { source: "litellm@fake", generated: "2026-12-01", matches: hits.length, models: hits.slice(0, Number(url.searchParams.get("limit") ?? 25)) });
-    }
-    const id = pricePath[3];
-    if (req.method === "GET" && !id) return send(res, 200, { overrides: [...priceOverrides].sort((a, b) => `${a.provider}/${a.model}`.localeCompare(`${b.provider}/${b.model}`)) });
-    if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden");
-    const at = priceOverrides.findIndex((o) => o.id === id);
-    if (req.method === "DELETE" && id) {
-      if (at < 0) return problem(res, 404, "not_found");
-      priceOverrides.splice(at, 1);
-      return send(res, 204);
-    }
-    if ((req.method === "POST" && !id) || (req.method === "PUT" && id)) {
-      if (id && at < 0) return problem(res, 404, "not_found");
-      const body = await readBody(req);
-      const row = {
-        id: id ?? randomUUID(),
-        provider: String(body.provider ?? "").trim().toLowerCase(),
-        model: String(body.model ?? "").trim().toLowerCase(),
-        operation: String(body.operation ?? ""),
-        kind: body.kind === "price" ? "price" : "discount",
-        discount_pct: body.kind === "price" ? null : Number(body.discount_pct),
-        ...(body.kind === "price" ? { rates: body.rates } : {}),
-        effective_from: (body.effective_from as string | undefined) || null,
-        note: String(body.note ?? ""),
-        created_by: user,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      if (priceOverrides.some((o, i) => i !== at && o.provider === row.provider && o.model === row.model && o.operation === row.operation && o.effective_from === row.effective_from)) {
-        return problem(res, 409, "conflict");
-      }
-      if (id) priceOverrides[at] = row;
-      else priceOverrides.push(row);
-      return send(res, id ? 200 : 201, row);
-    }
-    return problem(res, 404, "not_found");
-  }
-  if (req.method === "POST" && path === "/__fake/price-overrides") {
-    const body = await readBody(req);
-    priceOverrides = (body.overrides as Record<string, unknown>[] | undefined) ?? [];
-    return send(res, 204);
   }
   if (req.method === "POST" && path === "/__fake/health-checks") {
     const body = await readBody(req);
@@ -2925,6 +2824,42 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     ingestedRows.set(holder.project, rows);
     return send(res, 200, { accepted: list.length });
   }
+  // Saved views (Explore's Views menu): the caller's own and the shared ones of a surface; a name
+  // the creator already uses on the surface answers 409; only the creator replaces a view.
+  const viewsPath = path.match(/^\/api\/v1\/projects\/([^/]+)\/views(?:\/([^/]+))?$/);
+  if (viewsPath) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if (decodeURIComponent(viewsPath[1]) !== PROJECT) return problem(res, 404, "not_found");
+    const viewId = viewsPath[2] ? decodeURIComponent(viewsPath[2]) : undefined;
+    if (!viewId && req.method === "GET") {
+      const surface = url.searchParams.get("surface");
+      return send(res, 200, { views: savedViews.filter((v) => (!surface || v.surface === surface) && (v.created_by === user || v.shared)) });
+    }
+    if (!viewId && req.method === "POST") {
+      const b = await readBody(req);
+      const name = String(b.name ?? "").trim();
+      if (!name) return problem(res, 422, "invalid");
+      if (savedViews.some((v) => v.created_by === user && v.surface === b.surface && v.name === name)) return problem(res, 409, "conflict");
+      const at = new Date().toISOString();
+      const view = { id: randomUUID(), name, surface: String(b.surface), filter: (b.filter as Record<string, unknown>) ?? null, shared: b.shared === true, created_by: user, created_at: at, updated_at: at };
+      savedViews.push(view);
+      return send(res, 201, view);
+    }
+    const view = savedViews.find((v) => v.id === viewId);
+    if (!view) return problem(res, 404, "not_found");
+    if (view.created_by !== user) return problem(res, 403, "forbidden");
+    if (req.method === "PUT") {
+      const b = await readBody(req);
+      Object.assign(view, { name: String(b.name ?? view.name).trim(), filter: (b.filter as Record<string, unknown>) ?? null, shared: b.shared === true, updated_at: new Date().toISOString() });
+      return send(res, 200, view);
+    }
+    if (req.method === "DELETE") {
+      savedViews.splice(savedViews.indexOf(view), 1);
+      return send(res, 204);
+    }
+    return problem(res, 404, "not_found");
+  }
   // shop's apps with their origin and lifecycle (apps come from the SDK). Reads need a view of the
   // project; writes need `capture.manage`, like the API.
   const managedPath = path.match(/^\/api\/v1\/projects\/([^/]+)\/(apps|app-rejections)(?:\/([^/]+)(?:\/(archive|restore|acknowledge|merge))?)?$/);
@@ -3010,7 +2945,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       const flags = ["enabled", "capture_headers", "capture_request_body", "capture_response_body"];
       const rate = body.sample_rate;
       const cap = body.max_payload_bytes ?? null;
+      const slowMs = body.slow_trace_ms ?? null;
       const valid =
+        (body.keep_slow_traces === undefined || typeof body.keep_slow_traces === "boolean") &&
+        (slowMs === null || (typeof slowMs === "number" && Number.isInteger(slowMs) && slowMs >= 1000 && slowMs <= 600_000)) &&
         flags.every((f) => typeof body[f] === "boolean") &&
         typeof rate === "number" &&
         rate >= 0 &&
@@ -3024,6 +2962,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         max_payload_bytes: cap,
         // Omitted keeps the stored resources, like the server.
         ...(body.resources ? { resources: body.resources } : {}),
+        // With neither slow-trace field the stored pair is kept; with either, a missing threshold clears it.
+        ...(body.keep_slow_traces === undefined && slowMs === null
+          ? { keep_slow_traces: capturePolicyOf(app).keep_slow_traces, slow_trace_ms: capturePolicyOf(app).slow_trace_ms }
+          : { keep_slow_traces: body.keep_slow_traces ?? capturePolicyOf(app).keep_slow_traces, slow_trace_ms: slowMs }),
         updated_at: new Date().toISOString(),
         updated_by: user,
       });
@@ -3530,7 +3472,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const found = (requestsSeed.get(slug) ?? []).find((r) => r.id === id);
     if (!found) return problem(res, 404, "not_found");
     const { detail, ...row } = found as Record<string, unknown> & {
-      detail?: { request?: Record<string, unknown>; spans?: unknown[]; logs?: unknown[]; llm_calls?: unknown[]; llm_summary?: unknown };
+      detail?: { request?: Record<string, unknown>; spans?: unknown[]; logs?: unknown[] };
     };
     const request = {
       span_id: "",
@@ -3551,8 +3493,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       request,
       spans: detail?.spans ?? [],
       logs: detail?.logs ?? [],
-      llm_calls: detail?.llm_calls ?? [],
-      ...(detail?.llm_summary ? { llm_summary: detail.llm_summary } : {}),
     });
   }
   // The errors dashboard (#594) over the seeded rows; same access rules as the traffic reads.
@@ -3947,104 +3887,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return send(res, 200, { window_minutes: 60, total: all.length, deploys: all.slice(offset, offset + limit) });
   }
   // Requests without a consumer and their top callers (#989), as seeded; same access rules as above.
-  if (req.method === "GET" && (path === "/api/v1/ai/presence" || path === "/api/v1/ai/overview")) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const slug = url.searchParams.get("project") ?? "";
-    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
-    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
-    const seeded = aiSeed.get(slug);
-    if (path === "/api/v1/ai/presence") return send(res, 200, { has_calls: Boolean(seeded) });
-    const none = { calls: 0, cost_nusd: 0, unpriced_calls: 0, input_tokens: 0, output_tokens: 0 };
-    return send(res, 200, {
-      range: url.searchParams.get("range") ?? "24h",
-      from: "2026-11-05T10:00:00Z",
-      to: "2026-11-06T10:00:00Z",
-      totals: none,
-      errors: 0,
-      duration_p50_ms: null,
-      duration_p95_ms: null,
-      ttft_p95_ms: null,
-      models: [],
-      endpoints: [],
-      unlinked: none,
-      consumers: [],
-      unpriced: [],
-      pending: 0,
-      ...seeded,
-    });
-  }
-  if (req.method === "GET" && (path === "/api/v1/ai/calls" || path.startsWith("/api/v1/ai/calls/") || path === "/api/v1/ai/models")) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const slug = url.searchParams.get("project") ?? "";
-    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
-    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
-    const window = { range: url.searchParams.get("range") ?? "24h", from: "2026-11-05T10:00:00Z", to: "2026-11-06T10:00:00Z" };
-    if (path === "/api/v1/ai/models") return send(res, 200, { ...window, models: aiModelsSeed.get(slug) ?? [], more: 0 });
-    const rows = aiCallsSeed.get(slug) ?? [];
-    if (path !== "/api/v1/ai/calls") {
-      const id = decodeURIComponent(path.slice("/api/v1/ai/calls/".length));
-      const found = rows.find((r) => r.id === id);
-      if (!found) return problem(res, 404, "not_found");
-      const { request_id, content, ...call } = found;
-      return send(res, 200, {
-        call,
-        request_id: typeof request_id === "string" ? request_id : "",
-        content: content ?? { state: "none", messages: [], reply: null, truncated: false, expired: 0 },
-      });
-    }
-    const f = (k: string) => url.searchParams.get(k) ?? "";
-    const matched = rows.filter(
-      (r) =>
-        (!f("model") || (r.response_model || r.request_model) === f("model")) &&
-        (!f("status") || r.status === f("status")) &&
-        (!f("consumer") || r.consumer_id === f("consumer")) &&
-        (!f("path") || r.path === f("path")) &&
-        (!f("attribution") || r.attribution === f("attribution")),
-    );
-    const offset = Number(f("offset") || 0);
-    const limit = Number(f("limit") || 50);
-    return send(res, 200, { ...window, total: matched.length, calls: matched.slice(offset, offset + limit).map(({ request_id: _, content: __, ...r }) => r) });
-  }
-  if (req.method === "GET" && path === "/api/v1/ai/tools-agents") {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const slug = url.searchParams.get("project") ?? "";
-    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
-    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
-    const seeded = aiToolsAgentsSeed.get(slug) ?? { agents: [], tools: [] };
-    return send(res, 200, { range: url.searchParams.get("range") ?? "24h", from: "2026-11-05T10:00:00Z", to: "2026-11-06T10:00:00Z", ...seeded });
-  }
-  if (req.method === "GET" && (path === "/api/v1/ai/sessions" || path.startsWith("/api/v1/ai/sessions/"))) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const slug = url.searchParams.get("project") ?? "";
-    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
-    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
-    if (path !== "/api/v1/ai/sessions") {
-      const thread = aiThreadsSeed.get(`${slug}\n${decodeURIComponent(path.slice("/api/v1/ai/sessions/".length))}`);
-      return thread ? send(res, 200, thread) : problem(res, 404, "not_found");
-    }
-    const f = (k: string) => url.searchParams.get(k) ?? "";
-    const rows = (aiSessionsSeed.get(slug) ?? []).filter(
-      (r) => (!f("agent") || r.agent === f("agent")) && (!f("tool") || (r.tools as string[] | undefined)?.includes(f("tool"))),
-    );
-    const offset = Number(f("offset") || 0);
-    const limit = Number(f("limit") || 50);
-    return send(res, 200, { range: f("range") || "24h", from: "2026-11-05T10:00:00Z", to: "2026-11-06T10:00:00Z", total: rows.length, sessions: rows.slice(offset, offset + limit) });
-  }
-  if (req.method === "POST" && path === "/__fake/ai") {
-    const b = await readBody(req);
-    aiSessionsSeed.set(String(b.project), Array.isArray(b.sessions) ? (b.sessions as Record<string, unknown>[]) : []);
-    for (const [key, thread] of Object.entries((b.threads as Record<string, Record<string, unknown>>) ?? {})) aiThreadsSeed.set(`${String(b.project)}\n${key}`, thread);
-    aiCallsSeed.set(String(b.project), Array.isArray(b.calls) ? (b.calls as Record<string, unknown>[]) : []);
-    aiModelsSeed.set(String(b.project), Array.isArray(b.models) ? b.models : []);
-    aiToolsAgentsSeed.set(String(b.project), { agents: Array.isArray(b.agents) ? b.agents : [], tools: Array.isArray(b.tools) ? b.tools : [] });
-    if (typeof b.overview === "object" && b.overview !== null) aiSeed.set(String(b.project), b.overview as Record<string, unknown>);
-    else aiSeed.delete(String(b.project));
-    return send(res, 204);
-  }
   if (req.method === "GET" && path === "/api/v1/anonymous-callers") {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated");
@@ -4182,7 +4024,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       points,
       total: matched.length,
       consumers: page(matched),
-      ...(seed.ai_totals ? { ai_totals: seed.ai_totals } : {}),
     });
   }
   if (req.method === "POST" && path === "/__fake/consumers") {
@@ -4194,7 +4035,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       consumers: Array.isArray(b.consumers) ? (b.consumers as Record<string, unknown>[]) : [],
       details: (b.details as Record<string, Record<string, unknown>>) ?? {},
       anonymous: typeof b.anonymous === "object" && b.anonymous !== null ? (b.anonymous as { totals: Record<string, number>; callers: unknown[] }) : undefined,
-      ai_totals: typeof b.ai_totals === "object" && b.ai_totals !== null ? b.ai_totals : undefined,
     });
     return send(res, 204);
   }
@@ -4836,7 +4676,7 @@ let alertEvents: FakeEvent[] = [];
 /** The last Incident number handed out: every alert opens its own Incident (INC-1, INC-2, ...). */
 let incidentRef = 0;
 
-const ALERT_RATE_METRICS = new Set(["error_rate", "server_error_rate", "client_error_rate", "cpu_throttled_ratio", "ai_error_rate"]);
+const ALERT_RATE_METRICS = new Set(["error_rate", "server_error_rate", "client_error_rate", "cpu_throttled_ratio", "ai_error_rate", "dependency_error_rate"]);
 const ALERT_METRICS = new Set([
   "traffic",
   "errors",
@@ -4857,10 +4697,9 @@ const ALERT_METRICS = new Set([
   "gc_pause_pct",
   "oom_kills",
   "restarts",
-  "ai_spend_usd",
-  "ai_calls_per_request",
-  "ai_error_rate",
-  "ai_ttft_p95",
+  "dependency_p95",
+  "dependency_error_rate",
+  "db_time_per_request",
 ]);
 const ALERT_CONDITIONS = new Set(["gt", "gte", "lt", "lte"]);
 
@@ -5803,13 +5642,6 @@ function measuredRetention(): Record<string, unknown>[] {
     { key: "rollups_1h", label: "Hourly metrics", period_days: 400, configurable: true, covers: "Hourly traffic, error and latency aggregates behind long-range charts." },
     { key: "resources", label: "Runtime resources", period_days: 30, configurable: true, covers: "Per-minute CPU, memory and runtime health of each SDK process and its container." },
     { key: "resources_1h", label: "Hourly runtime resources", period_days: 400, configurable: true, covers: "Hourly CPU, memory and runtime aggregates behind long-range resource charts." },
-    { key: "llm_calls", label: "AI calls", period_days: 90, configurable: true, covers: "Individual LLM calls: tokens, model, latency and the request, endpoint and consumer that made them." },
-    { key: "llm_rollups_1m", label: "Per-minute AI metrics", period_days: 30, configurable: true, covers: "Per-minute AI tokens, cost and latency per endpoint and model behind short-range charts." },
-    { key: "llm_rollups_1h", label: "Hourly AI metrics", period_days: 400, configurable: true, covers: "Hourly AI tokens, cost and latency per endpoint and model behind long-range charts." },
-    { key: "llm_consumer_rollups_1h", label: "Hourly AI metrics by consumer", period_days: 400, configurable: true, covers: "Hourly AI tokens and cost per consumer behind AI spend by consumer." },
-    { key: "llm_calls_pending", label: "AI calls being linked", period_days: 9, configurable: false, covers: "AI calls reported by framework spans, held until they are linked to their request (normally within minutes)." },
-    { key: "llm_calls_dead", label: "AI calls that could not be stored", period_days: 30, configurable: false, covers: "AI calls from framework spans that could not be stored on their own, kept with the error for an operator." },
-    { key: "llm_content", label: "AI prompts and replies", period_days: 14, configurable: true, covers: "The messages and replies of LLM calls, stored only when an SDK captures content and the project allows it." },
     { key: "instance_rollups_1m", label: "Per-instance request metrics", period_days: 30, configurable: false, covers: "Per-minute traffic, error and latency of each SDK process, next to its runtime resources." },
     { key: "deploys", label: "Deploys", period_days: 400, configurable: false, covers: "Deploy markers on charts and the deploy comparison." },
   ];

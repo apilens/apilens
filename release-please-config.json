@@ -24,17 +24,12 @@
       "exclude-paths": [
         "apps/ui",
         "apps/docs",
-        "apps/ai",
         "packages/sdk-python",
         "packages/sdk-typescript",
+        "packages/sdk-browser",
         "packages/sdk-java",
         "deploy/helm"
       ]
-    },
-    "apps/ai": {
-      "release-type": "python",
-      "component": "ai",
-      "package-name": "apilens-ai"
     },
     "deploy/helm/apilens": {
       "release-type": "helm",
@@ -57,6 +52,11 @@
         { "type": "json", "path": "/internal/query/sdk_latest.json", "jsonpath": "$['apilens-js-sdk']" }
       ]
     },
+    "packages/sdk-browser": {
+      "release-type": "node",
+      "component": "sdk-browser",
+      "package-name": "apilens-browser-sdk"
+    },
     "packages/sdk-java": {
       "release-type": "maven",
       "component": "sdk-java",
@@ -64,12 +64,5 @@
         { "type": "json", "path": "/internal/query/sdk_latest.json", "jsonpath": "$['apilens-java-sdk']" }
       ]
     }
-  },
-  "plugins": [
-    {
-      "type": "linked-versions",
-      "groupName": "platform",
-      "components": ["apilens", "ai"]
-    }
-  ]
+  }
 }

@@ -85,7 +85,7 @@ func TestGetMe(t *testing.T) {
 	}
 	want := map[string]any{
 		"id": p.UserID.String(), "email": "ada@example.com", "email_verified": false, "name": "Ada", "avatar_url": "",
-		"preferences": map[string]any{"home": "requests", "last_project_slug": "checkout", "security_emails": true},
+		"preferences": map[string]any{"home": "requests", "last_project_slug": "checkout", "security_emails": true, "team_emails": true},
 		"onboarding":  map[string]any{"step": "welcome"},
 		"created_at":  "2026-01-02T03:04:05Z",
 		"amr":         []any{"passkey"},

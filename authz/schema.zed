@@ -81,9 +81,6 @@ definition project {
 	/** view_audit: read the project's activity log (project admins, org owners and admins). */
 	permission view_audit = admin + org->manage
 
-	/** read_ai_content: read the prompts and replies of LLM calls (project admins, org owners and admins; ai.content.read). */
-	permission read_ai_content = admin + org->manage
-
 	/** edit: project.update. */
 	permission edit = admin + editor + default_editor + org->manage
 

@@ -44,9 +44,13 @@ export const VIEWS = [
   { slug: "traffic", label: "Traffic", section: "Monitor" },
   { slug: "errors", label: "Errors", section: "Monitor" },
   { slug: "performance", label: "Performance", section: "Monitor" },
+  // Stored traces and what the requests call (ADR 0012).
+  { slug: "traces", label: "Traces", section: "Monitor" },
+  // Application logs linked to their request (ADR 0025); offered once the install releases the section (sections.logs).
+  { slug: "logs", label: "Logs", section: "Monitor" },
   { slug: "consumers", label: "Consumers", section: "Monitor" },
-  // Offered once the project has an LLM call (useAiPresence); ADR 0011.
-  { slug: "ai", label: "AI", section: "Monitor" },
+  // Recordings of browser sessions (ADR 0020); offered once the install releases the section (sections.rum).
+  { slug: "replays", label: "Session replay", section: "Monitor" },
   { slug: "apps", label: "Apps", section: "Catalog" },
   { slug: "deploys", label: "Deploys", section: "Catalog" },
   { slug: "access", label: "Access", section: "Configure" },

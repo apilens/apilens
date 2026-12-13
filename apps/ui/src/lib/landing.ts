@@ -1,10 +1,10 @@
 // Where a signed-in user lands at `/` (#310), decided from `GET /users/me/context`. Pure, so the
-// three branches (signed out is handled by the caller) can be unit tested.
+// branches (signed out is handled by the caller) can be unit tested.
 import { HOME_VIEW, type ViewSlug } from "./data";
-import type { ContextOrg, ContextProject, HomeScreen, ManagedApp, UserContext } from "./identity";
+import type { ContextOrg, HomeScreen, UserContext } from "./identity";
 import { parseHome } from "./onboarding-save";
 import { projectSectionHref } from "./project-settings";
-import { orgHref, projectHref } from "./routes";
+import { ORGANIZATIONS_PATH } from "./routes";
 import { findProject, orgHome } from "./scope";
 
 /** The one onboarding page. */
@@ -42,42 +42,30 @@ export function sdkSetupPath(project: string): string {
   return projectSectionHref(project, { slug: "sdk" });
 }
 
-/** Whether any of the project's apps ever received data (an SDK reported for it). */
-export function projectHasData(apps: readonly Pick<ManagedApp, "first_seen_at" | "last_seen_at">[] | null | undefined): boolean {
-  return (apps ?? []).some((a) => Boolean(a.first_seen_at || a.last_seen_at));
-}
-
-/** The project `/` opens: the last one when still visible, else the first visible one. */
-export function landingProject(ctx: UserContext): ContextProject | undefined {
-  const last = ctx.last_project_slug ? findProject(ctx, ctx.last_project_slug) : undefined;
-  return last?.project ?? ctx.orgs.flatMap((o) => o.projects)[0];
-}
-
-/** The organization `/org` opens: the last project's when still visible, else the first one. */
+/** The organization the shell falls back to: the last project's when still visible, else the first one. */
 export function lastOrg(ctx: UserContext): ContextOrg | undefined {
   const last = ctx.last_project_slug ? findProject(ctx, ctx.last_project_slug) : undefined;
   return last?.org ?? ctx.orgs[0];
 }
 
-/** Where `/org` goes (Supabase's): the last organization's projects; onboarding without one. */
+/**
+ * Where `/org` goes: the organizations list, like `/`; onboarding without an organization. It
+ * never opens one organization by itself.
+ */
 export function orgLanding(ctx: UserContext): string {
-  const org = lastOrg(ctx);
-  return org ? orgHref(org.slug) : onboardingPath();
+  return ctx.orgs.length > 0 ? ORGANIZATIONS_PATH : onboardingPath();
 }
 
 /**
- * Landing page for a signed-in user: onboarding without an organization;
- * otherwise the last project (or the first visible one) on the preferred home view, or on
- * Settings > SDK setup when `hasData` is false (that project has no ingested data yet).
- * `hasData` undefined (not checked, or the check failed) opens the home view.
+ * Landing page for a signed-in user (`/`, and the sign-in pages when already signed in):
+ * onboarding without an organization, or while onboarding is unfinished and no project exists
+ * yet; otherwise the organizations list (`/organizations`). It never opens a specific
+ * organization or project by itself: the user picks one. An explicit `next` (a deep link, an
+ * invitation) is honoured by the callers before this.
  */
-export function landingFor(ctx: UserContext, hasData?: boolean): string {
+export function landingFor(ctx: UserContext): string {
   if (ctx.orgs.length === 0) return onboardingPath();
-
-  const project = landingProject(ctx);
-  if (project) return hasData === false ? sdkSetupPath(project.slug) : projectHref(project.slug, homeView(ctx));
-
-  // Organizations but no project yet: finish onboarding, or open the organization's projects.
-  if (!ctx.onboarding?.completed) return onboardingPath();
-  return orgHref(ctx.orgs[0].slug);
+  const hasProject = ctx.orgs.some((o) => o.projects.length > 0);
+  if (!hasProject && !ctx.onboarding?.completed) return onboardingPath();
+  return ORGANIZATIONS_PATH;
 }

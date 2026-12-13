@@ -21,6 +21,7 @@ const POLICY = {
   capture_request_body: true,
   capture_response_body: false,
   max_payload_bytes: 1024,
+  keep_slow_traces: true,
   resources: { enabled: true, min_interval_s: 30, disabled_collectors: ["processes"] },
 };
 
@@ -139,6 +140,8 @@ describe("heartbeat contract", () => {
       captureRequestBody: true,
       captureResponseBody: false,
       maxPayloadBytes: 1024,
+      keepSlowTraces: true,
+      slowTraceMs: null,
       resources: { enabled: true, minIntervalS: 30, disabledCollectors: ["processes"] },
     });
   });
@@ -147,6 +150,7 @@ describe("heartbeat contract", () => {
     const everything = {
       enabled: true, sample_rate: 1, capture_headers: true,
       capture_request_body: true, capture_response_body: true, max_payload_bytes: null,
+      keep_slow_traces: true,
       resources: { enabled: true, min_interval_s: 0, disabled_collectors: [] },
     };
     expect(validate({ policy: everything }, responseSchema("/v1/heartbeat", "200"))).toEqual([]);

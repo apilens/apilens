@@ -80,8 +80,3 @@
 .cs-sw-returning { background: var(--chart-muted, color-mix(in srgb, var(--ink) 28%, transparent)); }
 .cs-bar.is-hover { filter: brightness(1.35); }
 .cs-chart .ct-tip { z-index: 6; }
-
-/* AI spend (ADR 0011): the share sits beside the cost, quieter. */
-.cs-ai-share { color: var(--ink-muted); }
-.cs-ai-unpriced { display: block; font-size: 11px; line-height: 14px; color: var(--ink-muted); }
-.cs-ai-note { margin: 0 0 8px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }

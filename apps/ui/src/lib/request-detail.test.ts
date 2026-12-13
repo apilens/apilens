@@ -4,10 +4,12 @@ import {
   allContainers,
   bodyCut,
   curlCommand,
+  declaredSize,
   defaultExpanded,
   detailRead,
   formatExact,
   formatPartialJson,
+  isBinaryType,
   jsonLines,
   nestedJson,
   nestedPath,
@@ -58,10 +60,10 @@ describe("parseHeaders", () => {
   });
 
   it("reads raw header lines and lists of pairs one header per row (the run-on line bug)", () => {
-    expect(parseHeaders("Content-Type: application/json\r\nAuthorization: [redacted]\nX-Llm-Provider:openai")).toEqual([
+    expect(parseHeaders("Content-Type: application/json\r\nAuthorization: [redacted]\nX-Region:eu-west-1")).toEqual([
       ["Content-Type", "application/json"],
       ["Authorization", "[redacted]"],
-      ["X-Llm-Provider", "openai"],
+      ["X-Region", "eu-west-1"],
     ]);
     expect(parseHeaders('[["accept","*/*"],["x-a","1"]]')).toEqual([
       ["accept", "*/*"],
@@ -281,23 +283,14 @@ describe("detailRead", () => {
   it("reads the detail, defaulting missing spans and logs", () => {
     expect(detailRead(200, { ok: true, detail: { request, spans: null } })).toEqual({
       kind: "detail",
-      data: { request, spans: [], logs: [], trace_truncated: false, llm_calls: [] },
-    });
-  });
-
-  it("keeps the LLM calls and their summary (never dropped by the reader)", () => {
-    const calls = [{ provider: "anthropic" }];
-    const summary = { calls: 1 };
-    expect(detailRead(200, { ok: true, detail: { request, llm_calls: calls, llm_summary: summary } })).toEqual({
-      kind: "detail",
-      data: { request, spans: [], logs: [], trace_truncated: false, llm_calls: calls, llm_summary: summary },
+      data: { request, spans: [], logs: [], trace_truncated: false },
     });
   });
 
   it("keeps the trace truncated flag", () => {
     expect(detailRead(200, { ok: true, detail: { request, spans: [], logs: [], trace_truncated: true } })).toEqual({
       kind: "detail",
-      data: { request, spans: [], logs: [], trace_truncated: true, llm_calls: [] },
+      data: { request, spans: [], logs: [], trace_truncated: true },
     });
   });
 
@@ -409,5 +402,26 @@ describe("nested JSON in strings", () => {
     const first = open.find((l) => l.key === "payload");
     expect(first).toMatchObject({ kind: "open", fromString: "/payload", depth: 1 });
     expect(open.find((l) => l.key === "x")).toMatchObject({ kind: "collapsed", size: 2, depth: 2 });
+  });
+});
+
+describe("declaredSize", () => {
+  it("reads content-length in any case", () => {
+    expect(declaredSize('{"Content-Length":"163","content-type":"application/x-protobuf"}')).toBe(163);
+    expect(declaredSize('{"content-length":"0"}')).toBeUndefined();
+    expect(declaredSize('{"content-length":"lots"}')).toBeUndefined();
+    expect(declaredSize("")).toBeUndefined();
+  });
+});
+
+describe("isBinaryType", () => {
+  it("treats text, JSON, XML and forms as text and anything else named as binary", () => {
+    for (const t of ["text/plain", "text/event-stream", "application/json", "application/problem+json", "application/xml", "image/svg+xml", "application/x-www-form-urlencoded", "application/x-ndjson", "application/graphql"]) {
+      expect(isBinaryType(t), t).toBe(false);
+    }
+    for (const t of ["application/x-protobuf", "application/octet-stream", "image/png", "application/pdf", "multipart/form-data"]) {
+      expect(isBinaryType(t), t).toBe(true);
+    }
+    expect(isBinaryType("")).toBe(false);
   });
 });

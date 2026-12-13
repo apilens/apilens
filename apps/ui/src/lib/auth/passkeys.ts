@@ -3,6 +3,10 @@
 //   - `mediation: "optional"`, the browser's passkey sheet: sign-in's Continue for an account
 //     this device last signed in to with a passkey, its "Passkey" button, and the code screen's
 //     "Use a passkey instead";
+//   - `uiMode: "immediate"` (Chrome 149+, Immediate UI mode): Continue for any other typed
+//     address checks whether a passkey is stored on this device. The browser shows its dialog
+//     only when one is; otherwise it refuses at once with no UI and the page emails the code.
+//     It needs a click, an empty `allowCredentials` and no AbortSignal;
 //   - on mount: `mediation: "conditional"`, passkeys offered in the email field's autofill
 //     (`autoComplete="username webauthn"`). The page cancels it with an AbortController before
 //     any other method starts (only one WebAuthn request may be pending).
@@ -12,13 +16,29 @@
 //
 // Client-safe: no server imports. Browser APIs are passed in (`env`) so tests can fake them.
 
-export type PasskeyMediation = "optional" | "conditional";
+export type PasskeyMediation = "optional" | "conditional" | "immediate";
 
-/** `email`: the signed-in account, when the server said (a discoverable passkey names no one up front). */
-export type PasskeyResult = { ok: true; next: string; email?: string } | { ok: false; code: string };
+/**
+ * `email`: the signed-in account, when the server said (a discoverable passkey names no one up
+ * front). A failure's `email` is the passkey's account where the server named it
+ * (`passkey_account_mismatch`, `sso_required`); `startUrl` where SSO starts (`sso_required`).
+ */
+export type PasskeyResult =
+  | { ok: true; next: string; email?: string; onDevice?: boolean }
+  | { ok: false; code: string; email?: string; startUrl?: string };
+
+/** `code` of a passkey that verified for another account than the typed one (K6). */
+export const PASSKEY_ACCOUNT_MISMATCH = "passkey_account_mismatch";
 
 /** `code` of a ceremony the user (or the page, via the AbortSignal) cancelled. Never shown. */
 export const PASSKEY_CANCELLED = "cancelled";
+
+/**
+ * `code` of an immediate request the browser refused: no passkey stored on this device, the
+ * dialog dismissed, a private window, or no click to go with it. The browser does not say which,
+ * on purpose, so every one of them means "email the code". Never shown.
+ */
+export const PASSKEY_NOT_HERE = "passkey_not_here";
 
 /** The browser surface used here; defaults to the real `window`. */
 export interface PasskeyEnv {
@@ -31,6 +51,8 @@ export interface PasskeyEnv {
 export interface PublicKeyCredentialStatics {
   isConditionalMediationAvailable?: () => Promise<boolean>;
   parseRequestOptionsFromJSON?: (json: unknown) => PublicKeyCredentialRequestOptions;
+  /** WebAuthn Level 3: what the browser supports; `immediateGet` is Immediate UI mode. */
+  getClientCapabilities?: () => Promise<Record<string, boolean | undefined>>;
   /** WebAuthn Signal API (Chrome 132+): tells the passkey provider a credential is gone. */
   signalUnknownCredential?: (options: { rpId: string; credentialId: string }) => Promise<void>;
 }
@@ -56,6 +78,22 @@ export async function conditionalMediationAvailable(env: Partial<PasskeyEnv> = b
   if (typeof check !== "function") return false;
   try {
     return (await check.call(env.PublicKeyCredential)) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when Continue can check this device for a passkey without showing anything when there is
+ * none (Immediate UI mode, `immediateGet`). A browser without it would ignore `uiMode` and open
+ * the full passkey sheet, so it is never used unless the browser says so.
+ */
+export async function immediatePasskeysAvailable(env: Partial<PasskeyEnv> = browserEnv()): Promise<boolean> {
+  if (!passkeysSupported(env)) return false;
+  const caps = env.PublicKeyCredential?.getClientCapabilities;
+  if (typeof caps !== "function") return false;
+  try {
+    return (await caps.call(env.PublicKeyCredential))?.immediateGet === true;
   } catch {
     return false;
   }
@@ -148,10 +186,22 @@ async function post(env: PasskeyEnv, path: string, body: Json, signal?: AbortSig
   return { status: res.status, data };
 }
 
-const failed = (status: number, data: Json): PasskeyResult => ({
-  ok: false,
-  code: typeof data.code === "string" ? data.code : status >= 500 ? "server_error" : "unknown_error",
-});
+const failed = (status: number, data: Json): Extract<PasskeyResult, { ok: false }> => {
+  const out: Extract<PasskeyResult, { ok: false }> = {
+    ok: false,
+    code: typeof data.code === "string" ? data.code : status >= 500 ? "server_error" : "unknown_error",
+  };
+  if (typeof data.email === "string" && data.email.includes("@")) out.email = data.email;
+  if (typeof data.start_url === "string" && data.start_url) out.startUrl = data.start_url;
+  return out;
+};
+
+/** The success of a verify or confirm answer, or null. */
+function signedInAnswer(status: number, data: Json): Extract<PasskeyResult, { ok: true }> | null {
+  if (status >= 300 || data.ok !== true || !sameOrigin(data.next)) return null;
+  const signedInAs = data.email;
+  return typeof signedInAs === "string" && signedInAs.includes("@") ? { ok: true, next: data.next, email: signedInAs } : { ok: true, next: data.next };
+}
 
 const sameOrigin = (next: unknown): next is string =>
   typeof next === "string" && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\");
@@ -163,17 +213,33 @@ const isAbort = (err: unknown, signal?: AbortSignal) =>
 /**
  * Runs one passkey sign-in. `email` (optional) narrows the browser's choice to that account's
  * passkeys; `next` is where to land; `remember` asks for a session length other than the
- * default. Never throws: a dismissed sheet or an aborted `signal` is
- * `{ok: false, code: "cancelled"}`, transport failures are `network_error`.
+ * default. `verifyPath` sends the assertion somewhere other than the sign-in route (the
+ * two-factor step's own, which also ends its pending sign-in). `typed` is the address typed on
+ * the page: a passkey of another account then answers `passkey_account_mismatch` with that
+ * account's `email` and signs no one in until `confirmPasskeyAccount()`. Never throws: a
+ * dismissed sheet or an aborted `signal` is `{ok: false, code: "cancelled"}`, transport failures
+ * are `network_error`.
  */
 export async function signInWithPasskey(
-  input: { mediation: PasskeyMediation; signal?: AbortSignal; email?: string; next?: string; remember?: boolean },
+  input: {
+    mediation: PasskeyMediation;
+    signal?: AbortSignal;
+    email?: string;
+    next?: string;
+    remember?: boolean;
+    verifyPath?: string;
+    typed?: string;
+  },
   env: PasskeyEnv = browserEnv(),
 ): Promise<PasskeyResult> {
-  const { mediation, signal } = input;
+  const { mediation } = input;
+  const immediate = mediation === "immediate";
+  // Immediate UI mode takes no AbortSignal: the browser's dialog cannot be dismissed by the page.
+  const signal = immediate ? undefined : input.signal;
   if (!passkeysSupported(env)) return { ok: false, code: "unsupported" };
   try {
-    const email = input.email?.trim();
+    // Immediate UI mode refuses a non-empty `allowCredentials`: the request stays discoverable.
+    const email = immediate ? undefined : input.email?.trim();
     const started = await post(env, "/api/auth/passkeys/login/options", email ? { email } : {}, signal);
     const { challenge_id: challengeId, options } = started.data;
     if (started.status >= 300 || started.data.ok !== true) return failed(started.status, started.data);
@@ -187,24 +253,26 @@ export async function signInWithPasskey(
     } catch {
       return { ok: false, code: "server_error" };
     }
-    const credential = (await env.credentials!.get({ publicKey, mediation, signal })) as PublicKeyCredential | null;
-    if (!credential) return { ok: false, code: PASSKEY_CANCELLED };
+    const request: CredentialRequestOptions & { uiMode?: "immediate" } = immediate
+      ? { publicKey: { ...publicKey, allowCredentials: [] }, uiMode: "immediate" }
+      : { publicKey, mediation, signal };
+    const credential = (await env.credentials!.get(request)) as PublicKeyCredential | null;
+    if (!credential) return { ok: false, code: immediate ? PASSKEY_NOT_HERE : PASSKEY_CANCELLED };
 
     const body: Json = { challenge_id: challengeId, credential: assertionToJSON(credential) };
     if (input.next) body.next = input.next;
     if (input.remember !== undefined) body.remember = input.remember;
-    const verified = await post(env, "/api/auth/passkeys/login/verify", body, signal);
-    if (verified.status < 300 && verified.data.ok === true && sameOrigin(verified.data.next)) {
-      const signedInAs = verified.data.email;
-      return typeof signedInAs === "string" && signedInAs.includes("@")
-        ? { ok: true, next: verified.data.next, email: signedInAs }
-        : { ok: true, next: verified.data.next };
-    }
+    const typed = input.typed?.trim();
+    if (typed) body.email = typed;
+    const verified = await post(env, input.verifyPath ?? "/api/auth/passkeys/login/verify", body, signal);
+    const done = signedInAnswer(verified.status, verified.data);
+    // "platform": the passkey is stored on this device; a phone (QR) or a security key is not.
+    if (done) return { ...done, onDevice: credential.authenticatorAttachment === "platform" };
     const result = failed(verified.status, verified.data);
     // A passkey the server no longer knows (deleted from the account) still sits on the device:
     // ask the provider to drop it so it stops being offered. Best effort, never awaited.
     const rpId = options.publicKey.rpId;
-    if (!result.ok && result.code === "passkey_unknown" && typeof rpId === "string") {
+    if (result.code === "passkey_unknown" && typeof rpId === "string") {
       try {
         void env.PublicKeyCredential?.signalUnknownCredential?.({ rpId, credentialId: credential.id })?.catch(() => {});
       } catch {
@@ -213,12 +281,27 @@ export async function signInWithPasskey(
     }
     return result;
   } catch (err) {
+    // No passkey here, dismissed, private window: the browser says only "not allowed".
+    if (immediate && err instanceof DOMException && err.name === "NotAllowedError") return { ok: false, code: PASSKEY_NOT_HERE };
     if (isAbort(err, signal)) return { ok: false, code: PASSKEY_CANCELLED };
     // An autofill request the browser refused before anyone picked a passkey is no news to
     // someone who has not done anything yet: treat it as cancelled, so nothing is shown.
     if (mediation === "conditional" && err instanceof DOMException) return { ok: false, code: PASSKEY_CANCELLED };
     if (err instanceof TypeError) return { ok: false, code: "network_error" };
     return { ok: false, code: "passkey_failed" };
+  }
+}
+
+/**
+ * "Continue as …" after `passkey_account_mismatch` (K6): signs in the passkey's account, parked
+ * by the verify route. Never throws; an expired or used confirmation is `invalid_token`.
+ */
+export async function confirmPasskeyAccount(env: Pick<PasskeyEnv, "fetch"> = browserEnv()): Promise<PasskeyResult> {
+  try {
+    const res = await post(env as PasskeyEnv, "/api/auth/passkeys/login/confirm", {});
+    return signedInAnswer(res.status, res.data) ?? failed(res.status, res.data);
+  } catch (err) {
+    return { ok: false, code: err instanceof TypeError ? "network_error" : "server_error" };
   }
 }
 
@@ -236,6 +319,10 @@ export function passkeyError(code: string): string | null {
       return "Too many attempts. Try again in a moment.";
     case "network_error":
       return "Couldn’t reach APILens. Check your connection and try again.";
+    case "sso_required":
+      return "Your organization requires single sign-on, so a passkey can’t be used for this account.";
+    case "invalid_token":
+      return "That sign-in timed out. Try the passkey again.";
     default:
       return "Couldn’t sign in with a passkey right now. Try again or use your email instead.";
   }

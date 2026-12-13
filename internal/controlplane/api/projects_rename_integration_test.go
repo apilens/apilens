@@ -3,6 +3,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -99,7 +100,12 @@ func TestRenameProjectSlug(t *testing.T) {
 		if resp.Code != http.StatusOK {
 			t.Fatalf("slug-available %s: %d %s", slug, resp.Code, resp.Body)
 		}
-		return decode[ProjectSlugAvailableOutput](t, resp).Body.Available
+		// The response is the output's Body, not the output itself.
+		var out ProjectSlugAvailableOutput
+		if err := json.Unmarshal(resp.Body.Bytes(), &out.Body); err != nil {
+			t.Fatalf("slug-available %s: decode %s: %v", slug, resp.Body, err)
+		}
+		return out.Body.Available
 	}
 	if slugAvailable("shop") {
 		t.Fatal("slug-available reports a reserved slug as free")

@@ -90,11 +90,11 @@ func buildQuery(m Metric, s queryScope) (evalQuery, error) {
 	if m.IsResource() {
 		return buildResourceQuery(m, s), nil
 	}
-	if m == MetricAISpendUSD {
-		return evalQuery{}, fmt.Errorf("alerts: %s is priced per price group (aiSpendQuery)", m)
+	if m.IsDependency() {
+		return buildDependencyQuery(m, s), nil
 	}
-	if m.IsAI() {
-		return buildAIQuery(m, s), nil
+	if m.IsLog() {
+		return buildLogQuery(m, s), nil
 	}
 	method, path := s.filters.endpoint()
 	if usesRollup(m, s.filters) {

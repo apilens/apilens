@@ -3,9 +3,7 @@ package ai.apilens.spring;
 import ai.apilens.ApiLensConfig;
 import ai.apilens.CaptureProfile;
 import java.time.Duration;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** Spring Boot properties for API Lens. */
@@ -28,8 +26,6 @@ public class ApiLensProperties {
   private String spansPath = "traces";
   /** Log batch path, relative to the base URL. */
   private String logsPath = "logs";
-  /** LLM call batch path, relative to the base URL. */
-  private String llmCallsPath = "llm-calls";
   /** Environment label, e.g. production or staging (lower-cased). */
   private String environment = "production";
   /** Release label; falls back to APILENS_RELEASE. */
@@ -81,27 +77,15 @@ public class ApiLensProperties {
   /** Whether the top processes of the SDK's container are sent with the resources (Linux; never argv). */
   private boolean captureProcessList = true;
   /**
-   * Whether calls to LLM providers (OpenAI, Anthropic, Gemini, Bedrock, ...) are captured with
-   * their tokens, model and latency; never sampled. Prompts and completions only with
-   * capture-llm-content.
+   * Whether every database statement and outbound HTTP call of a request is counted per
+   * dependency and sent on the request record; never sampled. Needs capture-spans.
    */
-  private boolean captureLlmCalls = true;
+  private boolean captureDependencies = true;
   /**
-   * Whether the prompt messages and the reply of chat-like LLM calls are sent with the call
-   * (redacted, base64 media replaced by markers, capped at 256 KB per call), for sampled-in
-   * requests only. Off by default; unset falls back to env APILENS_CAPTURE_LLM_CONTENT.
+   * Whether a request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its
+   * spans even when sampling dropped its detail.
    */
-  private Boolean captureLlmContent;
-  /**
-   * Extra hosts read as LLM calls, host (with :port when not the default) to provider name, e.g.
-   * apilens.llm-hosts[llm-gateway.internal:4000]=litellm.
-   */
-  private Map<String, String> llmHosts = new LinkedHashMap<>();
-  /**
-   * Whether tasks run by the application's task executors (and @Async) keep the LLM call
-   * attribution of the request that submitted them.
-   */
-  private boolean propagateThreadContext = true;
+  private boolean keepSlowTraces = true;
   /** Whether request headers and bodies are captured at all. */
   private boolean enableRequestLogging = true;
   /**
@@ -120,6 +104,12 @@ public class ApiLensProperties {
   private Boolean captureHeaders;
   /** Whether a server span is emitted per request. */
   private boolean captureSpans = true;
+  /**
+   * Lowest level of application logs shipped through Logback or Log4j2: errors, warning, info,
+   * debug, or off. Read when the logging appender is attached; APILENS_CAPTURE_LOGS sets it when
+   * this is not set.
+   */
+  private String captureLogs;
   /** Service name on spans; defaults to the app id. */
   private String serviceName = "";
   /** Body capture cap in bytes; 0 disables bodies. Default 65536 (16384 under capture-profile=redacted). */
@@ -144,15 +134,13 @@ public class ApiLensProperties {
   private boolean defaultExclusions = true;
   /** Fraction (0.0-1.0) of requests whose detail is kept; metrics always count every request. */
   private double sampleRate = 1.0;
+  /** Whether a request follows the sample rate its caller's trace was decided at. */
+  private boolean continueTraceSampling = true;
   /** Order of the servlet filter registration, or of the WebFlux {@code WebFilter}. */
   private int filterOrder = Integer.MAX_VALUE - 100;
 
   public ApiLensConfig toClientConfig() {
-    ApiLensConfig.Builder builder = ApiLensConfig.builder();
-    if (captureLlmContent != null) {
-      builder.captureLlmContent(captureLlmContent);
-    }
-    return builder
+    return ApiLensConfig.builder()
         .apiKey(apiKey)
         .projectSlug(projectSlug)
         .appId(appId)
@@ -160,7 +148,6 @@ public class ApiLensProperties {
         .ingestPath(ingestPath)
         .spansPath(spansPath)
         .logsPath(logsPath)
-        .llmCallsPath(llmCallsPath)
         .environment(environment)
         .release(release)
         .commit(commit)
@@ -188,8 +175,8 @@ public class ApiLensProperties {
         .captureResources(captureResources)
         .resourcesInterval(resourcesInterval)
         .captureProcessList(captureProcessList)
-        .captureLlmCalls(captureLlmCalls)
-        .llmHosts(llmHosts)
+        .captureDependencies(captureDependencies)
+        .keepSlowTraces(keepSlowTraces)
         .build();
   }
 
@@ -228,6 +215,7 @@ public class ApiLensProperties {
         .excludeUserAgents(excludeUserAgents)
         .defaultExclusions(defaultExclusions)
         .sampleRate(sampleRate)
+        .continueTraceSampling(continueTraceSampling)
         .build();
   }
 
@@ -549,6 +537,14 @@ public class ApiLensProperties {
     this.captureSpans = captureSpans;
   }
 
+  public String getCaptureLogs() {
+    return captureLogs;
+  }
+
+  public void setCaptureLogs(String captureLogs) {
+    this.captureLogs = captureLogs;
+  }
+
   public String getServiceName() {
     return serviceName;
   }
@@ -645,50 +641,30 @@ public class ApiLensProperties {
     this.sampleRate = sampleRate;
   }
 
-  public String getLlmCallsPath() {
-    return llmCallsPath;
+  public boolean isContinueTraceSampling() {
+    return continueTraceSampling;
   }
 
-  public void setLlmCallsPath(String llmCallsPath) {
-    this.llmCallsPath = llmCallsPath;
+  public void setContinueTraceSampling(boolean continueTraceSampling) {
+    this.continueTraceSampling = continueTraceSampling;
   }
 
-  /** {@code apilens.capture-llm-calls}: capture calls to LLM providers (default true). */
-  public boolean isCaptureLlmCalls() {
-    return captureLlmCalls;
+  /** {@code apilens.capture-dependencies}: count database and outbound HTTP calls per dependency (default true). */
+  public boolean isCaptureDependencies() {
+    return captureDependencies;
   }
 
-  public void setCaptureLlmCalls(boolean captureLlmCalls) {
-    this.captureLlmCalls = captureLlmCalls;
+  public void setCaptureDependencies(boolean captureDependencies) {
+    this.captureDependencies = captureDependencies;
   }
 
-  /**
-   * {@code apilens.capture-llm-content}: send prompts and replies of chat-like LLM calls (default
-   * false; unset falls back to env {@code APILENS_CAPTURE_LLM_CONTENT}).
-   */
-  public Boolean getCaptureLlmContent() {
-    return captureLlmContent;
+  /** {@code apilens.keep-slow-traces}: keep the spans of a slow request that sampling dropped (default true). */
+  public boolean isKeepSlowTraces() {
+    return keepSlowTraces;
   }
 
-  public void setCaptureLlmContent(Boolean captureLlmContent) {
-    this.captureLlmContent = captureLlmContent;
-  }
-
-  public Map<String, String> getLlmHosts() {
-    return llmHosts;
-  }
-
-  public void setLlmHosts(Map<String, String> llmHosts) {
-    this.llmHosts = llmHosts == null ? new LinkedHashMap<>() : llmHosts;
-  }
-
-  /** {@code apilens.propagate-thread-context}: carry LLM attribution into task executors (default true). */
-  public boolean isPropagateThreadContext() {
-    return propagateThreadContext;
-  }
-
-  public void setPropagateThreadContext(boolean propagateThreadContext) {
-    this.propagateThreadContext = propagateThreadContext;
+  public void setKeepSlowTraces(boolean keepSlowTraces) {
+    this.keepSlowTraces = keepSlowTraces;
   }
 
   public int getFilterOrder() {

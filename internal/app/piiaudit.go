@@ -34,7 +34,7 @@ func runPIIAudit(ctx context.Context, args []string, stdout, stderr io.Writer, e
 	csvFile := fs.String("csv", "", "scan this CSV export instead of ClickHouse (- for stdin)")
 	project := fs.String("project", "", "project id or slug to sample from ClickHouse")
 	since := fs.Duration("since", time.Hour, "how far back to sample")
-	limit := fs.Int("limit", 10000, "most recent requests (and, apart, LLM calls with stored content) to sample")
+	limit := fs.Int("limit", 10000, "most recent requests to sample")
 	format := fs.String("format", "table", "output format: table or json")
 	noDefaults := fs.Bool("no-defaults", false, "run only the -pattern / -patterns-file detectors")
 	patternsFile := fs.String("patterns-file", "", "file of extra detectors, one name=regex per line")
@@ -111,10 +111,6 @@ func runPIIAudit(ctx context.Context, args []string, stdout, stderr io.Writer, e
 		defer func() { _ = conn.Close() }()
 		sample := piiaudit.Sample{ProjectID: projectID, Since: *since, Limit: *limit}
 		if err := piiaudit.ScanClickHouse(ctx, conn, sample, scanner); err != nil {
-			return fmt.Errorf("pii-audit: %w", err)
-		}
-		// The prompts and replies of LLM calls too (P8.5), when any were stored.
-		if err := piiaudit.ScanLlmContent(ctx, conn, sample, scanner); err != nil {
 			return fmt.Errorf("pii-audit: %w", err)
 		}
 	}

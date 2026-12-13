@@ -39,7 +39,7 @@ func (q *Queries) AnonymizeAuditEventsForUsers(ctx context.Context, ids []uuid.U
 const createFirstLoginUser = `-- name: CreateFirstLoginUser :one
 INSERT INTO users (id, email, email_verified_at, preferences, onboarding, last_login_at)
 VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6)
-RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after
+RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at
 `
 
 type CreateFirstLoginUserParams struct {
@@ -77,6 +77,7 @@ func (q *Queries) CreateFirstLoginUser(ctx context.Context, arg CreateFirstLogin
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }
@@ -84,7 +85,7 @@ func (q *Queries) CreateFirstLoginUser(ctx context.Context, arg CreateFirstLogin
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, email, email_verified_at, name, avatar_url)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after
+RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at
 `
 
 type CreateUserParams struct {
@@ -119,6 +120,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }
@@ -140,7 +142,7 @@ func (q *Queries) DeletePersonalAuditEventsForUsers(ctx context.Context, ids []u
 }
 
 const getPendingDeletionUserByEmail = `-- name: GetPendingDeletionUserByEmail :one
-SELECT id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after FROM users u
+SELECT id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at FROM users u
 WHERE lower(u.email) = lower($1::text)
   AND u.deleted_at IS NOT NULL
   AND u.delete_after > now()
@@ -172,12 +174,13 @@ func (q *Queries) GetPendingDeletionUserByEmail(ctx context.Context, email strin
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after FROM users
+SELECT id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at FROM users
 WHERE lower(email) = lower($1::text) AND deleted_at IS NULL
 `
 
@@ -198,12 +201,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after FROM users
+SELECT id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at FROM users
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -223,6 +227,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }
@@ -262,7 +267,7 @@ UPDATE users
 SET email_verified_at = COALESCE(email_verified_at, now()),
     updated_at        = now()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after
+RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at
 `
 
 // Records that the user proved control of their address (an email code or
@@ -283,6 +288,7 @@ func (q *Queries) MarkUserEmailVerified(ctx context.Context, id uuid.UUID) (User
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }
@@ -302,7 +308,7 @@ SET onboarding = (CASE WHEN $1::boolean IS FALSE
                           ELSE '{}'::jsonb END),
     updated_at = now()
 WHERE id = $4 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after
+RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at
 `
 
 type MergeUserOnboardingParams struct {
@@ -337,6 +343,7 @@ func (q *Queries) MergeUserOnboarding(ctx context.Context, arg MergeUserOnboardi
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }
@@ -362,7 +369,7 @@ SET deleted_at   = NULL,
     delete_after = NULL,
     updated_at   = now()
 WHERE id = $1 AND deleted_at IS NOT NULL AND delete_after > now()
-RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after
+RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at
 `
 
 // Undoes a soft delete inside the grace period. Fails with a unique
@@ -384,6 +391,7 @@ func (q *Queries) RestoreUser(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }
@@ -394,7 +402,7 @@ SET deleted_at   = now(),
     delete_after = CAST($1 AS timestamptz),
     updated_at   = now()
 WHERE id = $2 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after
+RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at
 `
 
 type SoftDeleteUserParams struct {
@@ -420,6 +428,7 @@ func (q *Queries) SoftDeleteUser(ctx context.Context, arg SoftDeleteUserParams) 
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }
@@ -441,7 +450,7 @@ SET email             = $1,
     email_verified_at = now(),
     updated_at        = now()
 WHERE id = $2 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after
+RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at
 `
 
 type UpdateUserEmailParams struct {
@@ -468,6 +477,7 @@ func (q *Queries) UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }
@@ -477,7 +487,7 @@ UPDATE users
 SET onboarding = onboarding || $1::jsonb,
     updated_at = now()
 WHERE id = $2 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after
+RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at
 `
 
 type UpdateUserOnboardingParams struct {
@@ -502,6 +512,7 @@ func (q *Queries) UpdateUserOnboarding(ctx context.Context, arg UpdateUserOnboar
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }
@@ -511,7 +522,7 @@ UPDATE users
 SET preferences = preferences || $1::jsonb,
     updated_at  = now()
 WHERE id = $2 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after
+RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at
 `
 
 type UpdateUserPreferencesParams struct {
@@ -536,6 +547,7 @@ func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPrefe
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }
@@ -546,7 +558,7 @@ SET name       = COALESCE($1, name),
     avatar_url = COALESCE($2, avatar_url),
     updated_at = now()
 WHERE id = $3 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after
+RETURNING id, email, email_verified_at, name, avatar_url, preferences, onboarding, last_login_at, created_at, updated_at, deleted_at, delete_after, welcome_sent_at
 `
 
 type UpdateUserProfileParams struct {
@@ -572,6 +584,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.DeleteAfter,
+		&i.WelcomeSentAt,
 	)
 	return i, err
 }

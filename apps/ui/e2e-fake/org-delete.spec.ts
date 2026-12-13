@@ -5,11 +5,12 @@ import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = process.env.FAKE_IDENTITY_URL ?? "http://localhost:18080";
 
-async function signIn(page: Page, path: string, orgs: { slug: string; name: string }[] = []) {
+async function signIn(page: Page, path: string, orgs: { slug: string; name: string }[] = [], only = false) {
   const res = await fetch(`${IDENTITY}/__fake/handoff`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ next: path, role: "owner", orgs }),
+    // `only`: these organizations and no other (no Acme), so deleting one can leave none.
+    body: JSON.stringify({ next: path, role: "owner", orgs, ...(only ? { no_orgs: true } : {}) }),
   });
   const { code } = (await res.json()) as { code: string };
   await page.goto(`/auth/callback?code=${code}`);
@@ -56,6 +57,23 @@ test("an owner deletes an organization with the keyboard alone", async ({ page }
   await page.keyboard.press("Enter");
 
   await page.waitForURL((url) => !url.pathname.startsWith(`/org/${slug}`));
+  // Where it lands says what just happened, instead of an organization page with no word about it.
+  await expect(page.getByRole("status").filter({ hasText: `Organization ${slug} was deleted.` })).toBeVisible();
+});
+
+// Deleting the only organization lands on Welcome, which offers to create one -- with the same name
+// and address, now free. Without a word, that read as if the delete had not happened.
+test("deleting the last organization lands on Welcome, which says it was deleted", async ({ page }) => {
+  const slug = `last-${randomUUID().slice(0, 8)}`;
+  await signIn(page, `/org/${slug}/general`, [{ slug, name: "Last Co" }], true);
+
+  await page.getByRole("button", { name: "Delete organization" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete Last Co?" });
+  await dialog.getByLabel(`To confirm, type ${slug} below.`).fill(slug);
+  await dialog.getByRole("button", { name: "Delete Last Co" }).click();
+
+  await page.waitForURL((url) => url.pathname === "/onboarding/welcome");
+  await expect(page.getByRole("status").filter({ hasText: `Organization ${slug} was deleted.` })).toBeVisible();
 });
 
 test("a failed deletion keeps the dialog open with the reason", async ({ page }) => {

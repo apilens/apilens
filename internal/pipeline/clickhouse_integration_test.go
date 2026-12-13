@@ -133,13 +133,34 @@ func TestSpanStatusMessageEventsLinksRoundTrip(t *testing.T) {
 				{Time: at, Name: "exception", Attributes: map[string]string{"exception.type": "ValueError", "exception.stacktrace": "Traceback ..."}},
 				{Time: at.Add(time.Millisecond), Name: "retry"},
 			},
-			Links: []pipeline.SpanLink{{TraceID: "5bf92f3577b34da6a3ce929d0e0e4736", SpanID: "10f067aa0ba902b7"}},
+			Links:          []pipeline.SpanLink{{TraceID: "5bf92f3577b34da6a3ce929d0e0e4736", SpanID: "10f067aa0ba902b7"}},
+			SamplingWeight: 12.5, // kept at a rate of 0.08 (ADR 0018)
 		},
 		// A span from an older SDK: no message, events or links.
 		{ProjectID: project, AppID: app, Environment: "production", Timestamp: start, TraceID: "4bf92f3577b34da6a3ce929d0e0e4736", SpanID: "20f067aa0ba902b7"},
 	}
 	if err := pipeline.ClickHouseInserters(conn).Spans(ctx, rows); err != nil {
 		t.Fatal(err)
+	}
+	// A span written the way a binary older than the weight wrote it: the
+	// column is not named, so its default applies.
+	if err := conn.Exec(ctx, `INSERT INTO api_spans (project_id, app_id, environment, timestamp, trace_id, span_id)
+		VALUES (?, ?, 'production', ?, '4bf92f3577b34da6a3ce929d0e0e4736', '30f067aa0ba902b7')`, project, app, start); err != nil {
+		t.Fatal(err)
+	}
+	// The weight is stored as given, 1 when the row sets none, and capped.
+	if err := pipeline.ClickHouseInserters(conn).Spans(ctx, []pipeline.SpanRow{{ProjectID: project, AppID: app, Environment: "production",
+		Timestamp: start, TraceID: "4bf92f3577b34da6a3ce929d0e0e4736", SpanID: "40f067aa0ba902b7", SamplingWeight: 1e9}}); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]float64{"00f067aa0ba902b7": 12.5, "20f067aa0ba902b7": 1, "30f067aa0ba902b7": 1, "40f067aa0ba902b7": 10000} {
+		var weight float64
+		if err := conn.QueryRow(ctx, `SELECT sampling_weight FROM api_spans WHERE project_id = ? AND span_id = ?`, project, id).Scan(&weight); err != nil {
+			t.Fatal(err)
+		}
+		if weight != want {
+			t.Errorf("span %s: sampling_weight = %v, want %v", id, weight, want)
+		}
 	}
 
 	var (

@@ -22,15 +22,18 @@ type Querier interface {
 	AddIncidentRelatedIssue(ctx context.Context, arg AddIncidentRelatedIssueParams) error
 	AddIncidentTimelineEntry(ctx context.Context, arg AddIncidentTimelineEntryParams) (IncidentTimeline, error)
 	ArchiveApp(ctx context.Context, id uuid.UUID) error
-	// Records an organization's switch-off on every one of its projects, deleted
-	// ones included (they can be restored with their content), and returns them
-	// to purge.
-	BumpOrgLlmContentEpoch(ctx context.Context, orgID uuid.UUID) ([]uuid.UUID, error)
 	// Cancels a queued or running export. No row means it already finished.
 	CancelRequestExport(ctx context.Context, id uuid.UUID) (RequestExport, error)
 	// The relay's batch: the oldest unprocessed rows, locked until its
 	// transaction ends.
 	ClaimPendingOutbox(ctx context.Context, batchSize int32) ([]ClaimPendingOutboxRow, error)
+	// Marks user as welcomed and returns their address and name, or no row when
+	// they already were (or are deleted): the welcome email goes out once.
+	ClaimWelcomeEmail(ctx context.Context, id uuid.UUID) (ClaimWelcomeEmailRow, error)
+	// Marks accepted the pending invitations to @user_id's verified address
+	// from organizations they already belong to (they joined some other way),
+	// optionally only @org_id's, so the links say "You're already in".
+	CloseMemberInvitations(ctx context.Context, arg CloseMemberInvitationsParams) (int64, error)
 	CompleteRequestExport(ctx context.Context, arg CompleteRequestExportParams) (int64, error)
 	CountActiveApps(ctx context.Context, projectID uuid.UUID) (int64, error)
 	// The project's keys that still work: not revoked and not expired
@@ -40,7 +43,6 @@ type Querier interface {
 	// restart, oom and suspected_oom events, with the workers of one container
 	// ended by the same heartbeat (same container_id and at) counted once.
 	CountAppInstanceRestarts(ctx context.Context, arg CountAppInstanceRestartsParams) (int64, error)
-	CountLlmPriceOverrides(ctx context.Context, projectID uuid.UUID) (int64, error)
 	// Unresolved Incidents of a project: the sidebar badge.
 	CountOpenIncidents(ctx context.Context, projectID uuid.UUID) (int64, error)
 	// Owners whose account is not deleted: a deleted owner cannot act for the
@@ -82,7 +84,6 @@ type Querier interface {
 	// Project roles carried by invitations (#779). Only pending invitations have
 	// grants: revoking or replacing an invitation deletes them.
 	CreateInvitationProjectGrant(ctx context.Context, arg CreateInvitationProjectGrantParams) error
-	CreateLlmPriceOverride(ctx context.Context, arg CreateLlmPriceOverrideParams) (LlmPriceOverride, error)
 	// Membership writes never check the last-owner rule themselves: the service
 	// layer locks the organization (LockOrganization), checks CountOrgOwners and
 	// only then demotes or removes an owner, in one transaction.
@@ -115,7 +116,6 @@ type Querier interface {
 	DeleteHealthCheck(ctx context.Context, arg DeleteHealthCheckParams) (int64, error)
 	DeleteIncidentRelatedIssues(ctx context.Context, incidentID uuid.UUID) error
 	DeleteInvitationProjectGrants(ctx context.Context, invitationID uuid.UUID) error
-	DeleteLlmPriceOverride(ctx context.Context, arg DeleteLlmPriceOverrideParams) (int64, error)
 	DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (int64, error)
 	DeleteMute(ctx context.Context, arg DeleteMuteParams) (Mute, error)
 	DeleteNotificationChannel(ctx context.Context, arg DeleteNotificationChannelParams) (int64, error)
@@ -175,8 +175,7 @@ type Querier interface {
 	// match; a key of a deleted project matches with project_deleted set, and
 	// the verifier refuses it (ingest answers project_deleted). project_paused:
 	// ingest is paused for the project (the edge refuses the key, the query
-	// role does not). store_llm_content: the project and its organization
-	// both allow storing LLM call content; the edge drops it otherwise (P8.3).
+	// role does not).
 	GetActiveAPIKeyByHash(ctx context.Context, keyHash string) (GetActiveAPIKeyByHashRow, error)
 	GetActiveAppBySlug(ctx context.Context, arg GetActiveAppBySlugParams) (GetActiveAppBySlugRow, error)
 	// An active project of an active organization by id; no row when either is
@@ -204,6 +203,9 @@ type Querier interface {
 	GetDefaultApp(ctx context.Context, projectID uuid.UUID) (GetDefaultAppRow, error)
 	// A scope's state; pgx.ErrNoRows when it is ok.
 	GetDetectorState(ctx context.Context, arg GetDetectorStateParams) (DetectorState, error)
+	// An unsubscribe token with its channel and project, for the confirmation
+	// page. No row for an unknown token or a deleted project.
+	GetEmailUnsubscribe(ctx context.Context, token string) (GetEmailUnsubscribeRow, error)
 	// The settings row of one endpoint of an app; no row means the defaults.
 	GetEndpointSettings(ctx context.Context, arg GetEndpointSettingsParams) (EndpointSetting, error)
 	GetHealthCheck(ctx context.Context, arg GetHealthCheckParams) (HealthCheck, error)
@@ -228,18 +230,21 @@ type Querier interface {
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (Invitation, error)
 	// As GetInvitationByTokenHash, by id.
 	GetInvitationByID(ctx context.Context, id uuid.UUID) (GetInvitationByIDRow, error)
-	// Returns the row whatever its state, with its organization, so the caller
-	// can tell a pending invitation from an accepted, revoked or expired one.
+	// The invitation whose earlier token (rotated by a resend) hashes to
+	// @token_hash, as GetInvitationByTokenHash returns it, with when the token
+	// was replaced.
+	GetInvitationByReplacedToken(ctx context.Context, tokenHash string) (GetInvitationByReplacedTokenRow, error)
+	// Returns the row whatever its state, with its organization (deleted ones
+	// too, with org_deleted_at set), so the caller can tell a pending invitation
+	// from an accepted, revoked or expired one, or one whose organization is
+	// gone.
 	GetInvitationByTokenHash(ctx context.Context, tokenHash string) (GetInvitationByTokenHashRow, error)
 	// The email and name of an invitation's inviting user; no row once their
-	// account is deleted.
+	// account is deleted. team_emails is their preference for the "someone
+	// joined" email, on unless turned off.
 	GetInviter(ctx context.Context, id uuid.UUID) (GetInviterRow, error)
 	// An Issue of the project: what a person picks as an Incident's Cause.
 	GetIssueForCause(ctx context.Context, arg GetIssueForCauseParams) (GetIssueForCauseRow, error)
-	// Whether an active project, and its organization, allow storing LLM call
-	// content (P8.3). The edge reads the same pair with the API key.
-	GetLlmContentPolicy(ctx context.Context, id uuid.UUID) (GetLlmContentPolicyRow, error)
-	GetLlmPriceOverride(ctx context.Context, arg GetLlmPriceOverrideParams) (LlmPriceOverride, error)
 	// An active organization by slug together with the user's role in it; no
 	// row when the organization does not exist or the user is not a member.
 	GetMemberOrganization(ctx context.Context, arg GetMemberOrganizationParams) (GetMemberOrganizationRow, error)
@@ -248,6 +253,9 @@ type Querier interface {
 	// member.
 	GetMemberProject(ctx context.Context, arg GetMemberProjectParams) (GetMemberProjectRow, error)
 	GetMembership(ctx context.Context, arg GetMembershipParams) (Membership, error)
+	// The newest invitation to the same address and organization created after
+	// @created_at (one that replaced a revoked invitation), whatever its state.
+	GetNewerInvitation(ctx context.Context, arg GetNewerInvitationParams) (GetNewerInvitationRow, error)
 	// One channel of a project. Returns pgx.ErrNoRows when the project has no
 	// such channel.
 	GetNotificationChannel(ctx context.Context, arg GetNotificationChannelParams) (NotificationChannel, error)
@@ -263,8 +271,6 @@ type Querier interface {
 	// An environment's open uptime event. Returns pgx.ErrNoRows when none is
 	// open.
 	GetOpenUptimeEvent(ctx context.Context, arg GetOpenUptimeEventParams) (AlertEvent, error)
-	// An active organization's "never store content" switch, inverted.
-	GetOrgLlmContent(ctx context.Context, id uuid.UUID) (GetOrgLlmContentRow, error)
 	// One member of an organization with their user; no row when the user is
 	// not a member or their account is deleted.
 	GetOrgMember(ctx context.Context, arg GetOrgMemberParams) (GetOrgMemberRow, error)
@@ -288,6 +294,10 @@ type Querier interface {
 	GetPurgeCandidate(ctx context.Context, id uuid.UUID) (GetPurgeCandidateRow, error)
 	GetRecentlyDeletedApp(ctx context.Context, arg GetRecentlyDeletedAppParams) (GetRecentlyDeletedAppRow, error)
 	GetRequestExport(ctx context.Context, id uuid.UUID) (RequestExport, error)
+	// The organization slug that @user_id owns and deleted after @deleted_after,
+	// most recent first, while none of its projects has started purging, so it
+	// can still be brought back whole.
+	GetRestorableOrganization(ctx context.Context, arg GetRestorableOrganizationParams) (GetRestorableOrganizationRow, error)
 	// What an Incident opened by a rule's Alert is scoped to and named after.
 	// Returns pgx.ErrNoRows when the rule was deleted.
 	GetRuleIncidentScope(ctx context.Context, ruleID uuid.UUID) (GetRuleIncidentScopeRow, error)
@@ -396,12 +406,13 @@ type Querier interface {
 	ListIssueIncidents(ctx context.Context, arg ListIssueIncidentsParams) ([]ListIssueIncidentsRow, error)
 	// The Issues of a project's apps with these Fingerprints.
 	ListIssuesByFingerprints(ctx context.Context, arg ListIssuesByFingerprintsParams) ([]ListIssuesByFingerprintsRow, error)
-	// A project's AI price overrides (plan P9.1), as the settings page lists
-	// them and as every read that prices LLM calls applies them.
-	ListLlmPriceOverrides(ctx context.Context, projectID uuid.UUID) ([]LlmPriceOverride, error)
 	// The Apps page: active, archived and recently deleted apps with their
 	// origin.
 	ListManagedApps(ctx context.Context, arg ListManagedAppsParams) ([]ListManagedAppsRow, error)
+	// The active members of an organization with no second factor (a
+	// confirmed authenticator app or a passkey), the ones its two-factor rule
+	// will stop at sign-in.
+	ListMembersWithoutSecondFactor(ctx context.Context, orgID uuid.UUID) ([]ListMembersWithoutSecondFactorRow, error)
 	// A project's Mutes that have not ended.
 	ListMutes(ctx context.Context, arg ListMutesParams) ([]Mute, error)
 	ListNotificationChannels(ctx context.Context, projectID uuid.UUID) ([]NotificationChannel, error)
@@ -410,11 +421,10 @@ type Querier interface {
 	ListNotificationChannelsByIDs(ctx context.Context, arg ListNotificationChannelsByIDsParams) ([]NotificationChannel, error)
 	// The active projects of the organization among ids.
 	ListOrgActiveProjectsByID(ctx context.Context, arg ListOrgActiveProjectsByIDParams) ([]ListOrgActiveProjectsByIDRow, error)
-	// The hashes of the keys of every active project of the organization that
-	// are not revoked, so an org-wide change can drop them from every verifier
-	// cache.
-	ListOrgKeyHashes(ctx context.Context, orgID uuid.UUID) ([]string, error)
 	ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembersRow, error)
+	// Every membership of an organization, deleted or not (restore re-emits
+	// them all).
+	ListOrgMembershipRoles(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembershipRolesRow, error)
 	ListOrgProjects(ctx context.Context, orgID uuid.UUID) ([]ListOrgProjectsRow, error)
 	// Which of the given projects are paused, since when and by whom.
 	ListPausedProjects(ctx context.Context, ids []uuid.UUID) ([]ListPausedProjectsRow, error)
@@ -583,9 +593,6 @@ type Querier interface {
 	// An Incident's Severity state, locked until the transaction ends so two
 	// evaluations or a person's change cannot interleave.
 	LockIncidentSeverity(ctx context.Context, id uuid.UUID) (LockIncidentSeverityRow, error)
-	// Serialises a project's override writes for the rest of the transaction,
-	// so two concurrent creates cannot both pass the 200 cap.
-	LockLlmPriceOverrides(ctx context.Context, lockKey string) error
 	// GetMemberOrganization, row-locking the organization (not the membership)
 	// for the rest of the transaction.
 	LockMemberOrganization(ctx context.Context, arg LockMemberOrganizationParams) (LockMemberOrganizationRow, error)
@@ -668,6 +675,9 @@ type Querier interface {
 	// The active organization other than @org_id that already allows joining
 	// with a domain (lower-case, no "@"). Returns pgx.ErrNoRows when it is free.
 	OrganizationClaimingDomain(ctx context.Context, arg OrganizationClaimingDomainParams) (uuid.UUID, error)
+	// Whether the active organization slug has a member whose verified email is
+	// at @domain (lower-case, no "@"): a colleague of someone at that domain.
+	OrganizationHasMemberAtDomain(ctx context.Context, arg OrganizationHasMemberAtDomainParams) (bool, error)
 	OrganizationSlugTaken(ctx context.Context, slug string) (bool, error)
 	// Age of the oldest unprocessed row, 0 when the outbox is drained.
 	OutboxLagSeconds(ctx context.Context) (float64, error)
@@ -758,6 +768,7 @@ type Querier interface {
 	ResolveQuietIncidents(ctx context.Context, arg ResolveQuietIncidentsParams) ([]Incident, error)
 	// Brings an archived, merged or deleted app back; acknowledges it.
 	RestoreApp(ctx context.Context, id uuid.UUID) error
+	RestoreOrganization(ctx context.Context, id uuid.UUID) (int64, error)
 	RestoreProject(ctx context.Context, id uuid.UUID) (int64, error)
 	// Resumes ingest for the active project; no row changes when it is not
 	// paused.
@@ -773,6 +784,9 @@ type Querier interface {
 	// connection lists, enforcing or not. A connection signs in anyone at its
 	// domains, so a domain belongs to one organization.
 	SSODomainsOfOtherOrgs(ctx context.Context, arg SSODomainsOfOtherOrgsParams) ([]string, error)
+	// Keeps the current token hash of a pending invitation before a resend
+	// rotates it, so the old link can say a newer one was sent.
+	SaveReplacedInvitationToken(ctx context.Context, arg SaveReplacedInvitationTokenParams) error
 	// Soft-deletes the project and schedules its purge grace_seconds from now
 	// (0: at once). The slug stays reserved until the purge (projects_slug_reserved).
 	ScheduleProjectDeletion(ctx context.Context, arg ScheduleProjectDeletionParams) (ScheduleProjectDeletionRow, error)
@@ -782,6 +796,8 @@ type Querier interface {
 	SetChosenIncidentCause(ctx context.Context, arg SetChosenIncidentCauseParams) (Incident, error)
 	// Sets the Cause the Fingerprint Breakdown found. A person's choice stays.
 	SetDetectedIncidentCause(ctx context.Context, arg SetDetectedIncidentCauseParams) error
+	// Opts the token's address out (keeping the first time) or back in.
+	SetEmailUnsubscribed(ctx context.Context, arg SetEmailUnsubscribedParams) (int64, error)
 	// Gives each named environment its index in names as its position.
 	SetEnvironmentPositions(ctx context.Context, arg SetEnvironmentPositionsParams) error
 	// Replaces a generated title. Returns pgx.ErrNoRows when a person edited it.
@@ -796,12 +812,7 @@ type Querier interface {
 	SetIncidentSeverity(ctx context.Context, arg SetIncidentSeverityParams) error
 	// A person's title: generated titles never replace it afterwards.
 	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
-	// Changes an organization's switch; 0 rows when it already had that value.
-	SetOrgLlmContent(ctx context.Context, arg SetOrgLlmContentParams) (int64, error)
 	SetProjectDefaultAccess(ctx context.Context, arg SetProjectDefaultAccessParams) (string, error)
-	// Changes a project's switch; 0 rows when it already had that value or the
-	// project is gone.
-	SetProjectLlmContent(ctx context.Context, arg SetProjectLlmContentParams) (int64, error)
 	// Records that every step before step is done.
 	SetProjectPurgeStep(ctx context.Context, arg SetProjectPurgeStepParams) error
 	// Renames the project and moves updated_at to now. Fails on
@@ -843,7 +854,8 @@ type Querier interface {
 	// Apps merged into a deleted app stay archived but no longer point at it.
 	UnmergeAppsFrom(ctx context.Context, appID *uuid.UUID) error
 	// Replaces a key's scopes, app scope (NULL = every app), per-key ingest
-	// rate limit (NULL = none) and environments (NULL = every environment).
+	// rate limit (NULL = none), environments (NULL = every environment) and,
+	// for a browser key, allowed origins (NULL for every other key).
 	UpdateAPIKeyAccess(ctx context.Context, arg UpdateAPIKeyAccessParams) error
 	// Replaces every editable field of a rule. The app and project never change.
 	UpdateAlertRule(ctx context.Context, arg UpdateAlertRuleParams) (AlertRule, error)
@@ -855,7 +867,6 @@ type Querier interface {
 	// clears the latest result (the check shows as not yet checked); its status
 	// and open event stay until the next probe decides.
 	UpdateHealthCheck(ctx context.Context, arg UpdateHealthCheckParams) (HealthCheck, error)
-	UpdateLlmPriceOverride(ctx context.Context, arg UpdateLlmPriceOverrideParams) (LlmPriceOverride, error)
 	UpdateMembershipRole(ctx context.Context, arg UpdateMembershipRoleParams) (Membership, error)
 	// Renames a channel and replaces its sealed config. The type never changes.
 	UpdateNotificationChannel(ctx context.Context, arg UpdateNotificationChannelParams) (NotificationChannel, error)
@@ -890,6 +901,9 @@ type Querier interface {
 	UpsertDetectorAppSetting(ctx context.Context, arg UpsertDetectorAppSettingParams) (DetectorAppSetting, error)
 	UpsertDetectorSetting(ctx context.Context, arg UpsertDetectorSettingParams) (DetectorSetting, error)
 	UpsertDetectorState(ctx context.Context, arg UpsertDetectorStateParams) error
+	// The unsubscribe token of address on channel, creating it with token the
+	// first time; unsubscribed_at says whether the address opted out.
+	UpsertEmailUnsubscribe(ctx context.Context, arg UpsertEmailUnsubscribeParams) (UpsertEmailUnsubscribeRow, error)
 	UpsertEndpointSettings(ctx context.Context, arg UpsertEndpointSettingsParams) (EndpointSetting, error)
 	UpsertEnvironment(ctx context.Context, arg UpsertEnvironmentParams) (UpsertEnvironmentRow, error)
 	// Creates or replaces an organization's OIDC connection. created_at and
