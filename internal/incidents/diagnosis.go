@@ -93,9 +93,20 @@ type Diagnosis struct {
 	OriginDetail  *OriginDetail   `json:"origin_detail,omitempty" doc:"The shares behind the Origin answer."`
 	SuspectDeploy DiagnosisAnswer `json:"suspect_deploy" required:"true" doc:"The Deploy of the Origin that changed things."`
 	Code          DiagnosisAnswer `json:"code" required:"true" doc:"The code the Origin fails in."`
+	// CauseStack is absent when the Code answer's stack is the Cause's: it is stored once.
+	CauseStack       *EvidenceStack    `json:"cause_stack,omitempty" doc:"The representative stack of the Incident's Cause, when it is not the Code answer's stack, which is the Origin's Cause."`
 	SharedDependency *SharedDependency `json:"shared_dependency,omitempty" doc:"The combined harm when other Incidents share this one's Dependency Origin (ADR 0020)."`
 	// Deploys are the candidates of the Suspect deploy, newest first, each with its comparison numbers.
 	Deploys []DeployCandidate `json:"deploys" required:"true" doc:"The Deploys checked as the Suspect deploy, newest first. The Suspect deploy is marked; the others are also deployed."`
+	// NotKnown is derived from the answers, never stored on its own.
+	NotKnown []NotKnownAnswer `json:"not_known" required:"true" doc:"Every Not known answer, with its reason and the setup that would answer it: what the Diagnosis could not tell."`
+}
+
+// NotKnownAnswer is one entry of the not-known list.
+type NotKnownAnswer struct {
+	Answer string     `json:"answer" required:"true" enum:"origin,suspect_deploy,code,suspect_commits" doc:"The answer that is Not known."`
+	Reason string     `json:"reason" required:"true"`
+	Setup  *SetupLink `json:"setup,omitempty" doc:"The setup that would answer it, when there is one."`
 }
 
 // Lines says the Diagnosis in one line per answer, for the notifications: a
@@ -124,11 +135,34 @@ func (d *Diagnosis) normalise() {
 	if d.Deploys == nil {
 		d.Deploys = []DeployCandidate{}
 	}
-	for _, a := range []*DiagnosisAnswer{&d.Origin, &d.SuspectDeploy, &d.Code} {
-		if a.Numbers == nil {
-			a.Numbers = map[string]float64{}
+	d.NotKnown = []NotKnownAnswer{}
+	for _, r := range []struct {
+		name   string
+		answer *DiagnosisAnswer
+	}{{"origin", &d.Origin}, {"suspect_deploy", &d.SuspectDeploy}, {"code", &d.Code}} {
+		if r.answer.Numbers == nil {
+			r.answer.Numbers = map[string]float64{}
+		}
+		if r.answer.State == DiagnosisNotKnown {
+			d.NotKnown = append(d.NotKnown, NotKnownAnswer{Answer: r.name, Reason: r.answer.Reason, Setup: r.answer.Setup})
 		}
 	}
+	if s := d.Code.Suspects; s != nil && s.State == suspects.StateNotKnown && d.Code.State != DiagnosisNotKnown {
+		entry := NotKnownAnswer{Answer: "suspect_commits", Reason: s.Reason}
+		if s.Setup != nil {
+			entry.Setup = &SetupLink{Label: s.Setup.Label, Path: s.Setup.Path}
+		}
+		d.NotKnown = append(d.NotKnown, entry)
+	}
+}
+
+// keepCauseStack stores the stack of the Incident's Cause beside the Code
+// answer's, unless they are the same.
+func (d *Diagnosis) keepCauseStack(cause DiagnosisAnswer) {
+	if cause.Stack == nil || (d.Code.Stack != nil && d.Code.Stack.IssueID == cause.Stack.IssueID) {
+		return
+	}
+	d.CauseStack = cause.Stack
 }
 
 // diagnose computes the Diagnosis of an Incident as the scope sees it: the
@@ -161,6 +195,11 @@ func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, r
 	if !walk.Verdict.Found {
 		unknown := DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "The Origin is not known"}
 		d.SuspectDeploy, d.Code = unknown, unknown
+		cause, err := c.causeCode(ctx, inc.ID, scope, red)
+		if err != nil {
+			return nil, err
+		}
+		d.keepCauseStack(cause)
 		d.normalise()
 		return d, nil
 	}
@@ -186,6 +225,11 @@ func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, r
 		if d.Code, err = c.originCode(ctx, linked, originScope, red); err != nil {
 			return nil, err
 		}
+		cause, err := c.causeCode(ctx, inc.ID, scope, red)
+		if err != nil {
+			return nil, err
+		}
+		d.keepCauseStack(cause)
 		d.SuspectDeploy, d.Deploys, err = c.suspectDeploy(ctx, app, originScope)
 		if err == nil {
 			err = c.attachSuspects(ctx, d)

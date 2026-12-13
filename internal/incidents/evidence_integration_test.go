@@ -359,6 +359,13 @@ func TestEvidenceDiagnosis(t *testing.T) {
 	if d.Code.State != incidents.DiagnosisNotKnown || d.Code.Reason == "" {
 		t.Fatalf("code = %+v, want Not known with a reason while there is no Cause", d.Code)
 	}
+	want := []incidents.NotKnownAnswer{
+		{Answer: "suspect_deploy", Reason: d.SuspectDeploy.Reason, Setup: d.SuspectDeploy.Setup},
+		{Answer: "code", Reason: d.Code.Reason, Setup: d.Code.Setup},
+	}
+	if !reflect.DeepEqual(d.NotKnown, want) {
+		t.Fatalf("not-known list = %+v, want every Not known answer with its reason and setup: %+v", d.NotKnown, want)
+	}
 
 	f.stackIssue(t, inc.ID, pyCharge)
 	f.clock = f.now.Add(6 * time.Minute)

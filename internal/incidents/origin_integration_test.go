@@ -185,6 +185,26 @@ func TestOriginAmongApps(t *testing.T) {
 		}
 	})
 
+	t.Run("the Evidence keeps the Incident's Cause stack beside the Origin's", func(t *testing.T) {
+		f := newOriginFixture(t)
+		gateway := f.seed.AppID
+		f.cascade(t, 6, hop{gateway, "/checkout", 503, `{"message":"checkout failed"}`}, hop{f.chatty, "/orders", 502, ""}, hop{f.payments, "/charge", 500, `{"message":"card declined"}`})
+		_, origin := f.exceptionsIn(t, f.payments, "/charge", pyCharge, 0)
+		cause, causeIssue := f.exceptionsIn(t, gateway, "/checkout", pyOther, 0)
+		inc := f.openIncident(t, "", 0)
+		f.setCause(t, inc.ID, cause)
+		f.capture(t)
+		d := f.evidence(t, inc.ID, 0).Diagnosis
+
+		if d.Code.Stack == nil || d.Code.Stack.IssueID != origin {
+			t.Fatalf("code stack = %+v, want the Origin's Cause", d.Code.Stack)
+		}
+		st := d.CauseStack
+		if st == nil || st.IssueID != causeIssue || !st.Untrusted || len(st.Stack.Exceptions) == 0 || !strings.Contains(st.Raw, "sweep.py") {
+			t.Fatalf("cause stack = %+v, want the Incident's Cause stack, untrusted, with its raw text", st)
+		}
+	})
+
 	t.Run("failures split evenly between two apps are Not known", func(t *testing.T) {
 		f := newOriginFixture(t)
 		gateway := f.seed.AppID

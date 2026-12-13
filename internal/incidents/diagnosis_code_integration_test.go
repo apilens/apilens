@@ -143,6 +143,9 @@ func TestCodeRowShowsTheCausesFrames(t *testing.T) {
 	if !strings.HasPrefix(st.Raw, "Traceback (most recent call last):") {
 		t.Fatalf("raw = %q, want the raw stack text", st.Raw)
 	}
+	if d := f.evidence(t, inc.ID, 0).Diagnosis; d.CauseStack != nil {
+		t.Fatalf("cause stack = %+v, want it stored once, as the code row's", d.CauseStack)
+	}
 }
 
 // TestCodeRowIsNotKnownWithItsReason: no Cause, a response-only Cause and a

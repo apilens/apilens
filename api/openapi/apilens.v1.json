@@ -7424,6 +7424,10 @@
       "Diagnosis": {
         "additionalProperties": false,
         "properties": {
+          "cause_stack": {
+            "$ref": "#/components/schemas/EvidenceStack",
+            "description": "The representative stack of the Incident's Cause, when it is not the Code answer's stack, which is the Origin's Cause."
+          },
           "code": {
             "$ref": "#/components/schemas/DiagnosisAnswer",
             "description": "The code the Origin fails in."
@@ -7432,6 +7436,16 @@
             "description": "The Deploys checked as the Suspect deploy, newest first. The Suspect deploy is marked; the others are also deployed.",
             "items": {
               "$ref": "#/components/schemas/DeployCandidate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "not_known": {
+            "description": "Every Not known answer, with its reason and the setup that would answer it: what the Diagnosis could not tell.",
+            "items": {
+              "$ref": "#/components/schemas/NotKnownAnswer"
             },
             "type": [
               "array",
@@ -7459,7 +7473,8 @@
           "origin",
           "suspect_deploy",
           "code",
-          "deploys"
+          "deploys",
+          "not_known"
         ],
         "type": "object"
       },
@@ -14998,6 +15013,33 @@
             "$ref": "#/components/schemas/Gauge"
           }
         },
+        "type": "object"
+      },
+      "NotKnownAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "description": "The answer that is Not known.",
+            "enum": [
+              "origin",
+              "suspect_deploy",
+              "code",
+              "suspect_commits"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/SetupLink",
+            "description": "The setup that would answer it, when there is one."
+          }
+        },
+        "required": [
+          "answer",
+          "reason"
+        ],
         "type": "object"
       },
       "NotificationChannel": {
