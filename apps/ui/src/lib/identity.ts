@@ -708,11 +708,16 @@ export interface GitHubManifestStart {
   manifest: string;
 }
 
-/** An organization's Repository connection (`kind` github). `broken`: GitHub no longer honours the installation. */
+/**
+ * An organization's Repository connection. `broken`: GitHub no longer honours the installation, or
+ * GitLab refused to refresh the OAuth application's token.
+ */
 export interface RepositoryConnection {
-  kind: "github";
+  kind: "github" | "gitlab";
   base_url: string;
+  /** The GitHub installation; 0 for GitLab. */
   installation_id: number;
+  /** The GitHub account the App is installed on, or the GitLab user who authorized the application. */
   account_login: string;
   status: "active" | "broken";
   broken_at: string | null;
@@ -725,6 +730,13 @@ export interface RepositoryConnectionState {
   /** Where an organization admin installs the App; null until the App is created. */
   install_url: string | null;
   connection?: RepositoryConnection;
+  /** The redirect URI to register the GitLab OAuth application with (scope `read_api`). */
+  gitlab_redirect_uri: string;
+}
+
+/** `POST /orgs/{slug}/repository-connection/gitlab/authorize`: GitLab's page to authorize the application. */
+export interface GitLabAuthorize {
+  authorize_url: string;
 }
 
 /** A repository a connection grants. */
@@ -4112,6 +4124,10 @@ export function createClient(config: ClientConfig) {
         ...o,
         body: { installation_id: installationId, state },
       }),
+    authorizeGitLab: (slug: string, body: { base_url: string; application_id: string; secret: string }, o: Authed) =>
+      request<GitLabAuthorize>("POST", `/orgs/${seg(slug)}/repository-connection/gitlab/authorize`, { ...o, body }),
+    connectGitLab: (slug: string, code: string, state: string, o: Authed) =>
+      request<RepositoryConnection>("POST", `/orgs/${seg(slug)}/repository-connection/gitlab`, { ...o, body: { code, state } }),
     deleteRepositoryConnection: (slug: string, o: Authed) =>
       request<void>("DELETE", `/orgs/${seg(slug)}/repository-connection`, o),
     getAppConnectedRepositories: (appId: string, o: Authed) =>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canManageRepositories, checkGitHubBaseUrl, parseInstalled, repositoryError } from "./repository-connection";
+import { canManageRepositories, checkGitHubBaseUrl, checkGitLabBaseUrl, parseGitLabAuthorized, parseInstalled, repositoryError } from "./repository-connection";
 
 describe("parseInstalled", () => {
   it("splits the organization slug off the state", () => {
@@ -49,5 +49,34 @@ describe("repositoryError", () => {
 describe("canManageRepositories", () => {
   it("is for owners and admins", () => {
     expect(["owner", "admin", "member", "viewer"].map((r) => canManageRepositories(r as never))).toEqual([true, true, false, false]);
+  });
+});
+
+describe("parseGitLabAuthorized", () => {
+  it("splits the organization slug off the state", () => {
+    expect(parseGitLabAuthorized("c0de", "acme.AbC_-123")).toEqual({ org: "acme", code: "c0de", state: "acme.AbC_-123" });
+  });
+
+  it.each([
+    ["no code", undefined, "acme.x"],
+    ["empty code", "", "acme.x"],
+    ["repeated code", ["a", "b"], "acme.x"],
+    ["no separator", "c", "acmex"],
+    ["bad slug", "c", "Acme.x"],
+    ["empty sealed part", "c", "acme."],
+  ])("refuses %s", (_, code, state) => {
+    expect(parseGitLabAuthorized(code, state)).toBeNull();
+  });
+});
+
+describe("checkGitLabBaseUrl", () => {
+  it("accepts gitlab.com and a self-managed origin", () => {
+    expect(checkGitLabBaseUrl("https://gitlab.com/")).toEqual({ ok: true, url: "https://gitlab.com" });
+    expect(checkGitLabBaseUrl("https://git.corp.example")).toEqual({ ok: true, url: "https://git.corp.example" });
+  });
+
+  it("refuses a path or plain http", () => {
+    expect(checkGitLabBaseUrl("https://gitlab.com/acme").ok).toBe(false);
+    expect(checkGitLabBaseUrl("http://gitlab.corp.example").ok).toBe(false);
   });
 });
