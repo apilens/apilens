@@ -390,6 +390,17 @@ type GitlabCredential struct {
 	RefreshedAt     time.Time
 }
 
+type GitlabPendingAuthorization struct {
+	ID              string
+	OrgID           uuid.UUID
+	UserID          uuid.UUID
+	BaseUrl         string
+	ApplicationID   string
+	RedirectUri     string
+	ClientSecretEnc []byte
+	ExpiresAt       time.Time
+}
+
 type HealthCheck struct {
 	ID             uuid.UUID
 	ProjectID      uuid.UUID

@@ -10337,7 +10337,7 @@
             "type": "string"
           },
           "secret": {
-            "description": "The OAuth application's secret. Stored encrypted once connected; never returned.",
+            "description": "The OAuth application's secret. Stored encrypted; never returned.",
             "maxLength": 512,
             "minLength": 1,
             "type": "string"
@@ -32482,7 +32482,7 @@
     },
     "/api/v1/orgs/{slug}/repository-connection/gitlab/authorize": {
       "post": {
-        "description": "Returns GitLab's authorization page for the organization's OAuth application (instance- or group-owned on self-managed, group- or user-owned on GitLab.com; registered with `gitlab_redirect_uri` and scope `read_api`). The application's id and secret travel sealed in the state and are stored only once connected. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `invalid_request` for an unusable base URL.",
+        "description": "Returns GitLab's authorization page for the organization's OAuth application (instance- or group-owned on self-managed, group- or user-owned on GitLab.com; registered with `gitlab_redirect_uri` and scope `read_api`). The application's id and secret wait on the server, the secret encrypted with the key-encryption key, for an hour; the state carries only an opaque id, used once. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `invalid_request` for an unusable base URL.",
         "operationId": "authorize-repository-gitlab",
         "parameters": [
           {

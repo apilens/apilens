@@ -37,7 +37,7 @@ type RepositoryService interface {
 	CompleteManifest(ctx context.Context, user uuid.UUID, code, state string) (repoconn.GitHubApp, error)
 	InstallURL(ctx context.Context, user, org uuid.UUID, orgSlug string) (string, error)
 	Connect(ctx context.Context, user, org uuid.UUID, installationID int64, state string) (repoconn.Connection, error)
-	AuthorizeGitLab(user, org uuid.UUID, orgSlug, baseURL, applicationID, secret, redirectURI string) (string, error)
+	AuthorizeGitLab(ctx context.Context, user, org uuid.UUID, orgSlug, baseURL, applicationID, secret, redirectURI string) (string, error)
 	ConnectGitLab(ctx context.Context, user, org uuid.UUID, code, state string) (repoconn.Connection, error)
 	Disconnect(ctx context.Context, user, org uuid.UUID) error
 	Check(ctx context.Context, org uuid.UUID) (repoconn.Connection, error)
@@ -136,7 +136,7 @@ type GitLabAuthorizeInput struct {
 	Body struct {
 		BaseURL       string `json:"base_url" minLength:"1" maxLength:"2048" doc:"The GitLab: https://gitlab.com or a self-managed instance's origin (no path; http only for localhost)."`
 		ApplicationID string `json:"application_id" minLength:"1" maxLength:"512" doc:"The OAuth application's id."`
-		Secret        string `json:"secret" minLength:"1" maxLength:"512" doc:"The OAuth application's secret. Stored encrypted once connected; never returned."`
+		Secret        string `json:"secret" minLength:"1" maxLength:"512" doc:"The OAuth application's secret. Stored encrypted; never returned."`
 	}
 }
 
@@ -257,7 +257,7 @@ func (r *RepositoryConnections) Register(api huma.API) {
 		OperationID: "authorize-repository-gitlab", Method: http.MethodPost, Path: GitLabAuthorizePath,
 		Summary: "Start connecting the organization's GitLab",
 		Description: "Returns GitLab's authorization page for the organization's OAuth application (instance- or group-owned on self-managed, group- or user-owned on GitLab.com; registered with `gitlab_redirect_uri` and scope `read_api`). " +
-			"The application's id and secret travel sealed in the state and are stored only once connected. " + orgAdmin + "Answers `invalid_request` for an unusable base URL.",
+			"The application's id and secret wait on the server, the secret encrypted with the key-encryption key, for an hour; the state carries only an opaque id, used once. " + orgAdmin + "Answers `invalid_request` for an unusable base URL.",
 		Tags: []string{server.TagOrganizations}, Security: security, Middlewares: guard,
 	}, append(orgErrs, identity.CodeInvalidRequest)...), r.authorizeGitLab)
 
@@ -470,7 +470,7 @@ func (r *RepositoryConnections) authorizeGitLab(ctx context.Context, in *GitLabA
 		return nil, err
 	}
 	t, _ := authz.TargetFromContext(ctx)
-	u, err := r.svc.AuthorizeGitLab(uid, t.OrgID, in.Slug, in.Body.BaseURL, in.Body.ApplicationID, in.Body.Secret, repoconn.GitLabRedirectURI(r.uiURL))
+	u, err := r.svc.AuthorizeGitLab(ctx, uid, t.OrgID, in.Slug, in.Body.BaseURL, in.Body.ApplicationID, in.Body.Secret, repoconn.GitLabRedirectURI(r.uiURL))
 	if err != nil {
 		return nil, r.problemOn(ctx, repoconn.KindGitLab, "authorize gitlab", err)
 	}

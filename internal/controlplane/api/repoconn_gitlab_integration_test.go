@@ -52,6 +52,9 @@ func (f *rcFixture) authorizeGitLab(t *testing.T, gl *gitlabfake.Server, user uu
 	if strings.Contains(out.AuthorizeURL, gl.ClientSecret) {
 		t.Fatal("the application secret is in the authorize URL")
 	}
+	if _, id, _ := strings.Cut(q.Get("state"), "."); len(id) > 64 {
+		t.Fatalf("state %q carries more than an opaque id", q.Get("state"))
+	}
 	return q.Get("state")
 }
 
@@ -109,9 +112,19 @@ func TestGitLabConnectionFlow(t *testing.T) {
 	f.expect(t, "state of another admin", code, body, http.StatusBadRequest, "invalid_state")
 	code, body = connect(admin, "unknown-code", state)
 	f.expect(t, "unknown code", code, body, http.StatusBadRequest, "invalid_request")
+	stale := f.authorizeGitLab(t, gl, admin, "acme")
+	f.clock.Advance(61 * time.Minute)
+	code, body = connect(admin, gl.AuthorizationCode(), stale)
+	f.expect(t, "state older than an hour", code, body, http.StatusBadRequest, "invalid_state")
+	state = f.authorizeGitLab(t, gl, admin, "acme")
 	code, body = connect(admin, gl.AuthorizationCode(), state)
 	f.expect(t, "connect", code, body, http.StatusCreated, "")
 	conn := jsonOf[RepositoryConnectionBody](t, body)
+	code, body = connect(admin, gl.AuthorizationCode(), state)
+	f.expect(t, "state used again", code, body, http.StatusBadRequest, "invalid_state")
+	if n := f.count(t, `SELECT count(*) FROM gitlab_pending_authorizations WHERE org_id = $1`, f.org); n != 0 {
+		t.Fatalf("%d pending authorizations left after connecting", n)
+	}
 	if conn.Kind != "gitlab" || conn.BaseURL != gl.URL || conn.AccountLogin != gl.Username || conn.Status != "active" {
 		t.Fatalf("connection = %+v", conn)
 	}

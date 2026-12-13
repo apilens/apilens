@@ -220,12 +220,7 @@ type state struct {
 	User uuid.UUID `json:"u"`
 	Org  uuid.UUID `json:"o,omitzero"`
 	Base string    `json:"b,omitempty"`
-	// App, Secret and Redirect are a GitLab OAuth application's id, secret
-	// and redirect URI, carried from authorizing to connecting.
-	App      string `json:"a,omitempty"`
-	Secret   string `json:"s,omitempty"`
-	Redirect string `json:"r,omitempty"`
-	Exp      int64  `json:"e"`
+	Exp  int64     `json:"e"`
 }
 
 func (s *Service) sealState(st state) (string, error) {
