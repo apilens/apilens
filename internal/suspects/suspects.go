@@ -50,7 +50,7 @@ const GapPathMapping = "path_mapping"
 // Why an answer is Not known.
 const (
 	ReasonNoCommit      = "Deploys don't report their commit: set APILENS_COMMIT"
-	ReasonNoConnection  = "No repository connection: connect GitHub and pick this app's repository"
+	ReasonNoConnection  = "No repository connection: connect GitHub or GitLab and pick this app's repository"
 	ReasonBitbucket     = "Suspect commits need GitHub or GitLab"
 	ReasonNoFrames      = "The stack has no in-app frames"
 	ReasonPathMapping   = "Frame paths don't match the repository; set the path mapping"
@@ -87,7 +87,7 @@ type Result struct {
 	Reason     string    `json:"reason,omitempty" doc:"Why the answer is Not known, that the search was partial, or that nothing matched."`
 	Setup      *Setup    `json:"setup,omitempty" doc:"The setup that would answer a Not known answer."`
 	Gap        string    `json:"gap,omitempty" enum:"path_mapping" doc:"A setup gap on the code row: no frame's file exists in the repository at the commit."`
-	Partial    bool      `json:"partial" required:"true" doc:"True when the range held more commits than were checked: only the latest 250 are."`
+	Partial    bool      `json:"partial" required:"true" doc:"True when the range held more commits than were checked (only the latest 250 are), or the host cut the range's diffs short (GitLab)."`
 	Checked    int       `json:"checked" required:"true" doc:"The commits of the range that were checked."`
 	Total      int       `json:"total" required:"true" doc:"The commits in the range."`
 	Base       string    `json:"base,omitempty" doc:"The previous Deploy's commit."`

@@ -118,6 +118,9 @@ func (s *Service) Connect(ctx context.Context, user, org uuid.UUID, installation
 		return Connection{}, fmt.Errorf("repoconn: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := clearOtherPicks(ctx, tx, org, KindGitHub, app.BaseURL); err != nil {
+		return Connection{}, err
+	}
 	c, err := scanConnection(tx.QueryRow(ctx, `INSERT INTO repository_connections (org_id, kind, base_url, installation_id, account_login, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (org_id) DO UPDATE SET kind = EXCLUDED.kind, base_url = EXCLUDED.base_url,
@@ -131,6 +134,9 @@ func (s *Service) Connect(ctx context.Context, user, org uuid.UUID, installation
 	if err != nil {
 		return Connection{}, fmt.Errorf("repoconn: store connection: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `DELETE FROM gitlab_credentials WHERE org_id = $1`, org); err != nil {
+		return Connection{}, fmt.Errorf("repoconn: drop gitlab credentials: %w", err)
+	}
 	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
 		User: &user, Actor: &user, Org: &org, Kind: audit.RepositoryConnectionCreated,
 		Target: audit.Target{Type: "repository_connection", ID: org.String(), Label: in.Account.Login},
@@ -143,6 +149,18 @@ func (s *Service) Connect(ctx context.Context, user, org uuid.UUID, installation
 	}
 	s.forget(c)
 	return c, nil
+}
+
+// clearOtherPicks clears the repositories the organization's apps picked
+// from a connection to another host than kind at base: they name
+// repositories the new connection does not have.
+func clearOtherPicks(ctx context.Context, tx pgx.Tx, org uuid.UUID, kind, base string) error {
+	if _, err := tx.Exec(ctx, `UPDATE apps SET connected_repository = NULL
+		WHERE connected_repository IS NOT NULL AND project_id IN (SELECT id FROM projects WHERE org_id = $1)
+			AND EXISTS (SELECT 1 FROM repository_connections WHERE org_id = $1 AND (kind <> $2 OR base_url <> $3))`, org, kind, base); err != nil {
+		return fmt.Errorf("repoconn: clear picked repositories: %w", err)
+	}
+	return nil
 }
 
 // Disconnect removes the organization's Repository connection and clears
@@ -179,7 +197,8 @@ func (s *Service) Disconnect(ctx context.Context, user, org uuid.UUID) error {
 	return nil
 }
 
-// Check asks GitHub whether the installation still stands, as the App, and
+// Check asks GitLab for the authorizing user (gitlab.go), or GitHub whether
+// the installation still stands, as the App, and
 // records the answer: an uninstalled or suspended installation turns the
 // connection broken, a working one turns it active again. A GitHub that
 // cannot be reached leaves the status as it was.
@@ -187,6 +206,9 @@ func (s *Service) Check(ctx context.Context, org uuid.UUID) (Connection, error) 
 	c, err := s.Connection(ctx, org)
 	if err != nil {
 		return Connection{}, err
+	}
+	if c.Kind == KindGitLab {
+		return s.checkGitLab(ctx, c)
 	}
 	jwtToken, _, err := s.appJWT(ctx)
 	if err != nil {
@@ -249,6 +271,11 @@ func (r reply) err() error {
 // JSON answer into out when the status is 200 or 201. Other statuses are
 // returned for the caller to judge. Errors never carry the credential.
 func (s *Service) call(ctx context.Context, method, target, bearer string, body, out any) (reply, error) {
+	return s.callAs(ctx, "application/vnd.github+json", method, target, bearer, body, out)
+}
+
+// callAs is call with the Accept header of the host.
+func (s *Service) callAs(ctx context.Context, accept, method, target, bearer string, body, out any) (reply, error) {
 	var rd io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -261,16 +288,22 @@ func (s *Service) call(ctx context.Context, method, target, bearer string, body,
 	if err != nil {
 		return reply{}, fmt.Errorf("repoconn: request: %w", err)
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Accept", accept)
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	return s.send(req, out)
+}
+
+// send does req and decodes a JSON answer into out when the status is 200 or
+// 201.
+func (s *Service) send(req *http.Request, out any) (reply, error) {
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return reply{}, fmt.Errorf("repoconn: github unreachable: %w", scrub(err))
+		return reply{}, fmt.Errorf("repoconn: host unreachable: %w", scrub(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
@@ -286,9 +319,13 @@ func (s *Service) call(ctx context.Context, method, target, bearer string, body,
 	if resp.StatusCode >= 400 {
 		var m struct {
 			Message string `json:"message"`
+			Error   string `json:"error"`
 		}
 		_ = json.Unmarshal(raw, &m)
 		res.Message = m.Message
+		if res.Message == "" {
+			res.Message = m.Error
+		}
 	}
 	return res, nil
 }

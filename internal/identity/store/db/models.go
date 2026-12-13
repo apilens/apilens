@@ -379,6 +379,17 @@ type GithubApp struct {
 	CreatedAt        time.Time
 }
 
+type GitlabCredential struct {
+	OrgID           uuid.UUID
+	ApplicationID   string
+	RedirectUri     string
+	ClientSecretEnc []byte
+	AccessTokenEnc  []byte
+	RefreshTokenEnc []byte
+	ExpiresAt       time.Time
+	RefreshedAt     time.Time
+}
+
 type HealthCheck struct {
 	ID             uuid.UUID
 	ProjectID      uuid.UUID

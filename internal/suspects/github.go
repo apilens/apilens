@@ -15,8 +15,8 @@ import (
 	"github.com/apilens/apilens/internal/repoconn"
 )
 
-// NewHosts returns the Hosts of the organizations' Repository connections.
-// GitHub is the only kind there is; a GitLab connection adds its case to For.
+// NewHosts returns the Hosts of the organizations' Repository connections:
+// GitHub (below) or GitLab (gitlab.go).
 func NewHosts(svc *repoconn.Service) Hosts { return connections{svc: svc} }
 
 type connections struct{ svc *repoconn.Service }
@@ -29,12 +29,14 @@ func (c connections) For(ctx context.Context, org uuid.UUID) (Host, error) {
 	switch conn.Kind {
 	case repoconn.KindGitHub:
 		return GitHub{org: org, api: c.svc}, nil
+	case repoconn.KindGitLab:
+		return GitLab{org: org, api: c.svc}, nil
 	}
 	return nil, fmt.Errorf("suspects: no host for connection kind %q", conn.Kind)
 }
 
-// fetcher is repoconn.Service's call into GitHub as an organization's
-// installation.
+// fetcher is repoconn.Service's call into an organization's host, as its
+// GitHub installation or its GitLab OAuth application.
 type fetcher interface {
 	Fetch(ctx context.Context, org uuid.UUID, method, path string, body, out any) (http.Header, error)
 }

@@ -72,6 +72,7 @@ export const TOP_LEVEL_ROUTES: ReadonlySet<string> = new Set([
   "orgs",
   "organizations",
   "github",
+  "gitlab",
   "project",
   "settings",
   "design",

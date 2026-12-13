@@ -82,7 +82,10 @@ func (s *Service) installationToken(ctx context.Context, c Connection, fresh boo
 	return out.Token, nil
 }
 
-// Fetch calls GitHub's API as the organization's installation and decodes a
+// Fetch calls the API of the organization's connection and decodes a JSON
+// answer into out (nil to ignore it). On GitLab, path is under /api/v4 and
+// the OAuth token is refreshed as needed (gitlab.go). On GitHub, it calls as
+// the organization's installation and decodes a
 // JSON answer into out (nil to ignore it). path is the API path with its
 // query, such as "/repos/acme/shop/compare/a...b"; "/graphql" reaches the
 // GraphQL API. An installation token GitHub refuses is replaced once,
@@ -93,6 +96,9 @@ func (s *Service) Fetch(ctx context.Context, org uuid.UUID, method, path string,
 	c, err := s.Connection(ctx, org)
 	if err != nil {
 		return nil, err
+	}
+	if c.Kind == KindGitLab {
+		return s.fetchGitLab(ctx, c, method, path, body, out)
 	}
 	target := APIBase(c.BaseURL) + path
 	if path == "/graphql" {
@@ -133,9 +139,17 @@ type Repository struct {
 // page).
 const maxRepositoryPages = 20
 
-// Repositories lists the repositories the organization's installation
-// grants, ordered by name.
+// Repositories lists the repositories the organization's connection grants,
+// ordered by name: the installation's on GitHub, the projects the
+// authorizing user can read on GitLab ("group/sub/project").
 func (s *Service) Repositories(ctx context.Context, org uuid.UUID) ([]Repository, error) {
+	c, err := s.Connection(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind == KindGitLab {
+		return s.gitLabRepositories(ctx, org)
+	}
 	all := []Repository{}
 	for page := 1; page <= maxRepositoryPages; page++ {
 		var out struct {

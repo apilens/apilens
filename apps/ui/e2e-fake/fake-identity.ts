@@ -21,10 +21,11 @@
 //                                                  or the `capabilities` seeded for them; `sections`
 //                                                  as /__fake/sections set them (all off by default)
 //   POST /__fake/sections {incidents?, errors?, notification_channels?, detectors?}
-//   POST /__fake/repository-connection {instance_admin?, app?, connection?: "active"|"broken", repositories?, picked?}
+//   POST /__fake/repository-connection {instance_admin?, app?, kind?: "github"|"gitlab", connection?: "active"|"broken", repositories?, picked?}
 //                                                  the instance GitHub App, acme's Repository connection and the repositories it grants
-//                                                  (Incidents v2 ticket 18); reset by /__fake/sections. The fake GitHub's browser pages are
-//                                                  POST /__fake/github/settings/apps/new and GET /__fake/github/apps/apilens-fake/installations/new
+//                                                  (Incidents v2 tickets 18 and 20); reset by /__fake/sections. The fake GitHub's browser pages are
+//                                                  POST /__fake/github/settings/apps/new and GET /__fake/github/apps/apilens-fake/installations/new;
+//                                                  GitLab's authorize page is GET /__fake/gitlab/oauth/authorize
 //                                                  test hook: the released sections every context
 //                                                  reports; an omitted one is off, so {} resets
 //   GET  /api/v1/users/me/sessions                 the signed-in user's sessions: this one + two seeded
@@ -6066,20 +6067,23 @@ createServer((req, res) => {
 interface RepoHost {
   instanceAdmin: boolean;
   app: boolean;
-  /** acme's connection; null until GitHub's install redirect connected it. */
+  /** acme's connection; null until GitHub's install redirect (or GitLab's authorize redirect) connected it. */
   connection: "active" | "broken" | null;
+  kind: "github" | "gitlab";
   repositories: string[];
   /** App id → the repository it picked from the connection. */
   picked: Map<string, string>;
 }
 
-const repoHostDefaults = (): RepoHost => ({ instanceAdmin: false, app: false, connection: null, repositories: ["acme/shop", "acme/api"], picked: new Map() });
+const repoHostDefaults = (): RepoHost => ({ instanceAdmin: false, app: false, connection: null, kind: "github", repositories: ["acme/shop", "acme/api"], picked: new Map() });
 let repoHost: RepoHost = repoHostDefaults();
 const resetRepoHost = () => {
   repoHost = repoHostDefaults();
 };
 const MANIFEST_STATE = "fake-manifest-state";
 const INSTALL_STATE = "fake-install-state";
+const GITLAB_STATE = "fake-gitlab-state";
+const GITLAB_CODE = "fake-gitlab-code";
 
 const gitHubApp = () =>
   repoHost.app
@@ -6087,10 +6091,10 @@ const gitHubApp = () =>
     : { created: false };
 
 const repositoryConnection = () => ({
-  kind: "github",
-  base_url: SELF,
-  installation_id: 77,
-  account_login: "acme-gh",
+  kind: repoHost.kind,
+  base_url: repoHost.kind === "gitlab" ? "https://gitlab.com" : SELF,
+  installation_id: repoHost.kind === "gitlab" ? 0 : 77,
+  account_login: repoHost.kind === "gitlab" ? "acme-gl" : "acme-gh",
   status: repoHost.connection,
   broken_at: repoHost.connection === "broken" ? new Date().toISOString() : null,
   created_at: new Date().toISOString(),
@@ -6103,6 +6107,7 @@ async function repositoryHost(req: IncomingMessage, res: ServerResponse, path: s
     repoHost.instanceAdmin = b.instance_admin === true;
     repoHost.app = b.app === true;
     if (b.connection === "active" || b.connection === "broken") repoHost.connection = b.connection;
+    if (b.kind === "gitlab") repoHost.kind = "gitlab";
     if (Array.isArray(b.repositories)) repoHost.repositories = b.repositories.map(String);
     for (const [id, repo] of Object.entries((b.picked ?? {}) as Record<string, string>)) repoHost.picked.set(id, repo);
     send(res, 204);
@@ -6117,6 +6122,12 @@ async function repositoryHost(req: IncomingMessage, res: ServerResponse, path: s
   }
   if (req.method === "GET" && path === "/__fake/github/apps/apilens-fake/installations/new") {
     redirect(res, `${UI_URL}/github/installed?installation_id=77&setup_action=install&state=${encodeURIComponent(url.searchParams.get("state") ?? "")}`);
+    return true;
+  }
+
+  // GitLab's authorize page: the admin approves the application and GitLab redirects back with a code.
+  if (req.method === "GET" && path === "/__fake/gitlab/oauth/authorize") {
+    redirect(res, `${UI_URL}/gitlab/authorized?code=${GITLAB_CODE}&state=${encodeURIComponent(url.searchParams.get("state") ?? "")}`);
     return true;
   }
 
@@ -6144,7 +6155,7 @@ async function repositoryHost(req: IncomingMessage, res: ServerResponse, path: s
     }
   }
 
-  const org = path.match(/^\/api\/v1\/orgs\/([^/]+)\/repository-connection(\/github)?$/);
+  const org = path.match(/^\/api\/v1\/orgs\/([^/]+)\/repository-connection(\/github|\/gitlab|\/gitlab\/authorize)?$/);
   if (org) {
     const user = signedInUser(req);
     if (!user || !membersByUser.has(user)) return problem(res, 401, "unauthenticated"), true;
@@ -6155,20 +6166,39 @@ async function repositoryHost(req: IncomingMessage, res: ServerResponse, path: s
         github_app: gitHubApp(),
         install_url: repoHost.app ? `${SELF}/__fake/github/apps/apilens-fake/installations/new?state=acme.${INSTALL_STATE}` : null,
         ...(repoHost.connection ? { connection: repositoryConnection() } : {}),
+        gitlab_redirect_uri: `${UI_URL}/gitlab/authorized`,
       });
       return true;
     }
-    if (req.method === "POST" && org[2]) {
+    if (req.method === "POST" && org[2] === "/gitlab/authorize") {
+      const b = await readBody(req);
+      const base = typeof b.base_url === "string" ? b.base_url : "";
+      if (!/^https?:\/\/[^/]+$/.test(base) || !b.application_id || !b.secret) return problem(res, 400, "invalid_request"), true;
+      const q = new URLSearchParams({ client_id: String(b.application_id), redirect_uri: `${UI_URL}/gitlab/authorized`, response_type: "code", state: `acme.${GITLAB_STATE}`, scope: "read_api" });
+      return send(res, 200, { authorize_url: `${SELF}/__fake/gitlab/oauth/authorize?${q}` }), true;
+    }
+    if (req.method === "POST" && org[2] === "/gitlab") {
+      const b = await readBody(req);
+      if (b.state !== `acme.${GITLAB_STATE}`) return problem(res, 400, "invalid_state"), true;
+      if (b.code !== GITLAB_CODE) return problem(res, 400, "invalid_request"), true;
+      repoHost.kind = "gitlab";
+      repoHost.connection = "active";
+      repoHost.picked.clear();
+      return send(res, 201, repositoryConnection()), true;
+    }
+    if (req.method === "POST" && org[2] === "/github") {
       const b = await readBody(req);
       if (!repoHost.app) return problem(res, 409, "github_app_not_created"), true;
       if (b.state !== `acme.${INSTALL_STATE}`) return problem(res, 400, "invalid_state"), true;
       if (b.installation_id !== 77) return problem(res, 422, "installation_not_found"), true;
+      repoHost.kind = "github";
       repoHost.connection = "active";
       return send(res, 201, repositoryConnection()), true;
     }
     if (req.method === "DELETE" && !org[2]) {
       if (!repoHost.connection) return problem(res, 409, "repository_connection_not_found"), true;
       repoHost.connection = null;
+      repoHost.kind = "github";
       repoHost.picked.clear();
       return send(res, 204), true;
     }

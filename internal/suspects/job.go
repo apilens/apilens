@@ -284,11 +284,14 @@ func (j *Job) search(ctx context.Context, host Host, tmpl sourcelinks.Template, 
 	res := Result{
 		State: StateFound, Commits: []Commit{}, Untrusted: true, Base: r.previousCommit, Head: r.commit,
 		CompareURL: sourcelinks.CompareURL(tmpl.Repository, r.previousCommit, r.commit),
-		Checked:    len(cmp.Commits), Total: cmp.Total, Partial: cmp.Total > len(cmp.Commits),
+		Checked:    len(cmp.Commits), Total: cmp.Total, Partial: cmp.Total > len(cmp.Commits) || cmp.DiffsIncomplete,
 	}
 	partial := ""
-	if res.Partial {
+	if cmp.Total > len(cmp.Commits) {
 		partial = fmt.Sprintf("Only the latest %d of %d commits were checked", res.Checked, res.Total)
+	}
+	if cmp.DiffsIncomplete {
+		partial = strings.TrimPrefix(partial+". The host cut the range's diffs short, so a change may have been missed", ". ")
 	}
 	res.Reason = partial
 

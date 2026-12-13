@@ -164,6 +164,9 @@ const (
 	// CodeGitHubUnavailable: GitHub could not be reached or refused the
 	// request (including a rate limit).
 	CodeGitHubUnavailable ErrCode = "github_unavailable"
+	// CodeGitLabUnavailable: GitLab could not be reached or refused the
+	// request (including a rate limit).
+	CodeGitLabUnavailable ErrCode = "gitlab_unavailable"
 	// CodeAPIKeyGone: the project has no API key with that id. Only
 	// answered to members of the project's organization.
 	CodeAPIKeyGone ErrCode = "api_key_gone"
@@ -264,6 +267,7 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeRepositoryConnectionBroken:   {http.StatusConflict, "Connection broken", "GitHub no longer honours this organization's installation. Connect again."},
 	CodeRepositoryNotConnected:       {http.StatusUnprocessableEntity, "Repository not connected", "This repository is not one the organization's connection grants."},
 	CodeGitHubUnavailable:            {http.StatusBadGateway, "GitHub unavailable", "GitHub could not be reached or refused the request. Try again shortly."},
+	CodeGitLabUnavailable:            {http.StatusBadGateway, "GitLab unavailable", "GitLab could not be reached or refused the request. Try again shortly."},
 	CodeForbidden:                    {http.StatusForbidden, "Forbidden", "You do not have permission to perform this action."},
 	CodeNotFound:                     {http.StatusNotFound, "Not found", "The resource does not exist or you do not have access to it."},
 	CodeAuthzUnavailable:             {http.StatusServiceUnavailable, "Authorization unavailable", "Permissions could not be checked. Try again shortly."},

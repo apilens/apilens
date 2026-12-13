@@ -3430,7 +3430,7 @@
             "type": "string"
           },
           "connection": {
-            "description": "none: the organization has no Repository connection; broken: GitHub no longer honours it.",
+            "description": "none: the organization has no Repository connection; broken: GitHub or GitLab no longer honours it.",
             "enum": [
               "none",
               "active",
@@ -4741,6 +4741,37 @@
         ],
         "type": "object"
       },
+      "ConnectGitLabInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ConnectGitLabInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "code": {
+            "description": "The authorization code GitLab redirected back with.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "state": {
+            "description": "The state GitLab redirected back with (the authorize_url's).",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ],
+        "type": "object"
+      },
       "ConnectRepositoryInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -4776,7 +4807,7 @@
         "additionalProperties": false,
         "properties": {
           "full_name": {
-            "description": "owner/name.",
+            "description": "owner/name on GitHub; the project's full path (group/subgroup/project) on GitLab.",
             "type": "string"
           },
           "html_url": {
@@ -10255,6 +10286,67 @@
         },
         "required": [
           "created"
+        ],
+        "type": "object"
+      },
+      "GitLabAuthorizeBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/GitLabAuthorizeBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "authorize_url": {
+            "description": "GitLab's authorization page for the application, asking for read_api. GitLab redirects back to gitlab_redirect_uri with a code and the state.",
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorize_url"
+        ],
+        "type": "object"
+      },
+      "GitLabAuthorizeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/GitLabAuthorizeInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "application_id": {
+            "description": "The OAuth application's id.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "base_url": {
+            "description": "The GitLab: https://gitlab.com or a self-managed instance's origin (no path; http only for localhost).",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "secret": {
+            "description": "The OAuth application's secret. Stored encrypted once connected; never returned.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_url",
+          "application_id",
+          "secret"
         ],
         "type": "object"
       },
@@ -17444,7 +17536,7 @@
             "type": "string"
           },
           "account_login": {
-            "description": "The GitHub account the App is installed on.",
+            "description": "The GitHub account the App is installed on, or the GitLab user who authorized the OAuth application.",
             "type": "string"
           },
           "base_url": {
@@ -17463,18 +17555,20 @@
             "type": "string"
           },
           "installation_id": {
+            "description": "The GitHub installation; 0 for GitLab.",
             "format": "int64",
             "type": "integer"
           },
           "kind": {
             "description": "The host kind.",
             "enum": [
-              "github"
+              "github",
+              "gitlab"
             ],
             "type": "string"
           },
           "status": {
-            "description": "broken: GitHub no longer honours the installation, so repositories cannot be read; connect again.",
+            "description": "broken: GitHub no longer honours the installation, or GitLab refused to refresh the token, so repositories cannot be read; connect again.",
             "enum": [
               "active",
               "broken"
@@ -17513,6 +17607,11 @@
             "$ref": "#/components/schemas/GitHubAppBody",
             "description": "The install's GitHub App; created false is the setup gap an instance admin closes."
           },
+          "gitlab_redirect_uri": {
+            "description": "The redirect URI to register the GitLab OAuth application with (scope read_api).",
+            "format": "uri",
+            "type": "string"
+          },
           "install_url": {
             "description": "Where an organization admin installs the App on selected repositories; null until the App is created.",
             "format": "uri",
@@ -17524,7 +17623,8 @@
         },
         "required": [
           "github_app",
-          "install_url"
+          "install_url",
+          "gitlab_redirect_uri"
         ],
         "type": "object"
       },
@@ -18675,7 +18775,7 @@
             "type": "string"
           },
           "partial": {
-            "description": "True when the range held more commits than were checked: only the latest 250 are.",
+            "description": "True when the range held more commits than were checked (only the latest 250 are), or the host cut the range's diffs short (GitLab).",
             "type": "boolean"
           },
           "reason": {
@@ -22976,9 +23076,10 @@
                 }
               }
             },
-            "description": "Bad Gateway. Codes: `github_unavailable`.",
+            "description": "Bad Gateway. Codes: `github_unavailable`, `gitlab_unavailable`.",
             "x-apilens-codes": [
-              "github_unavailable"
+              "github_unavailable",
+              "gitlab_unavailable"
             ]
           },
           "503": {
@@ -23131,9 +23232,10 @@
                 }
               }
             },
-            "description": "Bad Gateway. Codes: `github_unavailable`.",
+            "description": "Bad Gateway. Codes: `github_unavailable`, `gitlab_unavailable`.",
             "x-apilens-codes": [
-              "github_unavailable"
+              "github_unavailable",
+              "gitlab_unavailable"
             ]
           },
           "503": {
@@ -32231,6 +32333,276 @@
           }
         ],
         "summary": "Connect the organization's GitHub installation",
+        "tags": [
+          "Organizations"
+        ]
+      }
+    },
+    "/api/v1/orgs/{slug}/repository-connection/gitlab": {
+      "post": {
+        "description": "Exchanges the code GitLab redirected back with for the application's tokens, stored encrypted with the key-encryption key and refreshed as they expire, and makes it the organization's Repository connection (replacing any other). Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `invalid_state` (400), `invalid_request` (400) for a code or application GitLab refuses, and `gitlab_unavailable` (502). Audited as `repository_connection.created`.",
+        "operationId": "connect-repository-gitlab",
+        "parameters": [
+          {
+            "description": "The organization's slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "The organization's slug.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectGitLabInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryConnectionBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`, `invalid_state`.",
+            "x-apilens-codes": [
+              "invalid_request",
+              "invalid_state"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Gateway. Codes: `gitlab_unavailable`.",
+            "x-apilens-codes": [
+              "gitlab_unavailable"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Connect the organization's GitLab",
+        "tags": [
+          "Organizations"
+        ]
+      }
+    },
+    "/api/v1/orgs/{slug}/repository-connection/gitlab/authorize": {
+      "post": {
+        "description": "Returns GitLab's authorization page for the organization's OAuth application (instance- or group-owned on self-managed, group- or user-owned on GitLab.com; registered with `gitlab_redirect_uri` and scope `read_api`). The application's id and secret travel sealed in the state and are stored only once connected. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `invalid_request` for an unusable base URL.",
+        "operationId": "authorize-repository-gitlab",
+        "parameters": [
+          {
+            "description": "The organization's slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "The organization's slug.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitLabAuthorizeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitLabAuthorizeBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`.",
+            "x-apilens-codes": [
+              "invalid_request"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Start connecting the organization's GitLab",
         "tags": [
           "Organizations"
         ]

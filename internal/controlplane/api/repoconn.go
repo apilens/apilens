@@ -23,6 +23,8 @@ const (
 	InstanceGitHubAppManifestPath = InstanceGitHubAppPath + "/manifest"
 	RepositoryConnectionPath      = OrgPath + "/repository-connection"
 	RepositoryConnectionGitHub    = RepositoryConnectionPath + "/github"
+	RepositoryConnectionGitLab    = RepositoryConnectionPath + "/gitlab"
+	GitLabAuthorizePath           = RepositoryConnectionGitLab + "/authorize"
 	AppConnectedRepositoriesPath  = server.APIPrefix + "/apps/{id}/connected-repositories"
 	AppConnectedRepositoryPath    = server.APIPrefix + "/apps/{id}/connected-repository"
 )
@@ -35,6 +37,8 @@ type RepositoryService interface {
 	CompleteManifest(ctx context.Context, user uuid.UUID, code, state string) (repoconn.GitHubApp, error)
 	InstallURL(ctx context.Context, user, org uuid.UUID, orgSlug string) (string, error)
 	Connect(ctx context.Context, user, org uuid.UUID, installationID int64, state string) (repoconn.Connection, error)
+	AuthorizeGitLab(user, org uuid.UUID, orgSlug, baseURL, applicationID, secret, redirectURI string) (string, error)
+	ConnectGitLab(ctx context.Context, user, org uuid.UUID, code, state string) (repoconn.Connection, error)
 	Disconnect(ctx context.Context, user, org uuid.UUID) error
 	Check(ctx context.Context, org uuid.UUID) (repoconn.Connection, error)
 	Connection(ctx context.Context, org uuid.UUID) (repoconn.Connection, error)
@@ -91,11 +95,11 @@ type ManifestCompleteInput struct {
 
 // RepositoryConnectionBody is an organization's Repository connection.
 type RepositoryConnectionBody struct {
-	Kind           string     `json:"kind" enum:"github" doc:"The host kind."`
+	Kind           string     `json:"kind" enum:"github,gitlab" doc:"The host kind."`
 	BaseURL        string     `json:"base_url" format:"uri"`
-	InstallationID int64      `json:"installation_id"`
-	AccountLogin   string     `json:"account_login" doc:"The GitHub account the App is installed on."`
-	Status         string     `json:"status" enum:"active,broken" doc:"broken: GitHub no longer honours the installation, so repositories cannot be read; connect again."`
+	InstallationID int64      `json:"installation_id" doc:"The GitHub installation; 0 for GitLab."`
+	AccountLogin   string     `json:"account_login" doc:"The GitHub account the App is installed on, or the GitLab user who authorized the OAuth application."`
+	Status         string     `json:"status" enum:"active,broken" doc:"broken: GitHub no longer honours the installation, or GitLab refused to refresh the token, so repositories cannot be read; connect again."`
 	BrokenAt       *time.Time `json:"broken_at" required:"true" nullable:"true"`
 	CreatedAt      time.Time  `json:"created_at"`
 }
@@ -103,9 +107,10 @@ type RepositoryConnectionBody struct {
 // RepositoryConnectionState is the response of GET
 // /api/v1/orgs/{slug}/repository-connection.
 type RepositoryConnectionState struct {
-	GitHubApp  GitHubAppBody             `json:"github_app" doc:"The install's GitHub App; created false is the setup gap an instance admin closes."`
-	InstallURL *string                   `json:"install_url" required:"true" nullable:"true" format:"uri" doc:"Where an organization admin installs the App on selected repositories; null until the App is created."`
-	Connection *RepositoryConnectionBody `json:"connection,omitempty" doc:"The organization's connection; absent when it has none."`
+	GitHubApp         GitHubAppBody             `json:"github_app" doc:"The install's GitHub App; created false is the setup gap an instance admin closes."`
+	InstallURL        *string                   `json:"install_url" required:"true" nullable:"true" format:"uri" doc:"Where an organization admin installs the App on selected repositories; null until the App is created."`
+	Connection        *RepositoryConnectionBody `json:"connection,omitempty" doc:"The organization's connection; absent when it has none."`
+	GitLabRedirectURI string                    `json:"gitlab_redirect_uri" format:"uri" doc:"The redirect URI to register the GitLab OAuth application with (scope read_api)."`
 }
 
 // RepositoryConnectionOutput is the response of GET
@@ -124,16 +129,42 @@ type ConnectRepositoryInput struct {
 	}
 }
 
+// GitLabAuthorizeInput is the request of POST
+// /api/v1/orgs/{slug}/repository-connection/gitlab/authorize.
+type GitLabAuthorizeInput struct {
+	OrgSlugInput
+	Body struct {
+		BaseURL       string `json:"base_url" minLength:"1" maxLength:"2048" doc:"The GitLab: https://gitlab.com or a self-managed instance's origin (no path; http only for localhost)."`
+		ApplicationID string `json:"application_id" minLength:"1" maxLength:"512" doc:"The OAuth application's id."`
+		Secret        string `json:"secret" minLength:"1" maxLength:"512" doc:"The OAuth application's secret. Stored encrypted once connected; never returned."`
+	}
+}
+
+// GitLabAuthorizeBody is where the console sends the admin to authorize.
+type GitLabAuthorizeBody struct {
+	AuthorizeURL string `json:"authorize_url" format:"uri" doc:"GitLab's authorization page for the application, asking for read_api. GitLab redirects back to gitlab_redirect_uri with a code and the state."`
+}
+
+// ConnectGitLabInput is the request of POST
+// /api/v1/orgs/{slug}/repository-connection/gitlab.
+type ConnectGitLabInput struct {
+	OrgSlugInput
+	Body struct {
+		Code  string `json:"code" minLength:"1" maxLength:"512" doc:"The authorization code GitLab redirected back with."`
+		State string `json:"state" minLength:"1" maxLength:"4096" doc:"The state GitLab redirected back with (the authorize_url's)."`
+	}
+}
+
 // ConnectedRepository is a repository the connection grants.
 type ConnectedRepository struct {
-	FullName string `json:"full_name" doc:"owner/name."`
+	FullName string `json:"full_name" doc:"owner/name on GitHub; the project's full path (group/subgroup/project) on GitLab."`
 	HTMLURL  string `json:"html_url" format:"uri"`
 	Private  bool   `json:"private"`
 }
 
 // AppRepositoriesBody is the repositories an app can pick from.
 type AppRepositoriesBody struct {
-	Connection   string                `json:"connection" enum:"none,active,broken" doc:"none: the organization has no Repository connection; broken: GitHub no longer honours it."`
+	Connection   string                `json:"connection" enum:"none,active,broken" doc:"none: the organization has no Repository connection; broken: GitHub or GitLab no longer honours it."`
 	Selected     *string               `json:"selected" required:"true" nullable:"true" doc:"The repository the app picked (owner/name); null when none, which leaves its own or the project's repository URL."`
 	Repositories []ConnectedRepository `json:"repositories" doc:"The repositories the connection grants; empty unless the connection is active."`
 }
@@ -223,6 +254,22 @@ func (r *RepositoryConnections) Register(api huma.API) {
 	}, append(orgErrs, identity.CodeGitHubAppNotCreated, identity.CodeInvalidState, identity.CodeInstallationNotFound, identity.CodeInstallationTaken, identity.CodeGitHubUnavailable)...), r.connect)
 
 	huma.Register(api, identity.Operation(api, huma.Operation{
+		OperationID: "authorize-repository-gitlab", Method: http.MethodPost, Path: GitLabAuthorizePath,
+		Summary: "Start connecting the organization's GitLab",
+		Description: "Returns GitLab's authorization page for the organization's OAuth application (instance- or group-owned on self-managed, group- or user-owned on GitLab.com; registered with `gitlab_redirect_uri` and scope `read_api`). " +
+			"The application's id and secret travel sealed in the state and are stored only once connected. " + orgAdmin + "Answers `invalid_request` for an unusable base URL.",
+		Tags: []string{server.TagOrganizations}, Security: security, Middlewares: guard,
+	}, append(orgErrs, identity.CodeInvalidRequest)...), r.authorizeGitLab)
+
+	huma.Register(api, identity.Operation(api, huma.Operation{
+		OperationID: "connect-repository-gitlab", Method: http.MethodPost, Path: RepositoryConnectionGitLab, DefaultStatus: http.StatusCreated,
+		Summary: "Connect the organization's GitLab",
+		Description: "Exchanges the code GitLab redirected back with for the application's tokens, stored encrypted with the key-encryption key and refreshed as they expire, and makes it the organization's Repository connection (replacing any other). " + orgAdmin +
+			"Answers `invalid_state` (400), `invalid_request` (400) for a code or application GitLab refuses, and `gitlab_unavailable` (502). Audited as `repository_connection.created`.",
+		Tags: []string{server.TagOrganizations}, Security: security, Middlewares: guard,
+	}, append(orgErrs, identity.CodeInvalidState, identity.CodeInvalidRequest, identity.CodeGitLabUnavailable)...), r.connectGitLab)
+
+	huma.Register(api, identity.Operation(api, huma.Operation{
 		OperationID: "delete-repository-connection", Method: http.MethodDelete, Path: RepositoryConnectionPath, DefaultStatus: http.StatusNoContent,
 		Summary: "Remove the organization's Repository connection",
 		Description: "Removes the connection and the repositories the organization's apps picked from it. The App stays installed on GitHub. " + orgAdmin +
@@ -237,7 +284,7 @@ func (r *RepositoryConnections) Register(api huma.API) {
 		Description: "Returns the repositories the organization's Repository connection grants and the one the app picked. Needs `manage_capture` on the app's project (project admins, organization owners and admins). " +
 			"An unknown app, or one in a project the caller cannot view, answers 404.",
 		Tags: []string{server.TagProjects}, Security: security,
-	}, append(appErrs, identity.CodeGitHubUnavailable)...), r.listForApp)
+	}, append(appErrs, identity.CodeGitHubUnavailable, identity.CodeGitLabUnavailable)...), r.listForApp)
 
 	huma.Register(api, identity.Operation(api, huma.Operation{
 		OperationID: "put-app-connected-repository", Method: http.MethodPut, Path: AppConnectedRepositoryPath,
@@ -245,7 +292,7 @@ func (r *RepositoryConnections) Register(api huma.API) {
 		Description: "Picks the repository the app's source links point at, from the ones the connection grants; it replaces the app's repository URL and the project's. An empty `repository` clears the pick. " +
 			"Needs `manage_capture` on the app's project. Answers `repository_connection_not_found` (409) without a connection, `repository_connection_broken` (409) for a broken one and `repository_not_connected` (422) for a repository it does not grant. Audited as `app_settings.updated`.",
 		Tags: []string{server.TagProjects}, Security: security,
-	}, append(appErrs, identity.CodeRepositoryConnectionNotFound, identity.CodeRepositoryConnectionBroken, identity.CodeRepositoryNotConnected, identity.CodeGitHubUnavailable)...), r.pick)
+	}, append(appErrs, identity.CodeRepositoryConnectionNotFound, identity.CodeRepositoryConnectionBroken, identity.CodeRepositoryNotConnected, identity.CodeGitHubUnavailable, identity.CodeGitLabUnavailable)...), r.pick)
 }
 
 // instanceAdmin returns the signed-in user, who must be an instance admin.
@@ -268,6 +315,15 @@ func (r *RepositoryConnections) instanceAdmin(ctx context.Context) (uuid.UUID, e
 }
 
 func (r *RepositoryConnections) problem(ctx context.Context, op string, err error) error {
+	return r.problemOn(ctx, repoconn.KindGitHub, op, err)
+}
+
+// problemOn is problem for a call to the host of kind.
+func (r *RepositoryConnections) problemOn(ctx context.Context, kind, op string, err error) error {
+	unavailable := identity.CodeGitHubUnavailable
+	if kind == repoconn.KindGitLab {
+		unavailable = identity.CodeGitLabUnavailable
+	}
 	switch {
 	case errors.Is(err, repoconn.ErrNoApp):
 		return identity.Err(identity.CodeGitHubAppNotCreated)
@@ -290,12 +346,12 @@ func (r *RepositoryConnections) problem(ctx context.Context, op string, err erro
 	case errors.Is(err, repoconn.ErrUnknownApp):
 		return identity.Err(identity.CodeNotFound)
 	case errors.Is(err, repoconn.ErrRateLimited):
-		return identity.Err(identity.CodeGitHubUnavailable)
+		return identity.Err(unavailable)
 	}
 	var up *repoconn.UpstreamError
 	if errors.As(err, &up) {
 		r.logger.WarnContext(ctx, op, "status", up.Status, "message", up.Message)
-		return identity.Err(identity.CodeGitHubUnavailable)
+		return identity.Err(unavailable)
 	}
 	r.logger.ErrorContext(ctx, op, "error", err)
 	return identity.Err(identity.CodeInternal)
@@ -368,7 +424,7 @@ func (r *RepositoryConnections) getConnection(ctx context.Context, in *OrgSlugIn
 	if err != nil {
 		return nil, r.problem(ctx, "get github app", err)
 	}
-	out := &RepositoryConnectionOutput{Body: RepositoryConnectionState{GitHubApp: toGitHubAppBody(app)}}
+	out := &RepositoryConnectionOutput{Body: RepositoryConnectionState{GitHubApp: toGitHubAppBody(app), GitLabRedirectURI: repoconn.GitLabRedirectURI(r.uiURL)}}
 	if app != nil {
 		// A GitHub App is public on GitHub, so its base URL and slug are no
 		// secret; the private parts never leave the server.
@@ -404,6 +460,34 @@ func (r *RepositoryConnections) connect(ctx context.Context, in *ConnectReposito
 	c, err := r.svc.Connect(ctx, uid, t.OrgID, in.Body.InstallationID, in.Body.State)
 	if err != nil {
 		return nil, r.problem(ctx, "connect repository", err)
+	}
+	return &struct{ Body RepositoryConnectionBody }{Body: *toConnectionBody(c)}, nil
+}
+
+func (r *RepositoryConnections) authorizeGitLab(ctx context.Context, in *GitLabAuthorizeInput) (*struct{ Body GitLabAuthorizeBody }, error) {
+	uid, err := signedInUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	t, _ := authz.TargetFromContext(ctx)
+	u, err := r.svc.AuthorizeGitLab(uid, t.OrgID, in.Slug, in.Body.BaseURL, in.Body.ApplicationID, in.Body.Secret, repoconn.GitLabRedirectURI(r.uiURL))
+	if err != nil {
+		return nil, r.problemOn(ctx, repoconn.KindGitLab, "authorize gitlab", err)
+	}
+	return &struct{ Body GitLabAuthorizeBody }{Body: GitLabAuthorizeBody{AuthorizeURL: u}}, nil
+}
+
+func (r *RepositoryConnections) connectGitLab(ctx context.Context, in *ConnectGitLabInput) (*struct {
+	Body RepositoryConnectionBody
+}, error) {
+	uid, err := signedInUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	t, _ := authz.TargetFromContext(ctx)
+	c, err := r.svc.ConnectGitLab(ctx, uid, t.OrgID, in.Body.Code, in.Body.State)
+	if err != nil {
+		return nil, r.problemOn(ctx, repoconn.KindGitLab, "connect gitlab", err)
 	}
 	return &struct{ Body RepositoryConnectionBody }{Body: *toConnectionBody(c)}, nil
 }
@@ -463,7 +547,7 @@ func (r *RepositoryConnections) appRepositories(ctx context.Context, app repocon
 		out.Body.Connection = repoconn.StatusBroken
 		return out, nil
 	case err != nil:
-		return nil, r.problem(ctx, "list repositories", err)
+		return nil, r.problemOn(ctx, r.kindOf(ctx, app.OrgID), "list repositories", err)
 	}
 	out.Body.Connection = repoconn.StatusActive
 	for _, repo := range repos {
@@ -486,8 +570,17 @@ func (r *RepositoryConnections) pick(ctx context.Context, in *PutConnectedReposi
 		return nil, err
 	}
 	if err := r.svc.SelectRepository(ctx, uid, app, in.Body.Repository); err != nil {
-		return nil, r.problem(ctx, "select repository", err)
+		return nil, r.problemOn(ctx, r.kindOf(ctx, app.OrgID), "select repository", err)
 	}
 	app.Repository = in.Body.Repository
 	return r.appRepositories(ctx, app)
+}
+
+// kindOf is the host kind of the organization's connection, GitHub when it
+// cannot be read.
+func (r *RepositoryConnections) kindOf(ctx context.Context, org uuid.UUID) string {
+	if c, err := r.svc.Connection(ctx, org); err == nil {
+		return c.Kind
+	}
+	return repoconn.KindGitHub
 }
