@@ -206,3 +206,71 @@ environment:
 "Previous release", "next release" and regressions follow the project's release
 order: by first seen time (the default) or by semantic version. Under semver, a
 version that does not parse falls back to time order.
+
+## Suspect commits
+
+An issue page shows its **suspect commit**: the commit most likely to have
+introduced the issue. An incident caused by an issue shows the same commit.
+
+APILens takes the top frame of your own code from a recent stack trace of the
+issue (its file and line) and the release the issue first appeared in (or came
+back in). Then:
+
+- **Without GitHub:** the suspect is the newest commit of that release that
+  changed the frame's file. When no commit of the release did, the one or two
+  releases before it are searched. The commits come from your CI step, so
+  this needs the [GitHub Action](#github-action) or
+  [`POST /v1/releases`](#recording-a-release-from-any-ci) with files.
+- **With GitHub connected:** APILens blames the frame's line at the release's
+  head commit and shows the commit that last changed that line. Commits CI did
+  not send are filled from GitHub for releases that have a head and previous
+  commit.
+
+Stack traces name files where they ran (`/app/inventory/reserve.py`,
+`webpack:///./src/cart.ts`) and commits name them from the repository root
+(`services/inventory/reserve.py`). They match by path from the end, after
+common deploy roots such as `/app/`, `/srv/` and `/usr/src/app/` are dropped.
+
+If the suspect is wrong, choose **Not the cause**. That commit is never the
+issue's suspect again, and APILens looks for the next one within a minute or
+two. **Open commit** appears when the project has a repository link (Project
+settings, Integrations) or a GitHub connection.
+
+## GitHub
+
+Connecting GitHub is optional. It lets APILens blame the suspect line and read
+commits your CI did not send. Without it, everything above still works from CI.
+
+A project admin connects it in **Project settings, Integrations, GitHub,
+Connect GitHub**. GitHub asks which repositories to grant. APILens reads the
+repository of the project's repository link when it is on GitHub, and otherwise
+the first repository of the installation. **Disconnect** removes the
+connection; the commits already read stay.
+
+### Self-hosted: set up the GitHub App
+
+On your own server, register a GitHub App for it (GitHub, Settings, Developer
+settings, GitHub Apps, New GitHub App):
+
+- **Callback URL** and **Setup URL:**
+  `https://<your API host>/api/v1/integrations/github/callback`
+- **Request user authorization (OAuth) during installation:** on. APILens uses
+  it to check that the person connecting can see the installation.
+- **Repository permissions:** Contents: read-only and Metadata: read-only.
+  Nothing else, and no webhook is needed.
+
+Then give the server the App's details:
+
+| Setting | Environment variable | Notes |
+| --- | --- | --- |
+| `integrations.github_app.app_id` | `APILENS_INTEGRATIONS__GITHUB_APP__APP_ID` | Leave unset to keep GitHub off. |
+| `integrations.github_app.slug` | `APILENS_INTEGRATIONS__GITHUB_APP__SLUG` | The App's URL name, `github.com/apps/<slug>`. |
+| `integrations.github_app.client_id` | `APILENS_INTEGRATIONS__GITHUB_APP__CLIENT_ID` | |
+| `integrations.github_app.client_secret` | `APILENS_INTEGRATIONS__GITHUB_APP__CLIENT_SECRET` | |
+| `integrations.github_app.private_key` | `APILENS_INTEGRATIONS__GITHUB_APP__PRIVATE_KEY` | The PEM key, or use `private_key_file`. |
+| `integrations.github_app.private_key_file` | `APILENS_INTEGRATIONS__GITHUB_APP__PRIVATE_KEY_FILE` | A path to the PEM key. |
+| `integrations.github_app.api_url` | `APILENS_INTEGRATIONS__GITHUB_APP__API_URL` | Default `https://api.github.com`; `https://<host>/api/v3` on GitHub Enterprise Server. |
+| `integrations.github_app.web_url` | `APILENS_INTEGRATIONS__GITHUB_APP__WEB_URL` | Default `https://github.com`; your Enterprise Server's address. |
+
+Without these settings, Project settings says GitHub isn't set up on this
+server, and suspects come from CI commits only.
