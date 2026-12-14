@@ -13,6 +13,7 @@ import {
   type EndpointTraffic,
   type EnvironmentsList,
   type ProjectApps,
+  type ReleaseList,
   type RequestFacets,
   type TrafficSummary,
   type TrafficTimeseries,
@@ -20,6 +21,7 @@ import {
   isApiError,
 } from "@/lib/identity";
 import { LATER_PARAM, LATER_VALUE } from "@/lib/install";
+import { releaseHref, releaseMarkers } from "@/lib/releases";
 import { findProject } from "@/lib/scope";
 import { withScopeDefaults } from "@/lib/scope-defaults";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
@@ -106,6 +108,14 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
     facet("status", 30),
   ]);
   const facetValues = (f: RequestFacets | null) => (f === null ? null : (f.values ?? []));
+  // Release markers (ADR 0026): where each release arrived in the environment, inside the chart's span.
+  const releaseEnvName = q.env && q.env !== "all" ? q.env : "";
+  const released = await read<ReleaseList>(next, (o) => identity().listReleases(project, { range: q.range, environment: releaseEnvName, ...(q.app ? { app: q.app } : {}), limit: 100 }, o));
+  const pts = series?.points ?? [];
+  const span = pts.length ? { from: Date.parse(pts[0].ts), to: Date.parse(pts[pts.length - 1].ts) + (series?.bucket_seconds ?? 3600) * 1000 } : null;
+  const markers = span
+    ? releaseMarkers(released?.releases ?? [], releaseEnvName, span.from, span.to).map((m) => ({ ...m, href: releaseHref(project, m.id, { env: releaseEnvName }) }))
+    : [];
 
   return (
     <AppShell
@@ -143,6 +153,7 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
 
         // Links and forms keep the URL form of the scope (`env=all` stays all environments).
         params={urlParams}
+        markers={markers}
       />
     </AppShell>
   );
