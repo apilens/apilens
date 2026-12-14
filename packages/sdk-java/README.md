@@ -26,6 +26,7 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
   - [Spring MVC](#spring-mvc) · [Spring WebFlux](#spring-webflux) · [Plain Java](#plain-java)
 - [Consumer attribution](#consumer-attribution)
 - [Distributed tracing](#distributed-tracing)
+- [Releases](#releases)
 - [Configuration reference](#configuration-reference)
 - [Manual capture](#manual-capture)
 - [Reliability & performance](#reliability--performance)
@@ -415,6 +416,54 @@ The SDK's own `ai.apilens.*` loggers are ignored. Outside Spring Boot call
 
 ---
 
+## Releases
+
+Every request, log and span carries a `release` and a `commit`. A release
+shows up in APILens as soon as its first record arrives, with its health,
+adoption and the issues it introduced. No extra call is needed.
+
+Set the release in code (or `apilens.release` in Spring Boot), or leave it empty and let the SDK find it:
+
+```java
+ApiLensConfig.builder().apiKey("...").release("2026.12.14").commit("4f2a9c1").build();
+```
+
+### Release detection
+
+When `release` / `commit` are not configured, the SDK reads them from the
+environment, in this order:
+
+| Order | Variable | Set by | Used for |
+|---|---|---|---|
+| 1 | `APILENS_RELEASE` | you | release |
+| 2 | `APILENS_COMMIT` | you | commit, release |
+| 3 | `GIT_COMMIT` | Jenkins, generic | commit, release |
+| 4 | `SOURCE_VERSION` | Heroku buildpacks, AWS CodeBuild | commit, release |
+| 5 | `RENDER_GIT_COMMIT` | Render | commit, release |
+| 6 | `VERCEL_GIT_COMMIT_SHA` | Vercel | commit, release |
+| 7 | `HEROKU_BUILD_COMMIT` | Heroku | commit, release |
+| 8 | `HEROKU_SLUG_COMMIT` | Heroku (dyno metadata) | commit, release |
+| 9 | `GITHUB_SHA` | GitHub Actions | commit, release |
+| 10 | `RAILWAY_GIT_COMMIT_SHA` | Railway | commit, release |
+| 11 | `CODEBUILD_RESOLVED_SOURCE_VERSION` | AWS CodeBuild | commit, release |
+| 12 | `CIRCLE_SHA1` | CircleCI | commit, release |
+| 13 | `CI_COMMIT_SHA` | GitLab CI | commit, release |
+| 14 | `BITBUCKET_COMMIT` | Bitbucket Pipelines | commit, release |
+| 15 | `COMMIT_REF` | Netlify | commit, release |
+| 16 | `GAE_DEPLOYMENT_ID` | Google App Engine | release only |
+| 17 | `K_REVISION` | Cloud Run, Knative | release only |
+| 18 | `FLY_IMAGE_REF` | Fly.io | release only |
+
+The first non-empty value wins. `commit` reads rows 2 to 15. `release` reads
+row 1, then the same commit rows, then the platform deploy ids (rows 16 to 18,
+used only when no commit SHA is set). So with nothing configured, a GitHub
+Actions build reports its `GITHUB_SHA` as both release and commit. A value you
+pass in code always wins over the environment.
+
+To attach commits, a URL and exact deploy times to a release, run the
+[`apilens/action-release`](../action-release) GitHub Action or call
+`POST /v1/releases` from CI.
+
 ## Configuration reference
 
 The option tables below list the same options, in the same order, as the
@@ -460,7 +509,7 @@ auto-configuration.
 | `keepSlowTraces` | `true` | A request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its spans even when `sampleRate` dropped its detail. Its headers and bodies stay dropped. Env `APILENS_KEEP_SLOW_TRACES=false` also turns it off. See [Slow traces](#slow-traces). |
 | `appId` | `APILENS_APP_ID` → `OTEL_SERVICE_NAME` → `""` | App the records and heartbeats belong to (free-form name). Empty: everything (records, heartbeats, metadata) goes to the project's default app with `app_id: ""`. |
 | `onStats` | **not available** | Python only. Read `client.stats()` yourself, or let the [Micrometer binder](#sdk-health--stats) export it. |
-| `release` / `commit` | detected | Release and commit sent with the heartbeat. Fall back to `APILENS_RELEASE` / `APILENS_COMMIT`, `GIT_COMMIT`, `SOURCE_VERSION`, `RENDER_GIT_COMMIT`. |
+| `release` / `commit` | detected | Release and commit stamped on every record and the heartbeat. Fall back to `APILENS_RELEASE` / `APILENS_COMMIT`, then the commit SHA your CI or platform sets. See [Release detection](#release-detection). |
 | `retryBackoffBase` / `retryBackoffMax` | `250ms` / `5s` | Full-jitter backoff bounds. |
 | `userAgent` | `apilens-java-sdk/<version>` | User-Agent of ingest requests. |
 | `ingestPath` / `spansPath` / `logsPath` | `requests` / `traces` / `logs` | Paths under `baseUrl` for the three record kinds. |
@@ -778,7 +827,7 @@ description and default.
 | `apilens.base-url` | `https://ingest.apilens.ai/v1` | Ingest endpoint. |
 | `apilens.ingest-path` / `apilens.spans-path` / `apilens.logs-path` | `requests` / `traces` / `logs` | Paths under the base URL. |
 | `apilens.environment` | `production` | Environment label (lower-cased). |
-| `apilens.release` / `apilens.commit` | detected | Fall back to `APILENS_RELEASE` / `APILENS_COMMIT`, `GIT_COMMIT`, `SOURCE_VERSION`, `RENDER_GIT_COMMIT`. |
+| `apilens.release` / `apilens.commit` | detected | Fall back to `APILENS_RELEASE` / `APILENS_COMMIT`, then the commit SHA your CI or platform sets. See [Release detection](#release-detection). |
 | `apilens.batch-size` | `200` | Records per ingest request (1–1000). |
 | `apilens.flush-interval` | `3s` | Interval between background flushes. |
 | `apilens.timeout` | `5s` | HTTP timeout for one ingest request. |
