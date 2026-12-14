@@ -43,6 +43,9 @@ type Querier interface {
 	// restart, oom and suspected_oom events, with the workers of one container
 	// ended by the same heartbeat (same container_id and at) counted once.
 	CountAppInstanceRestarts(ctx context.Context, arg CountAppInstanceRestartsParams) (int64, error)
+	// The instances of the apps that heartbeat since @since and have not ended,
+	// per app, environment and release ('' when the SDK reports none).
+	CountLiveInstancesByRelease(ctx context.Context, arg CountLiveInstancesByReleaseParams) ([]CountLiveInstancesByReleaseRow, error)
 	// Unresolved Incidents of a project: the sidebar badge.
 	CountOpenIncidents(ctx context.Context, projectID uuid.UUID) (int64, error)
 	// Owners whose account is not deleted: a deleted owner cannot act for the
@@ -287,12 +290,14 @@ type Querier interface {
 	GetProjectApp(ctx context.Context, arg GetProjectAppParams) (GetProjectAppRow, error)
 	GetProjectDefaultAccess(ctx context.Context, id uuid.UUID) (string, error)
 	GetProjectMember(ctx context.Context, arg GetProjectMemberParams) (ProjectMember, error)
+	GetProjectReleaseOrdering(ctx context.Context, id uuid.UUID) (string, error)
 	GetProjectWithOrg(ctx context.Context, id uuid.UUID) (GetProjectWithOrgRow, error)
 	// A project with what the purge needs to decide whether it may run: its
 	// deletion state, that of its organization, and the next step of its
 	// purge (empty when no purge has started).
 	GetPurgeCandidate(ctx context.Context, id uuid.UUID) (GetPurgeCandidateRow, error)
 	GetRecentlyDeletedApp(ctx context.Context, arg GetRecentlyDeletedAppParams) (GetRecentlyDeletedAppRow, error)
+	GetRelease(ctx context.Context, arg GetReleaseParams) (GetReleaseRow, error)
 	GetRequestExport(ctx context.Context, id uuid.UUID) (RequestExport, error)
 	// The organization slug that @user_id owns and deleted after @deleted_after,
 	// most recent first, while none of its projects has started purging, so it
@@ -326,6 +331,9 @@ type Querier interface {
 	IsIncidentEnvironmentProduction(ctx context.Context, id uuid.UUID) (bool, error)
 	// An Alert joins the Incident: it fires, so the Incident is no longer clear.
 	JoinIncident(ctx context.Context, arg JoinIncidentParams) (Incident, error)
+	// The release environments the adoption job stages: releases of an app seen
+	// in the environment since @since.
+	ListAdoptionCandidates(ctx context.Context, since time.Time) ([]ListAdoptionCandidatesRow, error)
 	// A project's incidents feed, newest first, with the rule each belongs to.
 	// Pass the last row's started_at and id as the cursor to page; NULLs start
 	// from the newest. rule_id and state narrow the feed when set.
@@ -348,6 +356,9 @@ type Querier interface {
 	ListAppMetadata(ctx context.Context, appID uuid.UUID) ([]ListAppMetadataRow, error)
 	// The names of a project's apps among ids.
 	ListAppNames(ctx context.Context, arg ListAppNamesParams) ([]ListAppNamesRow, error)
+	// The releases of an app (null: project-wide) seen or deployed in an
+	// environment, with their first seen there, to find the previous release.
+	ListAppReleasesInEnvironment(ctx context.Context, arg ListAppReleasesInEnvironmentParams) ([]ListAppReleasesInEnvironmentRow, error)
 	// When any key last sent records for each app of the project.
 	ListAppsLastSeen(ctx context.Context, projectID uuid.UUID) ([]ListAppsLastSeenRow, error)
 	// A project's per-app overrides of its Detectors.
@@ -495,6 +506,11 @@ type Querier interface {
 	// Every privacy policy row of a project: the project-wide one (app_id NULL)
 	// and the per-app ones. Rows of deleted apps are skipped.
 	ListProjectPrivacyPolicies(ctx context.Context, projectID uuid.UUID) ([]ListProjectPrivacyPoliciesRow, error)
+	// Every release of the project matching the filters (at most 5000), for the
+	// Releases list to order and page. app, environment, q (a substring of the
+	// version, any case) and stage (in that environment, or in any) are
+	// optional.
+	ListProjectReleases(ctx context.Context, arg ListProjectReleasesParams) ([]ListProjectReleasesRow, error)
 	// The environments of the given projects, by project then name.
 	ListProjectsEnvironments(ctx context.Context, projectIds []uuid.UUID) ([]ListProjectsEnvironmentsRow, error)
 	// Every app of the project, merged and archived ones included.
@@ -526,6 +542,13 @@ type Querier interface {
 	ListReconcileMemberships(ctx context.Context) ([]ListReconcileMembershipsRow, error)
 	ListReconcileProjectMembers(ctx context.Context) ([]ListReconcileProjectMembersRow, error)
 	ListReconcileProjects(ctx context.Context) ([]ListReconcileProjectsRow, error)
+	// A release's commits in the order CI sent them, after position @after.
+	ListReleaseCommits(ctx context.Context, arg ListReleaseCommitsParams) ([]ListReleaseCommitsRow, error)
+	ListReleaseEnvironments(ctx context.Context, releaseIds []uuid.UUID) ([]ReleaseEnvironment, error)
+	// The releases of an app (null: the project-wide ones) with a known head
+	// commit, newest first, for GET /v1/releases/latest. A non-empty environment
+	// keeps the releases seen or deployed there.
+	ListReleaseHeads(ctx context.Context, arg ListReleaseHeadsParams) ([]ListReleaseHeadsRow, error)
 	// Apps of a project as the ingest resolver and the Apps page see them.
 	// Every app of the project the resolver must know about: active and
 	// archived apps, and apps deleted after @deleted_since (their slugs stay
@@ -722,6 +745,9 @@ type Querier interface {
 	PurgeProjectMembers(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectNotificationChannels(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectPrivacyPolicies(ctx context.Context, projectID uuid.UUID) (int64, error)
+	// Deletes a purged project's releases; their environments and commits
+	// cascade.
+	PurgeProjectReleases(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectRequestExports(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectSavedViews(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectUptimeMonitors(ctx context.Context, projectID uuid.UUID) (int64, error)
@@ -730,6 +756,8 @@ type Querier interface {
 	RecordInstanceEnded(ctx context.Context, arg RecordInstanceEndedParams) error
 	// A live process reported OOM kills in its container during the window.
 	RecordOOMKill(ctx context.Context, arg RecordOOMKillParams) error
+	// Stores how many commits the release has after a CI report.
+	RefreshReleaseCommitCount(ctx context.Context, id uuid.UUID) (int32, error)
 	// Adds an environment the SDK reported unless the project already has one
 	// of that name. It goes last in the project's order; production and prod are
 	// marked as production.
@@ -819,6 +847,7 @@ type Querier interface {
 	// projects_slug_active or projects_slug_reserved when an active project or
 	// one awaiting purge holds the slug.
 	SetProjectSlug(ctx context.Context, arg SetProjectSlugParams) (SetProjectSlugRow, error)
+	SetReleaseStage(ctx context.Context, arg SetReleaseStageParams) error
 	// No row means the export was cancelled meanwhile.
 	SetRequestExportProgress(ctx context.Context, arg SetRequestExportProgressParams) (int64, error)
 	SetRequestExportTotal(ctx context.Context, arg SetRequestExportTotalParams) (int64, error)
@@ -849,6 +878,16 @@ type Querier interface {
 	// Moves last_seen_at forward (and sets first_seen_at the first time) when
 	// data names the environment.
 	TouchEnvironmentSeen(ctx context.Context, arg TouchEnvironmentSeenParams) (int64, error)
+	// Releases (ADR 0026): found in the data by ingest (internal/releases
+	// Registry), enriched by CI (POST /v1/releases), staged by the adoption job
+	// and read by the Releases views.
+	// Records that data named a version of an app in an environment at
+	// seen_at: creates the release (with its parsed semver) and its environment
+	// row when they are new, else widens first/last seen. A head commit is kept
+	// once known; source is how the release was first found. deployed_at, when
+	// set, is a deploy of it to the environment: first_deploy_at keeps the
+	// earliest. created reports whether the release row is new.
+	TouchRelease(ctx context.Context, arg TouchReleaseParams) (TouchReleaseRow, error)
 	// Un-archives an archived app that was not merged into another.
 	UnarchiveApp(ctx context.Context, id uuid.UUID) (UnarchiveAppRow, error)
 	// Apps merged into a deleted app stay archived but no longer point at it.
@@ -871,13 +910,19 @@ type Querier interface {
 	// NULL arguments leave the column unchanged. allowed_domains must be
 	// lower-case (checked by the table).
 	UpdateOrganization(ctx context.Context, arg UpdateOrganizationParams) (Organization, error)
-	// Sets the name, description and repository link and moves updated_at to now.
+	// Sets the name, description, repository link and release ordering and
+	// moves updated_at to now.
 	UpdateProjectDetails(ctx context.Context, arg UpdateProjectDetailsParams) (UpdateProjectDetailsRow, error)
 	UpdateSavedView(ctx context.Context, arg UpdateSavedViewParams) (SavedView, error)
 	// Records a check of an environment and its uptime status.
 	UpdateUptimeMonitorStatus(ctx context.Context, arg UpdateUptimeMonitorStatusParams) error
 	// Records that key_id sent records for app_id at seen_at.
 	UpsertAPIKeyApp(ctx context.Context, arg UpsertAPIKeyAppParams) error
+	// POST /v1/releases: creates the release (source 'api') or adds what CI
+	// knows to it. Empty commit, previous_commit and url leave the stored values;
+	// a CI report is the authority on the head commit, so a non-empty commit
+	// replaces one found in the data.
+	UpsertAPIRelease(ctx context.Context, arg UpsertAPIReleaseParams) (UpsertAPIReleaseRow, error)
 	// Records the result of a rule's latest evaluation and its trigger/resolve
 	// state.
 	UpsertAlertRuleState(ctx context.Context, arg UpsertAlertRuleStateParams) error
@@ -915,6 +960,9 @@ type Querier interface {
 	// outbox event in the same transaction.
 	// Grants a role or changes it; added_by and created_at keep the first grant.
 	UpsertProjectMember(ctx context.Context, arg UpsertProjectMemberParams) (ProjectMember, error)
+	// One commit of a release as CI sent it; a commit sent again replaces its
+	// details.
+	UpsertReleaseCommit(ctx context.Context, arg UpsertReleaseCommitParams) error
 }
 
 var _ Querier = (*Queries)(nil)
