@@ -330,18 +330,62 @@ func (s *Service) deployComparison(ctx context.Context, in *DeployIDInput) (*dep
 }
 
 func (s *Service) deployEndpoints(ctx context.Context, a deployAround) ([]deployEndpoint, error) {
-	before, after := "bucket < ?", "bucket >= ?"
-	args := []any{a.minute, a.minute, a.minute, a.minute, a.afterFrom, a.afterFrom, a.afterFrom, a.afterFrom}
-	args = append(append(args, a.args...), a.from, a.to, a.minute, maxDeployEndpoints)
+	where := a.where + " AND bucket >= ? AND bucket < ? AND bucket != ?"
+	args := append(slices.Clone(a.args), a.from, a.to, a.minute)
+	return s.compareEndpoints(ctx, "deploy endpoints", rollupEndpoints, where, args,
+		endpointSide{"bucket < ?", []any{a.minute}}, endpointSide{"bucket >= ?", []any{a.afterFrom}})
+}
+
+// endpointSource is where an endpoint comparison counts requests: each
+// expression is a format whose %s is the side's condition.
+type endpointSource struct {
+	table, requests, client, server, latency string
+}
+
+// rollupEndpoints compares from the per-minute rollup (sides split by time).
+var rollupEndpoints = endpointSource{
+	table: "api_requests_1m", requests: "sumIf(requests, %s)", client: "sumIf(client_errors, %s)",
+	server: "sumIf(server_errors, %s)", latency: quantilesIf,
+}
+
+// rawEndpoints compares from the raw requests, for sides the rollup cannot
+// split (two releases).
+var rawEndpoints = endpointSource{
+	table: "api_requests", requests: "countIf(%s)", client: "countIf((%s) AND status_code >= 400 AND status_code < 500)",
+	server: "countIf((%s) AND status_code >= 500)", latency: "quantilesTDigestIf(0.5, 0.75, 0.9, 0.95, 0.99)(response_time_ms, %s)",
+}
+
+// endpointSide is the condition of one side of a comparison and its
+// arguments.
+type endpointSide struct {
+	cond string
+	args []any
+}
+
+// compareEndpoints reads every endpoint of src matching where on the two
+// sides, the busiest first (at most maxDeployEndpoints), and orders them as
+// sortDeployEndpoints does: compared ones by regression, then new, then
+// gone. The deploy comparison splits by time; the release comparison by
+// release.
+func (s *Service) compareEndpoints(ctx context.Context, op string, src endpointSource, where string, whereArgs []any, before, after endpointSide) ([]deployEndpoint, error) {
+	cols := func(c string) string {
+		return fmt.Sprintf(src.requests+", "+src.client+", "+src.server+", "+src.latency, c, c, c, c)
+	}
+	var args []any
+	for range 4 {
+		args = append(args, before.args...)
+	}
+	for range 4 {
+		args = append(args, after.args...)
+	}
+	args = append(append(args, whereArgs...), maxDeployEndpoints)
 	rows, err := s.ch.Query(ctx, fmt.Sprintf(`
-		SELECT method, path,
-			sumIf(requests, %[1]s), sumIf(client_errors, %[1]s), sumIf(server_errors, %[1]s), %[3]s,
-			sumIf(requests, %[2]s), sumIf(client_errors, %[2]s), sumIf(server_errors, %[2]s), %[4]s
-		FROM api_requests_1m WHERE %[5]s AND bucket >= ? AND bucket < ? AND bucket != ?
-		GROUP BY method, path ORDER BY sum(requests) DESC, path, method LIMIT ?`,
-		before, after, fmt.Sprintf(quantilesIf, before), fmt.Sprintf(quantilesIf, after), a.where), args...)
+		SELECT method, path, %s, %s
+		FROM %s WHERE %s
+		GROUP BY method, path ORDER BY `+fmt.Sprintf(src.requests, "1")+` DESC, path, method LIMIT ?`,
+		cols(before.cond), cols(after.cond), src.table, where), args...)
 	if err != nil {
-		return nil, internalError("deploy endpoints", err)
+		return nil, internalError(op, err)
 	}
 	defer func() { _ = rows.Close() }()
 	out := []deployEndpoint{}
@@ -353,7 +397,7 @@ func (s *Service) deployEndpoints(ctx context.Context, a deployAround) ([]deploy
 			qBefore, qAfter  []float32
 		)
 		if err := rows.Scan(&e.Method, &e.Path, &bReq, &bCli, &bSrv, &qBefore, &aReq, &aCli, &aSrv, &qAfter); err != nil {
-			return nil, internalError("deploy endpoints", err)
+			return nil, internalError(op, err)
 		}
 		e.Before = splitSide{sideOf(bReq, bCli+bSrv, qBefore), bCli, bSrv}
 		e.After = splitSide{sideOf(aReq, aCli+aSrv, qAfter), aCli, aSrv}
@@ -370,7 +414,7 @@ func (s *Service) deployEndpoints(ctx context.Context, a deployAround) ([]deploy
 		out = append(out, e)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, internalError("deploy endpoints", err)
+		return nil, internalError(op, err)
 	}
 	sortDeployEndpoints(out)
 	return out, nil
