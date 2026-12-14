@@ -504,6 +504,18 @@ func (a *App) initIssues(context.Context) (modules.Service, error) {
 	// minute: low adoption, adopted or replaced per release environment.
 	jobs.Register(a.workers, releases.NewAdoptionWorker(releases.NewAdoption(a.pool, a.chConn, a.logger)))
 	a.workers.Periodic(releases.AdoptionInterval, releases.AdoptionArgs{})
+	// The release check judges each due release environment against the
+	// previous release; with the Detectors on, a faulty one raises the
+	// release check's Alert, which opens or joins an Incident and is
+	// announced through the notification channels like any other.
+	var raiser releases.IncidentRaiser
+	if a.cfg.Sections.Detectors {
+		raiser = alerts.NewReleaseIncidents(a.jobs)
+	}
+	jobs.Register(a.workers, releases.NewHealthWorker(releases.NewHealth(a.pool, a.chConn, raiser, a.logger, releases.HealthOptions{})))
+	a.workers.Periodic(releases.HealthInterval, releases.HealthArgs{})
+	jobs.Register(a.workers, releases.NewHealthRetentionWorker(a.pool, a.logger))
+	a.workers.Periodic(releases.HealthRetentionInterval, releases.HealthRetentionArgs{})
 	return nil, nil
 }
 

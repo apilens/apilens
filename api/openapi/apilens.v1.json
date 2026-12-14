@@ -1117,7 +1117,8 @@
               "latency_regression",
               "new_issue",
               "issue_escalation",
-              "traffic_drop"
+              "traffic_drop",
+              "release"
             ],
             "type": [
               "string",
@@ -4354,7 +4355,8 @@
               "latency_regression",
               "new_issue",
               "issue_escalation",
-              "traffic_drop"
+              "traffic_drop",
+              "release"
             ],
             "type": "string"
           },
@@ -6765,7 +6767,8 @@
               "latency_regression",
               "new_issue",
               "issue_escalation",
-              "traffic_drop"
+              "traffic_drop",
+              "release"
             ],
             "type": "string"
           },
@@ -6837,7 +6840,8 @@
               "latency_regression",
               "new_issue",
               "issue_escalation",
-              "traffic_drop"
+              "traffic_drop",
+              "release"
             ],
             "type": "string"
           },
@@ -7811,6 +7815,47 @@
           "excluded",
           "updated_at",
           "updated_by"
+        ],
+        "type": "object"
+      },
+      "EndpointStats": {
+        "additionalProperties": false,
+        "properties": {
+          "client_errors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "p95_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "server_errors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "client_errors",
+          "server_errors",
+          "error_rate",
+          "server_error_rate",
+          "p95_ms"
         ],
         "type": "object"
       },
@@ -8868,6 +8913,42 @@
         ],
         "type": "object"
       },
+      "Evidence": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/Window"
+          },
+          "endpoints": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceEndpoint"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "new_exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/ExceptionCount"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "previous": {
+            "$ref": "#/components/schemas/PreviousWindow"
+          }
+        },
+        "required": [
+          "current",
+          "previous",
+          "new_exceptions",
+          "endpoints"
+        ],
+        "type": "object"
+      },
       "EvidenceConsumers": {
         "additionalProperties": false,
         "properties": {
@@ -8925,6 +9006,30 @@
           "resolution_s",
           "windows",
           "alert_bands"
+        ],
+        "type": "object"
+      },
+      "EvidenceEndpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/EndpointStats"
+          },
+          "before": {
+            "$ref": "#/components/schemas/EndpointStats"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "path",
+          "before",
+          "after"
         ],
         "type": "object"
       },
@@ -9273,6 +9378,40 @@
         "required": [
           "start",
           "end"
+        ],
+        "type": "object"
+      },
+      "ExceptionCount": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "before": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "fingerprint_version": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fingerprint_version",
+          "fingerprint",
+          "title",
+          "before",
+          "after"
         ],
         "type": "object"
       },
@@ -10552,6 +10691,10 @@
               "null"
             ]
           },
+          "release": {
+            "$ref": "#/components/schemas/IncidentRelease",
+            "description": "The release the Incident is blamed on: set when the bad-release check judged a release faulty and its Alert opened or joined the Incident. Null otherwise."
+          },
           "reopen_count": {
             "description": "How many times the Incident reopened.",
             "format": "int32",
@@ -10601,6 +10744,7 @@
         },
         "required": [
           "cause",
+          "release",
           "related_issues",
           "recurrence_of",
           "recurrences",
@@ -10705,6 +10849,113 @@
           "id",
           "ref",
           "reference"
+        ],
+        "type": "object"
+      },
+      "IncidentRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The Incident's number in the project.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reference": {
+            "description": "INC-\u003cref\u003e.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "reference"
+        ],
+        "type": "object"
+      },
+      "IncidentRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "description": "When the check judged it faulty; null when that check is gone.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environment": {
+            "type": "string"
+          },
+          "first_deploy_at": {
+            "description": "Its first deploy there; null when no deploy was reported.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_seen": {
+            "description": "When the release was first seen in the Incident's environment.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Release id, for GET /api/v1/releases/{id}.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "minutes_after": {
+            "description": "Whole minutes from its first deploy there (else first seen) to the Incident's start; 0 when the Incident started first.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/ReleaseRef",
+            "description": "The release it was compared with; null when unknown."
+          },
+          "reasons": {
+            "description": "What made the check judge it faulty, as in get-release-health.",
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "requests": {
+            "description": "The requests each side was compared over.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "app_id",
+          "environment",
+          "first_seen",
+          "first_deploy_at",
+          "minutes_after",
+          "previous",
+          "requests",
+          "reasons",
+          "checked_at"
         ],
         "type": "object"
       },
@@ -14238,7 +14489,8 @@
               "latency_regression",
               "new_issue",
               "issue_escalation",
-              "traffic_drop"
+              "traffic_drop",
+              "release"
             ],
             "type": [
               "string",
@@ -15366,6 +15618,37 @@
         ],
         "type": "object"
       },
+      "PreviousWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/SideMetrics"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "from",
+          "to",
+          "metrics"
+        ],
+        "type": "object"
+      },
       "PrivacyDefaults": {
         "additionalProperties": false,
         "properties": {
@@ -16358,6 +16641,57 @@
         ],
         "type": "object"
       },
+      "Reason": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "format": "double",
+            "type": "number"
+          },
+          "before": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "rate",
+              "events",
+              "ms"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "rule",
+          "before",
+          "after",
+          "unit"
+        ],
+        "type": "object"
+      },
       "ReauthOptionsBody": {
         "additionalProperties": false,
         "properties": {
@@ -17212,6 +17546,74 @@
         },
         "required": [
           "path"
+        ],
+        "type": "object"
+      },
+      "ReleaseHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseHealth.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "checked_at": {
+            "description": "When the check last ran; null before the first.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environment": {
+            "description": "The environment judged; empty when the release was seen in none.",
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Evidence",
+            "description": "Both sides of the comparison: windows and metrics, new exception types with their counts and the endpoints that got worse (at most 20 each). Null before the first check."
+          },
+          "incident": {
+            "$ref": "#/components/schemas/IncidentRef",
+            "description": "The Incident the check opened or joined when the release turned faulty there."
+          },
+          "previous": {
+            "$ref": "#/components/schemas/ReleaseRef",
+            "description": "The release compared against: the latest adopted one before it, else the one right before it; null when there is none."
+          },
+          "reasons": {
+            "description": "The signals behind a faulty or watch verdict, the 5xx rate first, then new exceptions by events, then endpoints by how much worse.",
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "verdict": {
+            "description": "faulty: against the previous release over the same number of requests, the 5xx rate rose by at least 1 point and at least doubled, or a new exception type has at least 10 events, or an endpoint that served before fails (5xx) at least 5 points more. watch: p95 rose by at least 50% and 50 ms, without those. unknown: not checked yet, no previous release or too little traffic.",
+            "enum": [
+              "unknown",
+              "healthy",
+              "watch",
+              "faulty"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "verdict",
+          "checked_at",
+          "previous",
+          "reasons",
+          "evidence",
+          "incident"
         ],
         "type": "object"
       },
@@ -20842,6 +21244,53 @@
         ],
         "type": "object"
       },
+      "SideMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "client_error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "client_errors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "exceptions": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "p95_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "server_errors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "client_errors",
+          "server_errors",
+          "exceptions",
+          "server_error_rate",
+          "client_error_rate",
+          "p95_ms"
+        ],
+        "type": "object"
+      },
       "SideStats": {
         "additionalProperties": false,
         "properties": {
@@ -21912,7 +22361,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at).",
+            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error), not_notified (payload reason non_production and notification) mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at), release_faulty (the bad-release check judged the release it is blamed on faulty; payload release_id, version, previous_version, requests and reasons) or release_recovered (a later check no longer judged it faulty; payload release_id, version and verdict).",
             "type": "string"
           },
           "payload": {
@@ -23595,6 +24044,28 @@
           "sections",
           "two_factor_setup_required",
           "capabilities"
+        ],
+        "type": "object"
+      },
+      "Window": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/SideMetrics"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "metrics"
         ],
         "type": "object"
       }
@@ -38367,7 +38838,8 @@
                 "latency_regression",
                 "new_issue",
                 "issue_escalation",
-                "traffic_drop"
+                "traffic_drop",
+                "release"
               ],
               "type": "string"
             }
@@ -38485,7 +38957,8 @@
                 "latency_regression",
                 "new_issue",
                 "issue_escalation",
-                "traffic_drop"
+                "traffic_drop",
+                "release"
               ],
               "type": "string"
             }
@@ -38612,7 +39085,8 @@
                 "latency_regression",
                 "new_issue",
                 "issue_escalation",
-                "traffic_drop"
+                "traffic_drop",
+                "release"
               ],
               "type": "string"
             }
@@ -47153,6 +47627,84 @@
           }
         ],
         "summary": "Per-endpoint comparison of a release with the previous one",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/health": {
+      "get": {
+        "description": "The latest verdict of the bad-release check in the environment (environment, else the one that saw the release last): faulty, watch, healthy or unknown, the signals behind it, the comparison with the previous release over the same number of requests, and the Incident it opened. Before the first check the verdict is unknown and evidence null. An unknown id, or another project's, answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-release-health",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Release id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The environment; empty: the one that saw the release last.",
+            "explode": false,
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "description": "The environment; empty: the one that saw the release last.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseHealth"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The bad-release check's verdict on a release in one environment",
         "tags": [
           "Dashboard"
         ]

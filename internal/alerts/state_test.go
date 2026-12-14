@@ -387,3 +387,7 @@ func TestRecordEvaluation(t *testing.T) {
 		}
 	})
 }
+
+func (f *fakeTx) SetIncidentCauseRelease(context.Context, db.SetIncidentCauseReleaseParams) error {
+	return nil
+}

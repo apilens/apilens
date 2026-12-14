@@ -217,6 +217,9 @@ type Querier interface {
 	GetIncidentByRef(ctx context.Context, arg GetIncidentByRefParams) (Incident, error)
 	// The Issue that is an Incident's Cause. Returns pgx.ErrNoRows when there is no Cause.
 	GetIncidentCauseIssue(ctx context.Context, id uuid.UUID) (GetIncidentCauseIssueRow, error)
+	// The release an Incident is blamed on, with its life in the Incident's
+	// environment.
+	GetIncidentCauseRelease(ctx context.Context, arg GetIncidentCauseReleaseParams) (GetIncidentCauseReleaseRow, error)
 	// Whether an Incident's environment is notified: it is production, or its
 	// incident notification switch is on. An environment the project does not
 	// list counts as production.
@@ -248,6 +251,11 @@ type Querier interface {
 	GetInviter(ctx context.Context, id uuid.UUID) (GetInviterRow, error)
 	// An Issue of the project: what a person picks as an Incident's Cause.
 	GetIssueForCause(ctx context.Context, arg GetIssueForCauseParams) (GetIssueForCauseRow, error)
+	// The latest faulty check of a release environment: the evidence an
+	// Incident blamed on the release shows.
+	GetLatestFaultyReleaseHealthCheck(ctx context.Context, arg GetLatestFaultyReleaseHealthCheckParams) (GetLatestFaultyReleaseHealthCheckRow, error)
+	// The latest check of a release environment; pgx.ErrNoRows before the first.
+	GetLatestReleaseHealthCheck(ctx context.Context, arg GetLatestReleaseHealthCheckParams) (GetLatestReleaseHealthCheckRow, error)
 	// An active organization by slug together with the user's role in it; no
 	// row when the organization does not exist or the user is not a member.
 	GetMemberOrganization(ctx context.Context, arg GetMemberOrganizationParams) (GetMemberOrganizationRow, error)
@@ -326,6 +334,10 @@ type Querier interface {
 	// internal/controlplane/outbox.Emit, in the same transaction as the change
 	// the row describes. The relay (#291) reads rows in id order.
 	InsertOutbox(ctx context.Context, arg InsertOutboxParams) (int64, error)
+	InsertReleaseHealthCheck(ctx context.Context, arg InsertReleaseHealthCheckParams) error
+	// Whether a Detector is on for an app: the app's own setting wins over the
+	// project's, and no row means on.
+	IsDetectorEnabledForApp(ctx context.Context, arg IsDetectorEnabledForAppParams) (bool, error)
 	// Whether an Incident's environment is production; one the project does not
 	// list counts as production.
 	IsIncidentEnvironmentProduction(ctx context.Context, id uuid.UUID) (bool, error)
@@ -379,6 +391,13 @@ type Querier interface {
 	// evaluator runs.
 	ListEnabledAlertRules(ctx context.Context) ([]AlertRule, error)
 	ListExpiredRequestExports(ctx context.Context, arg ListExpiredRequestExportsParams) ([]RequestExport, error)
+	// The release environments the release check may judge (ADR 0026): an app's
+	// releases seen in the environment since @since and not checked since
+	// @checked_before. A release environment settles once it was adopted before
+	// @settle_before and its verdict has not changed since then: it is no longer
+	// re-checked, unless it is faulty (so its Alert can still clear). The job
+	// itself decides which of these are due (15 minutes or min_requests).
+	ListHealthCandidates(ctx context.Context, arg ListHealthCandidatesParams) ([]ListHealthCandidatesRow, error)
 	// A check's events, newest first.
 	ListHealthCheckEvents(ctx context.Context, arg ListHealthCheckEventsParams) ([]AlertEvent, error)
 	// The project's checks of active apps, by app, environment and URL.
@@ -544,11 +563,15 @@ type Querier interface {
 	ListReconcileProjects(ctx context.Context) ([]ListReconcileProjectsRow, error)
 	// A release's commits in the order CI sent them, after position @after.
 	ListReleaseCommits(ctx context.Context, arg ListReleaseCommitsParams) ([]ListReleaseCommitsRow, error)
-	ListReleaseEnvironments(ctx context.Context, releaseIds []uuid.UUID) ([]ReleaseEnvironment, error)
+	ListReleaseEnvironments(ctx context.Context, releaseIds []uuid.UUID) ([]ListReleaseEnvironmentsRow, error)
 	// The releases of an app (null: the project-wide ones) with a known head
 	// commit, newest first, for GET /v1/releases/latest. A non-empty environment
 	// keeps the releases seen or deployed there.
 	ListReleaseHeads(ctx context.Context, arg ListReleaseHeadsParams) ([]ListReleaseHeadsRow, error)
+	// The releases of an app seen in an environment, with when they were first
+	// and last seen and adopted there: what the check orders to find the
+	// previous release.
+	ListReleasesForHealth(ctx context.Context, arg ListReleasesForHealthParams) ([]ListReleasesForHealthRow, error)
 	// Apps of a project as the ingest resolver and the Apps page see them.
 	// Every app of the project the resolver must know about: active and
 	// archived apps, and apps deleted after @deleted_since (their slugs stay
@@ -745,12 +768,16 @@ type Querier interface {
 	PurgeProjectMembers(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectNotificationChannels(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectPrivacyPolicies(ctx context.Context, projectID uuid.UUID) (int64, error)
+	// Deletes a purged project's release checks.
+	PurgeProjectReleaseHealthChecks(ctx context.Context, projectID uuid.UUID) (int64, error)
 	// Deletes a purged project's releases; their environments and commits
 	// cascade.
 	PurgeProjectReleases(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectRequestExports(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectSavedViews(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectUptimeMonitors(ctx context.Context, projectID uuid.UUID) (int64, error)
+	// Deletes the checks past their retention.
+	PurgeReleaseHealthChecks(ctx context.Context, before time.Time) (int64, error)
 	// Records a probe of a check and its status.
 	RecordHealthCheckResult(ctx context.Context, arg RecordHealthCheckResultParams) error
 	RecordInstanceEnded(ctx context.Context, arg RecordInstanceEndedParams) error
@@ -832,6 +859,8 @@ type Querier interface {
 	SetGeneratedIncidentTitle(ctx context.Context, arg SetGeneratedIncidentTitleParams) (Incident, error)
 	// Assigns the Incident to a user, or to nobody when assignee_id is NULL.
 	SetIncidentAssignee(ctx context.Context, arg SetIncidentAssigneeParams) (Incident, error)
+	// Blames an Incident on a release, unless it already is on one.
+	SetIncidentCauseRelease(ctx context.Context, arg SetIncidentCauseReleaseParams) error
 	// Records when the last Alert of an unresolved Incident cleared.
 	SetIncidentClearSince(ctx context.Context, arg SetIncidentClearSinceParams) error
 	// Caches an Incident's Impact summary. A final summary is never replaced.
@@ -847,6 +876,10 @@ type Querier interface {
 	// projects_slug_active or projects_slug_reserved when an active project or
 	// one awaiting purge holds the slug.
 	SetProjectSlug(ctx context.Context, arg SetProjectSlugParams) (SetProjectSlugRow, error)
+	// Records a check on its release environment: the verdict, when it was
+	// checked and since when the verdict holds, and the Alert and Incident the
+	// check raised (null once cleared; incident_id keeps the last Incident).
+	SetReleaseHealth(ctx context.Context, arg SetReleaseHealthParams) error
 	SetReleaseStage(ctx context.Context, arg SetReleaseStageParams) error
 	// No row means the export was cancelled meanwhile.
 	SetRequestExportProgress(ctx context.Context, arg SetRequestExportProgressParams) (int64, error)
@@ -910,6 +943,8 @@ type Querier interface {
 	// Sets the name, description, repository link and release ordering and
 	// moves updated_at to now.
 	UpdateProjectDetails(ctx context.Context, arg UpdateProjectDetailsParams) (UpdateProjectDetailsRow, error)
+	// Refreshes the latest check while its verdict and previous release hold.
+	UpdateReleaseHealthCheck(ctx context.Context, arg UpdateReleaseHealthCheckParams) error
 	UpdateSavedView(ctx context.Context, arg UpdateSavedViewParams) (SavedView, error)
 	// Records a check of an environment and its uptime status.
 	UpdateUptimeMonitorStatus(ctx context.Context, arg UpdateUptimeMonitorStatusParams) error

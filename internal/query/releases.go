@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/endpointdiff"
 	"github.com/apilens/apilens/internal/releases"
 )
 
@@ -84,6 +85,11 @@ func registerReleases(api huma.API, s *Service) {
 		"Per endpoint, requests, 4xx, 5xx, error rate and p95 of the previous release (before) and this release (after), each over the "+
 			"last range of its traffic in the environment: compared endpoints by biggest regression first, then endpoints only this "+
 			"release served (new), then endpoints only the previous one served (gone). Without a previous release every endpoint is new."), s.releaseEndpoints)
+	huma.Register(api, op("get-release-health", "/api/v1/releases/{id}/health", "The bad-release check's verdict on a release in one environment",
+		"The latest verdict of the bad-release check in the environment (environment, else the one that saw the release last): "+
+			"faulty, watch, healthy or unknown, the signals behind it, the comparison with the previous release over the same number of "+
+			"requests, and the Incident it opened. Before the first check the verdict is unknown and evidence null. An unknown id, or "+
+			"another project's, answers 404."), s.releaseHealth)
 	huma.Register(api, op("list-release-deploys", "/api/v1/releases/{id}/deploys", "The deploys of a release",
 		"The deploys that named the release (POST /v1/deploys, POST /v1/releases with an environment, CI), newest first, at most 100. "+
 			"Each id opens GET /api/v1/deploys/{id}."), s.releaseDeploys)
@@ -751,14 +757,14 @@ func (s *Service) releaseEndpoints(ctx context.Context, in *releaseInput) (*rele
 	}
 	now := s.now()
 	from, to := trafficWindow(rc.env.LastSeen, now, rc.span)
-	after := endpointSide{"release = ? AND timestamp >= ? AND timestamp < ?", []any{rc.row.Version, from, to}}
-	before := endpointSide{"0", nil}
+	after := endpointdiff.Side{Cond: "release = ? AND timestamp >= ? AND timestamp < ?", Args: []any{rc.row.Version, from, to}}
+	before := endpointdiff.Side{Cond: "0"}
 	cond := "(release = ? AND timestamp >= ? AND timestamp < ?)"
 	condArgs := []any{rc.row.Version, from, to}
 	if prev != nil {
 		out.Body.Previous = &ReleaseRef{ID: prev.ID.String(), Version: prev.Version}
 		pf, pt := trafficWindow(prev.LastSeen, now, rc.span)
-		before = endpointSide{"release = ? AND timestamp >= ? AND timestamp < ?", []any{prev.Version, pf, pt}}
+		before = endpointdiff.Side{Cond: "release = ? AND timestamp >= ? AND timestamp < ?", Args: []any{prev.Version, pf, pt}}
 		cond = "(" + cond + " OR (release = ? AND timestamp >= ? AND timestamp < ?))"
 		condArgs = append(condArgs, prev.Version, pf, pt)
 	}
@@ -769,7 +775,7 @@ func (s *Service) releaseEndpoints(ctx context.Context, in *releaseInput) (*rele
 	}
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
-	eps, err := s.compareEndpoints(qctx, "release endpoints", rawEndpoints, where+" AND "+cond, append(args, condArgs...), before, after)
+	eps, err := s.compareEndpoints(qctx, "release endpoints", endpointdiff.Raw, where+" AND "+cond, append(args, condArgs...), before, after)
 	if err != nil {
 		return nil, err
 	}

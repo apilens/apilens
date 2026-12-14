@@ -29,7 +29,7 @@ const (
 
 // DetectorSetting is a Detector and its setting in a project.
 type DetectorSetting struct {
-	Key            string                `json:"key" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation,traffic_drop"`
+	Key            string                `json:"key" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation,traffic_drop,release"`
 	Name           string                `json:"name"`
 	Description    string                `json:"description"`
 	Enabled        bool                  `json:"enabled" doc:"Detectors are on until a project turns them off."`
@@ -45,6 +45,7 @@ var detectorDescriptions = map[detect.Key]string{
 	detect.NewIssue:          "A never-seen exception that reaches 5 occurrences or keeps occurring for 2 minutes.",
 	detect.IssueEscalation:   "An Issue whose current hour exceeds its hourly limit, recomputed daily from the previous week.",
 	detect.TrafficDrop:       "An endpoint or app whose requests fall far below their Baseline while at least 10 were expected, or an app that normally reports and sends nothing for 5 minutes. Held back while APILens's own ingest is degraded.",
+	detect.ReleaseCheck:      "A release that, against the previous release of its app over the same number of requests, raised the 5xx rate by 1 point and doubled it, brought a new exception type with 10 or more events, or made an endpoint fail 5 points more.",
 }
 
 // DetectorApp is an app of the project.
@@ -73,7 +74,7 @@ type detectorsOutput struct {
 
 type updateDetectorInput struct {
 	Project  string `path:"project" maxLength:"63" doc:"Project slug."`
-	Detector string `path:"detector" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation,traffic_drop"`
+	Detector string `path:"detector" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation,traffic_drop,release"`
 	Body     struct {
 		Enabled     *bool   `json:"enabled,omitempty" doc:"Omitted keeps the current setting."`
 		Sensitivity *string `json:"sensitivity,omitempty" enum:"low,medium,high" doc:"Omitted keeps the current setting."`
@@ -163,7 +164,7 @@ func (s *Service) listDetectors(ctx context.Context, _ *projectPathInput) (*dete
 	return out, nil
 }
 
-var detectorKeys = []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst, detect.LatencyRegression, detect.NewIssue, detect.IssueEscalation, detect.TrafficDrop}
+var detectorKeys = []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst, detect.LatencyRegression, detect.NewIssue, detect.IssueEscalation, detect.TrafficDrop, detect.ReleaseCheck}
 
 // learningApps lists the project's app environments whose first traffic is
 // less than detect.LearningPeriod old. Without ClickHouse none are known.
