@@ -4,8 +4,20 @@
 .rm-errors { color: var(--error); }
 .rm-more { margin: 0; padding: var(--space-3) var(--page-gutter); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 
+/* The Real users overview (ADR 0019): the KPI strip, sessions over time, then the pages to fix
+   first edge to edge. Only a value that needs work takes colour. */
+.ro-body { gap: var(--space-6); padding-bottom: var(--space-6); }
+.ro-strip .tr-strip__item { flex-direction: column; align-items: flex-start; gap: 2px; }
+.ro-sec .tr-sec__head { margin: 0 0 var(--space-2); }
+.ro-pages { padding-bottom: var(--space-12); }
+.ro-pages__head { margin: 0; padding: 0 var(--page-gutter) var(--space-2); }
+.ro-table { min-width: 720px; }
+.ro-warn { color: var(--warn); }
+.ro-poor { color: var(--error); }
+.ro-worst { font-weight: 600; }
+
 @media (max-width: 860px) {
-  .rm-caption, .rm-more, .rp-find { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .rm-caption, .rm-more, .rp-find, .ro-pages__head { padding-left: var(--space-4); padding-right: var(--space-4); }
   .rp-find__f { flex-basis: 100%; }
   .rp-find__f--level { flex-basis: auto; }
 }
