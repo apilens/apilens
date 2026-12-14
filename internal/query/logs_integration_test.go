@@ -38,6 +38,12 @@ func (l logList) messages() []string {
 // seedLogs writes six logs to mine, a minute apart (newest first: m0..m5),
 // and the same to theirs, which no read of mine may return.
 func seedLogs(t *testing.T) (get func(key, path string, out any) int, readKey string, now time.Time) {
+	get, readKey, _, now = seedLogsBoth(t)
+	return get, readKey, now
+}
+
+// seedLogsBoth is seedLogs that also answers theirs' read key.
+func seedLogsBoth(t *testing.T) (get func(key, path string, out any) int, readKey, theirsKey string, now time.Time) {
 	ctx, conn, mine, theirs, get := endpointRequestsEnv(t)
 	now = time.Now().UTC()
 	at := func(i int) time.Time { return now.Add(-time.Duration(2+i) * time.Minute) }
@@ -78,7 +84,7 @@ func seedLogs(t *testing.T) (get func(key, path string, out any) int, readKey st
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	return get, mine.ReadKey, now
+	return get, mine.ReadKey, theirs.ReadKey, now
 }
 
 func TestLogList(t *testing.T) {
@@ -316,6 +322,94 @@ func TestLogPatterns(t *testing.T) {
 	for _, p := range out.Patterns {
 		if code := get(key, "/api/v1/logs/"+p.SampleID, nil); code != http.StatusOK {
 			t.Errorf("sample of %q: status %d", p.Pattern, code)
+		}
+	}
+}
+
+// TestLogDetailOtherProject: a log id of theirs, read with mine's key, is
+// not found, though theirs' key opens it.
+func TestLogDetailOtherProject(t *testing.T) {
+	get, key, theirsKey, _ := seedLogsBoth(t)
+	var l logList
+	if code := get(theirsKey, "/api/v1/logs?range=1h", &l); code != http.StatusOK || len(l.Logs) != 6 {
+		t.Fatalf("theirs' list: status %d, %d logs", code, len(l.Logs))
+	}
+	for _, r := range l.Logs {
+		if code := get(theirsKey, "/api/v1/logs/"+r.ID, nil); code != http.StatusOK {
+			t.Errorf("%q with theirs' key: status %d, want 200", r.Message, code)
+		}
+		if code := get(key, "/api/v1/logs/"+r.ID, nil); code != http.StatusNotFound {
+			t.Errorf("%q of theirs with mine's key: status %d, want 404", r.Message, code)
+		}
+	}
+}
+
+// TestLogDetailRequestByTrace: a log with a trace id and no request span id
+// is linked to the newest request of its trace and app that started at most
+// requestLookahead after it, and capture says what that request holds.
+func TestLogDetailRequestByTrace(t *testing.T) {
+	ctx, conn, mine, theirs, get := endpointRequestsEnv(t)
+	logAt := time.Now().UTC().Add(-20 * time.Minute).Truncate(time.Millisecond)
+	const sampledOutTrace, notStoredTrace = "5bf92f3577b34da6a3ce929d0e0e4736", "6bf92f3577b34da6a3ce929d0e0e4736"
+	ins := pipeline.ClickHouseInserters(conn)
+	if err := ins.Logs(ctx, []pipeline.LogRow{
+		{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: logAt, LogID: uuid.Must(uuid.NewV7()),
+			Level: "ERROR", SeverityNumber: 17, Message: "t0 sampled out", TraceID: sampledOutTrace},
+		{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: logAt.Add(-time.Second), LogID: uuid.Must(uuid.NewV7()),
+			Level: "ERROR", SeverityNumber: 17, Message: "t1 not stored", TraceID: notStoredTrace},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := func(project, app uuid.UUID, trace, span, path string, at time.Time, sampled bool, body string) pipeline.RequestRow {
+		return pipeline.RequestRow{ProjectID: project, AppID: app, Environment: "production", Timestamp: at,
+			Method: "GET", Path: path, RawPath: path, StatusCode: 500, ResponseTimeMs: 12, Sampled: sampled,
+			TraceID: trace, SpanID: span, ResponsePayload: body}
+	}
+	if err := ins.Requests(ctx, []pipeline.RequestRow{
+		// Two requests of the log's trace and app: the newer, within the
+		// lookahead and sampled out, is the one.
+		req(mine.ProjectID, mine.AppID, sampledOutTrace, "1000000000000001", "/older", logAt.Add(-2*time.Second), true, `{"x":1}`),
+		req(mine.ProjectID, mine.AppID, sampledOutTrace, "1000000000000002", "/newer", logAt.Add(time.Minute), false, ""),
+		// Past the lookahead.
+		req(mine.ProjectID, mine.AppID, sampledOutTrace, "1000000000000003", "/too-late", logAt.Add(10*time.Minute), true, `{"x":3}`),
+		// Theirs, with the same trace id, newest of all inside the window.
+		req(theirs.ProjectID, theirs.AppID, sampledOutTrace, "1000000000000004", "/theirs", logAt.Add(2*time.Minute), true, `{"x":4}`),
+		// Sampled, but no headers or bodies stored.
+		req(mine.ProjectID, mine.AppID, notStoredTrace, "2000000000000001", "/plain", logAt.Add(-2*time.Second), true, ""),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var l logList
+	if code := get(mine.ReadKey, "/api/v1/logs?range=1h", &l); code != http.StatusOK || len(l.Logs) != 2 {
+		t.Fatalf("list: status %d, %v", code, l.messages())
+	}
+	type detail struct {
+		Request *struct {
+			ID      string `json:"id"`
+			Path    string `json:"path"`
+			Link    string `json:"link"`
+			Capture string `json:"capture"`
+		} `json:"request"`
+	}
+	want := map[string][2]string{"t0 sampled out": {"/newer", "sampled_out"}, "t1 not stored": {"/plain", "not_stored"}}
+	for _, r := range l.Logs {
+		var d detail
+		if code := get(mine.ReadKey, "/api/v1/logs/"+r.ID, &d); code != http.StatusOK {
+			t.Fatalf("%q: status %d", r.Message, code)
+		}
+		w := want[r.Message]
+		if d.Request == nil || d.Request.Path != w[0] || d.Request.Link != "trace" || d.Request.Capture != w[1] {
+			t.Errorf("%q: request = %+v, want path %s, link trace, capture %s", r.Message, d.Request, w[0], w[1])
+			continue
+		}
+		var rd struct {
+			Request struct {
+				Path string `json:"path"`
+			} `json:"request"`
+		}
+		if code := get(mine.ReadKey, "/api/v1/requests/"+d.Request.ID, &rd); code != http.StatusOK || rd.Request.Path != w[0] {
+			t.Errorf("%q: request detail %d %+v", r.Message, code, rd)
 		}
 	}
 }

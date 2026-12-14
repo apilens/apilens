@@ -76,7 +76,11 @@ export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceL
   const rank = { span: 0, log: 1 } as const;
   const byTime = (a: Node, b: Node) => a.offset - b.offset || rank[a.kind] - rank[b.kind];
   const children = new Map<string, Node[]>();
-  for (const n of nodes) children.set(n.parent, [...(children.get(n.parent) ?? []), n]);
+  for (const n of nodes) {
+    const list = children.get(n.parent);
+    if (list) list.push(n);
+    else children.set(n.parent, [n]);
+  }
   const out: Step[] = [];
   const seen = new Set<string>();
   const walk = (parent: string, depth: number) => {

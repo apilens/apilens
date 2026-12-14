@@ -18096,7 +18096,7 @@
               "format": "int64",
               "type": "integer"
             },
-            "description": "Events the SDK dropped since its last batch, per reason (queue_full, send_failed, too_large, before_send, rate_limited, invalid).",
+            "description": "Events the SDK dropped since its last batch, per reason (queue_full, send_failed, rejected, event_too_large, error_limit); any other reason counts as other.",
             "type": "object"
           },
           "environment": {
@@ -18119,7 +18119,7 @@
             "type": "string"
           },
           "sample_rate": {
-            "description": "The session sample rate the SDK runs with; counts are extrapolated by its inverse.",
+            "description": "The session sample rate the SDK runs with; counts are extrapolated by its inverse. A rate below 0.01 is read as 0.01.",
             "format": "double",
             "maximum": 1,
             "minimum": 0,
@@ -18148,7 +18148,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "error: up to 16 string attributes.",
+            "description": "error: up to 20 string attributes.",
             "type": "object"
           },
           "duration_ms": {
@@ -18218,7 +18218,7 @@
             "type": "integer"
           },
           "timestamp": {
-            "description": "When it happened (RFC 3339, or Unix seconds as a number).",
+            "description": "When it happened (RFC 3339, or Unix seconds as a number); an event over 24 hours old is refused as invalid.",
             "format": "date-time",
             "type": "string"
           },

@@ -5,7 +5,8 @@ import { ErrorState } from "@/components/states";
 import { TraceView } from "@/components/traces/trace-view";
 import { getContext } from "@/lib/auth/server";
 import { identity } from "@/lib/identity";
-import { findProject } from "@/lib/scope";
+import { releasedTraceLogsHref } from "@/lib/logs";
+import { findProject, released } from "@/lib/scope";
 import { read } from "@/lib/server-read";
 import { isTraceId, traceHref } from "@/lib/traces";
 
@@ -31,7 +32,7 @@ export default async function TracePage({ params, searchParams }: { params: Prom
           <ErrorState text="The trace couldn’t be loaded just now." href={next} />
         </div>
       ) : (
-        <TraceView project={project} trace={trace} focusSpanId={focusSpanId} />
+        <TraceView project={project} trace={trace} focusSpanId={focusSpanId} logsHref={releasedTraceLogsHref(released(context, "logs"), project, trace.trace_id)} />
       )}
     </AppShell>
   );

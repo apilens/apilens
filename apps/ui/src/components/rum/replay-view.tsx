@@ -509,7 +509,9 @@ function ReplayPlayer({ ref, project, replay, startMs, load, time, span, url, ma
         // recorded pictures are painted by this page instead (see the clock below).
         frames.current = addCanvasFrames(new Map(), events);
         const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-        const accent = getComputedStyle(stage.current).getPropertyValue("--accent").trim() || "rgb(73, 80, 246)";
+        // The canvas tail takes a colour, not a var(): the theme's accent, else the stage's text colour.
+        const look = getComputedStyle(stage.current);
+        const accent = look.getPropertyValue("--accent").trim() || look.color;
         const p = new Replayer(events as never, { root: stage.current, skipInactive: prefs.current.skip, speed: prefs.current.speed, mouseTail: calm ? false : { duration: TAIL_MS, lineWidth: 2, strokeStyle: accent }, showWarning: false, blockClass: "apilens-block", insertStyleRules: placeholderRules(found.privacy) }) as unknown as Player;
         player.current = p;
         p.on("resize", (d) => {
