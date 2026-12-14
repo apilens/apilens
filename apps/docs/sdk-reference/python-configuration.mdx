@@ -53,7 +53,7 @@ client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
 | `capture_process_list` | `True` | Include the top 20 processes of the SDK's own container by RSS (`pid`, `ppid`, `comm`, CPU, RSS; never command lines or environments), every 60 s, Linux only. Env `APILENS_CAPTURE_PROCESS_LIST`. |
 | `capture_dependencies` | `True` | Count every database statement and outbound HTTP call a request makes, per dependency (system, database or host, operation), and send the counts and time on the request record. Never sampled, so time per dependency is exact at any `sample_rate`. Needs `capture_spans`. |
 | `keep_slow_traces` | `True` | A request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its spans even when `sample_rate` dropped its detail. Its headers and bodies stay dropped. |
-| `release` / `commit` | `""` | Deploy correlation stamped on every record. Empty auto-detects from `APILENS_RELEASE` / `APILENS_COMMIT` (also `GIT_COMMIT`, `SOURCE_VERSION`, `RENDER_GIT_COMMIT`). |
+| `release` / `commit` | `""` | Release and commit stamped on every record. Empty auto-detects from `APILENS_RELEASE` / `APILENS_COMMIT`, then the commit SHA your CI or platform sets. See [Releases](/dashboard/releases#setting-the-release). |
 | `on_stats` | `None` | `(ClientStats) -> None`, called on the flush thread every `flush_interval` with a stats snapshot (e.g. to export to Prometheus). Exceptions are ignored. |
 | `user_agent` | `"apilenss/<version>"` | `User-Agent` header the SDK sends to ingest. |
 | `ingest_path` / `spans_path` / `logs_path` | `"/requests"` / `"/traces"` / `"/logs"` | Endpoint paths, relative to `base_url`. |
@@ -165,7 +165,7 @@ Other variables, outside this loader:
 | `APILENS_SEND_METADATA` | `false` never sends the startup app metadata report. |
 | `APILENS_SEND_HEARTBEAT` | `false` never sends heartbeats. |
 | `APILENS_PROXY` | Egress proxy for ingest traffic (`proxy_url`). |
-| `APILENS_RELEASE` / `APILENS_COMMIT` | Deploy correlation stamped on every record. |
+| `APILENS_RELEASE` / `APILENS_COMMIT` | Release and commit stamped on every record. Fallbacks: [Releases](/dashboard/releases#setting-the-release). |
 
 Django reads `APILENS_API_KEY`, `APILENS_APP_ID` (both required, from settings or the environment) and the optional set listed in the [Django guide](/setup-guides/django).
 
