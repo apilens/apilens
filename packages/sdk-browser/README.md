@@ -55,7 +55,7 @@ safe to call from code that also runs during server rendering.
 | `key` | required | Browser key, `apl_pub_...`. |
 | `endpoint` | required | Base URL of the ingest endpoint. Events are posted to `${endpoint}/v1/rum?key=...`. A URL that already ends in `/v1/rum` is used as given. May be a path such as `/apilens` when you proxy the endpoint on your own origin. |
 | `environment` | none | For example `production`. At most 128 characters. |
-| `release` | none | Version of the front end, for example `web@1.4.2`. At most 128 characters. |
+| `release` | none | Version of the front end, for example `web@1.4.2`. At most 128 characters. Set it at build time; see [Releases](#releases). |
 | `sessionSampleRate` | `1` | Share of sessions to record, from 0 to 1. The decision is made once per session, so a session is recorded whole or not at all. |
 | `traceTargets` | `[]` | Where the `traceparent` header is added, besides the page's own origin. A string matches an origin (`https://api.example.com`) or a URL prefix that ends on a path boundary (`https://api.example.com/v2`). A `RegExp` is tested against the full URL. |
 | `viewName` | built in | `(url: URL) => string`. Names a view from its URL. Return nothing to use the default name. |
@@ -68,6 +68,58 @@ safe to call from code that also runs during server rendering.
 | `maxBatchEvents` | `50` | Send as soon as this many events are queued. At most 200. |
 | `replay` | none | Session replay: `replay({...})` from `apilens-browser-sdk/replay`. See [Session replay](#session-replay). |
 | `debug` | `false` | Log to `console.debug` what the SDK does and why the endpoint refused a batch. |
+
+## Releases
+
+A browser has no environment variables, so the SDK cannot find the release by
+itself. Pass `release` in, filled in by your bundler at build time. Use the
+same value your back end reports, and the front end and API show up under one
+release.
+
+Next.js on Vercel exposes the commit to client code as
+`NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA`:
+
+```ts
+init({
+  key: "apl_pub_...",
+  endpoint: "https://ingest.apilens.ai",
+  release: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA,
+});
+```
+
+Vite only exposes `VITE_*` variables, so copy the CI value into one in the
+build step (`VITE_RELEASE=$GITHUB_SHA vite build`) and read it:
+
+```ts
+init({ key: "apl_pub_...", endpoint: "https://ingest.apilens.ai", release: import.meta.env.VITE_RELEASE });
+```
+
+With webpack or esbuild, `define` a constant such as `__RELEASE__` from the
+same variable.
+
+The server SDKs read these variables, in this order, when `release` is not
+set. In a browser build, read the one your CI sets and pass it in:
+
+| Order | Variable | Set by | Used for |
+|---|---|---|---|
+| 1 | `APILENS_RELEASE` | you | release |
+| 2 | `APILENS_COMMIT` | you | commit, release |
+| 3 | `GIT_COMMIT` | Jenkins, generic | commit, release |
+| 4 | `SOURCE_VERSION` | Heroku buildpacks, AWS CodeBuild | commit, release |
+| 5 | `RENDER_GIT_COMMIT` | Render | commit, release |
+| 6 | `VERCEL_GIT_COMMIT_SHA` | Vercel | commit, release |
+| 7 | `HEROKU_BUILD_COMMIT` | Heroku | commit, release |
+| 8 | `HEROKU_SLUG_COMMIT` | Heroku (dyno metadata) | commit, release |
+| 9 | `GITHUB_SHA` | GitHub Actions | commit, release |
+| 10 | `RAILWAY_GIT_COMMIT_SHA` | Railway | commit, release |
+| 11 | `CODEBUILD_RESOLVED_SOURCE_VERSION` | AWS CodeBuild | commit, release |
+| 12 | `CIRCLE_SHA1` | CircleCI | commit, release |
+| 13 | `CI_COMMIT_SHA` | GitLab CI | commit, release |
+| 14 | `BITBUCKET_COMMIT` | Bitbucket Pipelines | commit, release |
+| 15 | `COMMIT_REF` | Netlify | commit, release |
+| 16 | `GAE_DEPLOYMENT_ID` | Google App Engine | release only |
+| 17 | `K_REVISION` | Cloud Run, Knative | release only |
+| 18 | `FLY_IMAGE_REF` | Fly.io | release only |
 
 ## Client
 
