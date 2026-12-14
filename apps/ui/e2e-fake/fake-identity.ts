@@ -3820,7 +3820,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (seeded === undefined) return path === "/api/v1/releases" ? send(res, 200, { releases: [], next_cursor: "" }) : problem(res, 404, "not_found");
     // `"__INCIDENT__"` in a seed stands for the newest seeded Incident's id (their ids are random).
     const incident = alertEvents.find((e) => alertRules.some((r) => r.id === e.rule_id))?.id ?? null;
-    return send(res, 200, JSON.parse(JSON.stringify(seeded).replaceAll('"__INCIDENT__"', JSON.stringify(incident))));
+    const body = JSON.parse(JSON.stringify(seeded).replaceAll('"__INCIDENT__"', JSON.stringify(incident)));
+    // A list row carries every number the row shows (p95, new issues, deploys); a seed that
+    // leaves them out reads them as 0, as the API answers for a release without traffic.
+    if (path === "/api/v1/releases" && Array.isArray(body?.releases)) {
+      for (const r of body.releases) r.metrics = { p95_ms: 0, new_issues: 0, deploy_count: 0, ...r.metrics };
+    }
+    return send(res, 200, body);
   }
   if (req.method === "POST" && path === "/__fake/releases") {
     // Test hook: {reads: {"/api/v1/releases/<id>": body, ...}} replaces every seeded release read.
