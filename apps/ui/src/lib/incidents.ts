@@ -38,6 +38,14 @@ const capitalised = (v: unknown) => {
 
 const linkLabel = (e: TimelineEntry) => String(e.payload.title || e.payload.url || "");
 
+/** `Release check compared v2.41.1 with v2.41.0 over the same 1,200 requests: faulty`. */
+function releaseFaultyText(e: TimelineEntry): string {
+  const version = String(e.payload.version ?? "the release");
+  const previous = typeof e.payload.previous_version === "string" && e.payload.previous_version ? ` with ${e.payload.previous_version}` : "";
+  const requests = typeof e.payload.requests === "number" && e.payload.requests > 0 ? ` over the same ${e.payload.requests.toLocaleString("en-US")} requests` : "";
+  return `Release check compared ${version}${previous}${requests}: faulty`;
+}
+
 /** What a Timeline entry says happened. */
 export function timelineText(e: TimelineEntry): string {
   const source = (e.payload.source as { name?: unknown } | undefined)?.name;
@@ -81,6 +89,10 @@ export function timelineText(e: TimelineEntry): string {
       return "Not notified: non-production";
     case "mute_active":
       return "Mute active: not notified";
+    case "release_faulty":
+      return releaseFaultyText(e);
+    case "release_recovered":
+      return `Release check: ${String(e.payload.version ?? "the release")} no longer faulty`;
   }
 }
 

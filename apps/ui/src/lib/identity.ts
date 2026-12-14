@@ -2799,7 +2799,9 @@ export type TimelineKind =
   | "notification_sent"
   | "notification_failed"
   | "not_notified"
-  | "mute_active";
+  | "mute_active"
+  | "release_faulty"
+  | "release_recovered";
 
 /** A URL pasted onto an Incident or an Issue (ticket 24). The remote and sync fields stay null until automatic sync exists. */
 export interface ExternalLink {
@@ -2840,6 +2842,39 @@ export interface IncidentCause extends IncidentIssue {
   edited: boolean;
 }
 
+/** One signal behind the bad-release check's verdict (ADR 0026). `before`/`after` are a rate (0..1), events or ms, as `unit` says. */
+export interface ReleaseHealthReason {
+  kind: "server_errors" | "new_exception" | "endpoint" | "latency";
+  /** The signal in plain words, e.g. `5xx rate 0.1% → 4.2%`. */
+  text: string;
+  /** The rule that fired, e.g. `up 1+ pt and doubled`. */
+  rule: string;
+  /** Null for a new exception (it had none before). */
+  before: number | null;
+  after: number;
+  unit: "rate" | "events" | "ms";
+  endpoint?: string;
+  fingerprint?: string;
+  title?: string;
+}
+
+/** The release an Incident is blamed on, with what the bad-release check found. */
+export interface IncidentRelease {
+  id: string;
+  version: string;
+  app_id: string | null;
+  environment: string;
+  first_seen: string;
+  first_deploy_at: string | null;
+  /** Whole minutes from its first deploy (else first seen) to the Incident's start. */
+  minutes_after: number;
+  previous: { id: string; version: string } | null;
+  /** The requests each side was compared over. */
+  requests: number;
+  reasons: ReleaseHealthReason[] | null;
+  checked_at: string | null;
+}
+
 /** `GET /projects/{slug}/incidents/{ref}`: the Incident with its Alerts and Timeline, oldest first. */
 export interface IncidentDetail extends IncidentSummary {
   /** The Issue that explains the Incident, or null when none does. */
@@ -2857,6 +2892,8 @@ export interface IncidentDetail extends IncidentSummary {
   alerts: IncidentAlert[] | null;
   timeline: TimelineEntry[] | null;
   links: ExternalLink[] | null;
+  /** The release the Incident is blamed on; null unless the bad-release check opened or joined it. Absent from older servers. */
+  release?: IncidentRelease | null;
 }
 
 /** Another Incident of the project, as a link. */
