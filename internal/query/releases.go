@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/endpointdiff"
 	"github.com/apilens/apilens/internal/releases"
 )
 
@@ -758,14 +759,14 @@ func (s *Service) releaseEndpoints(ctx context.Context, in *releaseInput) (*rele
 	}
 	now := s.now()
 	from, to := trafficWindow(rc.env.LastSeen, now, rc.span)
-	after := endpointSide{"release = ? AND timestamp >= ? AND timestamp < ?", []any{rc.row.Version, from, to}}
-	before := endpointSide{"0", nil}
+	after := endpointdiff.Side{Cond: "release = ? AND timestamp >= ? AND timestamp < ?", Args: []any{rc.row.Version, from, to}}
+	before := endpointdiff.Side{Cond: "0"}
 	cond := "(release = ? AND timestamp >= ? AND timestamp < ?)"
 	condArgs := []any{rc.row.Version, from, to}
 	if prev != nil {
 		out.Body.Previous = &ReleaseRef{ID: prev.ID.String(), Version: prev.Version}
 		pf, pt := trafficWindow(prev.LastSeen, now, rc.span)
-		before = endpointSide{"release = ? AND timestamp >= ? AND timestamp < ?", []any{prev.Version, pf, pt}}
+		before = endpointdiff.Side{Cond: "release = ? AND timestamp >= ? AND timestamp < ?", Args: []any{prev.Version, pf, pt}}
 		cond = "(" + cond + " OR (release = ? AND timestamp >= ? AND timestamp < ?))"
 		condArgs = append(condArgs, prev.Version, pf, pt)
 	}
@@ -776,7 +777,7 @@ func (s *Service) releaseEndpoints(ctx context.Context, in *releaseInput) (*rele
 	}
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
-	eps, err := s.compareEndpoints(qctx, "release endpoints", rawEndpoints, where+" AND "+cond, append(args, condArgs...), before, after)
+	eps, err := s.compareEndpoints(qctx, "release endpoints", endpointdiff.Raw, where+" AND "+cond, append(args, condArgs...), before, after)
 	if err != nil {
 		return nil, err
 	}

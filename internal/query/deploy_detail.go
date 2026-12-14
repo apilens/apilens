@@ -3,14 +3,14 @@ package query
 import (
 	"context"
 	"errors"
-	"fmt"
-	"math"
 	"net/http"
 	"slices"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
+
+	"github.com/apilens/apilens/internal/endpointdiff"
 )
 
 // The caps of one deploy comparison: rows a reader can still take in.
@@ -19,14 +19,6 @@ const (
 	maxDeployStatuses   = 50
 	maxDeployExceptions = 50
 	maxDeployConsumers  = 20
-)
-
-// What counts as one step of regression when ordering endpoints: the same
-// thresholds the UI uses to call a change worse (lib/changes.ts).
-const (
-	errorRateStepPP = 0.5
-	p95StepRatio    = 0.1
-	p95StepMs       = 5
 )
 
 // registerDeployDetail mounts GET /api/v1/deploys/{id} and
@@ -332,151 +324,28 @@ func (s *Service) deployComparison(ctx context.Context, in *DeployIDInput) (*dep
 func (s *Service) deployEndpoints(ctx context.Context, a deployAround) ([]deployEndpoint, error) {
 	where := a.where + " AND bucket >= ? AND bucket < ? AND bucket != ?"
 	args := append(slices.Clone(a.args), a.from, a.to, a.minute)
-	return s.compareEndpoints(ctx, "deploy endpoints", rollupEndpoints, where, args,
-		endpointSide{"bucket < ?", []any{a.minute}}, endpointSide{"bucket >= ?", []any{a.afterFrom}})
-}
-
-// endpointSource is where an endpoint comparison counts requests: each
-// expression is a format whose %s is the side's condition.
-type endpointSource struct {
-	table, requests, client, server, latency string
-}
-
-// rollupEndpoints compares from the per-minute rollup (sides split by time).
-var rollupEndpoints = endpointSource{
-	table: "api_requests_1m", requests: "sumIf(requests, %s)", client: "sumIf(client_errors, %s)",
-	server: "sumIf(server_errors, %s)", latency: quantilesIf,
-}
-
-// rawEndpoints compares from the raw requests, for sides the rollup cannot
-// split (two releases).
-var rawEndpoints = endpointSource{
-	table: "api_requests", requests: "countIf(%s)", client: "countIf((%s) AND status_code >= 400 AND status_code < 500)",
-	server: "countIf((%s) AND status_code >= 500)", latency: "quantilesTDigestIf(0.5, 0.75, 0.9, 0.95, 0.99)(response_time_ms, %s)",
-}
-
-// endpointSide is the condition of one side of a comparison and its
-// arguments.
-type endpointSide struct {
-	cond string
-	args []any
+	return s.compareEndpoints(ctx, "deploy endpoints", endpointdiff.Rollup, where, args,
+		endpointdiff.Side{Cond: "bucket < ?", Args: []any{a.minute}}, endpointdiff.Side{Cond: "bucket >= ?", Args: []any{a.afterFrom}})
 }
 
 // compareEndpoints reads every endpoint of src matching where on the two
-// sides, the busiest first (at most maxDeployEndpoints), and orders them as
-// sortDeployEndpoints does: compared ones by regression, then new, then
-// gone. The deploy comparison splits by time; the release comparison by
-// release.
-func (s *Service) compareEndpoints(ctx context.Context, op string, src endpointSource, where string, whereArgs []any, before, after endpointSide) ([]deployEndpoint, error) {
-	cols := func(c string) string {
-		return fmt.Sprintf(src.requests+", "+src.client+", "+src.server+", "+src.latency, c, c, c, c)
-	}
-	var args []any
-	for range 4 {
-		args = append(args, before.args...)
-	}
-	for range 4 {
-		args = append(args, after.args...)
-	}
-	args = append(append(args, whereArgs...), maxDeployEndpoints)
-	rows, err := s.ch.Query(ctx, fmt.Sprintf(`
-		SELECT method, path, %s, %s
-		FROM %s WHERE %s
-		GROUP BY method, path ORDER BY `+fmt.Sprintf(src.requests, "1")+` DESC, path, method LIMIT ?`,
-		cols(before.cond), cols(after.cond), src.table, where), args...)
+// sides through the shared comparison (endpointdiff.Compare, at most
+// maxDeployEndpoints): compared ones by regression, then new, then gone.
+// The deploy comparison splits by time; the release comparison by release.
+func (s *Service) compareEndpoints(ctx context.Context, op string, src endpointdiff.Source, where string, whereArgs []any, before, after endpointdiff.Side) ([]deployEndpoint, error) {
+	eps, err := endpointdiff.Compare(ctx, s.ch, src, where, whereArgs, before, after, maxDeployEndpoints)
 	if err != nil {
 		return nil, internalError(op, err)
 	}
-	defer func() { _ = rows.Close() }()
-	out := []deployEndpoint{}
-	for rows.Next() {
-		var (
-			e                deployEndpoint
-			bReq, bCli, bSrv uint64
-			aReq, aCli, aSrv uint64
-			qBefore, qAfter  []float32
-		)
-		if err := rows.Scan(&e.Method, &e.Path, &bReq, &bCli, &bSrv, &qBefore, &aReq, &aCli, &aSrv, &qAfter); err != nil {
-			return nil, internalError(op, err)
-		}
-		e.Before = splitSide{sideOf(bReq, bCli+bSrv, qBefore), bCli, bSrv}
-		e.After = splitSide{sideOf(aReq, aCli+aSrv, qAfter), aCli, aSrv}
-		switch {
-		case bReq == 0 && aReq == 0:
-			continue
-		case bReq == 0:
-			e.Change = "new"
-		case aReq == 0:
-			e.Change = "gone"
-		default:
-			e.Change = "compared"
-		}
-		out = append(out, e)
+	out := make([]deployEndpoint, len(eps))
+	for i, e := range eps {
+		out[i] = deployEndpoint{Method: e.Method, Path: e.Path, Change: e.Change, Before: splitSideOf(e.Before), After: splitSideOf(e.After)}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, internalError(op, err)
-	}
-	sortDeployEndpoints(out)
 	return out, nil
 }
 
-// regression is how many steps worse an endpoint got across a deploy: the
-// larger of its error-rate move (in 0.5 pp steps) and its p95 move (in 10%
-// steps, only when it moved at least 5 ms). When neither got worse, the
-// larger improvement, as a negative number.
-func regression(b, a SideStats) float64 {
-	if b.Requests == 0 || a.Requests == 0 {
-		return 0
-	}
-	errSteps := (a.ErrorRate - b.ErrorRate) * 100 / errorRateStepPP
-	latSteps := 0.0
-	if d := a.P95Ms - b.P95Ms; b.P95Ms > 0 && math.Abs(d) >= p95StepMs {
-		latSteps = d / b.P95Ms / p95StepRatio
-	}
-	if worst := max(errSteps, latSteps); worst > 0 {
-		return worst
-	}
-	return min(errSteps, latSteps)
-}
-
-var changeOrder = map[string]int{"compared": 0, "new": 1, "gone": 2}
-
-// sortDeployEndpoints orders compared endpoints by regression (worst first),
-// then new ones by requests after, then gone ones by requests before.
-func sortDeployEndpoints(es []deployEndpoint) {
-	slices.SortStableFunc(es, func(x, y deployEndpoint) int {
-		if c := changeOrder[x.Change] - changeOrder[y.Change]; c != 0 {
-			return c
-		}
-		var kx, ky float64
-		switch x.Change {
-		case "compared":
-			kx, ky = regression(x.Before.SideStats, x.After.SideStats), regression(y.Before.SideStats, y.After.SideStats)
-		case "new":
-			kx, ky = float64(x.After.Requests), float64(y.After.Requests)
-		default:
-			kx, ky = float64(x.Before.Requests), float64(y.Before.Requests)
-		}
-		switch {
-		case kx > ky:
-			return -1
-		case kx < ky:
-			return 1
-		}
-		if x.Path != y.Path {
-			if x.Path < y.Path {
-				return -1
-			}
-			return 1
-		}
-		if x.Method < y.Method {
-			return -1
-		}
-		if x.Method > y.Method {
-			return 1
-		}
-		return 0
-	})
+func splitSideOf(st endpointdiff.Stats) splitSide {
+	return splitSide{SideStats{Requests: st.Requests, ErrorRate: st.ErrorRate, P95Ms: st.P95Ms}, st.ClientErrors, st.ServerErrors}
 }
 
 // sidesFilter is the raw-table predicate of both windows, leaving the
