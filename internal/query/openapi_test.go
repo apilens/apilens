@@ -30,6 +30,7 @@ var documentedOperations = []string{
 	"list-rum-replays",
 	"get-rum-replay",
 	"list-rum-replay-segments",
+	"get-rum-overview",
 	"list-logs", "get-log-timeline", "list-log-facets", "list-log-fields", "get-log", "list-log-patterns",
 }
 
