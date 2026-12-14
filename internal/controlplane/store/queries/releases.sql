@@ -1,7 +1,3 @@
--- Releases (ADR 0026): found in the data by ingest (internal/releases
--- Registry), enriched by CI (POST /v1/releases), staged by the adoption job
--- and read by the Releases views.
-
 -- name: TouchRelease :one
 -- Records that data named a version of an app in an environment at
 -- seen_at: creates the release (with its parsed semver) and its environment

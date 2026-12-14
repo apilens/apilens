@@ -878,9 +878,6 @@ type Querier interface {
 	// Moves last_seen_at forward (and sets first_seen_at the first time) when
 	// data names the environment.
 	TouchEnvironmentSeen(ctx context.Context, arg TouchEnvironmentSeenParams) (int64, error)
-	// Releases (ADR 0026): found in the data by ingest (internal/releases
-	// Registry), enriched by CI (POST /v1/releases), staged by the adoption job
-	// and read by the Releases views.
 	// Records that data named a version of an app in an environment at
 	// seen_at: creates the release (with its parsed semver) and its environment
 	// row when they are new, else widens first/last seen. A head commit is kept
