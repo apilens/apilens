@@ -504,7 +504,7 @@ function KvValue({ text }: { text: string }) {
  * Key/value rows (headers, query parameters, form fields, attributes): names in a fixed muted
  * column, values in mono that wrap anywhere, a copy button on hover or focus of a row.
  */
-function KvTable({ pairs, label }: { pairs: [string, string][]; label: string }) {
+export function KvTable({ pairs, label }: { pairs: [string, string][]; label: string }) {
   return (
     <dl className="rd-kv" aria-label={label}>
       {pairs.map(([k, v], i) => (
@@ -1447,7 +1447,7 @@ function ValidationTable({ errors }: { errors: { loc: string; msg: string; type:
  * frames (the raised one open), the app's own frames emphasised. A payload that parses as no
  * known stack shows as raw text. Copy copies the payload exactly as stored.
  */
-function ExceptionView({
+export function ExceptionView({
   label,
   payload,
   type,
@@ -1690,7 +1690,7 @@ function AttrTable({ attrs, label }: { attrs: [string, string][]; label: string 
   return <KvTable pairs={attrs} label={label} />;
 }
 
-function LogDetail({ log: l, inlineException = false }: { log: TraceLog; inlineException?: boolean }) {
+export function LogDetail({ log: l, inlineException = false }: { log: TraceLog; inlineException?: boolean }) {
   const attrs = Object.entries(l.attributes ?? {});
   const payload = l.payload ?? "";
   if (!payload && !attrs.length && l.logger_name !== EXCEPTION_LOGGER) return <p className="rd-empty">This log reported only its message.</p>;
