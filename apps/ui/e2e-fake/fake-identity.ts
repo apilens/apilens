@@ -245,7 +245,8 @@
 //   POST /__fake/alerts {ingest_degraded?: boolean} makes the Incidents list report APILens's own ingest as degraded (ticket 18)
 //   PUT  .../incidents/{ref}/cause {issue_id}      makes an Issue the Cause (ticket 15; needs a Cause seeded by /__fake/alerts {cause: rule}: the 412
 //                                                  response Issue at 70%, the KeyError Issue related at 30%); Issue detail lists its incidents with the role
-//   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value, severity?}, cause?: rule, resolve?: rule, reset?}
+//   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value, severity?}, cause?: rule, resolve?: rule, reset?,
+//                        release?: {rule, value}}   (release: the release the newest Incident of rule is blamed on, ADR 0026)
 //                                                  test hook: the evaluator's part: add a rule, open an event
 //                                                  (and its Incident) for the rule named `rule` (notified only
 //                                                  when it has a channel), resolve its open one, or forget every
@@ -4609,6 +4610,8 @@ type FakeEvent = {
   breakdowns?: { dimensions: { dimension: string; values: Record<string, unknown>[] }[] };
   /** The Evidence `/__fake/alerts {evidence}` seeded, as the capture job stores it (ticket 22). */
   evidence?: Record<string, unknown>;
+  /** The release `/__fake/alerts {release}` seeded, as the bad-release check blames it (ADR 0026). */
+  release?: Record<string, unknown>;
   /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
   /** The Cause `/__fake/alerts {cause: rule}` seeded and what people chose (ticket 15): the 412 response Issue at 70% and the KeyError exception Issue at 30%. */
   cause?: { issue: string; edited: boolean };
@@ -4712,6 +4715,7 @@ function incidentDetailOut(e: FakeEvent) {
     cause: e.cause ? { ...causeIssue(CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!, e.cause.edited ? null : CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.share), edited: e.cause.edited } : null,
     related_issues: e.cause ? CAUSE_ISSUES.filter((c) => c.id !== e.cause!.issue).map((c) => causeIssue(c, c.share)) : [],
     links: externalLinks.get(`incident:${e.ref}`) ?? [],
+    release: e.release ?? null,
     alerts: [
       { id: e.id, source, scope: { app_id: r?.app_id ?? null, environment: String(r?.environment ?? "") }, state: e.state, value: e.value, started_at: e.started_at, ended_at: e.ended_at },
     ],
@@ -4877,6 +4881,13 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       const latest = alertEvents.find((e) => e.rule_id === r?.id);
       if (!latest) return problem(res, 404, "not_found"), true;
       latest.evidence = seededEvidence.value;
+    }
+    const seededRelease = b.release as { rule?: string; value?: FakeEvent["release"] } | undefined;
+    if (seededRelease) {
+      const r = alertRules.find((x) => x.name === seededRelease.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.release = seededRelease.value;
     }
     if (typeof b.resolve === "string") {
       const r = alertRules.find((x) => x.name === b.resolve);
@@ -5049,7 +5060,8 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       if (incidentAction === "impact") return found ? send(res, 200, found.impact ?? { consumers: [], anonymous: { requests: 0, failures: 0, share: 0 }, endpoints: [], peak_failing_share: 0 }) : problem(res, 404, "not_found"), true;
       if (incidentAction === "evidence") {
         if (!found) return problem(res, 404, "not_found"), true;
-        return send(res, 200, found.evidence ?? { captured: false, version: 0, versions: [], samples: [], issues: [] }), true;
+        // The API always answers the whole view, curve included (zero until the first capture).
+        return send(res, 200, found.evidence ?? { captured: false, version: 0, versions: [], samples: [], issues: [], breakdowns: { dimensions: null }, curve: { resolution_s: 0, windows: null, alert_bands: null } }), true;
       }
       if (incidentAction === "breakdowns") {
         if (!found) return problem(res, 404, "not_found"), true;
