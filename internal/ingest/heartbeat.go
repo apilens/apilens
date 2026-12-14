@@ -20,6 +20,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/server"
+	"github.com/apilens/apilens/internal/releases"
 )
 
 const (
@@ -252,6 +253,9 @@ func (e *Edge) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e.liveness.beat(appID, env, now)
+	sawReleases(e, p.ProjectID, []releases.Sighting{{AppID: appID, Environment: env,
+		Version: truncate(strings.TrimSpace(body.Release), maxReleaseChars), Commit: truncate(strings.TrimSpace(body.Commit), maxCommitChars)}},
+		func(s releases.Sighting) releases.Sighting { return s })
 	if hasResources {
 		e.submitResources(r.Context(), p.ProjectID, appID, env, instance, now, body, ident, sample)
 	}

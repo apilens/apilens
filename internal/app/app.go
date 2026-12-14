@@ -72,6 +72,7 @@ import (
 	"github.com/apilens/apilens/internal/platform/server"
 	"github.com/apilens/apilens/internal/platform/spicedb"
 	"github.com/apilens/apilens/internal/query"
+	"github.com/apilens/apilens/internal/releases"
 	"github.com/apilens/apilens/internal/replayscrub"
 	"github.com/apilens/apilens/internal/replaystore"
 	"github.com/apilens/apilens/internal/spanattr"
@@ -499,6 +500,10 @@ func (a *App) initIssues(context.Context) (modules.Service, error) {
 	// Performance findings in stored traces feed the same Issues (ADR 0018).
 	jobs.Register(a.workers, perfissues.NewWorker(perfissues.New(a.pool, a.chConn, a.logger, perfissues.NewMetrics(a.registry))))
 	a.workers.Periodic(perfissues.Interval, perfissues.Args{})
+	// Release adoption (ADR 0026) reads the same ClickHouse rollups every
+	// minute: low adoption, adopted or replaced per release environment.
+	jobs.Register(a.workers, releases.NewAdoptionWorker(releases.NewAdoption(a.pool, a.chConn, a.logger)))
+	a.workers.Periodic(releases.AdoptionInterval, releases.AdoptionArgs{})
 	return nil, nil
 }
 
@@ -578,6 +583,10 @@ func (a *App) initEdge(ctx context.Context) (modules.Service, error) {
 	// path.
 	edge.WithEnvironments(catalog.NewEnvironmentRegistry(a.queries,
 		projects.NewEnvironmentProvisioner(a.pool, audit.New(a.pool)), a.cfg.Ingest.AppCacheTTL, a.logger, a.registry))
+	// Releases come from the data too (ADR 0026): the first record naming
+	// a version creates it, off the request path; CI adds commits through
+	// POST /v1/releases.
+	edge.WithReleases(releases.NewRegistry(a.queries, a.logger, a.registry), releases.NewStore(a.pool))
 	// Without Valkey the per-app health counters are not kept; Prometheus
 	// still has the totals.
 	if a.valkey != nil {
@@ -629,6 +638,7 @@ func (a *App) initQuery(ctx context.Context) (modules.Service, error) {
 	svc.WithHealthCheckPrivateNetworks(a.cfg.Alerts.HealthChecksAllowPrivate)
 	svc.WithAudit(a.pool, audit.New(a.pool))
 	svc.WithIssues(a.pool)
+	svc.WithReleases(a.pool)
 	query.Register(api, svc, guard)
 	return nil, nil
 }
