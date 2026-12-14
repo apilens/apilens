@@ -56,6 +56,7 @@ jobs:
       sdk-ts: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-ts == 'true' }}
       sdk-browser: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-browser == 'true' }}
       sdk-java: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-java == 'true' }}
+      action-release: ${{ github.event_name == 'merge_group' || steps.filter.outputs.action-release == 'true' }}
       helm: ${{ github.event_name == 'merge_group' || steps.filter.outputs.helm == 'true' }}
       compose: ${{ github.event_name == 'merge_group' || steps.filter.outputs.compose == 'true' }}
       workflows: ${{ github.event_name == 'merge_group' || steps.filter.outputs.workflows == 'true' }}
@@ -110,6 +111,9 @@ jobs:
               - .github/workflows/ci.yml
             sdk-java:
               - 'packages/sdk-java/**'
+              - .github/workflows/ci.yml
+            action-release:
+              - 'packages/action-release/**'
               - .github/workflows/ci.yml
             helm:
               - 'deploy/helm/**'
@@ -399,6 +403,21 @@ jobs:
       - name: Verify
         run: mvn -B -ntp verify
 
+  action-release:
+    name: Release action
+    needs: changes
+    if: needs.changes.outputs.action-release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test against a fake ingest
+        run: packages/action-release/test/release_test.sh
+
   helm:
     name: Helm chart (lint, template)
     needs: changes
@@ -603,6 +622,7 @@ jobs:
       - sdk-ts
       - sdk-browser
       - sdk-java
+      - action-release
       - helm
       - e2e
       - security

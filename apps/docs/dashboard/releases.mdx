@@ -1,0 +1,208 @@
+---
+title: "Releases"
+description: "Every version you ship, judged by the requests it serves: health, adoption, new issues and the commits it contains."
+---
+
+A release in APILens is one version of one app: `(project, app, version)`. Two
+apps can both ship `1.4.0` without clashing. Each release has a first and last
+seen time, a state per environment, its deploys, its commits and the issues it
+introduced or fixed.
+
+## Releases appear by themselves
+
+Every SDK stamps a `release` and a `commit` on each request, log and span. A
+release exists as soon as the first record, heartbeat or deploy naming its
+version arrives. You do not have to call anything on startup or in CI.
+
+A CI step or the [GitHub Action](#github-action) only adds what the SDK cannot
+know: the commits in the release, the files they changed, a link and exact
+deploy times.
+
+## Setting the release
+
+Pass it in code:
+
+<CodeGroup>
+
+```python Python
+from apilens.client import ApiLensConfig
+
+ApiLensConfig(api_key="...", release="2026.12.14", commit="4f2a9c1")
+```
+
+```ts TypeScript
+new ApiLensClient({ apiKey: "...", release: "2026.12.14", commit: "4f2a9c1" });
+```
+
+```java Java
+ApiLensConfig.builder().apiKey("...").release("2026.12.14").commit("4f2a9c1").build();
+```
+
+</CodeGroup>
+
+Or leave it out. The Python, TypeScript and Java SDKs then read it from the
+environment, in this order:
+
+| Order | Variable | Set by | Used for |
+|---|---|---|---|
+| 1 | `APILENS_RELEASE` | you | release |
+| 2 | `APILENS_COMMIT` | you | commit, release |
+| 3 | `GIT_COMMIT` | Jenkins, generic | commit, release |
+| 4 | `SOURCE_VERSION` | Heroku buildpacks, AWS CodeBuild | commit, release |
+| 5 | `RENDER_GIT_COMMIT` | Render | commit, release |
+| 6 | `VERCEL_GIT_COMMIT_SHA` | Vercel | commit, release |
+| 7 | `HEROKU_BUILD_COMMIT` | Heroku | commit, release |
+| 8 | `HEROKU_SLUG_COMMIT` | Heroku (dyno metadata) | commit, release |
+| 9 | `GITHUB_SHA` | GitHub Actions | commit, release |
+| 10 | `RAILWAY_GIT_COMMIT_SHA` | Railway | commit, release |
+| 11 | `CODEBUILD_RESOLVED_SOURCE_VERSION` | AWS CodeBuild | commit, release |
+| 12 | `CIRCLE_SHA1` | CircleCI | commit, release |
+| 13 | `CI_COMMIT_SHA` | GitLab CI | commit, release |
+| 14 | `BITBUCKET_COMMIT` | Bitbucket Pipelines | commit, release |
+| 15 | `COMMIT_REF` | Netlify | commit, release |
+| 16 | `GAE_DEPLOYMENT_ID` | Google App Engine | release only |
+| 17 | `K_REVISION` | Cloud Run, Knative | release only |
+| 18 | `FLY_IMAGE_REF` | Fly.io | release only |
+
+The first non-empty value wins. `commit` reads rows 2 to 15. `release` reads
+row 1, then the same commit rows, then the platform deploy ids, which are used
+only when no commit SHA is set. With nothing configured, a service built on
+GitHub Actions reports its `GITHUB_SHA` as both release and commit. A value in
+code always wins.
+
+<Note>
+Many platforms set these variables only at build time. If yours does not pass
+them to the running service, copy the value into `APILENS_RELEASE` (or bake it
+into the image) during the build.
+</Note>
+
+OpenTelemetry's `service.version` resource attribute is the release for data
+sent over OTLP.
+
+### Browser
+
+A browser has no environment, so the browser SDK cannot find the release by
+itself. Pass `release` filled in by your bundler at build time, using the same
+value your API reports:
+
+```ts
+init({
+  key: "apl_pub_...",
+  endpoint: "https://ingest.apilens.ai",
+  release: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA, // or import.meta.env.VITE_RELEASE
+});
+```
+
+## GitHub Action
+
+`apilens/apilens/packages/action-release` records the release with the commits
+since the previous one, and a deploy when you name an environment.
+
+```yaml
+steps:
+  - uses: actions/checkout@v4
+    with:
+      fetch-depth: 0 # full history, so every commit since the last release is found
+
+  # ... build and deploy ...
+
+  - uses: apilens/apilens/packages/action-release@main
+    with:
+      api-key: ${{ secrets.APILENS_API_KEY }}
+      app-id: orders-api
+      environment: production
+```
+
+| Input | Default | Meaning |
+|---|---|---|
+| `api-key` | required | Project API key. |
+| `app-id` | `""` | App the release belongs to. Empty means the project's default app. |
+| `version` | `${{ github.sha }}` | Release version. Use the value your SDK reports. |
+| `environment` | `""` | When set, a deploy is recorded too. |
+| `url` | commit page | Link shown on the release. |
+| `ingest-url` | `https://ingest.apilens.ai` | Set it for self-hosted APILens. |
+| `commits` | `auto` | `auto` sends the commits since the previous release; `skip` sends none. |
+| `deployed-at` | now | Deploy time, RFC 3339. |
+
+The action asks for the head commit of the newest release. If that commit is in
+the checked-out history it sends every commit since; otherwise it sends the
+last 20. Each commit carries its SHA, subject, author, time and changed files
+(`A`, `M`, `D` or `R`). A shallow clone gets a warning: set `fetch-depth: 0`.
+
+## Recording a release from any CI
+
+Two ingest routes, authenticated with your project API key in `X-API-Key`.
+
+`GET /v1/releases/latest?app_id=&environment=` answers the head `commit` of the
+newest release of the app, so your CI knows where its commit range starts.
+
+`POST /v1/releases` creates or updates the release, adds the commits and, with
+an `environment`, records a deploy:
+
+```bash
+curl -X POST https://ingest.apilens.ai/v1/releases \
+  -H "X-API-Key: $APILENS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "app_id": "orders-api",
+    "version": "1.4.0",
+    "environment": "production",
+    "commit": "4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39",
+    "previous_commit": "9b1d0e4c3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d",
+    "url": "https://github.com/acme/orders/releases/tag/v1.4.0",
+    "deployed_at": "2026-12-14T09:00:00Z",
+    "commits": [
+      {
+        "sha": "4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39",
+        "repository": "acme/orders",
+        "message": "Cache product lookups",
+        "author_name": "Ada Lovelace",
+        "author_email": "ada@example.com",
+        "committed_at": "2026-12-13T16:20:00Z",
+        "files": [{ "path": "app/products.py", "change": "M" }]
+      }
+    ]
+  }'
+```
+
+Only `app_id` and `version` are required. A release holds up to 1000 commits,
+each with up to 500 files. `POST /v1/deploys` keeps working as before and
+registers the release too.
+
+## Health
+
+Health is measured on requests. Every request row already carries its status
+and exception, so no session tracking is needed.
+
+- **Error-free rate:** requests with no 5xx and no unhandled exception. A 5xx
+  without an exception still counts against health.
+- **4xx and 5xx rates, p95 latency, throughput and new issues.**
+
+After a release has served 200 requests or 15 minutes of traffic, it is
+compared with the previous adopted release of the same app and environment
+over the same amount of traffic. It is marked **faulty**, and an incident opens
+with the release as its suspected cause, when:
+
+- the 5xx rate rises by at least 1 point and at least doubles, or
+- a new exception type appears with at least 10 events, or
+- an endpoint that served before now fails at least 5% more.
+
+A p95 rise of 50% and at least 50 ms, without the other signals, marks the
+release **watch** and opens nothing.
+
+## Adoption
+
+Adoption is the release's share of its app's traffic and instances, per
+environment:
+
+- **Adopted:** at least 50% of the app's requests over the last 15 minutes, or
+  running on most live instances.
+- **Replaced:** was adopted, now serves under 5%.
+- **Low adoption:** anything else, for example a canary or a rolling deploy in
+  progress.
+
+## Release order
+
+"Previous release", "next release" and regressions follow the project's release
+order: by first seen time (the default) or by semantic version. Under semver, a
+version that does not parse falls back to time order.

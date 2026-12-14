@@ -31,6 +31,14 @@ os.environ.setdefault("APILENS_CAPTURE_LOGS", "off")
 # would leak into every middleware built here. test_app_id.py sets it itself.
 os.environ.pop("OTEL_SERVICE_NAME", None)
 
+# Release / commit are auto-detected from CI variables (GITHUB_SHA and the
+# like); a CI run would otherwise stamp its own SHA on every test record.
+# test_release_detection.py sets them itself.
+from apilens.client._release import RELEASE_ENV_VARS  # noqa: E402
+
+for _name in RELEASE_ENV_VARS:
+    os.environ.pop(_name, None)
+
 
 # ── Shared harness: a stub client and fake ASGI / WSGI apps ─────────────────
 #

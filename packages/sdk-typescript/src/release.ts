@@ -1,21 +1,44 @@
-// Deploy correlation: every record carries the release/commit that produced it
-// so the dashboard can answer "did this deploy cause the regression?". Mirrors
-// the Python SDK's _detect_release/_detect_commit, plus the Node-hosting
-// platforms (Vercel, Heroku) that expose the commit under their own names.
+// Release and commit auto-detection. Every record carries the release and
+// commit that produced it, so a release appears in APILens as soon as its
+// first request arrives. When `release` / `commit` are not configured they are
+// read from the environment: the APILENS_* overrides first, then the commit SHA
+// that CI and hosting platforms set on their own. The Python and Java SDKs use
+// the same lists in the same order (see the README table).
 
 type Env = Record<string, string | undefined>;
 
-export const RELEASE_ENV_VARS = ["APILENS_RELEASE"] as const;
-
-// First non-empty wins; APILENS_COMMIT is the explicit override, the rest are
-// what CI / PaaS platforms set on their own.
+// First non-empty wins. APILENS_COMMIT is the explicit override; the rest are
+// the commit SHA as each CI / platform names it.
 export const COMMIT_ENV_VARS = [
   "APILENS_COMMIT",
-  "GIT_COMMIT",
-  "SOURCE_VERSION",
-  "RENDER_GIT_COMMIT",
-  "VERCEL_GIT_COMMIT_SHA",
-  "HEROKU_SLUG_COMMIT",
+  "GIT_COMMIT", // Jenkins and generic
+  "SOURCE_VERSION", // Heroku buildpacks, AWS CodeBuild
+  "RENDER_GIT_COMMIT", // Render
+  "VERCEL_GIT_COMMIT_SHA", // Vercel
+  "HEROKU_BUILD_COMMIT", // Heroku
+  "HEROKU_SLUG_COMMIT", // Heroku (dyno metadata)
+  "GITHUB_SHA", // GitHub Actions
+  "RAILWAY_GIT_COMMIT_SHA", // Railway
+  "CODEBUILD_RESOLVED_SOURCE_VERSION", // AWS CodeBuild
+  "CIRCLE_SHA1", // CircleCI
+  "CI_COMMIT_SHA", // GitLab CI
+  "BITBUCKET_COMMIT", // Bitbucket Pipelines
+  "COMMIT_REF", // Netlify
+] as const;
+
+// Deploy ids some platforms set without a commit SHA: a release fallback only,
+// used when no commit is found.
+export const DEPLOY_ID_ENV_VARS = [
+  "GAE_DEPLOYMENT_ID", // Google App Engine
+  "K_REVISION", // Cloud Run, Knative
+  "FLY_IMAGE_REF", // Fly.io
+] as const;
+
+// The release falls back to the commit, then to a platform deploy id.
+export const RELEASE_ENV_VARS = [
+  "APILENS_RELEASE",
+  ...COMMIT_ENV_VARS,
+  ...DEPLOY_ID_ENV_VARS,
 ] as const;
 
 function processEnv(): Env {
