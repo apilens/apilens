@@ -30,6 +30,8 @@ export function ExploreView(props: {
   /** The saved view the URL names (`?view=`); null on a fresh visit. */
   view: string | null;
   notice?: ReactNode;
+  /** Whether this install has released Logs, for the request drawer's Logs button. */
+  logs: boolean;
 }) {
   return <ExploreApp {...props} />;
 }

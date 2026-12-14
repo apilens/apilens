@@ -1,12 +1,12 @@
 # 0018 — Span sampling weights, trace-consistent sampling and performance issues
 
-**Context.** ADR 0012 made spans the one trace primitive and kept the exact numbers on the never-sampled request row. Three gaps were left, and Sentry's architecture has an answer for each.
+**Context.** ADR 0012 made spans the one trace primitive and kept the exact numbers on the never-sampled request row. Three gaps were left, and established tracing platforms have an answer for each.
 
 - Stored spans cannot be aggregated honestly. A span says nothing about how many calls it stands for, so there is no p95 per dependency call or per span name: the `api_deps_*` rollups hold only the average and the maximum.
 - Each SDK decides to keep a request's detail with its own random draw. A trace that crosses three services is kept in one and dropped in the others, and the `traceparent` flag always says `01`.
 - An N+1 query is a badge computed in the browser from `calls_per_request >= 10`. Nothing records it, nobody is told, and it cannot be resolved or ignored.
 
-Sentry solves these with a sampling weight on every stored item and extrapolated queries, a sampling decision seeded by the trace id under the rules of the service that started the trace, and detectors that run on the assembled trace and write issues. It also runs Relay, Kafka, a Redis span buffer and one table for every item type. Those exist for its scale and are not adopted: APILens stays one Go binary, and the request row stays the source of exact numbers.
+Those platforms solve these with a sampling weight on every stored item and extrapolated queries, a sampling decision seeded by the trace id under the rules of the service that started the trace, and detectors that run on the assembled trace and write issues. It also runs Relay, Kafka, a Redis span buffer and one table for every item type. Those exist for its scale and are not adopted: APILens stays one Go binary, and the request row stays the source of exact numbers.
 
 ADR numbers 0013 to 0017 are referenced from code on other branches, so this one is 0018.
 

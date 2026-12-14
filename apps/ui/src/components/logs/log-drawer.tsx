@@ -190,6 +190,7 @@ function RequestTab({ project, log: l, request: r, onBack }: { project: string; 
           const w = windowAround(at, 5);
           window.location.assign(exploreUrl(project, { range: "24h", conds: [], id: r.id, ...(w ?? {}) }));
         }}
+        logs
       />
     </>
   );

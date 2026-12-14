@@ -70,6 +70,7 @@ export function EvidenceSection({
   environment,
   now,
   tz,
+  logs,
 }: {
   project: string;
   evidence: IncidentEvidence | null;
@@ -78,6 +79,7 @@ export function EvidenceSection({
   environment: string;
   now: number;
   tz: string;
+  logs: boolean;
 }) {
   return (
     <section id="evidence" className="inc-section" aria-labelledby="inc-evidence-h">
@@ -94,7 +96,7 @@ export function EvidenceSection({
       ) : !evidence.captured ? (
         <p className="inc-note">Evidence is captured when the incident opens and refreshes every 5 minutes while it is open.</p>
       ) : (
-        <FailingRequests project={project} samples={evidence.samples ?? []} apps={apps} environment={environment} tz={tz} />
+        <FailingRequests project={project} samples={evidence.samples ?? []} apps={apps} environment={environment} tz={tz} logs={logs} />
       )}
       <EvidenceLinks links={links} />
     </section>

@@ -8,6 +8,7 @@ record; a callback that raises or returns a non-LogRecord drops it too
 from __future__ import annotations
 
 import dataclasses
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -200,3 +201,65 @@ def test_auto_error_trace_log_is_masked(monkeypatch: pytest.MonkeyPatch) -> None
     assert rec.logger_name == "masked"
     assert rec.message == f"ValueError: bad secret={REDACTED}"
     assert "hunter2" not in rec.payload
+
+
+def test_mask_log_attributes_masks_nested_keys() -> None:
+    attrs = {"user": {"name": "bob", "password": "hunter2", "cards": [{"cvv": 123}]}}
+    assert mask_log_attributes(attrs) == {
+        "user": {"name": "bob", "password": REDACTED, "cards": [{"cvv": REDACTED}]}
+    }
+
+
+def test_nested_attributes_set_by_callback_are_still_masked() -> None:
+    def mask(record: LogRecord) -> LogRecord:
+        record.attributes = {"ctx": {"api_key": "sk_live_1"}}
+        return record
+
+    client = _client(mask_log_record=mask)
+    client.capture_log(_record())
+    (rec,) = _queued(client)
+    assert rec.attributes == {"ctx": {"api_key": REDACTED}}
+
+
+def test_unencodable_log_does_not_lose_the_rest_of_the_batch() -> None:
+    client = _client()
+    sent: list[list[bytes]] = []
+    client._send_log_batch = lambda batch: sent.append(batch) or b"{}"
+    client.capture_log(_record(message="first"))
+    bad = _record(message="bad")
+    client.capture_log(bad)
+    client.capture_log(_record(message="last"))
+    bad.attributes = {"x": {"y": object()}}  # serialisation now raises
+    assert client.flush_once() == 2
+    bodies = [b for batch in sent for b in batch]
+    assert len(bodies) == 2 and b"first" in bodies[0] and b"last" in bodies[1]
+    assert not client._log_queue
+    assert client.drop_counts()["unencodable"] == 1
+
+
+def test_oversized_log_that_cannot_be_truncated_is_dropped_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    from apilens.client import client as client_module
+
+    def broken(*_args: object) -> bytes:
+        raise ValueError("cannot cut")
+
+    monkeypatch.setattr(client_module, "_truncate_wire", broken)
+    client = _client()
+    client.config.max_batch_bytes = 4096
+    sent: list[list[bytes]] = []
+    client._send_log_batch = lambda batch: sent.append(batch) or b"{}"
+    client.capture_log(_record(message="first"))
+    client.capture_log(_record(message="x" * 8000))
+    client.capture_log(_record(message="last"))
+    # The size estimate pops the large record in a pass of its own.
+    assert client.flush_once() + client.flush_once() + client.flush_once() == 2
+    assert not client._log_queue
+    assert client.drop_counts()["unencodable"] == 1
+
+
+def test_nested_attribute_budget_counts_each_value_once() -> None:
+    from apilens.client._sanitize import mask_log_value
+
+    value = {f"a{i}": {f"b{j}": j for j in range(30)} for i in range(30)}  # 900 values
+    copied = mask_log_value(value)
+    assert "[...]" not in json.dumps(copied)

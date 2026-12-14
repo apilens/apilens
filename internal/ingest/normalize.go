@@ -171,6 +171,13 @@ func attributes(in map[string]json.RawMessage) map[string]string {
 
 // attributesN is attributes with an explicit cap on the number of pairs.
 func attributesN(in map[string]json.RawMessage, limit int) map[string]string {
+	return attributesMapped(in, limit, nil)
+}
+
+// attributesMapped is attributesN with each value passed through mapValue
+// (when set) before it is cut to length, so that a redaction sees the whole
+// value.
+func attributesMapped(in map[string]json.RawMessage, limit int, mapValue func(string) string) map[string]string {
 	if len(in) == 0 {
 		return nil
 	}
@@ -189,7 +196,11 @@ func attributesN(in map[string]json.RawMessage, limit int) map[string]string {
 		if t := firstNonSpace(raw); t == '{' || t == '[' {
 			continue
 		}
-		out[key] = truncate(rawToString(raw), maxAttributeValueChars)
+		v := rawToString(raw)
+		if mapValue != nil {
+			v = mapValue(v)
+		}
+		out[key] = truncate(v, maxAttributeValueChars)
 	}
 	return out
 }

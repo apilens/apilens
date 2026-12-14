@@ -65,7 +65,7 @@
 .rp-stage .replayer-mouse:not([style*="left"]) { display: none; }
 /* A click: a ring that grows out of the pointer's tip and fades. The player's own mark is a faint dot that shrinks for 0.2 s,
    too small to see once the page is scaled down. The player restarts the animation on every click. */
-.rp-stage .replayer-mouse::after { position: absolute; top: 0; left: 0; width: 28px; height: 28px; border: 3px solid rgb(73, 80, 246); background: rgba(73, 80, 246, 0.25); box-shadow: 0 0 0 1.5px var(--rp-edge), inset 0 0 0 1.5px var(--rp-edge); opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+.rp-stage .replayer-mouse::after { position: absolute; top: 0; left: 0; width: 28px; height: 28px; border: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); box-shadow: 0 0 0 1.5px var(--rp-edge), inset 0 0 0 1.5px var(--rp-edge); opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
 .rp-stage .replayer-mouse.active::after { animation: rp-click 0.7s ease-out 1; }
 .rp-stage .replayer-mouse.touch-device.active::after { animation: rp-click 0.7s ease-out 1; }
 @keyframes rp-click {
