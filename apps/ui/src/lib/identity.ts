@@ -17,6 +17,8 @@
 import "server-only";
 import type { DetectorKey, Sensitivity } from "@/app/project/[project]/settings/detector-actions";
 import { env } from "./env";
+import type { RepositoryConnectionState } from "./github-connection";
+import type { ReleaseSuspects, Suspect } from "./suspects";
 
 // ---------------------------------------------------------------------------------------------
 // Errors
@@ -3107,6 +3109,8 @@ export interface IncidentDetail extends IncidentSummary {
   cause: IncidentCause | null;
   /** The Issues behind 10 to 50% of the failures, the largest share first. */
   related_issues: IncidentIssue[] | null;
+  /** The suspect commit of the Cause Issue; null without one. Absent from older servers. */
+  suspect?: Suspect | null;
   /** The one project member the Incident is assigned to. */
   assignee: { user_id: string; name: string } | null;
   /** How many times the Incident reopened. */
@@ -3379,6 +3383,8 @@ export interface IssueDetail extends IssueSummary {
   current_release_id?: string | null;
   /** The project's release ordering, which decides the next release. */
   release_ordering?: "time" | "semver";
+  /** The commit most likely to have introduced an exception Issue; null when none is known. Absent from older servers. */
+  suspect?: Suspect | null;
 }
 
 /** One SDK-reported group of `GET /consumer-groups`. */
@@ -4971,6 +4977,18 @@ export function createClient(config: ClientConfig) {
 
     setServerCaused: (projectSlug: string, body: { app_id: string; fingerprint: string; state: "confirmed" | "rejected" }, o: Authed) =>
       request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/server-caused`, { ...o, body }),
+
+    // query: suspect commits and the GitHub connection (ADR 0026) ---------------------------
+    dismissSuspect: (projectSlug: string, issueId: string, sha: string, o: Authed) =>
+      request<{ sha: string }>("POST", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/suspect/dismiss`, { ...o, body: { sha } }),
+    releaseSuspects: (projectSlug: string, releaseId: string, o: Authed) =>
+      request<ReleaseSuspects>("GET", `/releases/${seg(releaseId)}/suspects`, { ...o, query: { project: projectSlug } }),
+    getRepositoryConnection: (projectSlug: string, o: Authed) =>
+      request<RepositoryConnectionState>("GET", `/projects/${seg(projectSlug)}/repository-connection`, o),
+    startRepositoryConnection: (projectSlug: string, o: Authed) =>
+      request<{ install_url: string }>("POST", `/projects/${seg(projectSlug)}/repository-connection/start`, o),
+    deleteRepositoryConnection: (projectSlug: string, o: Authed) =>
+      request<void>("DELETE", `/projects/${seg(projectSlug)}/repository-connection`, o),
 
     projectApps: (projectSlug: string, o: Authed) =>
       request<ProjectApps>("GET", "/project", { ...o, query: { project: projectSlug } }),
