@@ -390,15 +390,30 @@ WHERE release_id = ANY($1::uuid[])
 ORDER BY release_id, environment
 `
 
-func (q *Queries) ListReleaseEnvironments(ctx context.Context, releaseIds []uuid.UUID) ([]ReleaseEnvironment, error) {
+type ListReleaseEnvironmentsRow struct {
+	ReleaseID     uuid.UUID
+	Environment   string
+	FirstSeen     time.Time
+	LastSeen      time.Time
+	FirstDeployAt *time.Time
+	AdoptedAt     *time.Time
+	ReplacedAt    *time.Time
+	Stage         string
+	Adoption      float64
+	Health        string
+	CheckedAt     *time.Time
+	IncidentID    *uuid.UUID
+}
+
+func (q *Queries) ListReleaseEnvironments(ctx context.Context, releaseIds []uuid.UUID) ([]ListReleaseEnvironmentsRow, error) {
 	rows, err := q.db.Query(ctx, listReleaseEnvironments, releaseIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ReleaseEnvironment{}
+	items := []ListReleaseEnvironmentsRow{}
 	for rows.Next() {
-		var i ReleaseEnvironment
+		var i ListReleaseEnvironmentsRow
 		if err := rows.Scan(
 			&i.ReleaseID,
 			&i.Environment,

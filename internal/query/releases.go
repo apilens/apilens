@@ -85,6 +85,11 @@ func registerReleases(api huma.API, s *Service) {
 		"Per endpoint, requests, 4xx, 5xx, error rate and p95 of the previous release (before) and this release (after), each over the "+
 			"last range of its traffic in the environment: compared endpoints by biggest regression first, then endpoints only this "+
 			"release served (new), then endpoints only the previous one served (gone). Without a previous release every endpoint is new."), s.releaseEndpoints)
+	huma.Register(api, op("get-release-health", "/api/v1/releases/{id}/health", "The bad-release check's verdict on a release in one environment",
+		"The latest verdict of the bad-release check in the environment (environment, else the one that saw the release last): "+
+			"faulty, watch, healthy or unknown, the signals behind it, the comparison with the previous release over the same number of "+
+			"requests, and the Incident it opened. Before the first check the verdict is unknown and evidence null. An unknown id, or "+
+			"another project's, answers 404."), s.releaseHealth)
 	huma.Register(api, op("list-release-deploys", "/api/v1/releases/{id}/deploys", "The deploys of a release",
 		"The deploys that named the release (POST /v1/deploys, POST /v1/releases with an environment, CI), newest first, at most 100. "+
 			"Each id opens GET /api/v1/deploys/{id}."), s.releaseDeploys)

@@ -12,9 +12,9 @@ RETURNING last_ref;
 
 -- name: CreateIncident :one
 INSERT INTO incidents (id, project_id, ref, environment, app_ids, title, severity, cause_key,
-                       started_at, last_alert_at, recurrence_of)
+                       started_at, last_alert_at, recurrence_of, cause_release_id)
 VALUES (@id, @project_id, @ref, @environment, @app_ids, @title, 'medium', @cause_key,
-        @started_at, @started_at, sqlc.narg(recurrence_of))
+        @started_at, @started_at, sqlc.narg(recurrence_of), sqlc.narg(cause_release_id)::uuid)
 RETURNING *;
 
 -- name: LockIncidentGrouping :exec

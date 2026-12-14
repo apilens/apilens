@@ -12,7 +12,7 @@ import { withActionSession } from "@/lib/server-session";
 
 export type DetectorActionResult = { ok: true } | { ok: false; error: string; code?: string };
 
-const DETECTORS = ["error_burn", "client_error_burst", "latency_regression", "new_issue", "issue_escalation", "traffic_drop"] as const;
+const DETECTORS = ["error_burn", "client_error_burst", "latency_regression", "new_issue", "issue_escalation", "traffic_drop", "release"] as const;
 const SENSITIVITIES = ["low", "medium", "high"] as const;
 // The types are derived from the lists the actions check input against, so the two cannot drift.
 export type DetectorKey = (typeof DETECTORS)[number];

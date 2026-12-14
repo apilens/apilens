@@ -403,6 +403,7 @@ type Incident struct {
 	CauseEdited        bool
 	CauseAt            *time.Time
 	Muted              bool
+	CauseReleaseID     *uuid.UUID
 }
 
 type IncidentEvidence struct {
@@ -762,6 +763,21 @@ type ReleaseEnvironment struct {
 	Health        string
 	CheckedAt     *time.Time
 	IncidentID    *uuid.UUID
+	HealthSince   *time.Time
+	AlertID       *uuid.UUID
+}
+
+type ReleaseHealthCheck struct {
+	ID                uuid.UUID
+	ProjectID         uuid.UUID
+	ReleaseID         uuid.UUID
+	Environment       string
+	PreviousReleaseID *uuid.UUID
+	FirstCheckedAt    time.Time
+	CheckedAt         time.Time
+	Verdict           string
+	Reasons           []byte
+	Evidence          []byte
 }
 
 type RequestExport struct {
