@@ -95,6 +95,10 @@ type IntegrationsConfig struct {
 	// gitlab.com and bitbucket.org. Commit and release links are derived
 	// for those three hosts only.
 	AllowAnyRepositoryHost bool `koanf:"allow_any_repository_host"`
+	// GitHubApp is the optional GitHub App behind the per-project GitHub
+	// connection (ADR 0026): commits CI did not send, and blame for
+	// suspect commits. Off when app_id is unset.
+	GitHubApp GitHubAppConfig `koanf:"github_app"`
 }
 
 // ServerConfig configures the shared HTTP server.
@@ -644,6 +648,7 @@ func Defaults() map[string]any {
 	retentionDefaults(m)
 	auditDefaults(m)
 	projectDefaults(m)
+	githubDefaults(m)
 	return m
 }
 
@@ -806,6 +811,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.validateAudit()...)
 	errs = append(errs, c.validateProject()...)
 	errs = append(errs, c.validateReplay()...)
+	errs = append(errs, c.validateGitHub()...)
 	if len(errs) > 0 {
 		return fmt.Errorf("config: %w", errors.Join(errs...))
 	}

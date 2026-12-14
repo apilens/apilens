@@ -42,6 +42,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/controlplane/usercontext"
 	"github.com/apilens/apilens/internal/email"
+	"github.com/apilens/apilens/internal/github"
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/identity/account"
 	"github.com/apilens/apilens/internal/identity/audit"
@@ -495,7 +496,20 @@ func (a *App) initPurge(ctx context.Context) (modules.Service, error) {
 // initIssues registers the minute job that keeps Issues and their counts
 // fresh from the ClickHouse error rollups.
 func (a *App) initIssues(context.Context) (modules.Service, error) {
-	jobs.Register(a.workers, issues.NewWorker(issues.New(a.pool, a.chConn, a.logger, issues.Options{})))
+	// The GitHub connection (ADR 0026) is optional: with a GitHub App
+	// configured, suspect commits blame the frame's line and releases CI
+	// sent no commits for get them from GitHub's compare.
+	gh, err := github.New(a.cfg.Integrations.GitHubApp, nil)
+	if err != nil {
+		return nil, err
+	}
+	opts := issues.Options{}
+	if gh != nil {
+		opts.Blamer = github.NewBlamer(gh, a.pool)
+		jobs.Register(a.workers, github.NewFetchWorker(github.NewFetcher(gh, a.pool, a.logger)))
+		a.workers.Periodic(github.FetchInterval, github.FetchArgs{})
+	}
+	jobs.Register(a.workers, issues.NewWorker(issues.New(a.pool, a.chConn, a.logger, opts)))
 	a.workers.Periodic(issues.Interval, issues.Args{})
 	// Performance findings in stored traces feed the same Issues (ADR 0018).
 	jobs.Register(a.workers, perfissues.NewWorker(perfissues.New(a.pool, a.chConn, a.logger, perfissues.NewMetrics(a.registry))))
@@ -651,6 +665,11 @@ func (a *App) initQuery(ctx context.Context) (modules.Service, error) {
 	svc.WithAudit(a.pool, audit.New(a.pool))
 	svc.WithIssues(a.pool)
 	svc.WithReleases(a.pool)
+	gh, err := github.New(a.cfg.Integrations.GitHubApp, nil)
+	if err != nil {
+		return nil, err
+	}
+	svc.WithGitHub(gh, a.pool, a.cfg.Identity.PublicUIURL)
 	query.Register(api, svc, guard)
 	return nil, nil
 }

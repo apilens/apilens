@@ -25,6 +25,7 @@ import { PageHeader } from "../page-header";
 import { ErrorState } from "../states";
 import { IssueActions } from "./issue-actions";
 import { IssueEvents } from "./issue-events";
+import { SuspectCard } from "./suspect-card";
 import "../incidents/incidents.css";
 import "./issues.css";
 import "./issue-detail.css";
@@ -258,6 +259,7 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
 
       <div className="isd-layout">
         <div className="isd-main">
+          {issue.suspect ? <SuspectCard project={project} issueId={issue.id} suspect={issue.suspect} stack={issue.samples[0]?.stack_trace} tz={tz} /> : null}
           <section className="isd-card" aria-label="Events over time">
             <EventsChart issue={issue} range={q.range} />
           </section>

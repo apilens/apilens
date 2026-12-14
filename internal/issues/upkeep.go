@@ -49,6 +49,10 @@ type Options struct {
 	Now func() time.Time
 	// Settle is DefaultSettle when zero.
 	Settle time.Duration
+	// Blamer, when set, blames the top in-app frame's line in the project's
+	// connected repository for suspect commits (suspects.go); without it
+	// suspects are found by file in the release's commits.
+	Blamer Blamer
 }
 
 // Upkeep keeps the Issues of every project fresh.
@@ -100,6 +104,11 @@ func (u *Upkeep) Run(ctx context.Context) error {
 		}
 		if err == nil {
 			err = u.autoResolve(ctx, p)
+		}
+		if err == nil {
+			// Suspect commits of new and regressed Issues, outside the
+			// counting transaction: they may call GitHub.
+			err = u.updateSuspects(ctx, p)
 		}
 		if err != nil {
 			u.logger.ErrorContext(ctx, "issues: upkeep failed", "project_id", p, "error", err)
