@@ -92,7 +92,12 @@ func (u *Upkeep) Run(ctx context.Context) error {
 	}
 	var firstErr error
 	for _, p := range projects {
-		err := u.upkeepProject(ctx, p)
+		// Commits that shipped first, so this run's regressions see the
+		// release they shipped in.
+		err := u.resolveCommits(ctx, p)
+		if err == nil {
+			err = u.upkeepProject(ctx, p)
+		}
 		if err == nil {
 			err = u.autoResolve(ctx, p)
 		}
@@ -186,6 +191,7 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 	groups = append(groups, perf...)
 
 	ids := map[identity]uuid.UUID{}
+	latest := map[uuid.UUID]time.Time{} // an Issue's latest occurrence this window
 	for _, g := range groups {
 		key := identity{g.app, g.fingerprint, g.version}
 		id, ok := ids[key]
@@ -198,17 +204,28 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 		if id == uuid.Nil {
 			continue // a client error nobody marked as server-caused
 		}
-		// A resolved Issue seen again after the minute it was resolved in is a
-		// Regression: unresolved again, flagged, with the minute it came back.
-		if _, err := tx.Exec(ctx, `
-			UPDATE issues SET status = 'unresolved', regressed = true, regressed_at = $2,
-				resolved_at = NULL, resolved_by = NULL, resolved_by_system = false, updated_at = now()
-			WHERE id = $1 AND status = 'resolved' AND $2 > date_trunc('minute', resolved_at)`,
-			id, g.lastSeen.UTC()); err != nil {
-			return err
+		if g.lastSeen.After(latest[id]) {
+			latest[id] = g.lastSeen.UTC()
 		}
 		if err := addOccurrences(ctx, tx, id, g.environment, g.occurrences, g.firstSeen, g.lastSeen); err != nil {
 			return err
+		}
+	}
+	// The releases pass: first and last release, and Regressions. A resolved
+	// Issue seen again is a Regression by its resolution (releases.go):
+	// resolved now, any occurrence after the minute it was resolved in;
+	// resolved by release, an occurrence in a later release.
+	byRelease, err := u.releaseGroups(ctx, project, from, upTo)
+	if err != nil {
+		return err
+	}
+	ords := &orders{q: tx, project: project, byApp: map[uuid.UUID]Order{}}
+	for key, id := range ids {
+		if id == uuid.Nil {
+			continue
+		}
+		if err := applyReleases(ctx, tx, ords, id, key.app, byRelease[key], latest[id], from); err != nil {
+			return fmt.Errorf("issue releases: %w", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `
@@ -238,13 +255,14 @@ func addOccurrences(ctx context.Context, q dbtx, id uuid.UUID, environment strin
 	return err
 }
 
-// autoResolve resolves, as the system, the project's unresolved Issues with no
-// occurrence for AutoResolveAfter. Ignored Issues stay ignored.
+// autoResolve resolves now, as the system, the project's unresolved Issues
+// with no occurrence for AutoResolveAfter. Ignored Issues stay ignored.
 func (u *Upkeep) autoResolve(ctx context.Context, project uuid.UUID) error {
 	now := u.opts.Now().UTC()
 	_, err := u.pool.Exec(ctx, `
 		UPDATE issues SET status = 'resolved', resolved_at = $2, resolved_by = NULL, resolved_by_system = true,
-			regressed = false, regressed_at = NULL, updated_at = now()
+			resolution = 'now', resolved_in_release = NULL, resolved_in_commit = NULL,
+			regressed = false, regressed_at = NULL, regressed_in_release = NULL, updated_at = now()
 		WHERE project_id = $1 AND status = 'unresolved' AND last_seen < $3`, project, now, now.Add(-AutoResolveAfter))
 	if err != nil {
 		return fmt.Errorf("auto-resolve: %w", err)
