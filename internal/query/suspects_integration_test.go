@@ -195,7 +195,7 @@ func TestSuspectsAndGitHubConnection(t *testing.T) {
 	defer ts.Close()
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-	call := func(method, path, user string, want int, out any) *http.Response {
+	call := func(method, path, user string, want int, out any) {
 		t.Helper()
 		r, _ := http.NewRequestWithContext(ctx, method, ts.URL+path, nil)
 		if user != "" {
@@ -217,7 +217,6 @@ func TestSuspectsAndGitHubConnection(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		return resp
 	}
 
 	// The suspect on the Issue.

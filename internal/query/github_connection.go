@@ -94,7 +94,7 @@ func registerGitHubConnection(api huma.API, s *Service, guard *authz.Guard) {
 	}, codes...), s.startRepositoryConnection)
 	huma.Register(api, identity.Operation(api, huma.Operation{
 		OperationID: "delete-repository-connection", Method: http.MethodDelete, Path: RepositoryConnectionPath, DefaultStatus: http.StatusNoContent,
-		Summary:     "Disconnect GitHub",
+		Summary: "Disconnect GitHub",
 		Description: "Removes the project's GitHub connection; commits already read stay. The App stays installed on GitHub until removed there. " +
 			"404 when the project has no connection. Needs manage_access on the project (admins).",
 		Tags: []string{server.TagProjects}, Security: session, Middlewares: huma.Middlewares{guard.RequireProject(api, authz.ProjectManageAccess)},
@@ -221,7 +221,7 @@ func (s *Service) githubCallback(ctx context.Context, in *githubCallbackInput) (
 	}
 	st, err := g.app.VerifyState(in.State)
 	if err != nil {
-		return back("", callbackInvalidState), nil
+		return back("", callbackInvalidState), nil //nolint:nilerr // a refused callback is a redirect saying why
 	}
 	var slug string
 	var repoLink *string
@@ -243,7 +243,7 @@ func (s *Service) githubCallback(ctx context.Context, in *githubCallbackInput) (
 	// account's installation to the project.
 	okUser, err := g.app.UserCanSeeInstallation(ctx, in.Code, in.InstallationID)
 	if err != nil {
-		return back(slug, callbackFailed), nil
+		return back(slug, callbackFailed), nil //nolint:nilerr // a refused callback is a redirect saying why
 	}
 	if !okUser {
 		return back(slug, callbackNotAllowed), nil
@@ -253,7 +253,7 @@ func (s *Service) githubCallback(ctx context.Context, in *githubCallbackInput) (
 	case errors.Is(err, errNoRepository):
 		return back(slug, callbackNoRepository), nil
 	case err != nil:
-		return back(slug, callbackFailed), nil
+		return back(slug, callbackFailed), nil //nolint:nilerr // a refused callback is a redirect saying why
 	}
 	user := st.User
 	if _, err := github.SaveConnection(ctx, g.pool, github.Connection{

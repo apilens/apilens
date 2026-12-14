@@ -130,12 +130,10 @@ func (s *Service) withIncidentSuspect(ctx context.Context, project uuid.UUID) fu
 		if err != nil || out.Body.Cause == nil || s.alerts == nil {
 			return out, err
 		}
-		cause, perr := uuid.Parse(out.Body.Cause.ID)
-		if perr != nil {
-			return out, nil
-		}
-		if out.Body.Suspect, err = s.suspectOf(ctx, s.alerts.pool, project, cause); err != nil {
-			return nil, err
+		if cause, perr := uuid.Parse(out.Body.Cause.ID); perr == nil {
+			if out.Body.Suspect, err = s.suspectOf(ctx, s.alerts.pool, project, cause); err != nil {
+				return nil, err
+			}
 		}
 		return out, nil
 	}

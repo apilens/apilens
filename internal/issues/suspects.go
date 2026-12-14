@@ -200,7 +200,7 @@ func (u *Upkeep) sampleLocation(ctx context.Context, project uuid.UUID, c suspec
 		SELECT payload FROM api_logs
 		WHERE project_id = ? AND app_id = ? AND fingerprint = ? AND fingerprint_version = ? AND timestamp >= ? AND timestamp <= ?
 		ORDER BY release = ? DESC, timestamp DESC LIMIT 1`,
-		project, c.app, c.fingerprint, uint8(c.version), c.lastSeen.Add(-24*time.Hour), c.lastSeen.Add(2*time.Minute), c.basis).Scan(&payload)
+		project, c.app, c.fingerprint, c.version, c.lastSeen.Add(-24*time.Hour), c.lastSeen.Add(2*time.Minute), c.basis).Scan(&payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fingerprint.Location{}, nil // the samples aged out: nothing to search from
 	}
