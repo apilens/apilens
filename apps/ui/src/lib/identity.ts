@@ -3520,6 +3520,7 @@ export type RetentionSignalKey =
   | "rum_replays"
   | "instance_rollups_1m"
   | "deploys"
+  | "releases"
   | "bodies";
 
 /** How long one signal is kept (`RetentionSignal`, #753 D10); read-only in the UI. */
