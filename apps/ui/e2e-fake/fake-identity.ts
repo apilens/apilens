@@ -189,6 +189,8 @@
 //                                                  Issue (403 without incidents.respond); reset by /__fake/sections
 //   GET  /api/v1/deploys/changes?project=          deploys with before/after numbers (#597), as seeded
 //   POST /__fake/deploys {project, deploys}        test hook: what that answers for `project`
+//   GET  /api/v1/releases[/{id}[/...]]?project=   releases (ADR 0026): what /__fake/releases seeded for the path
+//   POST /__fake/releases {reads: {path: body}}    test hook: replaces every seeded release read
 //   GET  /api/v1/consumers?project=&group=&search=&sort=&limit=&offset=  consumers of shop (#596) as seeded,
 //                                                  each with its seeded SDK consumer_group; `group` filters by it
 //   GET  /api/v1/consumers/{consumer_id}?project=  detail as seeded, recent lists paged by limit/offset
@@ -816,6 +818,8 @@ const timelineDown = new Set<string>();
 const savedViews: { id: string; name: string; surface: string; filter: Record<string, unknown> | null; shared: boolean; created_by: string; created_at: string; updated_at: string }[] = [];
 /** Project slug → the rows `GET /api/v1/requests` answers instead, as seeded by `/__fake/requests` (#585). */
 const requestsSeed = new Map<string, Record<string, unknown>[]>();
+/** API path → what that release read answers (ADR 0026), as seeded by `/__fake/releases`. */
+let releaseReads = new Map<string, unknown>();
 /** Project slug → the deploys `GET /deploys/changes` answers, as seeded by `/__fake/deploys` (#597). */
 const deployChanges = new Map<string, Record<string, unknown>[]>();
 /** Project slug → environment ("" for all) → what the traffic reads answer (#592), as seeded by `/__fake/traffic`. */
@@ -3783,6 +3787,28 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     issueTriage.set(id, { status, by: "You", at: new Date().toISOString() });
     return send(res, 200, triaged({ id, status: "unresolved", regressed: false }));
   }
+  // Releases (ADR 0026): each read answers what `/__fake/releases` seeded for its path (the query
+  // ignored, except the Issues tab's `kind`, which may be seeded as `<path>?kind=<kind>`); an
+  // unseeded path answers 404, as the API does for an unknown release.
+  if (req.method === "GET" && /^\/api\/v1\/releases(\/|$)/.test(path)) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const slug = url.searchParams.get("project") ?? "";
+    if (slug !== PROJECT) return problem(res, 404, "not_found");
+    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
+    const kind = url.searchParams.get("kind");
+    const seeded = (kind ? releaseReads.get(`${path}?kind=${kind}`) : undefined) ?? releaseReads.get(path);
+    if (seeded === undefined) return path === "/api/v1/releases" ? send(res, 200, { releases: [], next_cursor: "" }) : problem(res, 404, "not_found");
+    // `"__INCIDENT__"` in a seed stands for the newest seeded Incident's id (their ids are random).
+    const incident = alertEvents.find((e) => alertRules.some((r) => r.id === e.rule_id))?.id ?? null;
+    return send(res, 200, JSON.parse(JSON.stringify(seeded).replaceAll('"__INCIDENT__"', JSON.stringify(incident))));
+  }
+  if (req.method === "POST" && path === "/__fake/releases") {
+    // Test hook: {reads: {"/api/v1/releases/<id>": body, ...}} replaces every seeded release read.
+    const { reads } = await readBody(req);
+    releaseReads = new Map(Object.entries((reads ?? {}) as Record<string, unknown>));
+    return send(res, 204);
+  }
   // Deploys with their before/after numbers (#597), as seeded; same access rules as above.
   if (req.method === "GET" && path === "/api/v1/deploys/changes") {
     const user = signedInUser(req);
@@ -5586,8 +5612,12 @@ function projectOut(user: string): Record<string, unknown> {
     created_at: p.created_at, updated_at: p.updated_at, created_by: p.created_by,
     repository_url, commit_url_template, release_url_template,
     paused_at: p.paused_at, paused_by: p.paused_by, canonical_slug: p.slug,
+    release_ordering: shopReleaseOrdering,
   };
 }
+
+/** shop's release ordering (ADR 0026), as `PATCH /projects/shop {release_ordering}` set it. */
+let shopReleaseOrdering: "time" | "semver" = "time";
 
 function environmentOut(e: FakeEnvironment, position: number): Record<string, unknown> {
   return { ...e, position, hidden: e.hidden_at !== null, deletable: !e.has_data && e.api_keys === 0 && e.health_checks === 0 };
@@ -5677,6 +5707,10 @@ async function projectSettings(req: IncomingMessage, res: ServerResponse, path: 
         const description = typeof b.description === "string" ? b.description.trim() : null;
         if (description === null || [...description].length > 280) return invalid("The description must be at most 280 characters."), true;
         next.description = description;
+      }
+      if (b.release_ordering !== undefined) {
+        if (b.release_ordering !== "time" && b.release_ordering !== "semver") return invalid("release_ordering must be time or semver."), true;
+        shopReleaseOrdering = b.release_ordering;
       }
       if (b.repository_url !== undefined) {
         const checked = fakeRepositoryUrl(String(b.repository_url));
