@@ -18,6 +18,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/migrations"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/ch"
@@ -180,6 +181,10 @@ func TestReleasesReadAndStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := releases.NewAdoption(pool, conn, logger).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Issues learn their first release from the upkeep job: new_issues counts them.
+	if err := issues.New(pool, conn, logger, issues.Options{Settle: time.Minute}).Run(ctx); err != nil {
 		t.Fatal(err)
 	}
 	stage := func(id uuid.UUID) string {

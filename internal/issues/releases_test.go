@@ -85,6 +85,15 @@ func TestOrderLatestAndCompare(t *testing.T) {
 		if o.Compare("v9.9.9", "v2.0.0") <= 0 || o.Compare("v1.9.0", "v9.9.9") >= 0 {
 			t.Errorf("%s: an unregistered version must be the newest", ordering)
 		}
+		if o.Newest() != want || o.Ordering() != ordering {
+			t.Errorf("%s: Newest = %q", ordering, o.Newest())
+		}
+		if got := o.Before(want); got == "" || got == want {
+			t.Errorf("%s: Before(%s) = %q", ordering, want, got)
+		}
+		if o.Before("v1.9.0") != "" || o.Before("v9.9.9") != "" {
+			t.Errorf("%s: Before the first or an unknown release must be empty", ordering)
+		}
 		if !o.Known("v1.9.0") || o.Known("v9.9.9") {
 			t.Errorf("%s: Known", ordering)
 		}

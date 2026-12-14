@@ -65,16 +65,41 @@ func NormalizeCommit(sha string) (string, bool) {
 }
 
 // Order is the release order of one app: each version's place, oldest first.
-type Order struct{ pos map[string]int }
+type Order struct {
+	pos      map[string]int
+	versions []string
+	ordering string
+}
 
 // NewOrder places es (which it sorts) in ordering.
 func NewOrder(es []releases.Entry, ordering string) Order {
 	releases.Sort(es, ordering)
-	o := Order{pos: make(map[string]int, len(es))}
+	o := Order{pos: make(map[string]int, len(es)), versions: make([]string, len(es)), ordering: ordering}
 	for i, e := range es {
 		o.pos[e.Version] = i
+		o.versions[i] = e.Version
 	}
 	return o
+}
+
+// Ordering is the project's release ordering the Order was built in.
+func (o Order) Ordering() string { return o.ordering }
+
+// Newest is the app's newest release; "" when it has none.
+func (o Order) Newest() string {
+	if len(o.versions) == 0 {
+		return ""
+	}
+	return o.versions[len(o.versions)-1]
+}
+
+// Before is the release right before version; "" when version is the first
+// or not a release of the app.
+func (o Order) Before(version string) string {
+	if i, ok := o.pos[version]; ok && i > 0 {
+		return o.versions[i-1]
+	}
+	return ""
 }
 
 // Known reports whether version is one of the app's releases.
@@ -196,11 +221,7 @@ func LatestRelease(ctx context.Context, q querier, project, app uuid.UUID) (stri
 	if err != nil {
 		return "", err
 	}
-	versions := make([]string, 0, len(o.pos))
-	for v := range o.pos {
-		versions = append(versions, v)
-	}
-	return o.Latest(versions...), nil
+	return o.Newest(), nil
 }
 
 // ReleaseWithCommit is the app's first release, in the project's ordering,
