@@ -6936,6 +6936,48 @@
         ],
         "type": "object"
       },
+      "DismissSuspectInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DismissSuspectInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "sha": {
+            "description": "The suspect commit being dismissed; when set and no longer the Issue's suspect, the call answers 409 so a stale page does not dismiss another commit.",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DismissSuspectOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DismissSuspectOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "sha": {
+            "description": "The commit dismissed. It is never the Issue's suspect again; the next one, if any, is worked out within a minute or two.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha"
+        ],
+        "type": "object"
+      },
       "EmailChangeInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -10585,6 +10627,10 @@
             ],
             "type": "string"
           },
+          "suspect": {
+            "$ref": "#/components/schemas/Suspect",
+            "description": "The suspect commit of the Cause Issue (see get-issue); null without a Cause or a suspect."
+          },
           "timeline": {
             "description": "Oldest first; the append-only record of the Incident.",
             "items": {
@@ -10602,6 +10648,7 @@
         "required": [
           "cause",
           "related_issues",
+          "suspect",
           "recurrence_of",
           "recurrences",
           "alerts",
@@ -12007,6 +12054,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "suspect": {
+            "$ref": "#/components/schemas/Suspect",
+            "description": "The commit most likely to have introduced an exception Issue: the newest commit of its first release (or the release it regressed in, or one of the two before) that changed the file of its top in-app frame, or with a GitHub connection the commit blame names for the frame's line. Null when none is known or the last one was dismissed."
+          },
           "title": {
             "description": "The first exception message seen.",
             "type": "string"
@@ -12029,6 +12080,7 @@
           "current_release",
           "current_release_id",
           "release_ordering",
+          "suspect",
           "id",
           "app_id",
           "app",
@@ -17873,6 +17925,64 @@
         ],
         "type": "object"
       },
+      "ReleaseSuspectCommit": {
+        "additionalProperties": false,
+        "properties": {
+          "issue_count": {
+            "description": "How many Issues it is the suspect of.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "issue_ids": {
+            "description": "Those Issues (at most 50), newest first.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sha": {
+            "description": "The commit sha.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha",
+          "issue_count",
+          "issue_ids"
+        ],
+        "type": "object"
+      },
+      "ReleaseSuspectsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseSuspectsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "commits": {
+            "description": "The release's commits that are the suspect of at least one Issue, most Issues first.",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseSuspectCommit"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "commits"
+        ],
+        "type": "object"
+      },
       "ReleaseWindow": {
         "additionalProperties": false,
         "properties": {
@@ -17970,6 +18080,80 @@
         },
         "required": [
           "names"
+        ],
+        "type": "object"
+      },
+      "RepositoryConnection": {
+        "additionalProperties": false,
+        "properties": {
+          "connected_at": {
+            "description": "When it was connected.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "connected_by": {
+            "description": "Who connected it: the person's name or email; empty when they are gone.",
+            "type": "string"
+          },
+          "installation_id": {
+            "description": "The GitHub App installation.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "owner": {
+            "description": "The account the repository belongs to.",
+            "type": "string"
+          },
+          "provider": {
+            "description": "The repository host.",
+            "enum": [
+              "github"
+            ],
+            "type": "string"
+          },
+          "repo": {
+            "description": "The repository name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "owner",
+          "repo",
+          "installation_id",
+          "connected_at",
+          "connected_by"
+        ],
+        "type": "object"
+      },
+      "RepositoryConnectionOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RepositoryConnectionOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "app_slug": {
+            "description": "The App's URL name, when configured.",
+            "type": "string"
+          },
+          "configured": {
+            "description": "Whether this server has a GitHub App set up (integrations.github_app). Without one the connection cannot be made; suspect commits still come from the commits CI sends.",
+            "type": "boolean"
+          },
+          "connection": {
+            "$ref": "#/components/schemas/RepositoryConnection",
+            "description": "The project's connection; null when it has none."
+          }
+        },
+        "required": [
+          "configured",
+          "connection"
         ],
         "type": "object"
       },
@@ -21546,6 +21730,28 @@
         ],
         "type": "object"
       },
+      "StartConnectionOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/StartConnectionOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "install_url": {
+            "description": "Open this in the browser to install the App; GitHub comes back to the callback. Valid 30 minutes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "install_url"
+        ],
+        "type": "object"
+      },
       "StatusSplit": {
         "additionalProperties": false,
         "properties": {
@@ -21799,6 +22005,106 @@
           "p95_ms",
           "p99_ms",
           "apdex"
+        ],
+        "type": "object"
+      },
+      "Suspect": {
+        "additionalProperties": false,
+        "properties": {
+          "author_email": {
+            "description": "The commit author's email.",
+            "type": "string"
+          },
+          "author_name": {
+            "description": "The commit author's name.",
+            "type": "string"
+          },
+          "commit_path": {
+            "description": "The repository path of that file the commit changed (or blame read).",
+            "type": "string"
+          },
+          "committed_at": {
+            "description": "When it was committed, when known.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "files_changed": {
+            "description": "How many files the commit changed; 0 when not known (a blamed commit outside the release's commits).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "function": {
+            "description": "The frame's function.",
+            "type": "string"
+          },
+          "line": {
+            "description": "The frame's line.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "description": "The commit message.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file of the Issue's top in-app frame, as the stack trace names it.",
+            "type": "string"
+          },
+          "release_id": {
+            "description": "The release whose commits hold it (blame: the release whose head was blamed).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_version": {
+            "description": "That release's version.",
+            "type": "string"
+          },
+          "sha": {
+            "description": "The commit sha.",
+            "type": "string"
+          },
+          "short_sha": {
+            "description": "Its first 7 characters.",
+            "type": "string"
+          },
+          "source": {
+            "description": "release_commits: the newest commit of the release (or of the one or two before it) that changed the frame's file. blame: GitHub blame of the frame's line at the release's head commit.",
+            "enum": [
+              "release_commits",
+              "blame"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "The commit's web page, from the project's repository link or its GitHub connection; null without either.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "sha",
+          "short_sha",
+          "message",
+          "author_name",
+          "author_email",
+          "committed_at",
+          "files_changed",
+          "path",
+          "line",
+          "function",
+          "commit_path",
+          "release_id",
+          "release_version",
+          "url",
+          "source"
         ],
         "type": "object"
       },
@@ -31887,6 +32193,94 @@
         ]
       }
     },
+    "/api/v1/integrations/github/callback": {
+      "get": {
+        "description": "The GitHub App's callback (and setup) URL. Checks the state of the install link and that the person who authorized can see the installation, stores the project's connection and redirects to the project's Integrations settings. The state, not a session, authenticates the call.",
+        "operationId": "github-connection-callback",
+        "parameters": [
+          {
+            "description": "The installation GitHub made or updated.",
+            "explode": false,
+            "in": "query",
+            "name": "installation_id",
+            "schema": {
+              "description": "The installation GitHub made or updated.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "install, update or request.",
+            "explode": false,
+            "in": "query",
+            "name": "setup_action",
+            "schema": {
+              "description": "install, update or request.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The state of the install link.",
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "description": "The state of the install link.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The OAuth code of the person who installed it.",
+            "explode": false,
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "description": "The OAuth code of the person who installed it.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "description": "{public_ui_url}/project/\u003cslug\u003e/settings/integrations?github=connected, or ?github=\u003cerror\u003e on failure.",
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Where GitHub returns after the App is installed",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
     "/api/v1/issues": {
       "get": {
         "description": "The project's Issues with occurrences in the range, each with its app, status, first and last seen, occurrences, affected consumers, a sparkline and its environments. Filter by status, app and environment; sort by last seen or occurrences. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
@@ -41355,6 +41749,118 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/issues/{issue}/suspect/dismiss": {
+      "post": {
+        "description": "Dismisses the Issue's suspect commit: it is hidden and never chosen for the Issue again, and the next most likely commit is looked for. 404 when the Issue has no suspect. Needs a user session with respond_incidents on the project (editors and above).",
+        "operationId": "dismiss-issue-suspect",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Issue id.",
+            "in": "path",
+            "name": "issue",
+            "required": true,
+            "schema": {
+              "description": "Issue id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissSuspectInputBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DismissSuspectOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Say an Issue's suspect commit is not the cause",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/mutes": {
       "post": {
         "description": "Silences a Detector (optionally narrowed to an app or an endpoint) or one Alert rule from starts_at (default now) until ends_at, or for duration_minutes. An Incident opened meanwhile is still recorded, labelled muted, with a Timeline entry and no notification. Needs a user session with manage_alerts on the project; 403 for other members.",
@@ -41546,6 +42052,273 @@
           }
         ],
         "summary": "Lift a Mute",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/repository-connection": {
+      "delete": {
+        "description": "Removes the project's GitHub connection; commits already read stay. The App stays installed on GitHub until removed there. 404 when the project has no connection. Needs manage_access on the project (admins).",
+        "operationId": "delete-repository-connection",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Disconnect GitHub",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "get": {
+        "description": "Whether this server has a GitHub App set up, and the project's connection to it. Needs view on the project.",
+        "operationId": "get-repository-connection",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryConnectionOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "A project's GitHub connection",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/repository-connection/start": {
+      "post": {
+        "description": "Answers the GitHub App's install link for this project, carrying a signed state valid 30 minutes. 409 when the server has no GitHub App set up. Needs manage_access on the project (admins): the connection lets the server read the repository.",
+        "operationId": "start-repository-connection",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartConnectionOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Start connecting GitHub",
         "tags": [
           "Projects"
         ]
@@ -47367,6 +48140,102 @@
           }
         ],
         "summary": "A release's requests, 4xx, 5xx, p95 and share of traffic per bucket",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/suspects": {
+      "get": {
+        "description": "For each commit of the release that is the (not dismissed) suspect commit of Issues, how many and which, so the commit list can say \"Suspect for 2 issues\". An unknown release, or another project's, answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-release-suspects",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Release id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The environment to read; empty: the one that saw the release last.",
+            "explode": false,
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "description": "The environment to read; empty: the one that saw the release last.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "How much traffic to read: the last range of each release's traffic in the environment (for series: the range ending now).",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "How much traffic to read: the last range of each release's traffic in the environment (for series: the range ending now).",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseSuspectsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The commits of a release that are suspect commits",
         "tags": [
           "Dashboard"
         ]

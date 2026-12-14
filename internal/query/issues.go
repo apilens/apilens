@@ -163,6 +163,7 @@ type issueDetailOutput struct {
 		CurrentRelease   *string               `json:"current_release" required:"true" nullable:"true" doc:"The app's latest release in the project's release ordering, what \"resolve in current release\" resolves in; null when the app has none."`
 		CurrentReleaseID *string               `json:"current_release_id" required:"true" nullable:"true" format:"uuid" doc:"Its release id."`
 		ReleaseOrdering  string                `json:"release_ordering" enum:"time,semver" doc:"The project's release ordering, which decides the next release and what is later."`
+		Suspect          *Suspect              `json:"suspect" required:"true" doc:"The commit most likely to have introduced an exception Issue: the newest commit of its first release (or the release it regressed in, or one of the two before) that changed the file of its top in-app frame, or with a GitHub connection the commit blame names for the frame's line. Null when none is known or the last one was dismissed."`
 	}
 }
 
@@ -607,6 +608,9 @@ func (s *Service) getIssue(ctx context.Context, in *issueInput) (*issueDetailOut
 		return nil, err
 	}
 	if err := s.fillCurrentRelease(ctx, p.ProjectID, out); err != nil {
+		return nil, err
+	}
+	if out.Body.Suspect, err = s.suspectOf(ctx, s.issues, p.ProjectID, id); err != nil {
 		return nil, err
 	}
 	return out, nil

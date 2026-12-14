@@ -151,6 +151,7 @@ type IncidentDetail struct {
 	IncidentSummary
 	Cause         *IncidentCause  `json:"cause" required:"true" doc:"The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."`
 	RelatedIssues []IncidentIssue `json:"related_issues" doc:"The Issues behind 10 to 50% of the failures, the largest share first."`
+	Suspect       *Suspect        `json:"suspect" required:"true" doc:"The suspect commit of the Cause Issue (see get-issue); null without a Cause or a suspect."`
 	RecurrenceOf  *IncidentLink   `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
 	Recurrences   []IncidentLink  `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
 	Alerts        []IncidentAlert `json:"alerts" doc:"Oldest first."`
@@ -448,7 +449,7 @@ func (s *Service) getIncident(ctx context.Context, in *incidentRefInput) (*incid
 	if err != nil {
 		return nil, internalError("get incident", err)
 	}
-	return incidentDetail(ctx, q, s.alerts.pool, project, inc)
+	return s.withIncidentSuspect(ctx, project)(incidentDetail(ctx, q, s.alerts.pool, project, inc))
 }
 
 type incidentImpactOutput struct{ Body incidents.Impact }
@@ -627,6 +628,7 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 	if out.Body.Cause, out.Body.RelatedIssues, err = incidentCauses(ctx, q, inc); err != nil {
 		return nil, err
 	}
+
 	out.Body.Alerts = make([]IncidentAlert, 0, len(alertRows))
 	for _, a := range alertRows {
 		kind, sourceID := incidents.SourceOf(a.Kind, a.RuleID, a.HealthCheckID, a.MonitorAppID)

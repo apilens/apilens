@@ -189,7 +189,7 @@ func (s *Service) respondToIncidentTx(ctx context.Context, ref int32,
 	if err != nil {
 		return nil, internalError("get incident", err)
 	}
-	return incidentDetail(ctx, q, s.alerts.pool, project, inc)
+	return s.withIncidentSuspect(ctx, project)(incidentDetail(ctx, q, s.alerts.pool, project, inc))
 }
 
 func (s *Service) acknowledgeIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
