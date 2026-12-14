@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { IncidentRelease, NamedApp } from "@/lib/identity";
 import { formatExact } from "@/lib/passkey-settings";
-import { reasonRows, releaseCauseHeading, releaseCauseLine, releaseDetailHref } from "@/lib/release-cause";
+import { reasonRows, releaseCauseHeading, releaseCauseLine } from "@/lib/release-cause";
+import { releaseHref } from "@/lib/releases";
 import "./incidents.css";
 
 /**
@@ -17,7 +18,7 @@ export function ReleaseCauseBlock({ project, release, apps, tz }: { project: str
     <section className="inc-section inc-release" aria-labelledby="inc-release-h">
       <div className="inc-section__head">
         <h2 id="inc-release-h">{releaseCauseHeading(release)}</h2>
-        <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={releaseDetailHref(project, release.id)}>
+        <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={releaseHref(project, release.id, { env: release.environment })}>
           Open release {release.version}
         </Link>
       </div>
