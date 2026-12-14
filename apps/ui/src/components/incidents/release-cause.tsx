@@ -3,14 +3,16 @@ import type { IncidentRelease, NamedApp } from "@/lib/identity";
 import { formatExact } from "@/lib/passkey-settings";
 import { reasonRows, releaseCauseHeading, releaseCauseLine } from "@/lib/release-cause";
 import { releaseHref } from "@/lib/releases";
+import { type Suspect, suspectHeadline } from "@/lib/suspects";
 import "./incidents.css";
 
 /**
  * The release an Incident is blamed on (Figma RL8, "Incident/Release cause block"): when the
  * Incident started after it, what it was compared with, and the signals that made the
  * bad-release check judge it faulty, before and after. Neutral, with red only for a failing value.
+ * When the Cause Issue has a suspect commit, its last line names it ("#412 by dana · file:88").
  */
-export function ReleaseCauseBlock({ project, release, apps, tz }: { project: string; release: IncidentRelease; apps: NamedApp[]; tz: string }) {
+export function ReleaseCauseBlock({ project, release, apps, tz, suspect }: { project: string; release: IncidentRelease; apps: NamedApp[]; tz: string; suspect?: Suspect | null }) {
   const app = apps.find((a) => a.id === release.app_id)?.name ?? null;
   const rows = reasonRows(release.reasons);
   const before = release.previous?.version ?? "Before";
@@ -53,6 +55,19 @@ export function ReleaseCauseBlock({ project, release, apps, tz }: { project: str
       ) : (
         <p className="inc-note">The comparison that judged this release is no longer kept.</p>
       )}
+      {suspect ? (
+        <p className="inc-note inc-release__suspect">
+          <span>Suspect commit</span> <span className="inc-release__suspect-what">{suspectHeadline(suspect)}</span>
+          {suspect.url ? (
+            <>
+              {" "}
+              <a href={suspect.url} target="_blank" rel="noreferrer">
+                Open commit
+              </a>
+            </>
+          ) : null}
+        </p>
+      ) : null}
     </section>
   );
 }
