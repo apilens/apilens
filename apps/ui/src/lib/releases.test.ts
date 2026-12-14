@@ -27,6 +27,7 @@ import {
   releasesHref,
   serverBarKinds,
   sinceDeployRange,
+  suspectsBySha,
   tooFewToJudge,
   waitingNote,
   waitingTiles,
@@ -308,5 +309,15 @@ describe("settings", () => {
     expect(yaml).toContain("api-key: ${{ secrets.APILENS_API_KEY }}");
     expect(yaml).toContain("app-id: checkout-api");
     expect(yaml).toContain("environment: production");
+  });
+});
+
+describe("suspect commits", () => {
+  it("counts the Issues each commit is the suspect of, leaving out the rest", () => {
+    expect(suspectsBySha({ commits: [{ sha: "a41c9e2ff", issue_count: 2 }, { sha: "e7a90d2aa", issue_count: 0 }] })).toEqual({ a41c9e2ff: 2 });
+  });
+  it("reads an unknown answer as no suspects", () => {
+    expect(suspectsBySha(null)).toEqual({});
+    expect(suspectsBySha({ commits: null })).toEqual({});
   });
 });

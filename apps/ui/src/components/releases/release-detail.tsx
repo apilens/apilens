@@ -62,6 +62,8 @@ export interface ReleaseData {
   /** Null as well while the issues read does not exist yet (Lane C): then the tab shows its empty state. */
   issues: ReleaseIssues | null;
   commits: ReleaseCommits | null;
+  /** Full sha → how many Issues suspect the commit (Commits tab only; empty otherwise or when unknown). */
+  suspects: Record<string, number>;
   deploys: ReleaseDeploy[] | null;
   /** Requests per environment over the same range (Overview's table); absent ones are unknown. */
   envRequests: Record<string, number>;
@@ -446,7 +448,7 @@ function Commits({ project, q, d, pv }: { project: string; q: ReleaseQuery; d: R
   return (
     <>
       <p className="rel-note">{commitsLead(d.commits.total, r, pv)}</p>
-      <CommitList commits={commits} />
+      <CommitList commits={commits} suspects={d.suspects} />
       {d.commits.next_cursor ? (
         <p className="rel-note">
           <Link href={releaseHref(project, r.id, { ...q, tab: "commits", cursor: d.commits.next_cursor })} scroll={false}>
