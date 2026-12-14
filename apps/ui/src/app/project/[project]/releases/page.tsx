@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { AppShell } from "@/components/app-shell";
 import { ReleasesView, type RowExtra } from "@/components/releases/releases-list";
 import { getContext } from "@/lib/auth/server";
 import { identity } from "@/lib/identity";
@@ -66,8 +65,7 @@ export default async function ReleasesPage({ params, searchParams }: { params: P
   }
 
   return (
-    <AppShell context={context} project={project} view="releases">
-      <ReleasesView
+    <ReleasesView
         project={project}
         query={q}
         apps={ok(apps)?.apps ?? null}
@@ -81,6 +79,5 @@ export default async function ReleasesPage({ params, searchParams }: { params: P
         now={Date.now()}
         tz={resolveTimeZone(context.user.preferences)}
       />
-    </AppShell>
   );
 }

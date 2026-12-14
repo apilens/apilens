@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useRef } from "react";
 import { formatCount } from "@/lib/first-data";
 import type { ReleasePoint, TrafficPoint } from "@/lib/identity";
-import { type BarKind, type ReleaseMarker, axisTicks, markerX, pct, rateTop, serverBarKinds } from "@/lib/releases";
-import { formatWhen } from "@/lib/releases";
+import { type BarKind, type ReleaseMarker, axisTicks, formatWhen, markerX, pct, rateTop, serverBarKinds } from "@/lib/releases";
 import { useTimeZone } from "@/lib/time-zone-context";
+import "./marker.css";
 
 /** The space between two bars, in px. */
 const GAP = 1;
@@ -47,7 +47,7 @@ function Axis({ from, to }: { from: number; to: number; width?: number }) {
 export type LinkedMarker = ReleaseMarker & { href?: string };
 
 /** The release flags over a plot: a dashed line and the version (a link when `href` is given). */
-function Markers({ markers, from, to, width, tall = false }: { markers: readonly LinkedMarker[]; from: number; to: number; width: number; tall?: boolean }) {
+export function Markers({ markers, from, to, width, tall = false }: { markers: readonly LinkedMarker[]; from: number; to: number; width: number; tall?: boolean }) {
   return (
     <>
       {markers.map((m) => {
@@ -57,7 +57,7 @@ function Markers({ markers, from, to, width, tall = false }: { markers: readonly
         return (
           <span key={m.id} className={`rel-marker${end ? " rel-marker--end" : ""}${tall ? " rel-marker--tall" : ""}`} style={{ left: `${(x / width) * 100}%` }}>
             {m.href ? (
-              <Link className="rel-marker__flag" href={m.href} title={`${m.version} first served traffic here`}>
+              <Link className="rel-marker__flag" href={m.href} title={`${m.version} first served traffic here`} onPointerDown={(e) => e.stopPropagation()}>
                 {m.version}
               </Link>
             ) : (

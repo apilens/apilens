@@ -13,6 +13,7 @@ import type {
   ReleaseHealth,
   ReleaseIssueKind,
   ReleaseMetrics,
+  ReleaseOrdering,
   ReleaseStage,
   ReleaseSummary,
 } from "./identity";
@@ -530,4 +531,29 @@ export function axisTicks(fromMs: number, toMs: number, tz: string, count: numbe
     const at = i / (count - 1);
     return { at, text: f.format(fromMs + at * (toMs - fromMs)) };
   });
+}
+
+// Project settings › Releases (Figma RL9) ---------------------------------------------------------
+
+export const ORDERING_CHOICES: readonly { id: ReleaseOrdering; label: string; help: string }[] = [
+  { id: "time", label: "By time", help: "The release first seen later is newer. Works for any version name." },
+  { id: "semver", label: "By version (semver)", help: "2.10.0 is newer than 2.9.3. Versions that are not semver fall back to time." },
+];
+
+/** Whether a value is a release ordering (a Server Action re-checks its input). */
+export const isReleaseOrdering = (v: unknown): v is ReleaseOrdering => v === "time" || v === "semver";
+
+/** The release step for a GitHub Actions deploy workflow, from packages/action-release/README.md. */
+export function releaseActionYaml(appName: string, environment: string): string {
+  return [
+    "# .github/workflows/deploy.yml",
+    "- uses: actions/checkout@v4",
+    "  with:",
+    "    fetch-depth: 0",
+    "- uses: apilens/apilens/packages/action-release@main",
+    "  with:",
+    "    api-key: ${{ secrets.APILENS_API_KEY }}",
+    `    app-id: ${appName || "orders-api"}`,
+    `    environment: ${environment || "production"}`,
+  ].join("\n");
 }

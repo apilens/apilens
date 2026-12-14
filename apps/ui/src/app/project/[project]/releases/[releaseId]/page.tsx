@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { AppShell } from "@/components/app-shell";
+import { ErrorState } from "@/components/states";
 import { type ReleaseData, ReleaseView } from "@/components/releases/release-detail";
 import { getContext } from "@/lib/auth/server";
 import { type ReleaseDetail, identity } from "@/lib/identity";
@@ -22,7 +22,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
   const { project, releaseId } = await params;
   const q = parseReleaseQuery(await searchParams);
   const next = releaseHref(project, releaseId, q);
-  const context = await getContext(next);
+  const context = await getContext(releasesHref(project));
   if (!findProject(context, project)) notFound();
   const now = Date.now();
 
@@ -35,13 +35,9 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
 
   if (!detail) {
     return (
-      <AppShell context={context} project={project} view="releases">
-        <div className="page">
-          <p>
-            Couldn’t load this release just now. <a href={next}>Try again</a> or go back to <a href={releasesHref(project)}>Releases</a>.
-          </p>
-        </div>
-      </AppShell>
+      <div className="page">
+        <ErrorState text="Couldn’t load this release just now." href={next} />
+      </div>
     );
   }
   const d = detail;
@@ -89,9 +85,5 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
     envRequests,
     incident,
   };
-  return (
-    <AppShell context={context} project={project} view="releases">
-      <ReleaseView project={project} query={q} data={data} tz={resolveTimeZone(context.user.preferences)} now={now} />
-    </AppShell>
-  );
+  return <ReleaseView project={project} query={q} data={data} tz={resolveTimeZone(context.user.preferences)} now={now} />;
 }

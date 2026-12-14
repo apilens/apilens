@@ -36,7 +36,7 @@
 .rel-stat dd { margin: 0; display: contents; }
 .rel-stat__value { font: 600 18px/24px var(--font-sans); letter-spacing: -0.005em; color: var(--ink); font-variant-numeric: tabular-nums; }
 .rel-stat__sub { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rel-worse { color: var(--error) !important; }
+.rel-worse, .rel-stats .rel-worse, .rel-table .rel-worse { color: var(--error); }
 
 /* Charts: a bordered card with a header, the plot and the time axis. */
 .rel-chart { margin: 0; padding: 12px 12px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
@@ -61,14 +61,6 @@
 .rel-sw.rel-bar-above { background: var(--chart-error); }
 .rel-sw.rel-bar-after, .rel-sw.rel-bar-share { background: color-mix(in srgb, var(--chart-neutral) 70%, transparent); }
 
-/* A release marker (APM/Release marker): a flag with the version, a dashed line down. */
-.rel-marker { position: absolute; top: 0; bottom: 0; width: 0; pointer-events: none; }
-.rel-marker::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; border-left: 1px dashed var(--ink-soft); }
-.rel-marker__flag { position: absolute; top: 0; left: 0; padding: 2px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs, 2px); background: var(--surface-1); font: 400 12px/16px var(--font-mono); color: var(--ink); white-space: nowrap; pointer-events: auto; text-decoration: none; }
-a.rel-marker__flag:hover { border-color: var(--ink); }
-.rel-marker--end .rel-marker__flag { left: auto; right: 0; }
-.rel-marker--tall { bottom: -40px; }
-
 .rel-axis { position: relative; height: 16px; margin-top: 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
 .rel-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .rel-axis span.is-start { transform: none; }
@@ -88,7 +80,7 @@ a.rel-marker__flag:hover { border-color: var(--ink); }
 .rel-table a { color: inherit; text-decoration: none; }
 .rel-table td a:hover { text-decoration: underline; }
 .rel-table a.rel-cell-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 2px; }
-.rel-num { text-align: right !important; font-variant-numeric: tabular-nums; }
+.rel-num, .rel-table .rel-num, .rel-table thead .rel-num { text-align: right; font-variant-numeric: tabular-nums; }
 .rel-mono { font-family: var(--font-mono); }
 .rel-muted { color: var(--ink-muted); }
 .rel-soft { color: var(--ink-soft); }
@@ -144,7 +136,7 @@ a.rel-marker__flag:hover { border-color: var(--ink); }
 .rel-kinds span { font: 400 12px/16px var(--font-mono); color: var(--ink-muted); }
 .rel-issue { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 620px; }
 .rel-issue b { font: 500 13px/16px var(--font-sans); color: var(--ink); }
-.rel-issue em { font-style: normal; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; }
+.rel-issue em { font: normal 400 12px/16px var(--font-sans); color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; }
 
 /* Commits: rows that open to their files. */
 .rel-commits { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); overflow: hidden; }

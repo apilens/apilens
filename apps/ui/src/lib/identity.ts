@@ -2555,17 +2555,22 @@ export interface ReleaseIssue {
   regressed: boolean;
   first_seen: string;
   last_seen: string;
-  first_release: string;
-  last_release: string;
+  /** The release of its first occurrence that named one; null when none did. */
+  first_release: string | null;
+  last_release: string | null;
+  /** Occurrences in this release (in the environment when set). */
   occurrences: number;
   /** Distinct consumers it hit, when the API counts them. */
   consumers?: number;
+  /** Release id of each version above that is a release of the Issue's app, by version. */
+  release_ids?: Record<string, string>;
 }
 
 /** `GET /releases/{id}/issues`. */
 export interface ReleaseIssues {
   counts: Record<ReleaseIssueKind, number>;
   issues: ReleaseIssue[] | null;
+  next_cursor?: string;
 }
 
 // Alerts (#609): threshold rules, notification channels, events and the incidents feed. -----

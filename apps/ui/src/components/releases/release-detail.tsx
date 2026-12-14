@@ -137,7 +137,7 @@ export function ReleaseView({ project, query: q, data: d, tz, now }: { project: 
               <>
                 {" · "}
                 <a href={r.url} target="_blank" rel="noreferrer">
-                  link
+                  {r.url.replace(/^https?:\/\//, "").slice(0, 60)}
                 </a>
               </>
             ) : null}
@@ -407,7 +407,13 @@ function Issues({ project, q, d, envName, now }: { project: string; q: ReleaseQu
                     </td>
                     <td className="rel-num rel-mono">{formatCount(i.occurrences)}</td>
                     {consumers ? <td className="rel-num rel-mono">{typeof i.consumers === "number" ? formatCount(i.consumers) : "–"}</td> : null}
-                    <td className="rel-mono">{i.first_release || "–"}</td>
+                    <td className="rel-mono">
+                      {i.first_release && i.release_ids?.[i.first_release] ? (
+                        <Link href={releaseHref(project, i.release_ids[i.first_release], { env: q.env })}>{i.first_release}</Link>
+                      ) : (
+                        (i.first_release ?? "–")
+                      )}
+                    </td>
                     <td className="rel-num rel-mono rel-soft">
                       <span title={i.last_seen}>{formatAgo(i.last_seen, now).replace(/^(\d+)([smhd]) ago$/, (_, n, u) => `${n} ${{ s: "s", m: "min", h: "h", d: "d" }[u as "s"]} ago`)}</span>
                     </td>
