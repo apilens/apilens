@@ -3225,6 +3225,19 @@ export interface IssueSummary {
   server_caused?: "suggested" | "confirmed" | "rejected";
   /** A response Issue: one redacted example of the raw response message. */
   example?: string;
+  /** The release of the Issue's first occurrence that named one; null when none did. Absent from older servers. */
+  first_release?: string | null;
+  /** The latest release, in the project's release ordering, it occurred in. */
+  last_release?: string | null;
+  /** How a resolved Issue was resolved, which decides what brings it back; `none` while not resolved. */
+  resolution?: "none" | "now" | "next_release" | "in_release" | "in_commit";
+  /** next_release: the latest release when resolved. in_release: the release named. in_commit: the first release holding the commit. */
+  resolved_in_release?: string | null;
+  resolved_in_commit?: string | null;
+  /** The release whose occurrence brought it back, while regressed. */
+  regressed_in_release?: string | null;
+  /** Release id of each version above that is a release of the Issue's app, by version: links to the release. */
+  release_ids?: Record<string, string>;
 }
 
 /** What a performance detector looks for in a stored trace (ADR 0018). */
@@ -3309,6 +3322,11 @@ export interface IssueDetail extends IssueSummary {
   /** A performance Issue: the latest traces the pattern was found in, newest first (at most 10). Absent from older servers. */
   evidence?: PerformanceEvidence[] | null;
   links: ExternalLink[] | null;
+  /** The app's latest release in the project's release ordering: what "In current release" resolves in. Absent from older servers. */
+  current_release?: string | null;
+  current_release_id?: string | null;
+  /** The project's release ordering, which decides the next release. */
+  release_ordering?: "time" | "semver";
 }
 
 /** One SDK-reported group of `GET /consumer-groups`. */
@@ -4891,8 +4909,13 @@ export function createClient(config: ClientConfig) {
     getIssue: (projectSlug: string, issueId: string, q: { range?: IssueRange; env?: string }, o: Authed) =>
       request<IssueDetail>("GET", `/issues/${seg(issueId)}`, { ...o, query: { project: projectSlug, ...q } }),
 
-    setIssueStatus: (projectSlug: string, issueId: string, status: IssueSummary["status"], o: Authed) =>
-      request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/status`, { ...o, body: { status } }),
+    setIssueStatus: (
+      projectSlug: string,
+      issueId: string,
+      status: IssueSummary["status"],
+      o: Authed,
+      resolve?: { resolution: "now" | "next_release" | "in_release" | "in_commit"; release?: string; commit?: string },
+    ) => request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/status`, { ...o, body: { status, ...resolve } }),
 
     setServerCaused: (projectSlug: string, body: { app_id: string; fingerprint: string; state: "confirmed" | "rejected" }, o: Authed) =>
       request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/server-caused`, { ...o, body }),

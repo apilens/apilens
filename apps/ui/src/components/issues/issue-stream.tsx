@@ -16,6 +16,7 @@ import {
   issuesHref,
   serverCausedLabel,
 } from "@/lib/issues";
+import { regressionText, resolutionShort } from "@/lib/issue-releases";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments, StreamSpark, StreamTabs } from "../stream/stream";
 import { IssueActions } from "./issue-actions";
@@ -110,6 +111,8 @@ export function IssuesView({ project, query: q, list, environments, now }: { pro
 function IssueRow({ project, q, issue: i, now }: { project: string; q: IssuesQuery; issue: IssueSummary; now: number }) {
   const { type, message } = splitTitle(i.title);
   const state = issueState(i, now);
+  const byRelease = resolutionShort(i);
+  const regressedIn = regressionText(i);
   const showCulprit = i.culprit && !i.title.startsWith(i.culprit.replace(/<n>/g, "")) && !i.culprit.startsWith(type);
   const showExample = i.example && i.example !== message && i.example !== type && !i.title.includes(i.example);
   return (
@@ -122,10 +125,11 @@ function IssueRow({ project, q, issue: i, now }: { project: string; q: IssuesQue
           </span>
           <span className="is-item__meta">
             {state.label === "Ongoing" ? null : (
-              <span className={`is-state ${state.tone}`} title={i.regressed_at ? `Came back ${i.regressed_at}` : undefined}>
+              <span className={`is-state ${state.tone}`} title={regressedIn ?? (i.regressed_at ? `Came back ${i.regressed_at}` : undefined)}>
                 {state.label}
               </span>
             )}
+            {byRelease ? <span title="How it was resolved">{byRelease}</span> : regressedIn ? <span>{regressedIn.replace(/^Regressed /, "")}</span> : null}
             {i.server_caused ? <span className="is-state st-chip--warn">{serverCausedLabel(i.server_caused)}</span> : null}
             {showCulprit ? <span className="st-loc">{i.culprit}</span> : null}
             <span>{i.app_name}</span>

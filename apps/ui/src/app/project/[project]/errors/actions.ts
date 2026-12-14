@@ -5,6 +5,7 @@
 // sentence to show, never a raw error. Authorization is the API's (`project#respond_incidents`).
 import { isProjectSlug } from "@/lib/api-keys";
 import { identity, isApiError } from "@/lib/identity";
+import { type ResolveChoice, resolveChoiceError } from "@/lib/issue-releases";
 import { ISSUE_STATUSES, type IssueStatus, issueActionError } from "@/lib/issues";
 import { withActionSession } from "@/lib/server-session";
 
@@ -42,4 +43,37 @@ export async function setIssueStatus(project: unknown, issue: unknown, status: u
       return { ok: false, error: issueActionError(err.code) };
     }
   });
+}
+
+/**
+ * Resolves an Issue now, in the next release, in a release or in a commit. The API checks the
+ * release and commit against the app's releases; its 422 sentence is shown as it is.
+ */
+export async function resolveIssue(project: unknown, issue: unknown, choice: unknown): Promise<IssueActionResult> {
+  if (!isProjectSlug(project) || typeof issue !== "string" || issue.length === 0 || issue.length > 64) return { ok: false, error: issueActionError("not_found") };
+  if (typeof choice !== "object" || choice === null) return { ok: false, error: issueActionError("invalid_request") };
+  const raw = choice as Record<string, unknown>;
+  const c: ResolveChoice = {
+    resolution: raw.resolution as ResolveChoice["resolution"],
+    ...(typeof raw.release === "string" ? { release: raw.release.trim() } : {}),
+    ...(typeof raw.commit === "string" ? { commit: raw.commit.trim().toLowerCase() } : {}),
+  };
+  const invalid = resolveChoiceError(c);
+  if (invalid) return { ok: false, error: invalid };
+  return withActionSession(async (session) => {
+    try {
+      await session.call((o) => identity().setIssueStatus(project, issue, "resolved", o, c));
+      return { ok: true };
+    } catch (err) {
+      if (!isApiError(err)) throw err;
+      if (err.status === 422 && err.problem?.detail) return { ok: false, error: sentence(err.problem.detail) };
+      return { ok: false, error: issueActionError(err.code) };
+    }
+  });
+}
+
+/** The API's plain message as a sentence: capitalised, with a full stop. */
+function sentence(s: string): string {
+  const t = s.trim();
+  return `${t.charAt(0).toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? "" : "."}`;
 }

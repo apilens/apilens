@@ -760,12 +760,24 @@ function triaged(i: { id: string } & Record<string, unknown>): { id: string } & 
   const t = issueTriage.get(i.id);
   if (!t) return i;
   const { regressed_at: _gone, ...rest } = i;
-  return { ...rest, status: t.status, regressed: false, ...(t.status === "resolved" ? { resolved_at: t.at, resolved_by: t.by } : {}), ...(t.status === "ignored" ? { ignored_at: t.at, ignored_by: t.by } : {}) };
+  return {
+    ...rest,
+    status: t.status,
+    regressed: false,
+    regressed_in_release: null,
+    resolution: t.resolution ?? (t.status === "resolved" ? "now" : "none"),
+    resolved_in_release: t.release ?? null,
+    resolved_in_commit: t.commit ?? null,
+    ...(t.status === "resolved" ? { resolved_at: t.at, resolved_by: t.by } : {}),
+    ...(t.status === "ignored" ? { ignored_at: t.at, ignored_by: t.by } : {}),
+  };
 }
+/** The fake app's releases, oldest first in time order (ADR 0026): what resolving by release checks against. */
+const FAKE_RELEASES: Record<string, string> = { "v2.41.0": "5e1ea5e0-0000-4000-8000-000000000410", "v2.41.1": "5e1ea5e0-0000-4000-8000-000000000411" };
 /** The 412 response Issue's server-caused state, as `PUT /projects/shop/issues/server-caused` set it (ticket 13); reset by `/__fake/sections`. */
 let responseServerCaused: "suggested" | "confirmed" | "rejected" = "suggested";
 /** Issue id → its triage, as `PUT /projects/shop/issues/{id}/status` set it (Incidents ticket 12); reset by `/__fake/sections`. */
-const issueTriage = new Map<string, { status: string; by: string; at: string }>();
+const issueTriage = new Map<string, { status: string; by: string; at: string; resolution?: string; release?: string | null; commit?: string | null }>();
 /** Target ("incident:<ref>" or "issue:<id>") → its external links (Incidents ticket 24); reset by `/__fake/sections`. */
 const externalLinks = new Map<string, Record<string, unknown>[]>();
 /** One link as the API stores it: GitHub issues and pull requests are recognised, other http(s) URLs are generic; null when the URL is neither. */
@@ -3728,6 +3740,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const issue = (id: string, title: string, culprit: string, series: number[], envs: [string, number][], regressed = false) => ({
       id, app_id: "11111111-1111-4111-8111-111111111111", app: "storefront", app_name: "storefront", source: "exception", title, culprit,
       fingerprint: "9f86d081884c7d65", fingerprint_version: 1, status: "unresolved", regressed, ...(regressed ? { regressed_at: "2026-11-05T14:00:00Z" } : {}),
+      first_release: "v2.41.0", last_release: "v2.41.1", resolution: "none", resolved_in_release: null, resolved_in_commit: null,
+      regressed_in_release: regressed ? "v2.41.1" : null, release_ids: FAKE_RELEASES,
       first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z",
       occurrences: series.reduce((a, b) => a + b, 0), affected_consumers: 3, series,
       environments: envs.map(([name, n]) => ({ name, occurrences: n, range_occurrences: n, first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z" })),
@@ -3755,7 +3769,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       stack_trace: 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)',
       request: { method: "GET", path: "/orders/{id}", status_code: 500, consumer_id: "alice" },
     });
-    return send(res, 200, { ...found, links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
+    return send(res, 200, { ...found, current_release: "v2.41.1", current_release_id: FAKE_RELEASES["v2.41.1"], release_ordering: "time", links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
   }
   const issueLinksMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/links(?:\/([^/]+))?$/.exec(path);
   if (issueLinksMatch) {
@@ -3782,9 +3796,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden");
     const id = triageMatch[1] ?? "";
     if (!id.startsWith("0a1b2c3d-0000-4000-8000-00000000000")) return problem(res, 404, "not_found");
-    const { status } = await readBody(req);
+    const { status, resolution, release, commit } = await readBody(req);
     if (status !== "unresolved" && status !== "resolved" && status !== "ignored") return problem(res, 422, "invalid_request");
-    issueTriage.set(id, { status, by: "You", at: new Date().toISOString() });
+    // Resolving by release (ADR 0026): next release is after the latest, in_release must name a release, in_commit a sha.
+    const how = typeof resolution === "string" && resolution ? resolution : status === "resolved" ? "now" : "none";
+    if (how === "in_release" && release && !FAKE_RELEASES[String(release)]) return send(res, 422, { status: 422, title: "Unprocessable Entity", detail: `${release} is not a release of this app` }, "application/problem+json");
+    if (how === "in_commit" && !/^[0-9a-f]{4,64}$/.test(String(commit ?? ""))) return send(res, 422, { status: 422, title: "Unprocessable Entity", detail: "commit must be a commit sha: 4 to 64 hex digits" }, "application/problem+json");
+    const inRelease = how === "next_release" || how === "in_release" ? String(release || "v2.41.1") : null;
+    issueTriage.set(id, { status, by: "You", at: new Date().toISOString(), resolution: how, release: inRelease, commit: how === "in_commit" ? String(commit) : null });
     return send(res, 200, triaged({ id, status: "unresolved", regressed: false }));
   }
   // Releases (ADR 0026): each read answers what `/__fake/releases` seeded for its path (the query

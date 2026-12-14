@@ -74,3 +74,14 @@
 .isd-evidence code { font: 400 12px/20px var(--font-mono); }
 .isd-evidence .isd-evidence__num { text-align: right; }
 .isd-evidence td.isd-evidence__subject { max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+/* The Resolve menu: how to resolve, a sha field for "In a commit…", and the release-order note. */
+.isd-resolve__trigger { display: inline-flex; align-items: center; gap: 4px; }
+.isd-resolve__trigger .cp-ic { width: 14px; height: 14px; }
+.isd-resolve hr { margin: 6px 0; border: 0; border-top: 1px solid var(--border); }
+.isd-resolve__note { margin: 0; padding: 2px 8px 4px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.isd-resolve__error { margin: 4px 8px; font: 400 12px/18px var(--font-sans); color: var(--error); }
+.isd-resolve__commit { display: flex; flex-direction: column; gap: 6px; padding: 2px 8px 4px; }
+.isd-resolve__commit label { font: 500 12px/18px var(--font-sans); color: var(--ink); }
+.isd-resolve__commit .ob-in { height: 32px; padding: 0 10px; font: 400 13px/20px var(--font-mono); }
+.isd-resolve__hint { margin: 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.isd-resolve__row { display: flex; gap: var(--space-2); }
