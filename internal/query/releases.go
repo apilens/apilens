@@ -411,7 +411,7 @@ type ReleaseMetrics struct {
 	P95Ms      float64 `json:"p95_ms" doc:"p95 latency; 0 without requests."`
 	Consumers  uint64  `json:"consumers" doc:"Distinct consumers; Anonymous traffic counts as one."`
 	Exceptions uint64  `json:"exceptions" doc:"Exceptions raised while serving requests."`
-	NewIssues  int     `json:"new_issues" doc:"Exception and 5xx Fingerprints of the app in the environment first seen with this release (over the 90 days the release rollups keep)."`
+	NewIssues  int     `json:"new_issues" doc:"Issues of the app first seen in this release (its first_release) that occurred in the environment; GET /api/v1/releases/{id}/issues?kind=new lists them."`
 }
 
 // ReleaseWindow is a release with the window its metrics cover.
@@ -570,7 +570,7 @@ func (s *Service) getRelease(ctx context.Context, in *releaseInput) (*releaseDet
 	now := s.now()
 	cur := &ReleaseWindow{}
 	cur.From, cur.To = trafficWindow(rc.env.LastSeen, now, rc.span)
-	if cur.Metrics, err = s.releaseMetrics(qctx, rc.project, rc.row.AppID, rc.env.Name, rc.row.Version, rc.env.FirstSeen, cur.From, cur.To); err != nil {
+	if cur.Metrics, err = s.releaseMetrics(qctx, rc.project, rc.row.AppID, rc.env.Name, rc.row.Version, cur.From, cur.To); err != nil {
 		return nil, err
 	}
 	b.Current = cur
@@ -580,7 +580,7 @@ func (s *Service) getRelease(ctx context.Context, in *releaseInput) (*releaseDet
 	}
 	pr := &PreviousRelease{ID: prev.ID.String(), Version: prev.Version}
 	pr.From, pr.To = trafficWindow(prev.LastSeen, now, rc.span)
-	if pr.Metrics, err = s.releaseMetrics(qctx, rc.project, rc.row.AppID, rc.env.Name, prev.Version, prev.FirstSeen, pr.From, pr.To); err != nil {
+	if pr.Metrics, err = s.releaseMetrics(qctx, rc.project, rc.row.AppID, rc.env.Name, prev.Version, pr.From, pr.To); err != nil {
 		return nil, err
 	}
 	b.Previous = pr
@@ -588,9 +588,8 @@ func (s *Service) getRelease(ctx context.Context, in *releaseInput) (*releaseDet
 }
 
 // releaseMetrics reads a release's metrics over [from, to) and its new
-// Issues (Fingerprints of the app in env first seen at or after firstSeen
-// and seen with this release).
-func (s *Service) releaseMetrics(ctx context.Context, project uuid.UUID, app *uuid.UUID, env, version string, firstSeen, from, to time.Time) (ReleaseMetrics, error) {
+// Issues (the app's Issues whose first release it is, seen in env).
+func (s *Service) releaseMetrics(ctx context.Context, project uuid.UUID, app *uuid.UUID, env, version string, from, to time.Time) (ReleaseMetrics, error) {
 	where, args := releaseFilter(project, app, env, version)
 	var (
 		m                        ReleaseMetrics
@@ -609,20 +608,14 @@ func (s *Service) releaseMetrics(ctx context.Context, project uuid.UUID, app *uu
 	if req > 0 {
 		m.P95Ms = quantile(q, 3)
 	}
-	appWhere, appArgs := tenantFilter(project, env)
-	if app != nil {
-		appWhere += " AND app_id = ?"
-		appArgs = append(appArgs, *app)
-	}
-	var n uint64
-	if err := s.ch.QueryRow(ctx, `
-		SELECT count() FROM (
-			SELECT app_id, fingerprint_version, fingerprint
-			FROM api_release_errors_1m
-			WHERE `+appWhere+` AND (source = 'exception' OR status_code >= 500)
-			GROUP BY app_id, fingerprint_version, fingerprint
-			HAVING countIf(release = ?) > 0 AND min(bucket) >= ?
-		)`, append(appArgs, version, firstSeen.UTC().Truncate(time.Minute))...).Scan(&n); err != nil {
+	// New Issues: the app's Issues first seen in this release that occurred
+	// in env (internal/issues sets first_release as it counts).
+	var n int64
+	if err := s.releases.QueryRow(ctx, `
+		SELECT count(*) FROM issues i
+		WHERE i.project_id = $1 AND ($2::uuid IS NULL OR i.app_id = $2) AND i.first_release = $3
+		  AND ($4 = '' OR EXISTS (SELECT 1 FROM issue_environment_counts c WHERE c.issue_id = i.id AND c.environment = $4))`,
+		project, app, version, env).Scan(&n); err != nil {
 		return m, internalError("release new issues", err)
 	}
 	m.NewIssues = int(n)

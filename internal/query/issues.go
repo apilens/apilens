@@ -109,6 +109,13 @@ type IssueSummary struct {
 	ResolvedBy         string             `json:"resolved_by,omitempty" doc:"Who resolved it: the person's name or email, or \"system\" for the 14-day auto-resolve."`
 	IgnoredAt          *time.Time         `json:"ignored_at,omitempty" doc:"When the Issue was ignored, while it is ignored."`
 	IgnoredBy          string             `json:"ignored_by,omitempty" doc:"Who ignored it: the person's name or email."`
+	FirstRelease       *string            `json:"first_release" required:"true" nullable:"true" doc:"The release of the app the Issue first occurred in; null when its first occurrences named no release."`
+	LastRelease        *string            `json:"last_release" required:"true" nullable:"true" doc:"The latest release, in the project's release ordering, the Issue occurred in; null when no occurrence named a release."`
+	Resolution         string             `json:"resolution" enum:"none,now,next_release,in_release,in_commit" doc:"How a resolved Issue was resolved, which decides what brings it back: now (any later occurrence; also the 14-day auto-resolve), next_release (an occurrence in a release after resolved_in_release), in_release (an occurrence in a release after resolved_in_release), in_commit (an occurrence in a release after the first release holding resolved_in_commit). none while not resolved, and for Issues resolved before resolutions existed (they act as now)."`
+	ResolvedInRelease  *string            `json:"resolved_in_release" required:"true" nullable:"true" doc:"next_release: the app's latest release when it was resolved (null when it had none: any release brings it back). in_release: the release named. in_commit: the first release holding the commit, null until one is seen."`
+	ResolvedInCommit   *string            `json:"resolved_in_commit" required:"true" nullable:"true" doc:"The commit sha (or its prefix) of an in_commit resolution."`
+	RegressedInRelease *string            `json:"regressed_in_release" required:"true" nullable:"true" doc:"The release whose occurrence brought the Issue back, while regressed; null when that occurrence named none."`
+	ReleaseIDs         map[string]string  `json:"release_ids" doc:"Release id (for GET /api/v1/releases/{id}) of each version named above that is a release of the Issue's app, by version."`
 }
 
 type issueListOutput struct {
@@ -145,14 +152,17 @@ type IssueSample struct {
 type issueDetailOutput struct {
 	Body struct {
 		IssueSummary
-		From          time.Time             `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
-		To            time.Time             `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
-		BucketSeconds int                   `json:"bucket_seconds" doc:"Length of a series bucket."`
-		Buckets       []time.Time           `json:"buckets" doc:"Start of each series bucket."`
-		Samples       []IssueSample         `json:"samples" doc:"The latest occurrences in the range, newest first."`
-		Evidence      []PerformanceEvidence `json:"evidence" doc:"A performance Issue: the latest traces in the range the pattern was found in, newest first (at most 10). Empty for the other kinds. Occurrences of a performance Issue count stored traces only."`
-		Links         []ExternalLink        `json:"links" doc:"URLs people linked to the Issue, oldest first."`
-		Incidents     []IssueIncident       `json:"incidents" doc:"The Incidents the Issue caused (role cause) or contributed to (role related), newest first."`
+		From             time.Time             `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
+		To               time.Time             `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
+		BucketSeconds    int                   `json:"bucket_seconds" doc:"Length of a series bucket."`
+		Buckets          []time.Time           `json:"buckets" doc:"Start of each series bucket."`
+		Samples          []IssueSample         `json:"samples" doc:"The latest occurrences in the range, newest first."`
+		Evidence         []PerformanceEvidence `json:"evidence" doc:"A performance Issue: the latest traces in the range the pattern was found in, newest first (at most 10). Empty for the other kinds. Occurrences of a performance Issue count stored traces only."`
+		Links            []ExternalLink        `json:"links" doc:"URLs people linked to the Issue, oldest first."`
+		Incidents        []IssueIncident       `json:"incidents" doc:"The Incidents the Issue caused (role cause) or contributed to (role related), newest first."`
+		CurrentRelease   *string               `json:"current_release" required:"true" nullable:"true" doc:"The app's latest release in the project's release ordering, what \"resolve in current release\" resolves in; null when the app has none."`
+		CurrentReleaseID *string               `json:"current_release_id" required:"true" nullable:"true" format:"uuid" doc:"Its release id."`
+		ReleaseOrdering  string                `json:"release_ordering" enum:"time,semver" doc:"The project's release ordering, which decides the next release and what is later."`
 	}
 }
 
@@ -187,7 +197,10 @@ type setIssueStatusInput struct {
 	Project string `path:"project" maxLength:"63" doc:"Project slug."`
 	Issue   string `path:"issue" format:"uuid" doc:"Issue id."`
 	Body    struct {
-		Status string `json:"status" enum:"unresolved,resolved,ignored" doc:"resolved resolves; ignored ignores; unresolved unresolves or un-ignores."`
+		Status     string `json:"status" enum:"unresolved,resolved,ignored" doc:"resolved resolves; ignored ignores; unresolved unresolves or un-ignores."`
+		Resolution string `json:"resolution,omitempty" enum:"now,next_release,in_release,in_commit" doc:"With status resolved, how: now (default; any later occurrence brings it back), next_release (only an occurrence in a release after the app's latest one does), in_release (only one in a release after release does), in_commit (only one in a release after the first release holding commit does). Order is the project's release ordering."`
+		Release    string `json:"release,omitempty" maxLength:"128" doc:"in_release: the version it is resolved in; empty: the app's latest release (the current one)."`
+		Commit     string `json:"commit,omitempty" maxLength:"64" doc:"in_commit: the commit sha that fixes it, or a prefix of at least 4 hex digits."`
 	}
 }
 
@@ -274,7 +287,8 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 	rows, err := pool.Query(ctx, `
 		SELECT i.id, i.app_id, a.slug, a.name, i.source, i.title, i.culprit, i.fingerprint, i.fingerprint_version, i.status, i.first_seen, i.last_seen,
 			i.regressed, i.regressed_at, i.resolved_at, i.resolved_by_system, COALESCE(NULLIF(ru.name, ''), ru.email::text, ''),
-			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, ''), i.status_code, COALESCE(i.server_caused, ''), i.example, i.detector
+			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, ''), i.status_code, COALESCE(i.server_caused, ''), i.example, i.detector,
+			i.first_release, i.last_release, i.resolution, i.resolved_in_release, i.resolved_in_commit, i.regressed_in_release
 		FROM issues i JOIN apps a ON a.id = i.app_id
 		LEFT JOIN users ru ON ru.id = i.resolved_by LEFT JOIN users iu ON iu.id = i.ignored_by
 		WHERE i.project_id = $1 AND (($2::text = '' AND ($4::uuid IS NOT NULL OR i.status <> 'ignored')) OR i.status = $2) AND ($3::uuid IS NULL OR i.app_id = $3) AND ($4::uuid IS NULL OR i.id = $4) AND ($6::text = '' OR i.source = $6)
@@ -292,7 +306,8 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 		var bySystem bool
 		var statusCode *int32
 		if err := rows.Scan(&issueID, &appID, &r.App, &r.AppName, &r.Source, &r.Title, &r.Culprit, &r.Fingerprint, &version, &r.Status, &r.FirstSeen, &r.LastSeen,
-			&r.Regressed, &r.RegressedAt, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example, &r.Detector); err != nil {
+			&r.Regressed, &r.RegressedAt, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example, &r.Detector,
+			&r.FirstRelease, &r.LastRelease, &r.Resolution, &r.ResolvedInRelease, &r.ResolvedInCommit, &r.RegressedInRelease); err != nil {
 			return nil, internalError("issues", err)
 		}
 		if bySystem {
@@ -313,6 +328,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 		r.key = issueKey{appID, r.Fingerprint, uint8(version)}
 		r.Environments = []IssueEnvironment{}
 		r.Series = []uint64{}
+		r.ReleaseIDs = map[string]string{}
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -324,6 +340,9 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 	ids := make([]uuid.UUID, 0, len(out))
 	for _, r := range out {
 		ids = append(ids, uuid.MustParse(r.ID))
+	}
+	if err := fillReleaseIDs(ctx, pool, project, out); err != nil {
+		return nil, err
 	}
 	envRows, err := pool.Query(ctx, `SELECT issue_id, environment, occurrences, first_seen, last_seen FROM issue_environment_counts WHERE issue_id = ANY($1) ORDER BY environment`, ids)
 	if err != nil {
@@ -452,47 +471,6 @@ func (s *Service) fillSeries(ctx context.Context, project uuid.UUID, w issueWind
 		}
 	}
 	return cur.Err()
-}
-
-func (s *Service) setIssueStatus(ctx context.Context, in *setIssueStatusInput) (*issueStatusOutput, error) {
-	t, ok := authz.TargetFromContext(ctx)
-	if !ok {
-		return nil, identity.Err(identity.CodeUnauthenticated)
-	}
-	user, err := alertUser(ctx)
-	if err != nil {
-		return nil, err
-	}
-	pool, err := s.issuePool()
-	if err != nil {
-		return nil, err
-	}
-	id, err := uuid.Parse(in.Issue)
-	if err != nil {
-		return nil, huma.Error422UnprocessableEntity("issue must be a UUID")
-	}
-	status, now := in.Body.Status, s.now().UTC()
-	// Moving to a new status stamps who and when and clears the other status's history and the Regression flag.
-	_, err = pool.Exec(ctx, `
-		UPDATE issues SET status = $3,
-			resolved_at = CASE WHEN $3 = 'resolved' THEN $4::timestamptz END,
-			resolved_by = CASE WHEN $3 = 'resolved' THEN $5::uuid END,
-			resolved_by_system = false,
-			ignored_at = CASE WHEN $3 = 'ignored' THEN $4::timestamptz END,
-			ignored_by = CASE WHEN $3 = 'ignored' THEN $5::uuid END,
-			regressed = false, regressed_at = NULL, updated_at = now()
-		WHERE id = $1 AND project_id = $2 AND status <> $3`, id, t.ProjectID, status, now, user)
-	if err != nil {
-		return nil, internalError("set issue status", err)
-	}
-	rows, err := s.storedIssues(ctx, t.ProjectID, "", "", nil, &id, 1)
-	if err != nil {
-		return nil, err
-	}
-	if len(rows) == 0 {
-		return nil, huma.Error404NotFound("issue not found")
-	}
-	return &issueStatusOutput{Body: rows[0].IssueSummary}, nil
 }
 
 func (s *Service) setServerCaused(ctx context.Context, in *setServerCausedInput) (*issueStatusOutput, error) {
@@ -626,6 +604,9 @@ func (s *Service) getIssue(ctx context.Context, in *issueInput) (*issueDetailOut
 	}
 	out.Body.Links = linksBody(links).Body.Links
 	if out.Body.Incidents, err = s.issueIncidents(ctx, p.ProjectID, rows[0].IssueSummary); err != nil {
+		return nil, err
+	}
+	if err := s.fillCurrentRelease(ctx, p.ProjectID, out); err != nil {
 		return nil, err
 	}
 	return out, nil

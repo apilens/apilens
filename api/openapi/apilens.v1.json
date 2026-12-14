@@ -11762,6 +11762,21 @@
             "description": "The top in-app frame, else the normalised message.",
             "type": "string"
           },
+          "current_release": {
+            "description": "The app's latest release in the project's release ordering, what \"resolve in current release\" resolves in; null when the app has none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current_release_id": {
+            "description": "Its release id.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "detector": {
             "description": "The detector that found a performance Issue: an N+1 query, a slow query or a repeated outbound call.",
             "enum": [
@@ -11804,6 +11819,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "first_release": {
+            "description": "The release of the app the Issue first occurred in; null when its first occurrences named no release.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "first_seen": {
             "description": "First occurrence in any environment, to the minute.",
             "format": "date-time",
@@ -11837,6 +11859,13 @@
               "null"
             ]
           },
+          "last_release": {
+            "description": "The latest release, in the project's release ordering, the Issue occurred in; null when no occurrence named a release.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "last_seen": {
             "description": "Latest occurrence in any environment, to the minute.",
             "format": "date-time",
@@ -11867,6 +11896,39 @@
             "format": "date-time",
             "type": "string"
           },
+          "regressed_in_release": {
+            "description": "The release whose occurrence brought the Issue back, while regressed; null when that occurrence named none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_ids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Release id (for GET /api/v1/releases/{id}) of each version named above that is a release of the Issue's app, by version.",
+            "type": "object"
+          },
+          "release_ordering": {
+            "description": "The project's release ordering, which decides the next release and what is later.",
+            "enum": [
+              "time",
+              "semver"
+            ],
+            "type": "string"
+          },
+          "resolution": {
+            "description": "How a resolved Issue was resolved, which decides what brings it back: now (any later occurrence; also the 14-day auto-resolve), next_release (an occurrence in a release after resolved_in_release), in_release (an occurrence in a release after resolved_in_release), in_commit (an occurrence in a release after the first release holding resolved_in_commit). none while not resolved, and for Issues resolved before resolutions existed (they act as now).",
+            "enum": [
+              "none",
+              "now",
+              "next_release",
+              "in_release",
+              "in_commit"
+            ],
+            "type": "string"
+          },
           "resolved_at": {
             "description": "When the Issue was resolved, while it is resolved.",
             "format": "date-time",
@@ -11875,6 +11937,20 @@
           "resolved_by": {
             "description": "Who resolved it: the person's name or email, or \"system\" for the 14-day auto-resolve.",
             "type": "string"
+          },
+          "resolved_in_commit": {
+            "description": "The commit sha (or its prefix) of an in_commit resolution.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_in_release": {
+            "description": "next_release: the app's latest release when it was resolved (null when it had none: any release brings it back). in_release: the release named. in_commit: the first release holding the commit, null until one is seen.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "samples": {
             "description": "The latest occurrences in the range, newest first.",
@@ -11950,6 +12026,9 @@
           "evidence",
           "links",
           "incidents",
+          "current_release",
+          "current_release_id",
+          "release_ordering",
           "id",
           "app_id",
           "app",
@@ -11966,7 +12045,14 @@
           "affected_consumers",
           "series",
           "environments",
-          "regressed"
+          "regressed",
+          "first_release",
+          "last_release",
+          "resolution",
+          "resolved_in_release",
+          "resolved_in_commit",
+          "regressed_in_release",
+          "release_ids"
         ],
         "type": "object"
       },
@@ -12279,6 +12365,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "first_release": {
+            "description": "The release of the app the Issue first occurred in; null when its first occurrences named no release.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "first_seen": {
             "description": "First occurrence in any environment, to the minute.",
             "format": "date-time",
@@ -12296,6 +12389,13 @@
           "ignored_by": {
             "description": "Who ignored it: the person's name or email.",
             "type": "string"
+          },
+          "last_release": {
+            "description": "The latest release, in the project's release ordering, the Issue occurred in; null when no occurrence named a release.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "last_seen": {
             "description": "Latest occurrence in any environment, to the minute.",
@@ -12317,6 +12417,31 @@
             "format": "date-time",
             "type": "string"
           },
+          "regressed_in_release": {
+            "description": "The release whose occurrence brought the Issue back, while regressed; null when that occurrence named none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_ids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Release id (for GET /api/v1/releases/{id}) of each version named above that is a release of the Issue's app, by version.",
+            "type": "object"
+          },
+          "resolution": {
+            "description": "How a resolved Issue was resolved, which decides what brings it back: now (any later occurrence; also the 14-day auto-resolve), next_release (an occurrence in a release after resolved_in_release), in_release (an occurrence in a release after resolved_in_release), in_commit (an occurrence in a release after the first release holding resolved_in_commit). none while not resolved, and for Issues resolved before resolutions existed (they act as now).",
+            "enum": [
+              "none",
+              "now",
+              "next_release",
+              "in_release",
+              "in_commit"
+            ],
+            "type": "string"
+          },
           "resolved_at": {
             "description": "When the Issue was resolved, while it is resolved.",
             "format": "date-time",
@@ -12325,6 +12450,20 @@
           "resolved_by": {
             "description": "Who resolved it: the person's name or email, or \"system\" for the 14-day auto-resolve.",
             "type": "string"
+          },
+          "resolved_in_commit": {
+            "description": "The commit sha (or its prefix) of an in_commit resolution.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_in_release": {
+            "description": "next_release: the app's latest release when it was resolved (null when it had none: any release brings it back). in_release: the release named. in_commit: the first release holding the commit, null until one is seen.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "series": {
             "description": "Occurrences per bucket, aligned with buckets.",
@@ -12393,7 +12532,14 @@
           "affected_consumers",
           "series",
           "environments",
-          "regressed"
+          "regressed",
+          "first_release",
+          "last_release",
+          "resolution",
+          "resolved_in_release",
+          "resolved_in_commit",
+          "regressed_in_release",
+          "release_ids"
         ],
         "type": "object"
       },
@@ -17069,6 +17215,150 @@
         ],
         "type": "object"
       },
+      "ReleaseIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "culprit": {
+            "type": "string"
+          },
+          "first_release": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_release": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "occurrences": {
+            "description": "Occurrences in this release (in environment when set), over the 90 days the release rollups keep.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "regressed": {
+            "description": "True while the Issue is regressed.",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "exception",
+              "response",
+              "performance"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "unresolved",
+              "resolved",
+              "ignored"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "culprit",
+          "source",
+          "status",
+          "regressed",
+          "first_seen",
+          "last_seen",
+          "first_release",
+          "last_release",
+          "occurrences"
+        ],
+        "type": "object"
+      },
+      "ReleaseIssueCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "description": "Issues with occurrences in this release (in environment when set).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "new": {
+            "description": "Issues first seen in this release.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "regressed": {
+            "description": "Issues an occurrence in this release brought back.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "resolved": {
+            "description": "Issues resolved in this release.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "regressed",
+          "resolved",
+          "all"
+        ],
+        "type": "object"
+      },
+      "ReleaseIssuesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseIssuesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ReleaseIssueCounts"
+          },
+          "issues": {
+            "description": "The Issues of kind, most occurrences first.",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseIssue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next_cursor": {
+            "description": "Pass as cursor for the next page; empty on the last page.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "counts",
+          "issues",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
       "ReleaseListItem": {
         "additionalProperties": false,
         "properties": {
@@ -17188,7 +17478,7 @@
             "type": "integer"
           },
           "new_issues": {
-            "description": "Exception and 5xx Fingerprints of the app in the environment first seen with this release (over the 90 days the release rollups keep).",
+            "description": "Issues of the app first seen in this release (its first_release) that occurred in the environment; GET /api/v1/releases/{id}/issues?kind=new lists them.",
             "format": "int64",
             "type": "integer"
           },
@@ -20422,6 +20712,26 @@
             ],
             "format": "uri",
             "readOnly": true,
+            "type": "string"
+          },
+          "commit": {
+            "description": "in_commit: the commit sha that fixes it, or a prefix of at least 4 hex digits.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "release": {
+            "description": "in_release: the version it is resolved in; empty: the app's latest release (the current one).",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "resolution": {
+            "description": "With status resolved, how: now (default; any later occurrence brings it back), next_release (only an occurrence in a release after the app's latest one does), in_release (only one in a release after release does), in_commit (only one in a release after the first release holding commit does). Order is the project's release ordering.",
+            "enum": [
+              "now",
+              "next_release",
+              "in_release",
+              "in_commit"
+            ],
             "type": "string"
           },
           "status": {
@@ -46843,6 +47153,124 @@
           }
         ],
         "summary": "Per-endpoint comparison of a release with the previous one",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/issues": {
+      "get": {
+        "description": "The Issues new in the release (first seen in it), regressed in it, resolved in it, or all with occurrences in it, with the count of each kind and each Issue's occurrences in the release (in environment when set). An unknown release, or another project's, answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-release-issues",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Release id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Count occurrences, and list all, in this environment only; empty: every environment. new, regressed and resolved do not depend on it.",
+            "explode": false,
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "description": "Count occurrences, and list all, in this environment only; empty: every environment. new, regressed and resolved do not depend on it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "new: first seen in this release. regressed: brought back by an occurrence in it. resolved: resolved in it (in_release, a commit it shipped, or the next release after the one before it). all: every Issue with occurrences in it.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "default": "all",
+              "description": "new: first seen in this release. regressed: brought back by an occurrence in it. resolved: resolved in it (in_release, a commit it shipped, or the next release after the one before it). all: every Issue with occurrences in it.",
+              "enum": [
+                "new",
+                "regressed",
+                "resolved",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "next_cursor of the previous page.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "next_cursor of the previous page.",
+              "maxLength": 16,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseIssuesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The Issues of a release",
         "tags": [
           "Dashboard"
         ]
