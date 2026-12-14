@@ -105,6 +105,8 @@ export function afterRetention(
       return "Deleted. The instances table shows no request metrics older.";
     case "deploys":
       return "Deleted. Charts no longer mark them.";
+    case "releases":
+      return "Deleted. Release health and adoption show nothing older; the releases themselves stay.";
     case "bodies":
       return "Emptied. The request stays in the log without its bodies and headers, and can no longer be found by its body, response or query fields.";
     default:

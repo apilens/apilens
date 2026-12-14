@@ -259,6 +259,7 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
 	}
+	sawReleases(e, p.ProjectID, rows, requestSighting)
 	// An SDK that predates heartbeats: its batches keep its process reporting.
 	seen := map[[2]string]bool{}
 	for _, row := range rows {
@@ -381,6 +382,7 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
 	}
+	sawReleases(e, p.ProjectID, rows, logSighting)
 	e.answer(w, signal, len(rows), batch, inv)
 }
 
@@ -502,6 +504,7 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
 	}
+	sawReleases(e, p.ProjectID, rows, spanSighting)
 	e.answer(w, signal, len(rows), batch, inv)
 }
 
@@ -591,5 +594,8 @@ func (e *Edge) handleDeploys(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
 	}
+	// A deploy names its release: it is recorded (or created) with the
+	// deploy as its first deploy in the environment.
+	sawReleases(e, p.ProjectID, rows, deploySighting)
 	e.answer(w, signal, len(rows), batch, inv)
 }

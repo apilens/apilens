@@ -6,7 +6,7 @@
 -- project or one awaiting purge holds the slug.
 INSERT INTO projects (id, org_id, slug, name, description, created_by)
 VALUES (@id, @org_id, @slug, @name, @description, @created_by)
-RETURNING id, org_id, slug, name, description, created_at, updated_at, created_by, repository_url;
+RETURNING id, org_id, slug, name, description, created_at, updated_at, created_by, repository_url, release_ordering;
 
 -- name: ProjectSlugTaken :one
 -- Whether an active project or one awaiting purge holds the slug, or a
@@ -30,7 +30,7 @@ SELECT h.slug FROM project_slug_history h
 WHERE h.slug = ANY(@slugs::text[]) AND h.retired_at > @reserved_after::timestamptz;
 
 -- name: ListOrgProjects :many
-SELECT id, org_id, slug, name, description, created_at, updated_at, created_by, repository_url
+SELECT id, org_id, slug, name, description, created_at, updated_at, created_by, repository_url, release_ordering
 FROM projects
 WHERE org_id = @org_id AND deleted_at IS NULL
 ORDER BY name, slug;
@@ -57,24 +57,26 @@ FOR UPDATE OF p;
 -- name: GetActiveProject :one
 -- An active project of an active organization by id; no row when either is
 -- missing. Callers have authorized the user on it (authz guard).
-SELECT p.id, p.slug, p.name, p.description, p.created_at, p.updated_at, p.created_by, p.repository_url, o.id AS org_id, o.slug AS org_slug
+SELECT p.id, p.slug, p.name, p.description, p.created_at, p.updated_at, p.created_by, p.repository_url, p.release_ordering, o.id AS org_id, o.slug AS org_slug
 FROM projects p
 JOIN organizations o ON o.id = p.org_id AND o.deleted_at IS NULL
 WHERE p.id = @id AND p.deleted_at IS NULL;
 
 -- name: LockActiveProject :one
 -- GetActiveProject, row-locking the project for the rest of the transaction.
-SELECT p.id, p.slug, p.name, p.description, p.created_at, p.updated_at, p.created_by, p.repository_url, o.id AS org_id, o.slug AS org_slug
+SELECT p.id, p.slug, p.name, p.description, p.created_at, p.updated_at, p.created_by, p.repository_url, p.release_ordering, o.id AS org_id, o.slug AS org_slug
 FROM projects p
 JOIN organizations o ON o.id = p.org_id AND o.deleted_at IS NULL
 WHERE p.id = @id AND p.deleted_at IS NULL
 FOR UPDATE OF p;
 
 -- name: UpdateProjectDetails :one
--- Sets the name, description and repository link and moves updated_at to now.
-UPDATE projects SET name = @name, description = @description, repository_url = @repository_url, updated_at = now()
+-- Sets the name, description, repository link and release ordering and
+-- moves updated_at to now.
+UPDATE projects SET name = @name, description = @description, repository_url = @repository_url,
+    release_ordering = @release_ordering, updated_at = now()
 WHERE id = @id AND deleted_at IS NULL
-RETURNING id, org_id, slug, name, description, created_at, updated_at, created_by, repository_url;
+RETURNING id, org_id, slug, name, description, created_at, updated_at, created_by, repository_url, release_ordering;
 
 -- name: ScheduleProjectDeletion :one
 -- Soft-deletes the project and schedules its purge grace_seconds from now
