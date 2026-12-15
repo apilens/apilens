@@ -173,7 +173,7 @@ function Picker({ label, current, options }: { label: string; current: string; o
  * chart and the events themselves, one at a time; the side column the first and last seen, the
  * environments, the Incidents it caused or contributed to, and links.
  */
-export function IssueDetailView({ project, query: q, issue, apps = [], now, tz = "UTC" }: { project: string; query: IssuesQuery; issue: IssueDetail | null; apps?: NamedApp[]; now: number; tz?: string }) {
+export function IssueDetailView({ project, query: q, issue, apps = [], now, tz = "UTC", logs }: { project: string; query: IssuesQuery; issue: IssueDetail | null; apps?: NamedApp[]; now: number; tz?: string; logs: boolean }) {
   const back = issuesHref(project, q);
   if (issue === null) {
     return (
@@ -277,7 +277,7 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
           ) : (
             <section className="isd-section" aria-label="Sample events">
               <h2>Events</h2>
-              <IssueEvents project={project} samples={issue.samples} apps={apps} now={now} tz={tz} />
+              <IssueEvents project={project} samples={issue.samples} apps={apps} now={now} tz={tz} logs={logs} />
             </section>
           )}
         </div>

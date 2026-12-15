@@ -1723,6 +1723,49 @@ export interface RumReplays {
   more: boolean;
 }
 
+/** The p75 of each Core Web Vital (ADR 0019); one is absent when no view reported it. */
+export interface RumVitals {
+  lcp_ms?: number;
+  inp_ms?: number;
+  /** Cumulative Layout Shift, a unitless score. */
+  cls?: number;
+  fcp_ms?: number;
+  ttfb_ms?: number;
+}
+
+/** One page of the Real users overview, ranked by how much it needs fixing. */
+export interface RumOverviewPage {
+  /** The view's route template (`/orders/{id}`), or its path when the SDK was given no name. */
+  page: string;
+  views: number;
+  errors: number;
+  vitals: RumVitals;
+  /** 0 to 100; absent when none of its views reported a vital. */
+  score?: number;
+  /** Its vital that scores lowest. */
+  worst?: "LCP" | "INP" | "CLS" | "FCP" | "TTFB";
+}
+
+/** `GET /rum/overview`: how the browser app did for its users in a window. Counts are estimated by sampling weight. */
+export interface RumOverview {
+  range: string;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  summary: {
+    sessions: number;
+    page_views: number;
+    errors: number;
+    vitals: RumVitals;
+    /** 0 to 100 from the p75s (LCP 30, INP 30, CLS 15, FCP 15, TTFB 10); absent when no vital was reported. */
+    score?: number;
+  };
+  /** Sessions per bucket, every bucket listed. */
+  points: { ts: string; sessions: number }[];
+  /** Pages to fix first, at most 10. */
+  pages: RumOverviewPage[];
+}
+
 /** One stored segment of a recording, without its recorder events. */
 export interface RumReplaySegment {
   segment_id: number;
@@ -4920,6 +4963,9 @@ export function createClient(config: ClientConfig) {
       q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string; sort?: "started" | "duration" | "errors"; limit?: number; offset?: number; click?: string; console?: string; console_level?: string },
       o: Authed,
     ) => request<RumReplays>("GET", "/rum/replays", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /rum/overview` (ADR 0019): sessions, page views, errors, p75 vitals and score, sessions over time, and the pages to fix first. */
+    rumOverview: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
+      request<RumOverview>("GET", "/rum/overview", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /rum/replays/{session_id}`: one recording, its segment index and its session's events. */
     rumReplay: (projectSlug: string, sessionId: string, o: Authed) =>
       request<RumReplayDetail>("GET", `/rum/replays/${encodeURIComponent(sessionId)}`, { ...o, query: { project: projectSlug } }),

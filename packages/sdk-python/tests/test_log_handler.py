@@ -318,3 +318,58 @@ def test_django_unhandled_exception_logged_by_django_request_is_not_duplicated(d
     mw(_django_request())
     exc_logs = [log for log in django_client.logs if log.logger_name == "apilens.exception"]
     assert len(exc_logs) == 1 and exc_logs[0].status_code == 500
+
+
+# ── nested extra= / mapping values are copied and masked at capture ─────────
+
+
+def _real_client():
+    from apilens import ApiLensClient, ApiLensConfig
+
+    return ApiLensClient(ApiLensConfig(api_key="apilens_test"), start_worker=False)
+
+
+def test_nested_sensitive_key_in_extra_is_masked_in_queued_log() -> None:
+    client = _real_client()
+    logging.getLogger().addHandler(handler := ApiLensHandler(client))
+    try:
+        app_logger.error("login failed", extra={"user": {"name": "bob", "password": "hunter2"}})
+        app_logger.error("login failed %(ctx)s", {"ctx": {"auth": {"token": "t0k"}}})
+    finally:
+        logging.getLogger().removeHandler(handler)
+    first, second = list(client._log_queue)
+    assert first.attributes["user"] == {"name": "bob", "password": "[redacted]"}
+    assert "t0k" not in str(second.attributes)
+
+
+def test_mutating_extra_after_logging_does_not_change_the_queued_log() -> None:
+    client = _real_client()
+    logging.getLogger().addHandler(handler := ApiLensHandler(client))
+    ctx = {"order": {"id": 42, "items": ["a"]}}
+    try:
+        app_logger.error("checkout failed", extra={"ctx": ctx})
+    finally:
+        logging.getLogger().removeHandler(handler)
+    ctx["order"]["id"] = 43
+    ctx["order"]["items"].append("b")
+    ctx["late"] = True
+    (log,) = list(client._log_queue)
+    assert log.attributes["ctx"] == {"order": {"id": 42, "items": ["a"]}}
+    assert log.attributes["ctx"] is not ctx
+
+
+def test_nested_extra_is_bounded_in_depth_and_size() -> None:
+    client = _real_client()
+    logging.getLogger().addHandler(handler := ApiLensHandler(client))
+    deep = {"l2": {"l3": {"l4": {"l5": {"password": "hunter2"}}}}}
+    wide = {f"k{i}": "x" * 10_000 for i in range(1000)}
+    try:
+        app_logger.error("big", extra={"deep": deep, "wide": wide})
+    finally:
+        logging.getLogger().removeHandler(handler)
+    (log,) = list(client._log_queue)
+    # Depth 4 (the server's flatten depth): the 4th level is kept as text.
+    l4 = log.attributes["deep"]["l2"]["l3"]["l4"]
+    assert isinstance(l4, str) and "hunter2" not in l4
+    assert len(log.attributes["wide"]) <= 32
+    assert all(len(v) <= 512 for v in log.attributes["wide"].values())

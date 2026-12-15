@@ -160,17 +160,106 @@ def mask_log_text(text: str) -> str:
     return _LOG_PAIR_RE.sub(_mask_log_pair, text)
 
 
-def mask_log_attributes(attributes: dict[str, str] | None) -> dict[str, str] | None:
-    """Mask log attribute values whose key is a default sensitive name, and
-    sensitive ``key=value`` pairs inside the remaining string values."""
+# Bounds on a nested log attribute value (a mapping or list from ``extra=``
+# or a logging argument). Ingest flattens attribute objects into dotted keys
+# up to 4 levels (``a.b.c.d``) and keeps anything deeper as JSON text, so the
+# SDK copies the same 4 levels and sends deeper values as (masked) text.
+MAX_LOG_ATTRIBUTE_DEPTH = 4
+# Keys kept per mapping (and items per list), characters per text value, and
+# values copied in all for one attribute.
+MAX_LOG_ATTRIBUTE_ITEMS = 32
+MAX_LOG_ATTRIBUTE_TEXT = 512
+MAX_LOG_ATTRIBUTE_NODES = 1024
+_TRIMMED = "[...]"
+
+
+def _masked_copy(value: object, depth: int, max_depth: int, budget: list[int]) -> object:
+    """Masked, bounded copy of ``value``: containers deeper than ``max_depth``
+    or past the ``budget`` of copied values become ``[...]``."""
+    budget[0] -= 1
+    if budget[0] < 0:
+        return _TRIMMED
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        return mask_log_text(value[:MAX_LOG_ATTRIBUTE_TEXT])
+    if isinstance(value, (Mapping, list, tuple)):
+        if depth > max_depth:
+            return _TRIMMED
+        if isinstance(value, Mapping):
+            out: dict[str, object] = {}
+            for k, v in list(value.items())[:MAX_LOG_ATTRIBUTE_ITEMS]:
+                key = str(k)
+                out[key] = (
+                    REDACTED
+                    if _DEFAULT_LOG_NAME_RE.search(key)
+                    else _masked_copy(v, depth + 1, max_depth, budget)
+                )
+            return out
+        return [_masked_copy(v, depth + 1, max_depth, budget) for v in list(value)[:MAX_LOG_ATTRIBUTE_ITEMS]]
+    return mask_log_text(str(value)[:MAX_LOG_ATTRIBUTE_TEXT])
+
+
+def _copy_log_value(value: object, depth: int, budget: list[int]) -> object:
+    if isinstance(value, Mapping) and depth < MAX_LOG_ATTRIBUTE_DEPTH:
+        out: dict[str, object] = {}
+        for k, v in list(value.items())[:MAX_LOG_ATTRIBUTE_ITEMS]:
+            # The value spends the budget when it is copied, not its key too.
+            key = str(k)
+            if budget[0] <= 0:
+                out[key] = _TRIMMED
+            elif _DEFAULT_LOG_NAME_RE.search(key):
+                out[key] = REDACTED
+            else:
+                out[key] = _copy_log_value(v, depth + 1, budget)
+        return out
+    if isinstance(value, (Mapping, list, tuple)):
+        # Lists, and mappings at the depth ingest stops flattening, are
+        # rendered whole: as a JSON array, or as JSON text.
+        copied = _masked_copy(value, depth, _MAX_BODY_DEPTH, budget)
+        if isinstance(value, Mapping):
+            text = json.dumps(copied, default=str)
+            return text if len(text) <= MAX_LOG_ATTRIBUTE_TEXT else text[: MAX_LOG_ATTRIBUTE_TEXT - 3] + "..."
+        return copied
+    return _masked_copy(value, depth, _MAX_BODY_DEPTH, budget)
+
+
+def mask_log_value(value: object) -> object:
+    """An SDK-owned, masked copy of one log attribute value.
+
+    Mappings and lists are copied, never shared with the app, so a later
+    mutation cannot change (or break the encoding of) a queued record. The
+    value of every key naming a default sensitive name is masked at every
+    level, and sensitive ``key=value`` pairs inside text. Mappings are kept
+    for :data:`MAX_LOG_ATTRIBUTE_DEPTH` levels (ingest's flatten depth) and
+    become bounded JSON text below that; at most
+    :data:`MAX_LOG_ATTRIBUTE_ITEMS` keys or items per level and
+    :data:`MAX_LOG_ATTRIBUTE_NODES` values in all are copied, and text is cut
+    to :data:`MAX_LOG_ATTRIBUTE_TEXT` characters. Numbers, booleans and
+    ``None`` are kept; anything else becomes its (bounded) ``str``. Never
+    raises: a value that cannot be copied becomes ``<unprintable>``.
+    """
+    try:
+        return _copy_log_value(value, 1, [MAX_LOG_ATTRIBUTE_NODES])
+    except Exception:
+        # E.g. a mapping another thread resized while it was copied.
+        return "<unprintable>"
+
+
+def mask_log_attributes(attributes: dict[str, object] | None) -> dict[str, object] | None:
+    """Mask log attribute values whose key is a default sensitive name, at
+    every level of a nested value, and sensitive ``key=value`` pairs inside
+    text. Mapping and list values are copied (see :func:`mask_log_value`)."""
     if not attributes:
         return attributes
-    out: dict[str, str] = {}
+    out: dict[str, object] = {}
     for key, value in attributes.items():
         if _DEFAULT_LOG_NAME_RE.search(str(key)):
             out[key] = REDACTED
         elif isinstance(value, str):
             out[key] = mask_log_text(value)
+        elif isinstance(value, (Mapping, list, tuple)):
+            out[key] = mask_log_value(value)
         else:
             out[key] = value
     return out

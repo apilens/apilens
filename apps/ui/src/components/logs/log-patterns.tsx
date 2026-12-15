@@ -3,6 +3,7 @@ import { formatCount } from "@/lib/first-data";
 import type { LogPatterns } from "@/lib/identity";
 import { LEVEL_LABEL, type LogsQuery, levelKey, logsHref, patternHref } from "@/lib/logs";
 import { LogTime } from "./log-time";
+import "../rum/rum.css";
 
 /**
  * The Patterns tab: the filtered logs grouped by what wrote them, most first. A row is a pattern,

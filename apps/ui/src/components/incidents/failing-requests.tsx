@@ -286,7 +286,7 @@ export function Trace({ role, spans }: { role: EvidenceRole; spans: TraceSpan[] 
  * the trace it ran. "Open request" opens the full request drawer of Explore on this page, with
  * logs and services, while the raw request is still kept; Evidence stays after it expires.
  */
-export function FailingRequests({ project, samples, apps, environment, tz }: { project: string; samples: EvidenceSample[]; apps: NamedApp[]; environment: string; tz: string }) {
+export function FailingRequests({ project, samples, apps, environment, tz, logs: logsReleased }: { project: string; samples: EvidenceSample[]; apps: NamedApp[]; environment: string; tz: string; logs: boolean }) {
   const router = useRouter();
   const list = ROLES.map((r) => samples.find((s) => s.role === r)).filter((s): s is EvidenceSample => Boolean(s));
   const [role, setRole] = useState<EvidenceRole>(list[0]?.role ?? "worst");
@@ -406,6 +406,7 @@ export function FailingRequests({ project, samples, apps, environment, tz }: { p
               canPrev={false}
               canNext={false}
               onShowInList={(at) => router.push(exploreUrl(project, { range: "24h", ...(windowAround(at, 5) ?? {}), conds: [], id: drawer }))}
+              logs={logsReleased}
             />
           </RequestDrawer>
         </AppNamesProvider>

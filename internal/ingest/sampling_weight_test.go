@@ -129,3 +129,32 @@ func TestOTLPSpanSamplingWeight(t *testing.T) {
 		}
 	}
 }
+
+// The APILens SDKs carry their rate as apilens=r:<rate>; it counts when the
+// tracestate has no OpenTelemetry threshold, which wins when both are there.
+func TestTraceStateWeightAPILensMember(t *testing.T) {
+	for _, c := range []struct {
+		state string
+		want  float64
+	}{
+		{"apilens=r:0.25", 4},
+		{"apilens=r:1", 1},
+		{"apilens=r:0.000001", 10000},              // capped
+		{"vendor=x, apilens=r:0.1 ,other=1", 10},   // among other members
+		{"apilens=r:0.25,ot=th:8", 2},              // ot=th wins
+		{"ot=th:8,apilens=r:0.25", 2},              // in either order
+		{"ot=rv:9b8233f7e3a151,apilens=r:0.25", 4}, // an ot member without th
+		{"apilens=r:0", 1},
+		{"apilens=r:1.5", 1},
+		{"apilens=r:-0.5", 1},
+		{"apilens=r:nan", 1},
+		{"apilens=r:inf", 1},
+		{"apilens=r:", 1},
+		{"apilens=x:0.25", 1},
+		{"apilens2=r:0.25", 1},
+	} {
+		if got := traceStateWeight(c.state); math.Abs(got-c.want) > c.want*1e-6 {
+			t.Errorf("%q: weight = %v, want %v", c.state, got, c.want)
+		}
+	}
+}

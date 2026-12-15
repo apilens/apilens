@@ -214,6 +214,7 @@ export function IncidentView({
   assignees = null,
   now,
   tz,
+  logs,
 }: {
   project: string;
   incident: IncidentDetail;
@@ -229,6 +230,8 @@ export function IncidentView({
   assignees?: { user_id: string; name: string }[] | null;
   now: number;
   tz: string;
+  /** Whether this install has released Logs, for the request drawer's Logs button. */
+  logs: boolean;
 }) {
   const curve = (evidence?.curve.windows ?? []).find((w) => w.around === "incident");
   const facts = incidentFacts(breakdowns, impact, curve ? (curve.points ?? []).reduce((n, p) => n + p.failures, 0) : null);
@@ -263,7 +266,7 @@ export function IncidentView({
             <SharedTraits project={project} breakdowns={breakdowns} impact={impact} now={now} />
           </section>
 
-          <EvidenceSection project={project} evidence={evidence} links={evidenceLinks(project, incident, evidence ?? { samples: [] }, apps, now)} apps={apps} environment={incident.environment} now={now} tz={tz} />
+          <EvidenceSection project={project} evidence={evidence} links={evidenceLinks(project, incident, evidence ?? { samples: [] }, apps, now)} apps={apps} environment={incident.environment} now={now} tz={tz} logs={logs} />
         </div>
 
         <aside className="inc-side" aria-label="Incident details">

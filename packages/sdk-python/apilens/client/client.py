@@ -39,6 +39,7 @@ DROP_RETRIES_EXHAUSTED = "retries_exhausted"  # still failing after max_retry_se
 DROP_INVALID = "invalid"  # ingest accepted the batch but refused these records
 DROP_SHUTDOWN = "shutdown"  # still queued when the client shut down
 DROP_SPAN_CAP = "span_cap"  # child span over the per-request cap (MAX_SPANS_PER_REQUEST)
+DROP_UNENCODABLE = "unencodable"  # record could not be serialised to JSON at flush
 DROP_REASONS = (
     DROP_QUEUE_FULL,
     DROP_QUEUE_BYTES,
@@ -47,6 +48,7 @@ DROP_REASONS = (
     DROP_INVALID,
     DROP_SHUTDOWN,
     DROP_SPAN_CAP,
+    DROP_UNENCODABLE,
 )
 # Not a drop: a single record over ``max_batch_bytes`` was cut down (payloads
 # first) and still delivered. Reported by ``drop_counts()`` but not counted in
@@ -1076,8 +1078,9 @@ class ApiLensClient:
     def drop_counts(self) -> dict[str, int]:
         """Records dropped so far, by reason: ``queue_full``, ``queue_bytes``,
         ``non_retryable``, ``retries_exhausted``, ``invalid`` (refused by a
-        partial accept), ``shutdown`` (still queued at shutdown) and
-        ``span_cap`` (child spans over the per-request cap); plus
+        partial accept), ``shutdown`` (still queued at shutdown),
+        ``span_cap`` (child spans over the per-request cap) and
+        ``unencodable`` (could not be serialised at flush); plus
         ``truncated``, the records cut down to fit ``max_batch_bytes`` (sent,
         not dropped). Drops other
         than ``truncated`` and ``invalid`` are also reported to ingest in the
@@ -1383,7 +1386,13 @@ class ApiLensClient:
             return 0
         # The pop is bounded by the size estimate; the exact JSON split below
         # guarantees no body exceeds max_batch_bytes.
-        chunks = self._split_by_bytes(self._pop_entries(queue, self.config.batch_size), key)
+        popped = self._pop_entries(queue, self.config.batch_size)
+        try:
+            chunks = self._split_by_bytes(popped, key, queue)
+        except Exception as exc:
+            # Never lose records already popped: put them back for a retry.
+            self._retry_later(queue, popped, exc)
+            return 0
         delivered = 0
         for i, (encoded, entries) in enumerate(chunks):
             try:
@@ -1612,11 +1621,15 @@ class ApiLensClient:
                 batch.append((self._popleft_locked(queue), record_size, failed_at))
             return batch
 
-    def _split_by_bytes(self, entries: list[tuple], key: str) -> list[tuple[list[bytes], list[tuple]]]:
+    def _split_by_bytes(
+        self, entries: list[tuple], key: str, queue: deque
+    ) -> list[tuple[list[bytes], list[tuple]]]:
         """Encode the popped ``entries`` and group them into chunks whose JSON
         body (``{"<key>":[...]}``) is at most ``max_batch_bytes``, as
         ``(encoded records, entries)``. A record that cannot fit even alone
-        is truncated, head and tail kept (``truncated`` counter)."""
+        is truncated, head and tail kept (``truncated`` counter). A record
+        that cannot be serialised at all is dropped on its own
+        (``unencodable``), never taking the rest of the batch with it."""
         if not entries:
             return []
         max_bytes = self.config.max_batch_bytes
@@ -1627,9 +1640,17 @@ class ApiLensClient:
         used = envelope
         for entry in entries:
             record = entry[0]
-            encoded = _dumps(record.to_wire())
-            if envelope + len(encoded) > max_bytes:
-                encoded = _truncate_wire(record.to_wire(), max_bytes - envelope)
+            try:
+                encoded = _dumps(record.to_wire())
+                cut = envelope + len(encoded) > max_bytes
+                if cut:
+                    encoded = _truncate_wire(record.to_wire(), max_bytes - envelope)
+            except Exception:
+                with self._lock:
+                    self._count_drops_locked(DROP_UNENCODABLE, queue, [record])
+                logger.debug("API Lens record could not be serialised; dropped", exc_info=True)
+                continue
+            if cut:
                 with self._lock:
                     self._drops[DROP_TRUNCATED] += 1
                 logger.debug(

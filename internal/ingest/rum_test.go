@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
+	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/config"
 )
@@ -217,10 +219,14 @@ func TestRumAuthAndOrigin(t *testing.T) {
 			if len(sink.rum) != 0 {
 				t.Errorf("stored %d rows", len(sink.rum))
 			}
-			if c.code == CodeOriginNotAllowed || c.status == 401 {
-				if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
-					t.Errorf("Access-Control-Allow-Origin = %q for a refused origin", got)
-				}
+			// Every refusal names the request's origin, so the SDK can read
+			// it and stop; it says no more than its status.
+			want := rumTestOrigin
+			if o, ok := c.headers["Origin"]; ok {
+				want = o
+			}
+			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != want {
+				t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, want)
 			}
 		})
 	}
@@ -470,6 +476,124 @@ func TestRumURLReduction(t *testing.T) {
 	} {
 		if got := hostOnly(in); got != want {
 			t.Errorf("hostOnly(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A browser error is redacted like a server log: emails and keys whatever
+// the policy, then the project's policy, in the message, the stack and the
+// attributes.
+func TestRumErrorsAreRedacted(t *testing.T) {
+	const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+	sink := &fakeSink{}
+	e, h := newRumEdge(t, rumVerifier{}, sink)
+	e.WithPrivacy(fakePolicies{byApp: map[uuid.UUID]privacy.Policy{testApp: {BodyFields: []string{"^iban$"}}}})
+	ev := rumEventJSON("error", "e1", `"error_type":"Error","message":"login failed for jane@example.com with `+jwt+` iban=DE0012",`+
+		`"stack":"Error: jane@example.com\n    at login.js:1:2","attributes":{"user":"jane@example.com","session":"`+jwt+`","iban":"DE0012","component":"login"}`)
+	if rec := postRum(t, h, rumTestKey, rumBatch(ev), nil); rec.Code != http.StatusOK || len(sink.rum) != 1 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	row := sink.rum[0]
+	stored, _ := json.Marshal(row)
+	for _, leak := range []string{"jane@example.com", "eyJhbGci", "DE0012"} {
+		if strings.Contains(string(stored), leak) {
+			t.Errorf("stored row contains %q: %s", leak, stored)
+		}
+	}
+	if !strings.HasPrefix(row.Message, "login failed for [redacted]") || row.Attributes["component"] != "login" {
+		t.Errorf("message %q, attributes %v", row.Message, row.Attributes)
+	}
+}
+
+// An attribute is redacted before it is cut to length: an email that
+// straddles the cut must not leave its first half behind.
+func TestRumErrorAttributeRedactedBeforeCut(t *testing.T) {
+	sink := &fakeSink{}
+	_, h := newRumEdge(t, rumVerifier{}, sink)
+	value := strings.Repeat("a", maxAttributeValueChars-8) + " jane@example.com"
+	ev := rumEventJSON("error", "e1", `"error_type":"Error","message":"boom","attributes":{"note":"`+value+`"}`)
+	if rec := postRum(t, h, rumTestKey, rumBatch(ev), nil); rec.Code != http.StatusOK || len(sink.rum) != 1 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := sink.rum[0].Attributes["note"]; strings.Contains(got, "jane") {
+		t.Errorf("note keeps part of the email: %q", got[len(got)-16:])
+	}
+}
+
+// Browser events older than a day are refused: rum_events is partitioned by
+// day, and one batch spread over months would break the insert of every
+// project batched with it.
+func TestRumRefusesOldEvents(t *testing.T) {
+	sink := &fakeSink{}
+	_, h := newRumEdge(t, rumVerifier{}, sink)
+	at := func(id string, ts time.Time) string {
+		return `{"type":"view","id":"` + id + `","timestamp":"` + ts.Format(time.RFC3339) + `","view_id":"` + rumView + `"}`
+	}
+	rec := postRum(t, h, rumTestKey, rumBatch(at("old", fixedNow.Add(-72*time.Hour)), at("recent", fixedNow.Add(-time.Hour))), nil)
+	out := decodeRum(t, rec)
+	if rec.Code != http.StatusOK || out.Accepted != 1 || out.Invalid != 1 || len(sink.rum) != 1 || sink.rum[0].EventID != "recent" {
+		t.Fatalf("status %d, answer %+v, rows %+v", rec.Code, out, sink.rum)
+	}
+	if out.Errors[0].Index != 0 || out.Errors[0].Reason != "events[0].timestamp is missing or out of range" {
+		t.Errorf("errors = %+v", out.Errors)
+	}
+}
+
+// A refused key still gets Access-Control-Allow-Origin: without it the
+// browser hides the status and the SDK cannot tell that it must stop.
+func TestRumAuthFailuresAreReadable(t *testing.T) {
+	for name, c := range map[string]struct {
+		v      rumVerifier
+		key    string
+		status int
+		code   string
+	}{
+		"invalid key":    {rumVerifier{}, "apl_pub_nope", 401, "authentication_error"},
+		"paused project": {rumVerifier{paused: true}, rumTestKey, 403, CodeProjectPaused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, h := newRumEdge(t, c.v, &fakeSink{})
+			for path, rec := range map[string]*httptest.ResponseRecorder{
+				"/v1/rum":        postRum(t, h, c.key, rumBatch(rumViewEvent), nil),
+				"/v1/rum/replay": postReplay(t, h, c.key, replayBody(replayHeader(t, nil), gzipBytes(t, []byte(replayEvents))), nil),
+			} {
+				var out struct {
+					Error string `json:"error"`
+				}
+				_ = json.Unmarshal(rec.Body.Bytes(), &out)
+				if rec.Code != c.status || out.Error != c.code {
+					t.Errorf("%s: got %d %q, want %d %q", path, rec.Code, out.Error, c.status, c.code)
+				}
+				if got := rec.Header().Get("Access-Control-Allow-Origin"); got != rumTestOrigin {
+					t.Errorf("%s: Access-Control-Allow-Origin = %q", path, got)
+				}
+			}
+		})
+	}
+}
+
+// The sample rate is the page's word and the key is public: a rate below
+// minRumSampleRate is read as minRumSampleRate.
+func TestRumSampleRateIsBounded(t *testing.T) {
+	for _, c := range []struct {
+		rate string
+		want float64
+	}{
+		{`0.25`, 4},
+		{`0.01`, 100},
+		{`0.0001`, 100},
+		{`1e-300`, 100},
+		{`0`, 1},
+		{`null`, 1},
+	} {
+		sink := &fakeSink{}
+		_, h := newRumEdge(t, rumVerifier{}, sink)
+		body := `{"session_id":"` + rumSession + `","sample_rate":` + c.rate + `,"events":[` + rumViewEvent + `]}`
+		if rec := postRum(t, h, rumTestKey, body, nil); rec.Code != http.StatusOK || len(sink.rum) != 1 {
+			t.Fatalf("%s: status %d: %s", c.rate, rec.Code, rec.Body.String())
+		}
+		if got := sink.rum[0].SamplingWeight; math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("sample_rate %s: weight = %v, want %v", c.rate, got, c.want)
 		}
 	}
 }

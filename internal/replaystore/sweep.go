@@ -2,6 +2,7 @@ package replaystore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -32,14 +33,23 @@ func Sweep(ctx context.Context, store Store, days int, now time.Time) (int, erro
 	if err != nil {
 		return 0, err
 	}
+	// One prefix that cannot be deleted (a hold, a permission) must not keep
+	// every later project past its retention: the failures are returned
+	// together once every project was tried.
 	deleted := 0
+	var errs []error
 	for _, p := range projects {
+		if ctx.Err() != nil {
+			errs = append(errs, ctx.Err())
+			break
+		}
 		if _, err := uuid.Parse(p); err != nil {
 			continue
 		}
 		dayNames, err := store.Children(ctx, p+"/")
 		if err != nil {
-			return deleted, err
+			errs = append(errs, fmt.Errorf("replaystore: sweep %s: %w", p, err))
+			continue
 		}
 		for _, d := range dayNames {
 			if _, err := time.Parse(dayLayout, d); err != nil || d >= cutoff {
@@ -48,11 +58,11 @@ func Sweep(ctx context.Context, store Store, days int, now time.Time) (int, erro
 			n, err := store.DeletePrefix(ctx, p+"/"+d+"/")
 			deleted += n
 			if err != nil {
-				return deleted, fmt.Errorf("replaystore: sweep %s/%s: %w", p, d, err)
+				errs = append(errs, fmt.Errorf("replaystore: sweep %s/%s: %w", p, d, err))
 			}
 		}
 	}
-	return deleted, nil
+	return deleted, errors.Join(errs...)
 }
 
 // SweepArgs is the daily job that deletes replay objects past

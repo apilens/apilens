@@ -5,7 +5,6 @@ import { exploreUrl } from "@/lib/explore-query";
 import { statusText } from "@/lib/http-status";
 import type { TraceRead } from "@/lib/identity";
 import { callsText, detectorLabel, findingsBySpan, issueHref } from "@/lib/issues";
-import { traceLogsHref } from "@/lib/logs";
 import { attributionText, leadRequest, serviceFills, serviceSummary, shareText, tracesHref } from "@/lib/traces";
 import { formatLatency } from "@/lib/traffic";
 import { CallTime } from "../when";
@@ -20,8 +19,9 @@ import "./traces.css";
 /**
  * One trace's page (ADR 0012): what made it (the request, its consumer; each request of the
  * trace opens in Explore), then the waterfall of its spans and logs, the request drawer's own.
+ * `logsHref` lists the trace's logs on the Logs page; null until this install releases Logs.
  */
-export function TraceView({ project, trace, focusSpanId = "" }: { project: string; trace: TraceRead; focusSpanId?: string }) {
+export function TraceView({ project, trace, focusSpanId = "", logsHref }: { project: string; trace: TraceRead; focusSpanId?: string; logsHref: string | null }) {
   const requests = trace.requests ?? [];
   const lead = leadRequest(requests);
   const spans = trace.spans ?? [];
@@ -53,14 +53,16 @@ export function TraceView({ project, trace, focusSpanId = "" }: { project: strin
             <CopyValue value={trace.trace_id} label="trace id" />
           </dd>
         </div>
-        <div>
-          <dt>Logs</dt>
-          <dd>
-            <Link href={traceLogsHref(project, trace.trace_id)} prefetch={false}>
-              Open the trace’s logs
-            </Link>
-          </dd>
-        </div>
+        {logsHref ? (
+          <div>
+            <dt>Logs</dt>
+            <dd>
+              <Link href={logsHref} prefetch={false}>
+                Open the trace’s logs
+              </Link>
+            </dd>
+          </div>
+        ) : null}
         {what ? (
           <div>
             <dt>Kind</dt>

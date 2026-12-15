@@ -2,7 +2,7 @@
 
 **Status:** proposed, 2026-12-05. Decisions T1–T10 below need sign-off before P0 starts.
 
-**Goal:** Make traces a first-class signal, the way Sentry structures them: every span is
+**Goal:** Make traces a first-class signal, the way mature tracing platforms structure them: every span is
 stored and searchable on its own, DB, outbound HTTP and AI are views over the same traces, and
 every view is tied back to the API (endpoint, consumer, app) with links both ways. Today a span
 is only visible inside one request's drawer, and only AI has its own page and per-endpoint numbers.
@@ -26,9 +26,9 @@ Next.js `apps/ui`. Target branch: `main-sandbox`.
 | AI | Own never-sampled rows (`api_llm_calls`), rollups per endpoint and consumer, pending + reconcile job (`internal/llmreconcile`), AI view |
 | Missing | A traces view, any search across traces, DB and HTTP numbers per endpoint or consumer, traces with no request, a shareable trace page |
 
-## How this maps to Sentry
+## How this maps to the reference model
 
-| Sentry | This plan | Same or different |
+| Reference model | This plan | Same or different |
 |---|---|---|
 | One span store, the request is the root span | `api_spans` is the trace store, the `server` span is the root (T1) | Same |
 | Trace explorer and trace page | **Traces** view and `/project/x/traces/<trace_id>` (T7) | Same |

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -83,7 +84,7 @@ type RumReplayHeader struct {
 	SegmentID    int       `json:"segment_id" minimum:"0" maximum:"3999" doc:"Number of the segment within the session: 0, 1, 2, ... with no gaps. A segment sent again replaces itself."`
 	ReplayType   string    `json:"replay_type" enum:"session,buffer" doc:"session: recorded from the session's start. buffer: kept because an error happened; the recording starts shortly before it."`
 	Encoding     string    `json:"encoding" enum:"gzip,identity" doc:"How the payload after the header line is encoded."`
-	StartedAt    time.Time `json:"started_at" doc:"Time of the segment's first recorder event (RFC 3339)."`
+	StartedAt    time.Time `json:"started_at" doc:"Time of the segment's first recorder event (RFC 3339); a segment over 24 hours old is refused."`
 	EndedAt      time.Time `json:"ended_at" doc:"Time of the segment's last recorder event (RFC 3339)."`
 	Events       int       `json:"events" minimum:"1" doc:"Recorder events in the payload."`
 	FullSnapshot bool      `json:"full_snapshot,omitempty" doc:"Whether the segment holds a full DOM snapshot."`
@@ -127,9 +128,35 @@ func splitReplayBody(raw []byte) (rumReplayHeader, []byte, *apiError) {
 	return h, raw[i+1:], nil
 }
 
+// maxDeflateRatio is the most deflate can expand its input: a trailer that
+// declares more than this times the body is forged.
+const maxDeflateRatio = 1032
+
+// declaredReplaySize is the uncompressed size of a segment's payload as the
+// request declares it, known before inflating: the payload itself, or the
+// size in its gzip trailer (ISIZE), at most maxReplayPayloadBytes. A gzip
+// payload without the gzip magic, or whose trailer declares more than
+// deflate can produce from it, is refused before it is charged.
+func declaredReplaySize(encoding string, payload []byte) (int, *apiError) {
+	if encoding == "identity" {
+		return len(payload), nil
+	}
+	// The smallest gzip member: a 10-byte header and an 8-byte trailer.
+	if len(payload) < 18 || payload[0] != 0x1f || payload[1] != 0x8b || payload[2] != 8 {
+		return 0, &apiError{status: http.StatusBadRequest, Code: "invalid_body", Detail: "the payload is not gzip"}
+	}
+	size := int(min(binary.LittleEndian.Uint32(payload[len(payload)-4:]), maxReplayPayloadBytes))
+	if size > len(payload)*maxDeflateRatio {
+		return 0, &apiError{status: http.StatusBadRequest, Code: "invalid_body", Detail: "the gzip trailer declares more than the payload can hold"}
+	}
+	return size, nil
+}
+
 // inflateReplayPayload returns the recorder events of a segment as plain
 // JSON text. It never produces more than maxReplayPayloadBytes: a small
-// compressed body must not expand without bound.
+// compressed body must not expand without bound. Gzip events must inflate
+// to exactly the size their trailer declares (declaredReplaySize, which the
+// segment is charged), so that several members cannot understate it.
 func inflateReplayPayload(encoding string, payload []byte) ([]byte, *apiError) {
 	tooLarge := &apiError{status: http.StatusRequestEntityTooLarge, Code: "payload_too_large",
 		Detail: fmt.Sprintf("the segment exceeds %d bytes uncompressed", maxReplayPayloadBytes)}
@@ -150,20 +177,20 @@ func inflateReplayPayload(encoding string, payload []byte) ([]byte, *apiError) {
 		return nil, &apiError{status: http.StatusBadRequest, Code: "invalid_body", Detail: "the payload is not valid gzip"}
 	case len(out) > maxReplayPayloadBytes:
 		return nil, tooLarge
+	case len(out) != int(binary.LittleEndian.Uint32(payload[len(payload)-4:])):
+		return nil, &apiError{status: http.StatusBadRequest, Code: "invalid_body", Detail: "the payload's gzip size does not match its contents"}
 	}
 	return out, nil
 }
 
 func (e *Edge) handleRumReplay(w http.ResponseWriter, r *http.Request) {
 	const signal = signalRumReplay
-	w.Header().Add("Vary", "Origin")
 	p, aerr := e.authenticateRum(r)
+	allowRumOrigin(w, r)
 	if aerr != nil {
 		e.fail(w, signal, aerr)
 		return
 	}
-	// The origin is on the key's list: let the page read the answer.
-	w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
 
 	if mt := mediaType(r); mt != "" && mt != "text/plain" && mt != "application/octet-stream" {
 		e.fail(w, signal, &apiError{status: http.StatusUnsupportedMediaType, Code: "unsupported_media_type", Detail: "Content-Type must be text/plain or application/octet-stream"})
@@ -217,11 +244,24 @@ func (e *Edge) handleRumReplay(w http.ResponseWriter, r *http.Request) {
 	case head.Events < 1 || head.Events > maxReplayEvents:
 		invalid(errValidation("events must be 1 to %d", maxReplayEvents))
 		return
-	case !validTimestamp(head.StartedAt.Time, now) || !validTimestamp(head.EndedAt.Time, now):
+	case !validRumTimestamp(head.StartedAt.Time, now) || !validRumTimestamp(head.EndedAt.Time, now):
 		invalid(errValidation("started_at or ended_at is missing or out of range"))
 		return
 	case head.EndedAt.Before(head.StartedAt.Time):
 		invalid(errValidation("ended_at is before started_at"))
+		return
+	}
+	// Before the payload is inflated and validated, so that a project over
+	// its quota costs no inflation. The charge is the size the payload
+	// declares, which inflateReplayPayload holds it to.
+	size, aerr := declaredReplaySize(head.Encoding, packed)
+	if aerr != nil {
+		invalid(aerr)
+		return
+	}
+	if aerr := e.admit(r.Context(), p, 1, size, t); aerr != nil {
+		e.rejectRecords(r.Context(), p.ProjectID, signal, idents, t)
+		e.fail(w, signal, aerr)
 		return
 	}
 	payload, aerr := inflateReplayPayload(head.Encoding, packed)
@@ -231,12 +271,6 @@ func (e *Edge) handleRumReplay(w http.ResponseWriter, r *http.Request) {
 	}
 	if trimmed := bytes.TrimSpace(payload); len(trimmed) == 0 || trimmed[0] != '[' || !json.Valid(trimmed) {
 		invalid(errValidation("the payload must be a JSON array of recorder events"))
-		return
-	}
-
-	if aerr := e.admit(r.Context(), p, 1, len(payload), t); aerr != nil {
-		e.rejectRecords(r.Context(), p.ProjectID, signal, idents, t)
-		e.fail(w, signal, aerr)
 		return
 	}
 	// The key names its one app; this checks that the app still exists and
@@ -271,7 +305,6 @@ func (e *Edge) handleRumReplay(w http.ResponseWriter, r *http.Request) {
 		SizeBytes:       uint64(len(payload)),
 		HasFullSnapshot: head.FullSnapshot,
 		ReplayType:      head.ReplayType,
-		Payload:         string(payload),
 		Clicks:          clicks,
 		Console:         console,
 		Release:         release(head.Release),
@@ -286,7 +319,6 @@ func (e *Edge) handleRumReplay(w http.ResponseWriter, r *http.Request) {
 		// The object first: a row must never name an object that is not
 		// there. An object whose row is then lost is removed by retention.
 		row.PayloadKey = replaystore.SegmentKey(row.ProjectID, row.FirstTimestamp, row.SessionID, row.SegmentID)
-		row.Payload = ""
 		if err := e.replays.Put(r.Context(), row.PayloadKey, payload); err != nil {
 			e.logger.ErrorContext(r.Context(), "replay object store put failed", "error", err)
 			e.records.WithLabelValues(signal, "failed").Inc()
@@ -294,6 +326,8 @@ func (e *Edge) handleRumReplay(w http.ResponseWriter, r *http.Request) {
 			e.fail(w, signal, errUnavailable("Could not store the recording, retry later"))
 			return
 		}
+	} else {
+		row.Payload = string(payload)
 	}
 	if err := e.sink.SubmitRumReplaySegments(r.Context(), []pipeline.RumReplaySegmentRow{row}); err != nil {
 		e.records.WithLabelValues(signal, "failed").Inc()
