@@ -6,7 +6,6 @@ import { exploreUrl } from "@/lib/explore-query";
 import { statusText } from "@/lib/http-status";
 import type { TraceRead } from "@/lib/identity";
 import { callsText, detectorLabel, findingsBySpan, issueHref } from "@/lib/issues";
-import { traceLogsHref } from "@/lib/logs";
 import { attributionText, leadRequest, serviceSummary, shareText, tracesHref } from "@/lib/traces";
 import { formatLatency } from "@/lib/traffic";
 import { durationText, traceStats } from "@/lib/waterfall";
@@ -27,8 +26,9 @@ const levelTone = (level: string) => (/^(error|critical|fatal)$/i.test(level) ? 
 /**
  * One trace's page (ADR 0012): breadcrumbs ending in the trace id, a header with the trace's numbers and where it came from,
  * tabs, then the waterfall with the selected span's drawer docked right.
+ * `logsHref` lists the trace's logs on the Logs page; null until this install releases Logs.
  */
-export function TraceView({ project, trace, focusSpanId = "" }: { project: string; trace: TraceRead; focusSpanId?: string }) {
+export function TraceView({ project, trace, focusSpanId = "", logsHref }: { project: string; trace: TraceRead; focusSpanId?: string; logsHref: string | null }) {
   const requests = trace.requests ?? [];
   const lead = leadRequest(requests);
   const spans = trace.spans ?? [];
@@ -155,6 +155,7 @@ export function TraceView({ project, trace, focusSpanId = "" }: { project: strin
           traceId={trace.trace_id}
           spans={spans}
           logs={logs}
+          logsHref={logsHref}
           findings={findings}
           focusSpanId={focusSpanId}
           empty={
@@ -187,11 +188,13 @@ export function TraceView({ project, trace, focusSpanId = "" }: { project: strin
           ) : (
             <p className="wf-empty">No logs were written in this trace.</p>
           )}
-          <p className="tp-note">
-            <Link href={traceLogsHref(project, trace.trace_id)} prefetch={false}>
-              Open these logs in Logs
-            </Link>
-          </p>
+          {logsHref ? (
+            <p className="tp-note">
+              <Link href={logsHref} prefetch={false}>
+                Open these logs in Logs
+              </Link>
+            </p>
+          ) : null}
         </section>
       ) : null}
 

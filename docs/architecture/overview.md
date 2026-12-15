@@ -54,7 +54,7 @@ proto/                  protobuf contracts (buf)
 api/openapi/            committed OpenAPI 3.1 spec of the Huma API
 test/e2e/               black-box tests against a running stack
 tools/                  dev tool versions (separate go.mod) and the load generator
-apps/ui, apps/ai, apps/docs, packages/sdk-*, deploy/
+apps/ui, apps/docs, packages/sdk-*, deploy/
 ```
 
 `depguard` (in `.golangci.yml`) enforces the direction of imports: platform

@@ -29,7 +29,7 @@ const MEMORY_MAX_BYTES = 40 * 1024 * 1024;
 const MAX_SEGMENTS = 4000;
 export const REPLAY_MAX_MS = 60 * 60 * 1000;
 const CHECKOUT_MS = 60 * 1000;
-/** A request the browser may finish after the page is gone must be this small. */
+/** What the browser may finish after the page is gone: the keepalive requests in flight together stay this small. */
 const KEEPALIVE_MAX_BYTES = 60 * 1024;
 
 /** A segment that got no answer, or a 5xx, is sent again after these waits; then the recording ends. */
@@ -169,7 +169,11 @@ interface State {
   type: ReplayType | "off";
   /** Segments are being sent. A buffer recording is not live until an error happens. */
   live: boolean;
-  /** Number of the next segment. It moves when the endpoint has stored one. */
+  /**
+   * Number of the next segment. It moves when a segment is cut, before it is
+   * sent: a page that goes away before its last answer leaves no number for
+   * the next page to send again. A retry keeps its segment's number.
+   */
   next: number;
   /** When the first segment was cut, for the 60 minute limit. */
   startedAt: number;
@@ -248,9 +252,12 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
   let current = chunk();
   /** Live: the events of the segments to come. */
   let pending = chunk();
-  let inFlight = false;
-  /** A segment that failed and waits to be sent again. */
-  let again: Segment | undefined;
+  /** Segments sent and not yet answered. */
+  let inFlight = 0;
+  /** Bytes of the keepalive requests among them. */
+  let keepalive = 0;
+  /** Segments that failed and wait to be sent again, lowest number first. */
+  let again: Segment[] = [];
   let timer: ReturnType<typeof setInterval> | undefined;
   let closed = false;
   /** The page is hidden or going away: everything that waits is sent, one segment after the other. */
@@ -349,7 +356,7 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     debug("replay stopped:", why);
     halt();
     pending = chunk();
-    again = undefined;
+    again = [];
     if (state) state.done = true;
     save();
   }
@@ -458,7 +465,7 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     if (closed) return;
     halt();
     pending = chunk();
-    again = undefined;
+    again = [];
     mutationPauses = 0;
     const session = host.session();
     if (!session.sampled) {
@@ -466,6 +473,8 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
       return;
     }
     state = load(session.id);
+    // An earlier page cut the last segment there may be, and went away before it was answered.
+    if (state.next >= MAX_SEGMENTS) state.done = true;
     save();
     if (state.type === "off" || state.done) return;
     run();
@@ -531,9 +540,9 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     if (!timer) timer = setInterval(tick, Math.max(100, o.flushIntervalMs || 5000));
   }
 
-  /** The next segment: events in order, up to the size cap. */
+  /** The next segment: events in order, up to the size cap. Its number is taken, and kept for the next page. */
   function cut(): Segment | undefined {
-    if (!state || !pending.items.length) return;
+    if (!state || !pending.items.length || state.next >= MAX_SEGMENTS) return;
     let n = 0;
     let bytes = 0;
     while (n < pending.items.length && (!n || bytes + pending.items[n].json.length <= SEGMENT_MAX_BYTES)) {
@@ -541,7 +550,10 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     }
     const items = pending.items.splice(0, n);
     pending.bytes -= bytes;
-    return { id: state.next, items };
+    const id = state.next++;
+    if (!state.startedAt) state.startedAt = items[0].at;
+    save();
+    return { id, items };
   }
 
   function post(body: Blob, small: boolean): Promise<number> {
@@ -569,7 +581,15 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
   function send(segment: Segment): void {
     const owner = state;
     if (!owner) return;
-    inFlight = true;
+    inFlight++;
+    let small = 0;
+    let answered = false;
+    const settle = (): void => {
+      if (answered) return;
+      answered = true;
+      inFlight--;
+      keepalive -= small;
+    };
     const { items } = segment;
     const payload = "[" + items.map((item) => item.json).join(",") + "]";
     let first = items[0].at;
@@ -596,19 +616,17 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
         });
         const body = new Blob([header, "\n", packed || payload], { type: "text/plain" });
         if (body.size > BODY_MAX_BYTES) return 413;
-        return post(body, body.size <= KEEPALIVE_MAX_BYTES);
+        if (keepalive + body.size <= KEEPALIVE_MAX_BYTES) keepalive += small = body.size;
+        return post(body, small > 0);
       })
       .then((status) => {
-        inFlight = false;
+        settle();
         // The session was replaced, or the recorder shut down, while this was on its way.
         if (state !== owner || owner.done) return;
         if (status >= 200 && status < 300) {
-          owner.next = segment.id + 1;
-          if (!owner.startedAt) owner.startedAt = first;
-          save();
           if (items.some((item) => item.active)) host.touch();
           if (state !== owner) return;
-          if (owner.next >= MAX_SEGMENTS) return end("the recording reached its segment limit");
+          if (segment.id + 1 >= MAX_SEGMENTS) return end("the recording reached its segment limit");
           if (Date.now() - owner.startedAt > REPLAY_MAX_MS) return end("the recording reached 60 minutes");
           if (pending.bytes >= SEGMENT_FLUSH_BYTES || draining) flush();
           return;
@@ -618,23 +636,29 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
           // The same segment again, later. A recording with a hole cannot be played, so nothing is skipped.
           segment.notBefore = Date.now() + retryAfter[failed];
           segment.failed = failed + 1;
-          again = segment;
+          again.push(segment);
+          again.sort((a, b) => a.id - b.id);
           return;
         }
         end("the endpoint answered " + (status || "nothing"));
       })
       .catch((err) => {
-        inFlight = false;
+        settle();
         debug(err);
       });
   }
 
-  const flush = guard((): void => {
-    if (closed || inFlight || !state || !state.live || state.done) return;
-    if (again && (again.notBefore || 0) > Date.now()) return;
-    const segment = again || cut();
-    again = undefined;
-    if (segment) send(segment);
+  /** The segment to send next. A retry goes first, and nothing passes it while it waits, unless the page is going away. */
+  function take(now: boolean): Segment | undefined {
+    if (!again.length) return cut();
+    if (!now && (again[0].notBefore || 0) > Date.now()) return;
+    return again.shift();
+  }
+
+  /** Sends the next segment, after the one on its way. `all`: every segment there is, at once, for a page that goes away. */
+  const flush = guard((all?: boolean): void => {
+    if (closed || (inFlight && !all) || !state || !state.live || state.done) return;
+    for (let segment = take(!!all); segment; segment = all ? take(true) : undefined) send(segment);
   });
 
   const onHidden = guard((): void => {
@@ -643,8 +667,10 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
   });
   /** The page is going away, or the window lost focus on the way there: send what there is. */
   const onLeave = guard((event: Event): void => {
-    if (event.type === "pagehide") draining = true;
-    flush();
+    if (event.type !== "pagehide") return flush();
+    // No answer will arrive to send the next one: everything goes now.
+    draining = true;
+    flush(true);
   });
   document.addEventListener("visibilitychange", onHidden);
   window.addEventListener("pagehide", onLeave);

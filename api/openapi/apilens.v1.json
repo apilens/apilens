@@ -18096,7 +18096,7 @@
               "format": "int64",
               "type": "integer"
             },
-            "description": "Events the SDK dropped since its last batch, per reason (queue_full, send_failed, too_large, before_send, rate_limited, invalid).",
+            "description": "Events the SDK dropped since its last batch, per reason (queue_full, send_failed, rejected, event_too_large, error_limit); any other reason counts as other.",
             "type": "object"
           },
           "environment": {
@@ -18119,7 +18119,7 @@
             "type": "string"
           },
           "sample_rate": {
-            "description": "The session sample rate the SDK runs with; counts are extrapolated by its inverse.",
+            "description": "The session sample rate the SDK runs with; counts are extrapolated by its inverse. A rate below 0.01 is read as 0.01.",
             "format": "double",
             "maximum": 1,
             "minimum": 0,
@@ -18148,7 +18148,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "error: up to 16 string attributes.",
+            "description": "error: up to 20 string attributes.",
             "type": "object"
           },
           "duration_ms": {
@@ -18218,7 +18218,7 @@
             "type": "integer"
           },
           "timestamp": {
-            "description": "When it happened (RFC 3339, or Unix seconds as a number).",
+            "description": "When it happened (RFC 3339, or Unix seconds as a number); an event over 24 hours old is refused as invalid.",
             "format": "date-time",
             "type": "string"
           },
@@ -18269,6 +18269,175 @@
           "id",
           "timestamp",
           "view_id"
+        ],
+        "type": "object"
+      },
+      "RumOverviewOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RumOverviewOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bucket_seconds": {
+            "description": "Width of one point, in seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "pages": {
+            "description": "Pages to fix first, at most 10: ranked by how far their worst p75 vital is from good, times their views; then by errors and views.",
+            "items": {
+              "$ref": "#/components/schemas/RumOverviewPage"
+            },
+            "type": "array"
+          },
+          "points": {
+            "description": "Sessions per bucket over the window, every bucket listed; they add up to summary.sessions give or take rounding.",
+            "items": {
+              "$ref": "#/components/schemas/RumOverviewPoint"
+            },
+            "type": "array"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window).",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/RumOverviewSummary",
+            "description": "The window's sessions, page views, errors, p75 vitals and score."
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "bucket_seconds",
+          "summary",
+          "points",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "RumOverviewPage": {
+        "additionalProperties": false,
+        "properties": {
+          "errors": {
+            "description": "Errors on it in the window, estimated by sampling weight.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "page": {
+            "description": "The view's route template (/orders/{id}), or its path when the SDK was given no name.",
+            "type": "string"
+          },
+          "score": {
+            "description": "Its 0 to 100 score, as the summary's. Absent when none of its views reported a vital.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "views": {
+            "description": "Page views of it in the window, estimated by sampling weight.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "vitals": {
+            "$ref": "#/components/schemas/RumVitals",
+            "description": "p75 of each Core Web Vital over its views."
+          },
+          "worst": {
+            "description": "Its vital that scores lowest: the one to fix first.",
+            "enum": [
+              "LCP",
+              "INP",
+              "CLS",
+              "FCP",
+              "TTFB"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "views",
+          "errors",
+          "vitals"
+        ],
+        "type": "object"
+      },
+      "RumOverviewPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "sessions": {
+            "description": "Sessions whose first event in the window falls in the bucket, estimated by sampling weight.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ts": {
+            "description": "Start of the bucket.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "sessions"
+        ],
+        "type": "object"
+      },
+      "RumOverviewSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "errors": {
+            "description": "Uncaught JavaScript errors and unhandled rejections in the window, estimated by sampling weight.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "page_views": {
+            "description": "Page views in the window (document loads and route changes), estimated by sampling weight.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "score": {
+            "description": "0 to 100 from the p75s, weighted LCP 30, INP 30, CLS 15, FCP 15, TTFB 10 over the vitals present; each vital scores 90 at its good threshold and 50 at its poor one. Absent when no vital was reported.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sessions": {
+            "description": "Browser sessions with an event in the window, estimated: each counts as its sampling weight.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "vitals": {
+            "$ref": "#/components/schemas/RumVitals",
+            "description": "p75 of each Core Web Vital over the views of the window."
+          }
+        },
+        "required": [
+          "sessions",
+          "page_views",
+          "errors",
+          "vitals"
         ],
         "type": "object"
       },
@@ -18749,6 +18918,37 @@
           "total",
           "more"
         ],
+        "type": "object"
+      },
+      "RumVitals": {
+        "additionalProperties": false,
+        "properties": {
+          "cls": {
+            "description": "p75 Cumulative Layout Shift, a unitless score. Good up to 0.1, poor over 0.25. Chromium browsers only.",
+            "format": "double",
+            "type": "number"
+          },
+          "fcp_ms": {
+            "description": "p75 First Contentful Paint, in milliseconds. Good up to 1800, poor over 3000.",
+            "format": "double",
+            "type": "number"
+          },
+          "inp_ms": {
+            "description": "p75 Interaction to Next Paint, in milliseconds. Good up to 200, poor over 500. Only views with an interaction report it.",
+            "format": "double",
+            "type": "number"
+          },
+          "lcp_ms": {
+            "description": "p75 Largest Contentful Paint, in milliseconds. Good up to 2500, poor over 4000.",
+            "format": "double",
+            "type": "number"
+          },
+          "ttfb_ms": {
+            "description": "p75 Time to First Byte, in milliseconds. Good up to 800, poor over 1800.",
+            "format": "double",
+            "type": "number"
+          }
+        },
         "type": "object"
       },
       "RuntimeResources": {
@@ -46359,6 +46559,123 @@
           }
         ],
         "summary": "Request detail: headers, bodies, validation errors, and the spans and logs of its trace",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/rum/overview": {
+      "get": {
+        "description": "How the browser app did for its users in a window (ADR 0019): sessions, page views and JavaScript errors, the 75th percentile of each Core Web Vital with a 0 to 100 score, sessions over time, and the pages to fix first. Counts are estimates when the browser SDK samples sessions: each event counts as 1 / its session's sample rate. Read from the browser events as stored; nothing about a user's identity or address is kept. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-rum-overview",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only events of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RumOverviewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Real users overview of the browser app",
         "tags": [
           "Dashboard"
         ]

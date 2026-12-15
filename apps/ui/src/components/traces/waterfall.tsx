@@ -62,6 +62,7 @@ export function Waterfall({
   traceId,
   spans,
   logs,
+  logsHref,
   findings,
   focusSpanId,
   empty,
@@ -70,6 +71,7 @@ export function Waterfall({
   traceId: string;
   spans: TraceSpan[];
   logs: TraceLog[];
+  logsHref: string | null;
   findings: ReadonlyMap<string, SpanFinding[]>;
   focusSpanId: string;
   empty: string;
@@ -285,6 +287,7 @@ export function Waterfall({
             node={selectedNode}
             origin={tree.origin}
             logs={logs}
+            logsHref={logsHref}
             findings={findings.get(selectedNode.id) ?? []}
             onClose={() => setSelected("")}
           />

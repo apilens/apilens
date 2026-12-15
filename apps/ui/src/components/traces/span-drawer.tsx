@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TraceLog } from "@/lib/identity";
-import { traceLogsHref } from "@/lib/logs";
 import { traceHref } from "@/lib/traces";
 import { type WaterfallNode, durationText, spanExceptions, spanLogs, timeBreakdown } from "@/lib/waterfall";
 import { CopyValue } from "../copy-value";
@@ -41,6 +40,7 @@ export function SpanDrawer({
   node,
   origin,
   logs,
+  logsHref,
   findings,
   onClose,
 }: {
@@ -49,6 +49,7 @@ export function SpanDrawer({
   node: SpanNode;
   origin: number;
   logs: TraceLog[];
+  logsHref: string | null;
   findings: SpanFinding[];
   onClose: () => void;
 }) {
@@ -180,9 +181,11 @@ export function SpanDrawer({
           count={own.length}
           open={own.length > 0}
           action={
-            <Link className="sd-link" href={traceLogsHref(project, traceId)} prefetch={false}>
-              Open in Logs
-            </Link>
+            logsHref ? (
+              <Link className="sd-link" href={logsHref} prefetch={false}>
+                Open in Logs
+              </Link>
+            ) : null
           }
         >
           {own.length ? (

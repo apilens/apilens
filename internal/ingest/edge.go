@@ -129,7 +129,7 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 	for _, f := range truncatedFields {
 		e.truncated.WithLabelValues(f)
 	}
-	for _, s := range []string{"requests", "logs"} {
+	for _, s := range []string{"requests", "logs", signalRum} {
 		e.masked.WithLabelValues(s)
 	}
 	for _, r := range replayscrub.Rules {

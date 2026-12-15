@@ -32,13 +32,13 @@ the app's logging configuration.
 from __future__ import annotations
 
 import contextvars
-import json
 import logging
 import threading
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal
 
 from ._exception import MAX_EXCEPTION_MESSAGE, describe_exception, truncate_head_tail
+from ._sanitize import MAX_LOG_ATTRIBUTE_ITEMS, MAX_LOG_ATTRIBUTE_TEXT, mask_log_value
 from .models import LogRecord
 from .spans import exception_reported, mark_exception_reported
 from .trace import current_span_id, current_trace_id
@@ -61,8 +61,8 @@ ORIGIN = "auto.log.stdlib"
 _STANDARD_ATTRS = frozenset(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {"message", "asctime", "taskName"}
 
 # Bounds on what a record adds: attributes from ``extra=`` and parameters.
-MAX_EXTRA_ATTRIBUTES = 32
-MAX_ATTRIBUTE_TEXT = 512
+MAX_EXTRA_ATTRIBUTES = MAX_LOG_ATTRIBUTE_ITEMS
+MAX_ATTRIBUTE_TEXT = MAX_LOG_ATTRIBUTE_TEXT
 
 _SDK_LOGGER = "apilens"
 
@@ -95,18 +95,17 @@ def _is_sdk_logger(name: str) -> bool:
 
 def _attribute_value(value: object) -> object:
     """A JSON value for an attribute: numbers, booleans and short text as
-    they are, mappings and lists as they are when they serialise, anything
-    else as its (bounded) ``str``."""
+    they are, mappings and lists as a bounded copy the SDK owns with
+    sensitive keys masked at every level (see
+    :func:`~apilens.client._sanitize.mask_log_value`; the app may keep
+    mutating its own object after the call), anything else as its (bounded)
+    ``str``."""
     if isinstance(value, bool) or isinstance(value, (int, float)):
         return value
     if isinstance(value, str):
         return value[:MAX_ATTRIBUTE_TEXT]
     if isinstance(value, (dict, list, tuple)):
-        try:
-            json.dumps(value)
-            return value
-        except (TypeError, ValueError):
-            pass
+        return mask_log_value(value)
     try:
         return str(value)[:MAX_ATTRIBUTE_TEXT]
     except Exception:

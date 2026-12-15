@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
+	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/server"
 )
@@ -60,6 +62,21 @@ const (
 	maxRumDurationMs = 24 * 60 * 60 * 1000
 
 	rumPreflightMaxAge = "86400"
+
+	// maxRumAge is how old a browser event or replay segment may be.
+	// rum_events and rum_replay_segments are partitioned by day and the
+	// batcher writes every project's rows in one insert: a batch whose
+	// timestamps span months would exceed ClickHouse's partitions per insert
+	// and lose the rows of every project batched with it. A browser sends
+	// within seconds; a day covers a tab that slept with a queue.
+	maxRumAge = 24 * time.Hour
+
+	// minRumSampleRate is the lowest session sample rate a batch is taken at.
+	// The rate is the page's word, no session rate is configured on the
+	// server to check it against, and the key is public: unbounded, a page
+	// claiming 0.0001 would make each of its events count 10000 times. At
+	// 0.01 one event stands for at most 100.
+	minRumSampleRate = 0.01
 )
 
 // rumVitals are the web vitals accepted, with whether the value is a time in
@@ -80,7 +97,7 @@ var rumDropReasons = map[string]bool{
 type RumEvent struct {
 	Type      string    `json:"type" enum:"view,vital,resource,error" doc:"What happened: a view started, a web vital was measured, a fetch or XHR call finished, or an error was thrown."`
 	ID        string    `json:"id" minLength:"1" maxLength:"64" doc:"Identifier of the event, unique within the session. A vital that is re-reported with a new value keeps its id."`
-	Timestamp time.Time `json:"timestamp" doc:"When it happened (RFC 3339, or Unix seconds as a number)."`
+	Timestamp time.Time `json:"timestamp" doc:"When it happened (RFC 3339, or Unix seconds as a number); an event over 24 hours old is refused as invalid."`
 	ViewID    string    `json:"view_id" format:"uuid" doc:"The view the event belongs to."`
 	ViewName  string    `json:"view_name,omitempty" doc:"The route template of the view, e.g. /orders/{id}."`
 	ViewPath  string    `json:"view_path,omitempty" doc:"The path of the view. A query string or fragment is removed."`
@@ -103,7 +120,7 @@ type RumEvent struct {
 	Message    string            `json:"message,omitempty" doc:"error: the error's message, cut at 2048 characters."`
 	Stack      string            `json:"stack,omitempty" doc:"error: the stack trace, cut at 16 KiB."`
 	Handled    bool              `json:"handled,omitempty" doc:"error: true when the application caught it and reported it itself."`
-	Attributes map[string]string `json:"attributes,omitempty" doc:"error: up to 16 string attributes."`
+	Attributes map[string]string `json:"attributes,omitempty" doc:"error: up to 20 string attributes."`
 }
 
 // RumBatch is the body of POST /v1/rum.
@@ -112,8 +129,8 @@ type RumBatch struct {
 	Environment string           `json:"environment,omitempty" doc:"Environment of the page; production when empty."`
 	Release     string           `json:"release,omitempty" doc:"Release of the front end."`
 	SessionID   string           `json:"session_id" format:"uuid" doc:"The session every event of the batch belongs to."`
-	SampleRate  *float64         `json:"sample_rate,omitempty" minimum:"0" maximum:"1" doc:"The session sample rate the SDK runs with; counts are extrapolated by its inverse."`
-	Dropped     map[string]int64 `json:"dropped,omitempty" doc:"Events the SDK dropped since its last batch, per reason (queue_full, send_failed, too_large, before_send, rate_limited, invalid)."`
+	SampleRate  *float64         `json:"sample_rate,omitempty" minimum:"0" maximum:"1" doc:"The session sample rate the SDK runs with; counts are extrapolated by its inverse. A rate below 0.01 is read as 0.01."`
+	Dropped     map[string]int64 `json:"dropped,omitempty" doc:"Events the SDK dropped since its last batch, per reason (queue_full, send_failed, rejected, event_too_large, error_limit); any other reason counts as other."`
 	Events      []RumEvent       `json:"events" maxItems:"200" doc:"The events, at most 200."`
 }
 
@@ -163,7 +180,7 @@ func (ev rumEvent) check(now time.Time) string {
 	if _, err := uuid.Parse(strings.TrimSpace(ev.ViewID)); err != nil {
 		return ".view_id must be a UUID"
 	}
-	if !validTimestamp(ev.Timestamp.Time, now) {
+	if !validRumTimestamp(ev.Timestamp.Time, now) {
 		return ".timestamp is missing or out of range"
 	}
 	switch ev.Type {
@@ -195,6 +212,37 @@ func (ev rumEvent) check(now time.Time) string {
 		return ".type must be one of view, vital, resource, error"
 	}
 	return ""
+}
+
+// validRumTimestamp is validTimestamp with the lower bound of browser data,
+// maxRumAge.
+func validRumTimestamp(ts, now time.Time) bool {
+	return validTimestamp(ts, now) && !ts.Before(now.Add(-maxRumAge))
+}
+
+// rumSampleRateWeight is the weight of a batch's events: sampleRateWeight of
+// its sample_rate, read as at least minRumSampleRate.
+func rumSampleRateWeight(rate *float64) float64 {
+	if rate != nil && *rate > 0 && *rate < minRumSampleRate {
+		floor := minRumSampleRate
+		rate = &floor
+	}
+	return sampleRateWeight(rate)
+}
+
+// redactRumError masks the message, stack and attributes of an error event
+// in place the way a server log is masked: emails and keys whatever the
+// policy, then the project's policy (key=value pairs in the text,
+// attributes by name and value). The caps come after, so a cut cannot hide
+// a key. It reports whether the policy masked anything.
+func redactRumError(r *privacy.Redactor, row *pipeline.RumEventRow) bool {
+	msg, stack := redactSecrets(row.Message), redactSecrets(row.Stack)
+	row.Message, row.Stack = r.Text(msg), r.Text(stack)
+	masked := row.Message != msg || row.Stack != stack
+	row.Message = truncate(row.Message, maxRumMessageChars)
+	row.Stack = truncate(row.Stack, maxRumStackChars)
+	// The attributes had redactSecrets before their cut (attributesMapped).
+	return redactLogAttributes(r, row.Attributes, nil) || masked
 }
 
 // authenticateRum verifies the browser key of r (?key=). Unlike
@@ -247,6 +295,18 @@ func readRumBody(w http.ResponseWriter, r *http.Request) ([]byte, *apiError) {
 	return body, nil
 }
 
+// allowRumOrigin lets the page read the answer, a refusal of the key
+// included: the browser hides a status it may not read, and the SDK must
+// see a 401 or 403 to stop sending. A refusal says no more than its status,
+// so naming the origin gives a page on another origin nothing it could use.
+func allowRumOrigin(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Add("Vary", "Origin")
+	if origin := r.Header.Get("Origin"); origin != "" {
+		h.Set("Access-Control-Allow-Origin", origin)
+	}
+}
+
 // handleRumPreflight answers the CORS preflight of a caller that sends one
 // (the SDK does not). It allows any origin: the key, and with it the origin
 // list, is checked on the POST.
@@ -264,14 +324,12 @@ func (e *Edge) handleRumPreflight(w http.ResponseWriter, r *http.Request) {
 
 func (e *Edge) handleRum(w http.ResponseWriter, r *http.Request) {
 	const signal = signalRum
-	w.Header().Add("Vary", "Origin")
 	p, aerr := e.authenticateRum(r)
+	allowRumOrigin(w, r)
 	if aerr != nil {
 		e.fail(w, signal, aerr)
 		return
 	}
-	// The origin is on the key's list: let the page read the answer.
-	w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
 
 	raw, aerr := readRumBody(w, r)
 	if aerr != nil {
@@ -337,10 +395,17 @@ func (e *Edge) handleRum(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
+	var red *privacy.Redactor
+	if slices.ContainsFunc(recs, func(ev rumEvent) bool { return ev.Type == "error" }) {
+		if red, aerr = e.redactors(p.ProjectID).get(r.Context(), appID); aerr != nil {
+			e.fail(w, signal, aerr)
+			return
+		}
+	}
 
 	browser, version, osName, device := reduceUserAgent(r.UserAgent())
 	origin := truncate(strings.ToLower(strings.TrimSpace(r.Header.Get("Origin"))), maxShortFieldChars)
-	rel, sdk, weight := release(body.Release), truncate(strings.TrimSpace(body.SDK), maxRumSDKChars), sampleRateWeight(body.SampleRate)
+	rel, sdk, weight := release(body.Release), truncate(strings.TrimSpace(body.SDK), maxRumSDKChars), rumSampleRateWeight(body.SampleRate)
 	rows := make([]pipeline.RumEventRow, 0, len(recs))
 	for _, ev := range recs {
 		row := pipeline.RumEventRow{
@@ -380,10 +445,13 @@ func (e *Edge) handleRum(w http.ResponseWriter, r *http.Request) {
 			row.TraceID, row.SpanID = hexID(ev.TraceID, traceIDHexLen), hexID(ev.SpanID, spanIDHexLen)
 		case "error":
 			row.ErrorType = short(ev.ErrorType)
-			row.Message = truncate(strings.TrimSpace(ev.Message), maxRumMessageChars)
-			row.Stack = truncate(ev.Stack, maxRumStackChars)
+			row.Message, row.Stack = strings.TrimSpace(ev.Message), ev.Stack
 			row.Handled = ev.Handled
-			row.Attributes = attributesN(ev.Attributes, maxRumAttributes)
+			row.Attributes = attributesMapped(ev.Attributes, maxRumAttributes, redactSecrets)
+			if redactRumError(red, &row) {
+				e.masked.WithLabelValues(signal).Inc()
+				t.app(appID).Masked++
+			}
 		}
 		rows = append(rows, row)
 	}

@@ -3,6 +3,7 @@ package ingest
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -354,5 +355,71 @@ func TestRumReplayEnvironmentPin(t *testing.T) {
 	expectReplayError(t, "pinned", rec, 403, ReasonEnvironmentNotAllowed)
 	if len(sink.replays) != 0 {
 		t.Fatalf("%d segments stored", len(sink.replays))
+	}
+}
+
+// A segment older than a day is refused like an old browser event.
+func TestRumReplayRefusesOldSegments(t *testing.T) {
+	sink := &fakeSink{}
+	_, h := newRumEdge(t, rumVerifier{}, sink)
+	packed := gzipBytes(t, []byte(replayEvents))
+	span := func(start time.Time) string {
+		return replayHeader(t, map[string]any{"started_at": start.Format(time.RFC3339), "ended_at": start.Add(5 * time.Second).Format(time.RFC3339)})
+	}
+	expectReplayError(t, "three days old", postReplay(t, h, rumTestKey, replayBody(span(fixedNow.Add(-72*time.Hour)), packed), nil), 422, "validation_error")
+	if len(sink.replays) != 0 {
+		t.Fatalf("stored %d segments", len(sink.replays))
+	}
+	if rec := postReplay(t, h, rumTestKey, replayBody(span(fixedNow.Add(-time.Hour)), packed), nil); rec.Code != http.StatusOK || len(sink.replays) != 1 {
+		t.Fatalf("an hour old: status %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Admission comes before the payload is inflated: a project over its quota
+// costs the edge no inflation, so a broken payload gets the quota answer.
+func TestRumReplayQuotaBeforeInflate(t *testing.T) {
+	sink := &fakeSink{}
+	q := &fakeQuota{decision: QuotaDecision{Allowed: false, RetryAfter: 30 * time.Second}}
+	e, h := newRumEdge(t, rumVerifier{}, sink)
+	e.WithQuota(q)
+	rec := postReplay(t, h, rumTestKey, replayBody(replayHeader(t, nil), gzipBytes(t, []byte(replayEvents))), nil)
+	expectReplayError(t, "over quota", rec, 429, "quota_exceeded")
+	if len(q.charges) != 1 || q.charges[0].Records != 1 {
+		t.Fatalf("charges = %+v", q.charges)
+	}
+}
+
+// A body is charged only once it looks like the gzip it claims to be and its
+// trailer declares no more than deflate can produce from it: a few forged
+// bytes must not spend a project's daily byte quota.
+func TestRumReplayForgedTrailerIsNotCharged(t *testing.T) {
+	forged := append([]byte("not gzip at all, only a large trailer"), 0x00, 0x00, 0x40, 0x01)
+	ratio := gzipBytes(t, []byte(replayEvents))
+	binary.LittleEndian.PutUint32(ratio[len(ratio)-4:], uint32(len(ratio)*maxDeflateRatio+1))
+	for name, packed := range map[string][]byte{"not gzip": forged, "beyond the deflate ratio": ratio} {
+		sink := &fakeSink{}
+		q := &fakeQuota{decision: QuotaDecision{Allowed: true}}
+		e, h := newRumEdge(t, rumVerifier{}, sink)
+		e.WithQuota(q)
+		expectReplayError(t, name, postReplay(t, h, rumTestKey, replayBody(replayHeader(t, nil), packed), nil), 400, "invalid_body")
+		if len(q.charges) != 0 {
+			t.Errorf("%s: charged %+v", name, q.charges)
+		}
+	}
+}
+
+// The charge is the size the gzip trailer declares; a payload that inflates
+// to another size (here two gzip members, the trailer naming only the
+// second) is refused, so a client cannot understate it.
+func TestRumReplayDeclaredSizeMustMatch(t *testing.T) {
+	sink := &fakeSink{}
+	q := &fakeQuota{decision: QuotaDecision{Allowed: true}}
+	e, h := newRumEdge(t, rumVerifier{}, sink)
+	e.WithQuota(q)
+	half := len(replayEvents) / 2
+	packed := append(gzipBytes(t, []byte(replayEvents[:half])), gzipBytes(t, []byte(replayEvents[half:]))...)
+	expectReplayError(t, "two members", postReplay(t, h, rumTestKey, replayBody(replayHeader(t, nil), packed), nil), 400, "invalid_body")
+	if len(sink.replays) != 0 {
+		t.Fatalf("stored %d segments", len(sink.replays))
 	}
 }

@@ -2,9 +2,9 @@
 
 **Context.** APILens sees an API from the server: requests, spans, logs, runtime. It does not see what the person in front of the browser got. A request that took 80 ms on the server says nothing about a page that took six seconds to paint, a fetch that never reached the edge, or a script error after the response arrived. ADR 0012 left browser traces out ("not a general APM") and the trace plan repeated it (T8). This ADR reverses that one line, for one reason: the browser is the caller of the API, and the page view is the context an API request ran in. Everything here is tied back to the API request through the trace id.
 
-Research behind the decision: Sentry's browser SDK and ingestion (envelopes, Relay, the transaction and span-streaming models, web vitals, replay), Datadog RUM, Grafana Faro, PostHog, the OpenTelemetry browser SDK and the `web-vitals` library.
+Research behind the decision: the browser SDK and ingestion of a widely used error-tracking platform (envelopes, a relay tier, the transaction and span-streaming models, web vitals, replay), Datadog RUM, Grafana Faro, PostHog, the OpenTelemetry browser SDK and the `web-vitals` library.
 
-What Sentry gets right, and is adopted:
+What that platform gets right, and is adopted:
 - A public key in the page is a write-only identifier, not a secret. The allowed-origins list is hygiene, not authentication: `Origin` is trivially forged outside a browser.
 - Requests are "simple" in the CORS sense (`text/plain`, no custom headers, key in the URL), so the browser sends no preflight.
 - Data is flushed when the page becomes hidden. `unload` and `beforeunload` are unreliable and break the back/forward cache.
@@ -12,12 +12,12 @@ What Sentry gets right, and is adopted:
 - Web vitals are finalised late (on hidden, on the next navigation) and capped for plausibility.
 - Trace context is handed to the backend in a header sent only to an allow list of targets, same origin by default.
 
-What Sentry does that is not copied:
-- The transaction model: one root span that must end, or everything under it is lost. Sentry itself is moving to span streaming.
+What it does that is not copied:
+- The transaction model: one root span that must end, or everything under it is lost. The platform itself is moving to span streaming.
 - Three stacked sampling layers (SDK, Relay dynamic sampling, replay) and a 100% tracing default in the setup wizard.
 - Capturing full query strings and client IPs by default.
 - A monolithic SDK where tracing, replay and feedback ride in one bundle.
-- Its own headers (`sentry-trace`, `baggage`) next to the W3C one.
+- Its own proprietary trace header (plus `baggage`) next to the W3C one.
 - Session replay. It is the largest cost in bundle size, main-thread time, storage and privacy review, and it is not about the API.
 
 The shape that is adopted is the one Datadog, Faro and PostHog converge on: session > view > events. OpenTelemetry's browser SDK is still experimental and its browser conventions are in development, so it is not the foundation; its names are used where they exist.
