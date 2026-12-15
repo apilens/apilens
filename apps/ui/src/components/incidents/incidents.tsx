@@ -12,6 +12,7 @@ import { ExternalLinks } from "../external-links";
 import { BreakdownServerCaused } from "./breakdown-actions";
 import { IncidentCauseSection } from "./cause";
 import { IncidentActivity } from "./activity";
+import { ReleaseCauseBlock } from "./release-cause";
 import { EvidenceSection, IncidentChart } from "./evidence";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
@@ -253,6 +254,8 @@ export function IncidentView({
 
       <div className="inc-layout">
         <div className="inc-main">
+          {incident.release ? <ReleaseCauseBlock project={project} release={incident.release} apps={apps} tz={tz} suspect={incident.suspect} /> : null}
+
           <section className="inc-section" aria-labelledby="inc-chart-h">
             <h2 id="inc-chart-h">Failures over time</h2>
             <IncidentChart evidence={evidence} tz={tz} />

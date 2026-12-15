@@ -53,7 +53,8 @@ export const VIEWS = [
   // (ADR 0020) under it at /replays. Offered once the install releases the section (sections.rum).
   { slug: "rum", label: "Real users", section: "Monitor" },
   { slug: "apps", label: "Apps", section: "Catalog" },
-  { slug: "deploys", label: "Deploys", section: "Catalog" },
+  // Releases (ADR 0026): every version an app reports, its health, deploys, commits and issues.
+  { slug: "releases", label: "Releases", section: "Catalog" },
   { slug: "access", label: "Access", section: "Configure" },
 ] as const;
 /** Where a project opens. Incidents and Errors are "Coming soon", so Traffic. */

@@ -56,7 +56,9 @@ type Service struct {
 	exports      *exportDeps        // nil: the export operations answer 503
 	alerts       *alertDeps         // nil: the alert operations answer 503
 	issues       db.DBTX            // nil: the Issue operations answer 503
+	releases     db.DBTX            // nil: the release operations answer 503
 	replays      ReplayPayloads     // nil: replay payloads kept in an object store cannot be read
+	github       *githubDeps        // nil: the repository connection operations answer 503
 
 	healthChecksPrivate bool // health check URLs may point to private addresses
 

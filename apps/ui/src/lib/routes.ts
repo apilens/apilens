@@ -100,11 +100,15 @@ const OLD_ORG_SECTIONS: Readonly<Record<string, OrgSection>> = {
 };
 
 /** Project views whose URL segment changed: [old, new]. */
-const RENAMED_VIEWS: readonly (readonly [string, string])[] = [["changes", "deploys"]];
+const RENAMED_VIEWS: readonly (readonly [string, string])[] = [
+  ["changes", "releases"],
+  // Deploys became Releases (ADR 0026).
+  ["deploys", "releases"],
+];
 
 /**
- * Where an old URL moved (permanently), the query string kept: `/project/<project>/changes/...` →
- * `/project/<project>/deploys/...` (#1051), `/<project>/...` →
+ * Where an old URL moved (permanently), the query string kept: `/project/<project>/changes/...` and
+ * `/project/<project>/deploys/...` → `/project/<project>/releases/...` (#1051, ADR 0026), `/<project>/...` →
  * `/project/<project>/...`, `/orgs/<org>/settings[/<section>]` → the org page that section is now
  * part of, `/orgs/<org>` → `/org/<org>`. Null for anything else (it is a current URL, or not ours).
  * `search` is the raw query string with its `?`, or "".

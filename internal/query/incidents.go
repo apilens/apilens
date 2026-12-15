@@ -23,6 +23,7 @@ import (
 	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
+	"github.com/apilens/apilens/internal/releases"
 )
 
 // Incidents (ADR 0012, 0015): what a person responds to, grouping the Alerts
@@ -77,7 +78,7 @@ type ImpactSummary struct {
 type AlertSource struct {
 	Kind     string  `json:"kind" enum:"rule,health_check,uptime,detector" doc:"What raised the Alert: an alert rule, a health check, an app environment's uptime monitor, or a Detector."`
 	ID       *string `json:"id" required:"true" nullable:"true" format:"uuid" doc:"The rule or health check, or for an uptime monitor the app. Null once a rule is deleted, and for a Detector."`
-	Detector *string `json:"detector" required:"true" nullable:"true" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation,traffic_drop" doc:"The Detector's key; null unless the source is a Detector."`
+	Detector *string `json:"detector" required:"true" nullable:"true" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation,traffic_drop,release" doc:"The Detector's key; null unless the source is a Detector."`
 	Name     string  `json:"name" doc:"The source's name when the Alert triggered."`
 }
 
@@ -111,7 +112,7 @@ type TimelineActor struct {
 type TimelineEntry struct {
 	ID      int64          `json:"id"`
 	At      time.Time      `json:"at"`
-	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at)."`
+	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error), not_notified (payload reason non_production and notification) mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at), release_faulty (the bad-release check judged the release it is blamed on faulty; payload release_id, version, previous_version, requests and reasons) or release_recovered (a later check no longer judged it faulty; payload release_id, version and verdict)."`
 	Actor   TimelineActor  `json:"actor"`
 	Payload map[string]any `json:"payload" doc:"What the entry says; its shape depends on kind."`
 }
@@ -146,16 +147,34 @@ type IncidentCause struct {
 	Edited bool `json:"edited" doc:"True when a person chose the Cause: no refresh replaces it."`
 }
 
+// IncidentRelease is the release an Incident is blamed on, with what the
+// bad-release check found.
+type IncidentRelease struct {
+	ID            string            `json:"id" format:"uuid" doc:"Release id, for GET /api/v1/releases/{id}."`
+	Version       string            `json:"version"`
+	AppID         *string           `json:"app_id" required:"true" nullable:"true" format:"uuid"`
+	Environment   string            `json:"environment"`
+	FirstSeen     time.Time         `json:"first_seen" doc:"When the release was first seen in the Incident's environment."`
+	FirstDeployAt *time.Time        `json:"first_deploy_at" required:"true" nullable:"true" doc:"Its first deploy there; null when no deploy was reported."`
+	MinutesAfter  int               `json:"minutes_after" doc:"Whole minutes from its first deploy there (else first seen) to the Incident's start; 0 when the Incident started first."`
+	Previous      *ReleaseRef       `json:"previous" required:"true" doc:"The release it was compared with; null when unknown."`
+	Requests      uint64            `json:"requests" doc:"The requests each side was compared over."`
+	Reasons       []releases.Reason `json:"reasons" doc:"What made the check judge it faulty, as in get-release-health."`
+	CheckedAt     *time.Time        `json:"checked_at" required:"true" nullable:"true" doc:"When the check judged it faulty; null when that check is gone."`
+}
+
 // IncidentDetail is one Incident with its Alerts and Timeline.
 type IncidentDetail struct {
 	IncidentSummary
-	Cause         *IncidentCause  `json:"cause" required:"true" doc:"The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."`
-	RelatedIssues []IncidentIssue `json:"related_issues" doc:"The Issues behind 10 to 50% of the failures, the largest share first."`
-	RecurrenceOf  *IncidentLink   `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
-	Recurrences   []IncidentLink  `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
-	Alerts        []IncidentAlert `json:"alerts" doc:"Oldest first."`
-	Timeline      []TimelineEntry `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
-	Links         []ExternalLink  `json:"links" doc:"URLs people linked to the Incident, oldest first."`
+	Cause         *IncidentCause   `json:"cause" required:"true" doc:"The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."`
+	Release       *IncidentRelease `json:"release" required:"true" doc:"The release the Incident is blamed on: set when the bad-release check judged a release faulty and its Alert opened or joined the Incident. Null otherwise."`
+	RelatedIssues []IncidentIssue  `json:"related_issues" doc:"The Issues behind 10 to 50% of the failures, the largest share first."`
+	Suspect       *Suspect         `json:"suspect" required:"true" doc:"The suspect commit of the Cause Issue (see get-issue); null without a Cause or a suspect."`
+	RecurrenceOf  *IncidentLink    `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
+	Recurrences   []IncidentLink   `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
+	Alerts        []IncidentAlert  `json:"alerts" doc:"Oldest first."`
+	Timeline      []TimelineEntry  `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
+	Links         []ExternalLink   `json:"links" doc:"URLs people linked to the Incident, oldest first."`
 }
 
 type listIncidentsInput struct {
@@ -448,7 +467,7 @@ func (s *Service) getIncident(ctx context.Context, in *incidentRefInput) (*incid
 	if err != nil {
 		return nil, internalError("get incident", err)
 	}
-	return incidentDetail(ctx, q, s.alerts.pool, project, inc)
+	return s.withIncidentSuspect(ctx, project)(incidentDetail(ctx, q, s.alerts.pool, project, inc))
 }
 
 type incidentImpactOutput struct{ Body incidents.Impact }
@@ -627,6 +646,9 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 	if out.Body.Cause, out.Body.RelatedIssues, err = incidentCauses(ctx, q, inc); err != nil {
 		return nil, err
 	}
+	if out.Body.Release, err = incidentRelease(ctx, q, inc); err != nil {
+		return nil, err
+	}
 	out.Body.Alerts = make([]IncidentAlert, 0, len(alertRows))
 	for _, a := range alertRows {
 		kind, sourceID := incidents.SourceOf(a.Kind, a.RuleID, a.HealthCheckID, a.MonitorAppID)
@@ -700,4 +722,45 @@ func uuidPtr(id *uuid.UUID) *string {
 	}
 	s := id.String()
 	return &s
+}
+
+// incidentRelease is the release an Incident is blamed on, with the latest
+// faulty check of it in the Incident's environment; nil when none.
+func incidentRelease(ctx context.Context, q *db.Queries, inc db.Incident) (*IncidentRelease, error) {
+	if inc.CauseReleaseID == nil {
+		return nil, nil
+	}
+	r, err := q.GetIncidentCauseRelease(ctx, db.GetIncidentCauseReleaseParams{ID: *inc.CauseReleaseID, Environment: inc.Environment})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, internalError("get incident release", err)
+	}
+	out := &IncidentRelease{
+		ID: r.ID.String(), Version: r.Version, AppID: uuidPtr(r.AppID), Environment: r.Environment,
+		FirstSeen: r.FirstSeen.UTC(), FirstDeployAt: utcPtr(r.FirstDeployAt), Reasons: []releases.Reason{},
+		MinutesAfter: releases.MinutesAfter(r.FirstSeen, r.FirstDeployAt, inc.StartedAt),
+	}
+	c, err := q.GetLatestFaultyReleaseHealthCheck(ctx, db.GetLatestFaultyReleaseHealthCheckParams{ReleaseID: r.ID, Environment: inc.Environment})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, internalError("get incident release check", err)
+	}
+	at := c.CheckedAt.UTC()
+	out.CheckedAt = &at
+	if c.PreviousReleaseID != nil && c.PreviousVersion != nil {
+		out.Previous = &ReleaseRef{ID: c.PreviousReleaseID.String(), Version: *c.PreviousVersion}
+	}
+	if err := json.Unmarshal(c.Reasons, &out.Reasons); err != nil {
+		return nil, internalError("incident release reasons", err)
+	}
+	var ev releases.Evidence
+	if err := json.Unmarshal(c.Evidence, &ev); err != nil {
+		return nil, internalError("incident release evidence", err)
+	}
+	out.Requests = ev.Current.Metrics.Requests
+	return out, nil
 }

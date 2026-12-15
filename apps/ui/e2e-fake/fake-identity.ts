@@ -189,6 +189,8 @@
 //                                                  Issue (403 without incidents.respond); reset by /__fake/sections
 //   GET  /api/v1/deploys/changes?project=          deploys with before/after numbers (#597), as seeded
 //   POST /__fake/deploys {project, deploys}        test hook: what that answers for `project`
+//   GET  /api/v1/releases[/{id}[/...]]?project=   releases (ADR 0026): what /__fake/releases seeded for the path
+//   POST /__fake/releases {reads: {path: body}}    test hook: replaces every seeded release read
 //   GET  /api/v1/consumers?project=&group=&search=&sort=&limit=&offset=  consumers of shop (#596) as seeded,
 //                                                  each with its seeded SDK consumer_group; `group` filters by it
 //   GET  /api/v1/consumers/{consumer_id}?project=  detail as seeded, recent lists paged by limit/offset
@@ -243,7 +245,9 @@
 //   POST /__fake/alerts {ingest_degraded?: boolean} makes the Incidents list report APILens's own ingest as degraded (ticket 18)
 //   PUT  .../incidents/{ref}/cause {issue_id}      makes an Issue the Cause (ticket 15; needs a Cause seeded by /__fake/alerts {cause: rule}: the 412
 //                                                  response Issue at 70%, the KeyError Issue related at 30%); Issue detail lists its incidents with the role
-//   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value, severity?}, cause?: rule, resolve?: rule, reset?}
+//   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value, severity?}, cause?: rule, resolve?: rule, reset?,
+//                        release?: {rule, value}, suspect?: {rule, value}}   (the release the newest Incident of rule is
+//                                                  blamed on and its Cause Issue's suspect commit, ADR 0026)
 //                                                  test hook: the evaluator's part: add a rule, open an event
 //                                                  (and its Incident) for the rule named `rule` (notified only
 //                                                  when it has a channel), resolve its open one, or forget every
@@ -758,12 +762,24 @@ function triaged(i: { id: string } & Record<string, unknown>): { id: string } & 
   const t = issueTriage.get(i.id);
   if (!t) return i;
   const { regressed_at: _gone, ...rest } = i;
-  return { ...rest, status: t.status, regressed: false, ...(t.status === "resolved" ? { resolved_at: t.at, resolved_by: t.by } : {}), ...(t.status === "ignored" ? { ignored_at: t.at, ignored_by: t.by } : {}) };
+  return {
+    ...rest,
+    status: t.status,
+    regressed: false,
+    regressed_in_release: null,
+    resolution: t.resolution ?? (t.status === "resolved" ? "now" : "none"),
+    resolved_in_release: t.release ?? null,
+    resolved_in_commit: t.commit ?? null,
+    ...(t.status === "resolved" ? { resolved_at: t.at, resolved_by: t.by } : {}),
+    ...(t.status === "ignored" ? { ignored_at: t.at, ignored_by: t.by } : {}),
+  };
 }
+/** The fake app's releases, oldest first in time order (ADR 0026): what resolving by release checks against. */
+const FAKE_RELEASES: Record<string, string> = { "v2.41.0": "5e1ea5e0-0000-4000-8000-000000000410", "v2.41.1": "5e1ea5e0-0000-4000-8000-000000000411" };
 /** The 412 response Issue's server-caused state, as `PUT /projects/shop/issues/server-caused` set it (ticket 13); reset by `/__fake/sections`. */
 let responseServerCaused: "suggested" | "confirmed" | "rejected" = "suggested";
 /** Issue id → its triage, as `PUT /projects/shop/issues/{id}/status` set it (Incidents ticket 12); reset by `/__fake/sections`. */
-const issueTriage = new Map<string, { status: string; by: string; at: string }>();
+const issueTriage = new Map<string, { status: string; by: string; at: string; resolution?: string; release?: string | null; commit?: string | null }>();
 /** Target ("incident:<ref>" or "issue:<id>") → its external links (Incidents ticket 24); reset by `/__fake/sections`. */
 const externalLinks = new Map<string, Record<string, unknown>[]>();
 /** One link as the API stores it: GitHub issues and pull requests are recognised, other http(s) URLs are generic; null when the URL is neither. */
@@ -816,6 +832,8 @@ const timelineDown = new Set<string>();
 const savedViews: { id: string; name: string; surface: string; filter: Record<string, unknown> | null; shared: boolean; created_by: string; created_at: string; updated_at: string }[] = [];
 /** Project slug → the rows `GET /api/v1/requests` answers instead, as seeded by `/__fake/requests` (#585). */
 const requestsSeed = new Map<string, Record<string, unknown>[]>();
+/** API path → what that release read answers (ADR 0026), as seeded by `/__fake/releases`. */
+let releaseReads = new Map<string, unknown>();
 /** Project slug → the deploys `GET /deploys/changes` answers, as seeded by `/__fake/deploys` (#597). */
 const deployChanges = new Map<string, Record<string, unknown>[]>();
 /** Project slug → environment ("" for all) → what the traffic reads answer (#592), as seeded by `/__fake/traffic`. */
@@ -3724,6 +3742,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const issue = (id: string, title: string, culprit: string, series: number[], envs: [string, number][], regressed = false) => ({
       id, app_id: "11111111-1111-4111-8111-111111111111", app: "storefront", app_name: "storefront", source: "exception", title, culprit,
       fingerprint: "9f86d081884c7d65", fingerprint_version: 1, status: "unresolved", regressed, ...(regressed ? { regressed_at: "2026-11-05T14:00:00Z" } : {}),
+      first_release: "v2.41.0", last_release: "v2.41.1", resolution: "none", resolved_in_release: null, resolved_in_commit: null,
+      regressed_in_release: regressed ? "v2.41.1" : null, release_ids: FAKE_RELEASES,
       first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z",
       occurrences: series.reduce((a, b) => a + b, 0), affected_consumers: 3, series,
       environments: envs.map(([name, n]) => ({ name, occurrences: n, range_occurrences: n, first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z" })),
@@ -3751,7 +3771,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       stack_trace: 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)',
       request: { method: "GET", path: "/orders/{id}", status_code: 500, consumer_id: "alice" },
     });
-    return send(res, 200, { ...found, links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
+    return send(res, 200, { ...found, current_release: "v2.41.1", current_release_id: FAKE_RELEASES["v2.41.1"], release_ordering: "time", links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
   }
   const issueLinksMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/links(?:\/([^/]+))?$/.exec(path);
   if (issueLinksMatch) {
@@ -3778,10 +3798,43 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden");
     const id = triageMatch[1] ?? "";
     if (!id.startsWith("0a1b2c3d-0000-4000-8000-00000000000")) return problem(res, 404, "not_found");
-    const { status } = await readBody(req);
+    const { status, resolution, release, commit } = await readBody(req);
     if (status !== "unresolved" && status !== "resolved" && status !== "ignored") return problem(res, 422, "invalid_request");
-    issueTriage.set(id, { status, by: "You", at: new Date().toISOString() });
+    // Resolving by release (ADR 0026): next release is after the latest, in_release must name a release, in_commit a sha.
+    const how = typeof resolution === "string" && resolution ? resolution : status === "resolved" ? "now" : "none";
+    if (how === "in_release" && release && !FAKE_RELEASES[String(release)]) return send(res, 422, { status: 422, title: "Unprocessable Entity", detail: `${release} is not a release of this app` }, "application/problem+json");
+    if (how === "in_commit" && !/^[0-9a-f]{4,64}$/.test(String(commit ?? ""))) return send(res, 422, { status: 422, title: "Unprocessable Entity", detail: "commit must be a commit sha: 4 to 64 hex digits" }, "application/problem+json");
+    const inRelease = how === "next_release" || how === "in_release" ? String(release || "v2.41.1") : null;
+    issueTriage.set(id, { status, by: "You", at: new Date().toISOString(), resolution: how, release: inRelease, commit: how === "in_commit" ? String(commit) : null });
     return send(res, 200, triaged({ id, status: "unresolved", regressed: false }));
+  }
+  // Releases (ADR 0026): each read answers what `/__fake/releases` seeded for its path (the query
+  // ignored, except the Issues tab's `kind`, which may be seeded as `<path>?kind=<kind>`); an
+  // unseeded path answers 404, as the API does for an unknown release.
+  if (req.method === "GET" && /^\/api\/v1\/releases(\/|$)/.test(path)) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const slug = url.searchParams.get("project") ?? "";
+    if (slug !== PROJECT) return problem(res, 404, "not_found");
+    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
+    const kind = url.searchParams.get("kind");
+    const seeded = (kind ? releaseReads.get(`${path}?kind=${kind}`) : undefined) ?? releaseReads.get(path);
+    if (seeded === undefined) return path === "/api/v1/releases" ? send(res, 200, { releases: [], next_cursor: "" }) : problem(res, 404, "not_found");
+    // `"__INCIDENT__"` in a seed stands for the newest seeded Incident's id (their ids are random).
+    const incident = alertEvents.find((e) => alertRules.some((r) => r.id === e.rule_id))?.id ?? null;
+    const body = JSON.parse(JSON.stringify(seeded).replaceAll('"__INCIDENT__"', JSON.stringify(incident)));
+    // A list row carries every number the row shows (p95, new issues, deploys); a seed that
+    // leaves them out reads them as 0, as the API answers for a release without traffic.
+    if (path === "/api/v1/releases" && Array.isArray(body?.releases)) {
+      for (const r of body.releases) r.metrics = { p95_ms: 0, new_issues: 0, deploy_count: 0, ...r.metrics };
+    }
+    return send(res, 200, body);
+  }
+  if (req.method === "POST" && path === "/__fake/releases") {
+    // Test hook: {reads: {"/api/v1/releases/<id>": body, ...}} replaces every seeded release read.
+    const { reads } = await readBody(req);
+    releaseReads = new Map(Object.entries((reads ?? {}) as Record<string, unknown>));
+    return send(res, 204);
   }
   // Deploys with their before/after numbers (#597), as seeded; same access rules as above.
   if (req.method === "GET" && path === "/api/v1/deploys/changes") {
@@ -4558,6 +4611,10 @@ type FakeEvent = {
   breakdowns?: { dimensions: { dimension: string; values: Record<string, unknown>[] }[] };
   /** The Evidence `/__fake/alerts {evidence}` seeded, as the capture job stores it (ticket 22). */
   evidence?: Record<string, unknown>;
+  /** The release `/__fake/alerts {release}` seeded, as the bad-release check blames it (ADR 0026). */
+  release?: Record<string, unknown>;
+  /** The suspect commit `/__fake/alerts {suspect}` seeded for the Cause Issue (ADR 0026). */
+  suspect?: Record<string, unknown>;
   /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
   /** The Cause `/__fake/alerts {cause: rule}` seeded and what people chose (ticket 15): the 412 response Issue at 70% and the KeyError exception Issue at 30%. */
   cause?: { issue: string; edited: boolean };
@@ -4661,6 +4718,8 @@ function incidentDetailOut(e: FakeEvent) {
     cause: e.cause ? { ...causeIssue(CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!, e.cause.edited ? null : CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.share), edited: e.cause.edited } : null,
     related_issues: e.cause ? CAUSE_ISSUES.filter((c) => c.id !== e.cause!.issue).map((c) => causeIssue(c, c.share)) : [],
     links: externalLinks.get(`incident:${e.ref}`) ?? [],
+    release: e.release ?? null,
+    suspect: e.suspect ?? null,
     alerts: [
       { id: e.id, source, scope: { app_id: r?.app_id ?? null, environment: String(r?.environment ?? "") }, state: e.state, value: e.value, started_at: e.started_at, ended_at: e.ended_at },
     ],
@@ -4826,6 +4885,20 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       const latest = alertEvents.find((e) => e.rule_id === r?.id);
       if (!latest) return problem(res, 404, "not_found"), true;
       latest.evidence = seededEvidence.value;
+    }
+    const seededRelease = b.release as { rule?: string; value?: FakeEvent["release"] } | undefined;
+    if (seededRelease) {
+      const r = alertRules.find((x) => x.name === seededRelease.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.release = seededRelease.value;
+    }
+    const seededSuspect = b.suspect as { rule?: string; value?: FakeEvent["suspect"] } | undefined;
+    if (seededSuspect) {
+      const r = alertRules.find((x) => x.name === seededSuspect.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.suspect = seededSuspect.value;
     }
     if (typeof b.resolve === "string") {
       const r = alertRules.find((x) => x.name === b.resolve);
@@ -4998,7 +5071,8 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       if (incidentAction === "impact") return found ? send(res, 200, found.impact ?? { consumers: [], anonymous: { requests: 0, failures: 0, share: 0 }, endpoints: [], peak_failing_share: 0 }) : problem(res, 404, "not_found"), true;
       if (incidentAction === "evidence") {
         if (!found) return problem(res, 404, "not_found"), true;
-        return send(res, 200, found.evidence ?? { captured: false, version: 0, versions: [], samples: [], issues: [] }), true;
+        // The API always answers the whole view, curve included (zero until the first capture).
+        return send(res, 200, found.evidence ?? { captured: false, version: 0, versions: [], samples: [], issues: [], breakdowns: { dimensions: null }, curve: { resolution_s: 0, windows: null, alert_bands: null } }), true;
       }
       if (incidentAction === "breakdowns") {
         if (!found) return problem(res, 404, "not_found"), true;
@@ -5586,8 +5660,12 @@ function projectOut(user: string): Record<string, unknown> {
     created_at: p.created_at, updated_at: p.updated_at, created_by: p.created_by,
     repository_url, commit_url_template, release_url_template,
     paused_at: p.paused_at, paused_by: p.paused_by, canonical_slug: p.slug,
+    release_ordering: shopReleaseOrdering,
   };
 }
+
+/** shop's release ordering (ADR 0026), as `PATCH /projects/shop {release_ordering}` set it. */
+let shopReleaseOrdering: "time" | "semver" = "time";
 
 function environmentOut(e: FakeEnvironment, position: number): Record<string, unknown> {
   return { ...e, position, hidden: e.hidden_at !== null, deletable: !e.has_data && e.api_keys === 0 && e.health_checks === 0 };
@@ -5677,6 +5755,10 @@ async function projectSettings(req: IncomingMessage, res: ServerResponse, path: 
         const description = typeof b.description === "string" ? b.description.trim() : null;
         if (description === null || [...description].length > 280) return invalid("The description must be at most 280 characters."), true;
         next.description = description;
+      }
+      if (b.release_ordering !== undefined) {
+        if (b.release_ordering !== "time" && b.release_ordering !== "semver") return invalid("release_ordering must be time or semver."), true;
+        shopReleaseOrdering = b.release_ordering;
       }
       if (b.repository_url !== undefined) {
         const checked = fakeRepositoryUrl(String(b.repository_url));

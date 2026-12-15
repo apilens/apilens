@@ -42,6 +42,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/controlplane/usercontext"
 	"github.com/apilens/apilens/internal/email"
+	"github.com/apilens/apilens/internal/github"
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/identity/account"
 	"github.com/apilens/apilens/internal/identity/audit"
@@ -72,6 +73,7 @@ import (
 	"github.com/apilens/apilens/internal/platform/server"
 	"github.com/apilens/apilens/internal/platform/spicedb"
 	"github.com/apilens/apilens/internal/query"
+	"github.com/apilens/apilens/internal/releases"
 	"github.com/apilens/apilens/internal/replayscrub"
 	"github.com/apilens/apilens/internal/replaystore"
 	"github.com/apilens/apilens/internal/spanattr"
@@ -494,11 +496,40 @@ func (a *App) initPurge(ctx context.Context) (modules.Service, error) {
 // initIssues registers the minute job that keeps Issues and their counts
 // fresh from the ClickHouse error rollups.
 func (a *App) initIssues(context.Context) (modules.Service, error) {
-	jobs.Register(a.workers, issues.NewWorker(issues.New(a.pool, a.chConn, a.logger, issues.Options{})))
+	// The GitHub connection (ADR 0026) is optional: with a GitHub App
+	// configured, suspect commits blame the frame's line and releases CI
+	// sent no commits for get them from GitHub's compare.
+	gh, err := github.New(a.cfg.Integrations.GitHubApp, nil)
+	if err != nil {
+		return nil, err
+	}
+	opts := issues.Options{}
+	if gh != nil {
+		opts.Blamer = github.NewBlamer(gh, a.pool)
+		jobs.Register(a.workers, github.NewFetchWorker(github.NewFetcher(gh, a.pool, a.logger)))
+		a.workers.Periodic(github.FetchInterval, github.FetchArgs{})
+	}
+	jobs.Register(a.workers, issues.NewWorker(issues.New(a.pool, a.chConn, a.logger, opts)))
 	a.workers.Periodic(issues.Interval, issues.Args{})
 	// Performance findings in stored traces feed the same Issues (ADR 0018).
 	jobs.Register(a.workers, perfissues.NewWorker(perfissues.New(a.pool, a.chConn, a.logger, perfissues.NewMetrics(a.registry))))
 	a.workers.Periodic(perfissues.Interval, perfissues.Args{})
+	// Release adoption (ADR 0026) reads the same ClickHouse rollups every
+	// minute: low adoption, adopted or replaced per release environment.
+	jobs.Register(a.workers, releases.NewAdoptionWorker(releases.NewAdoption(a.pool, a.chConn, a.logger)))
+	a.workers.Periodic(releases.AdoptionInterval, releases.AdoptionArgs{})
+	// The release check judges each due release environment against the
+	// previous release; with the Detectors on, a faulty one raises the
+	// release check's Alert, which opens or joins an Incident and is
+	// announced through the notification channels like any other.
+	var raiser releases.IncidentRaiser
+	if a.cfg.Sections.Detectors {
+		raiser = alerts.NewReleaseIncidents(a.jobs)
+	}
+	jobs.Register(a.workers, releases.NewHealthWorker(releases.NewHealth(a.pool, a.chConn, raiser, a.logger, releases.HealthOptions{})))
+	a.workers.Periodic(releases.HealthInterval, releases.HealthArgs{})
+	jobs.Register(a.workers, releases.NewHealthRetentionWorker(a.pool, a.logger))
+	a.workers.Periodic(releases.HealthRetentionInterval, releases.HealthRetentionArgs{})
 	return nil, nil
 }
 
@@ -578,6 +609,10 @@ func (a *App) initEdge(ctx context.Context) (modules.Service, error) {
 	// path.
 	edge.WithEnvironments(catalog.NewEnvironmentRegistry(a.queries,
 		projects.NewEnvironmentProvisioner(a.pool, audit.New(a.pool)), a.cfg.Ingest.AppCacheTTL, a.logger, a.registry))
+	// Releases come from the data too (ADR 0026): the first record naming
+	// a version creates it, off the request path; CI adds commits through
+	// POST /v1/releases.
+	edge.WithReleases(releases.NewRegistry(a.queries, a.logger, a.registry), releases.NewStore(a.pool))
 	// Without Valkey the per-app health counters are not kept; Prometheus
 	// still has the totals.
 	if a.valkey != nil {
@@ -629,6 +664,12 @@ func (a *App) initQuery(ctx context.Context) (modules.Service, error) {
 	svc.WithHealthCheckPrivateNetworks(a.cfg.Alerts.HealthChecksAllowPrivate)
 	svc.WithAudit(a.pool, audit.New(a.pool))
 	svc.WithIssues(a.pool)
+	svc.WithReleases(a.pool)
+	gh, err := github.New(a.cfg.Integrations.GitHubApp, nil)
+	if err != nil {
+		return nil, err
+	}
+	svc.WithGitHub(gh, a.pool, a.cfg.Identity.PublicUIURL)
 	query.Register(api, svc, guard)
 	return nil, nil
 }

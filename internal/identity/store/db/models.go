@@ -403,6 +403,7 @@ type Incident struct {
 	CauseEdited        bool
 	CauseAt            *time.Time
 	Muted              bool
+	CauseReleaseID     *uuid.UUID
 }
 
 type IncidentEvidence struct {
@@ -662,20 +663,21 @@ type PrivacyPolicy struct {
 }
 
 type Project struct {
-	ID            uuid.UUID
-	OrgID         uuid.UUID
-	Slug          string
-	Name          string
-	CreatedAt     time.Time
-	DeletedAt     *time.Time
-	DefaultAccess string
-	Description   string
-	UpdatedAt     time.Time
-	CreatedBy     *uuid.UUID
-	RepositoryUrl *string
-	PausedAt      *time.Time
-	PausedBy      *uuid.UUID
-	PurgeAfter    *time.Time
+	ID              uuid.UUID
+	OrgID           uuid.UUID
+	Slug            string
+	Name            string
+	CreatedAt       time.Time
+	DeletedAt       *time.Time
+	DefaultAccess   string
+	Description     string
+	UpdatedAt       time.Time
+	CreatedBy       *uuid.UUID
+	RepositoryUrl   *string
+	PausedAt        *time.Time
+	PausedBy        *uuid.UUID
+	PurgeAfter      *time.Time
+	ReleaseOrdering string
 }
 
 type ProjectMember struct {
@@ -713,6 +715,69 @@ type RecoveryRequest struct {
 	CancelledAt *time.Time
 	Ip          *netip.Addr
 	UserAgent   string
+}
+
+type Release struct {
+	ID               uuid.UUID
+	ProjectID        uuid.UUID
+	AppID            *uuid.UUID
+	Version          string
+	SemverMajor      *int64
+	SemverMinor      *int64
+	SemverPatch      *int64
+	SemverPrerelease string
+	SemverBuild      string
+	Commit           string
+	PreviousCommit   string
+	CommitCount      int32
+	Url              string
+	FirstSeen        time.Time
+	LastSeen         time.Time
+	Source           string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+type ReleaseCommit struct {
+	ReleaseID   uuid.UUID
+	Sha         string
+	Position    int32
+	Repository  string
+	Message     string
+	AuthorName  string
+	AuthorEmail string
+	CommittedAt *time.Time
+	Files       []byte
+}
+
+type ReleaseEnvironment struct {
+	ReleaseID     uuid.UUID
+	Environment   string
+	FirstSeen     time.Time
+	LastSeen      time.Time
+	FirstDeployAt *time.Time
+	AdoptedAt     *time.Time
+	ReplacedAt    *time.Time
+	Stage         string
+	Adoption      float64
+	Health        string
+	CheckedAt     *time.Time
+	IncidentID    *uuid.UUID
+	HealthSince   *time.Time
+	AlertID       *uuid.UUID
+}
+
+type ReleaseHealthCheck struct {
+	ID                uuid.UUID
+	ProjectID         uuid.UUID
+	ReleaseID         uuid.UUID
+	Environment       string
+	PreviousReleaseID *uuid.UUID
+	FirstCheckedAt    time.Time
+	CheckedAt         time.Time
+	Verdict           string
+	Reasons           []byte
+	Evidence          []byte
 }
 
 type RequestExport struct {

@@ -1,0 +1,63 @@
+name: APILens release
+description: Record a release in APILens with its commits, and optionally a deploy.
+author: APILens
+branding:
+  icon: tag
+  color: blue
+
+inputs:
+  api-key:
+    description: APILens ingest API key (a project key). Store it as a secret.
+    required: true
+  app-id:
+    description: App the release belongs to (UUID, slug or name). Empty means the project's default app.
+    required: false
+    default: ""
+  version:
+    description: Release version. Use the same value your SDK reports as `release`.
+    required: false
+    default: ${{ github.sha }}
+  environment:
+    description: Environment deployed to, for example `production`. When set, a deploy is recorded too.
+    required: false
+    default: ""
+  url:
+    description: Link for the release. Defaults to the commit page on GitHub.
+    required: false
+    default: ""
+  ingest-url:
+    description: Base URL of the APILens ingest endpoint.
+    required: false
+    default: https://ingest.apilens.ai
+  commits:
+    description: "`auto` sends the commits since the previous release from `git log`; `skip` sends none."
+    required: false
+    default: auto
+  deployed-at:
+    description: When the deploy happened (RFC 3339). Defaults to now on the server.
+    required: false
+    default: ""
+
+outputs:
+  version:
+    description: The release version that was sent.
+    value: ${{ steps.release.outputs.version }}
+  commit-count:
+    description: Number of commits sent with the release.
+    value: ${{ steps.release.outputs.commit-count }}
+
+runs:
+  using: composite
+  steps:
+    - id: release
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/release.sh"'
+      env:
+        INPUT_API_KEY: ${{ inputs.api-key }}
+        INPUT_APP_ID: ${{ inputs.app-id }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_INGEST_URL: ${{ inputs.ingest-url }}
+        INPUT_COMMITS: ${{ inputs.commits }}
+        INPUT_DEPLOYED_AT: ${{ inputs.deployed-at }}

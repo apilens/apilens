@@ -1117,7 +1117,8 @@
               "latency_regression",
               "new_issue",
               "issue_escalation",
-              "traffic_drop"
+              "traffic_drop",
+              "release"
             ],
             "type": [
               "string",
@@ -4354,7 +4355,8 @@
               "latency_regression",
               "new_issue",
               "issue_escalation",
-              "traffic_drop"
+              "traffic_drop",
+              "release"
             ],
             "type": "string"
           },
@@ -6765,7 +6767,8 @@
               "latency_regression",
               "new_issue",
               "issue_escalation",
-              "traffic_drop"
+              "traffic_drop",
+              "release"
             ],
             "type": "string"
           },
@@ -6837,7 +6840,8 @@
               "latency_regression",
               "new_issue",
               "issue_escalation",
-              "traffic_drop"
+              "traffic_drop",
+              "release"
             ],
             "type": "string"
           },
@@ -6933,6 +6937,48 @@
           "exclusions",
           "mutes",
           "learning"
+        ],
+        "type": "object"
+      },
+      "DismissSuspectInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DismissSuspectInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "sha": {
+            "description": "The suspect commit being dismissed; when set and no longer the Issue's suspect, the call answers 409 so a stale page does not dismiss another commit.",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DismissSuspectOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DismissSuspectOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "sha": {
+            "description": "The commit dismissed. It is never the Issue's suspect again; the next one, if any, is worked out within a minute or two.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha"
         ],
         "type": "object"
       },
@@ -7811,6 +7857,47 @@
           "excluded",
           "updated_at",
           "updated_by"
+        ],
+        "type": "object"
+      },
+      "EndpointStats": {
+        "additionalProperties": false,
+        "properties": {
+          "client_errors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "p95_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "server_errors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "client_errors",
+          "server_errors",
+          "error_rate",
+          "server_error_rate",
+          "p95_ms"
         ],
         "type": "object"
       },
@@ -8868,6 +8955,42 @@
         ],
         "type": "object"
       },
+      "Evidence": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/Window"
+          },
+          "endpoints": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceEndpoint"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "new_exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/ExceptionCount"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "previous": {
+            "$ref": "#/components/schemas/PreviousWindow"
+          }
+        },
+        "required": [
+          "current",
+          "previous",
+          "new_exceptions",
+          "endpoints"
+        ],
+        "type": "object"
+      },
       "EvidenceConsumers": {
         "additionalProperties": false,
         "properties": {
@@ -8925,6 +9048,30 @@
           "resolution_s",
           "windows",
           "alert_bands"
+        ],
+        "type": "object"
+      },
+      "EvidenceEndpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/EndpointStats"
+          },
+          "before": {
+            "$ref": "#/components/schemas/EndpointStats"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "path",
+          "before",
+          "after"
         ],
         "type": "object"
       },
@@ -9273,6 +9420,40 @@
         "required": [
           "start",
           "end"
+        ],
+        "type": "object"
+      },
+      "ExceptionCount": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "before": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "fingerprint_version": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fingerprint_version",
+          "fingerprint",
+          "title",
+          "before",
+          "after"
         ],
         "type": "object"
       },
@@ -10552,6 +10733,10 @@
               "null"
             ]
           },
+          "release": {
+            "$ref": "#/components/schemas/IncidentRelease",
+            "description": "The release the Incident is blamed on: set when the bad-release check judged a release faulty and its Alert opened or joined the Incident. Null otherwise."
+          },
           "reopen_count": {
             "description": "How many times the Incident reopened.",
             "format": "int32",
@@ -10585,6 +10770,10 @@
             ],
             "type": "string"
           },
+          "suspect": {
+            "$ref": "#/components/schemas/Suspect",
+            "description": "The suspect commit of the Cause Issue (see get-issue); null without a Cause or a suspect."
+          },
           "timeline": {
             "description": "Oldest first; the append-only record of the Incident.",
             "items": {
@@ -10601,7 +10790,9 @@
         },
         "required": [
           "cause",
+          "release",
           "related_issues",
+          "suspect",
           "recurrence_of",
           "recurrences",
           "alerts",
@@ -10705,6 +10896,113 @@
           "id",
           "ref",
           "reference"
+        ],
+        "type": "object"
+      },
+      "IncidentRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The Incident's number in the project.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reference": {
+            "description": "INC-\u003cref\u003e.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "reference"
+        ],
+        "type": "object"
+      },
+      "IncidentRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "description": "When the check judged it faulty; null when that check is gone.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environment": {
+            "type": "string"
+          },
+          "first_deploy_at": {
+            "description": "Its first deploy there; null when no deploy was reported.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_seen": {
+            "description": "When the release was first seen in the Incident's environment.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Release id, for GET /api/v1/releases/{id}.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "minutes_after": {
+            "description": "Whole minutes from its first deploy there (else first seen) to the Incident's start; 0 when the Incident started first.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/ReleaseRef",
+            "description": "The release it was compared with; null when unknown."
+          },
+          "reasons": {
+            "description": "What made the check judge it faulty, as in get-release-health.",
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "requests": {
+            "description": "The requests each side was compared over.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "app_id",
+          "environment",
+          "first_seen",
+          "first_deploy_at",
+          "minutes_after",
+          "previous",
+          "requests",
+          "reasons",
+          "checked_at"
         ],
         "type": "object"
       },
@@ -11762,6 +12060,21 @@
             "description": "The top in-app frame, else the normalised message.",
             "type": "string"
           },
+          "current_release": {
+            "description": "The app's latest release in the project's release ordering, what \"resolve in current release\" resolves in; null when the app has none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current_release_id": {
+            "description": "Its release id.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "detector": {
             "description": "The detector that found a performance Issue: an N+1 query, a slow query or a repeated outbound call.",
             "enum": [
@@ -11804,6 +12117,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "first_release": {
+            "description": "The release of the app the Issue first occurred in; null when its first occurrences named no release.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "first_seen": {
             "description": "First occurrence in any environment, to the minute.",
             "format": "date-time",
@@ -11837,6 +12157,13 @@
               "null"
             ]
           },
+          "last_release": {
+            "description": "The latest release, in the project's release ordering, the Issue occurred in; null when no occurrence named a release.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "last_seen": {
             "description": "Latest occurrence in any environment, to the minute.",
             "format": "date-time",
@@ -11867,6 +12194,39 @@
             "format": "date-time",
             "type": "string"
           },
+          "regressed_in_release": {
+            "description": "The release whose occurrence brought the Issue back, while regressed; null when that occurrence named none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_ids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Release id (for GET /api/v1/releases/{id}) of each version named above that is a release of the Issue's app, by version.",
+            "type": "object"
+          },
+          "release_ordering": {
+            "description": "The project's release ordering, which decides the next release and what is later.",
+            "enum": [
+              "time",
+              "semver"
+            ],
+            "type": "string"
+          },
+          "resolution": {
+            "description": "How a resolved Issue was resolved, which decides what brings it back: now (any later occurrence; also the 14-day auto-resolve), next_release (an occurrence in a release after resolved_in_release), in_release (an occurrence in a release after resolved_in_release), in_commit (an occurrence in a release after the first release holding resolved_in_commit). none while not resolved, and for Issues resolved before resolutions existed (they act as now).",
+            "enum": [
+              "none",
+              "now",
+              "next_release",
+              "in_release",
+              "in_commit"
+            ],
+            "type": "string"
+          },
           "resolved_at": {
             "description": "When the Issue was resolved, while it is resolved.",
             "format": "date-time",
@@ -11875,6 +12235,20 @@
           "resolved_by": {
             "description": "Who resolved it: the person's name or email, or \"system\" for the 14-day auto-resolve.",
             "type": "string"
+          },
+          "resolved_in_commit": {
+            "description": "The commit sha (or its prefix) of an in_commit resolution.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_in_release": {
+            "description": "next_release: the app's latest release when it was resolved (null when it had none: any release brings it back). in_release: the release named. in_commit: the first release holding the commit, null until one is seen.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "samples": {
             "description": "The latest occurrences in the range, newest first.",
@@ -11931,6 +12305,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "suspect": {
+            "$ref": "#/components/schemas/Suspect",
+            "description": "The commit most likely to have introduced an exception Issue: the newest commit of its first release (or the release it regressed in, or one of the two before) that changed the file of its top in-app frame, or with a GitHub connection the commit blame names for the frame's line. Null when none is known or the last one was dismissed."
+          },
           "title": {
             "description": "The first exception message seen.",
             "type": "string"
@@ -11950,6 +12328,10 @@
           "evidence",
           "links",
           "incidents",
+          "current_release",
+          "current_release_id",
+          "release_ordering",
+          "suspect",
           "id",
           "app_id",
           "app",
@@ -11966,7 +12348,14 @@
           "affected_consumers",
           "series",
           "environments",
-          "regressed"
+          "regressed",
+          "first_release",
+          "last_release",
+          "resolution",
+          "resolved_in_release",
+          "resolved_in_commit",
+          "regressed_in_release",
+          "release_ids"
         ],
         "type": "object"
       },
@@ -12279,6 +12668,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "first_release": {
+            "description": "The release of the app the Issue first occurred in; null when its first occurrences named no release.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "first_seen": {
             "description": "First occurrence in any environment, to the minute.",
             "format": "date-time",
@@ -12296,6 +12692,13 @@
           "ignored_by": {
             "description": "Who ignored it: the person's name or email.",
             "type": "string"
+          },
+          "last_release": {
+            "description": "The latest release, in the project's release ordering, the Issue occurred in; null when no occurrence named a release.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "last_seen": {
             "description": "Latest occurrence in any environment, to the minute.",
@@ -12317,6 +12720,31 @@
             "format": "date-time",
             "type": "string"
           },
+          "regressed_in_release": {
+            "description": "The release whose occurrence brought the Issue back, while regressed; null when that occurrence named none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_ids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Release id (for GET /api/v1/releases/{id}) of each version named above that is a release of the Issue's app, by version.",
+            "type": "object"
+          },
+          "resolution": {
+            "description": "How a resolved Issue was resolved, which decides what brings it back: now (any later occurrence; also the 14-day auto-resolve), next_release (an occurrence in a release after resolved_in_release), in_release (an occurrence in a release after resolved_in_release), in_commit (an occurrence in a release after the first release holding resolved_in_commit). none while not resolved, and for Issues resolved before resolutions existed (they act as now).",
+            "enum": [
+              "none",
+              "now",
+              "next_release",
+              "in_release",
+              "in_commit"
+            ],
+            "type": "string"
+          },
           "resolved_at": {
             "description": "When the Issue was resolved, while it is resolved.",
             "format": "date-time",
@@ -12325,6 +12753,20 @@
           "resolved_by": {
             "description": "Who resolved it: the person's name or email, or \"system\" for the 14-day auto-resolve.",
             "type": "string"
+          },
+          "resolved_in_commit": {
+            "description": "The commit sha (or its prefix) of an in_commit resolution.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_in_release": {
+            "description": "next_release: the app's latest release when it was resolved (null when it had none: any release brings it back). in_release: the release named. in_commit: the first release holding the commit, null until one is seen.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "series": {
             "description": "Occurrences per bucket, aligned with buckets.",
@@ -12393,7 +12835,14 @@
           "affected_consumers",
           "series",
           "environments",
-          "regressed"
+          "regressed",
+          "first_release",
+          "last_release",
+          "resolution",
+          "resolved_in_release",
+          "resolved_in_commit",
+          "regressed_in_release",
+          "release_ids"
         ],
         "type": "object"
       },
@@ -12717,6 +13166,42 @@
         ],
         "type": "object"
       },
+      "LatestRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LatestRelease.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "commit": {
+            "description": "Head commit: where the next release's commit range starts.",
+            "type": "string"
+          },
+          "first_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "commit",
+          "first_seen"
+        ],
+        "type": "object"
+      },
       "LearningApp": {
         "additionalProperties": false,
         "properties": {
@@ -12959,6 +13444,38 @@
         "required": [
           "default_access",
           "members",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "ListReleasesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ListReleasesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "next_cursor": {
+            "description": "Pass as cursor for the next page; empty on the last page.",
+            "type": "string"
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseListItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "releases",
           "next_cursor"
         ],
         "type": "object"
@@ -14024,7 +14541,8 @@
               "latency_regression",
               "new_issue",
               "issue_escalation",
-              "traffic_drop"
+              "traffic_drop",
+              "release"
             ],
             "type": [
               "string",
@@ -15119,6 +15637,70 @@
         },
         "type": "object"
       },
+      "PreviousRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/ReleaseMetrics"
+          },
+          "to": {
+            "description": "End of the window (exclusive): the end of the minute the release was last seen in the environment, at most now.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "from",
+          "to",
+          "metrics"
+        ],
+        "type": "object"
+      },
+      "PreviousWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/SideMetrics"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "from",
+          "to",
+          "metrics"
+        ],
+        "type": "object"
+      },
       "PrivacyDefaults": {
         "additionalProperties": false,
         "properties": {
@@ -15477,6 +16059,14 @@
               "null"
             ]
           },
+          "release_ordering": {
+            "description": "How releases are ordered, which decides a release's previous and next one: time (by first seen, the default) or semver (by semantic version; a version that does not parse falls back to first seen).",
+            "enum": [
+              "time",
+              "semver"
+            ],
+            "type": "string"
+          },
           "release_url_template": {
             "description": "URL of a release in the repository with the placeholder {release} for the URL-encoded release name; null under the same conditions as commit_url_template.",
             "type": [
@@ -15525,6 +16115,7 @@
           "repository_url",
           "commit_url_template",
           "release_url_template",
+          "release_ordering",
           "paused_at",
           "paused_by",
           "canonical_slug"
@@ -16102,6 +16693,57 @@
         ],
         "type": "object"
       },
+      "Reason": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "format": "double",
+            "type": "number"
+          },
+          "before": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "rate",
+              "events",
+              "ms"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "rule",
+          "before",
+          "after",
+          "unit"
+        ],
+        "type": "object"
+      },
       "ReauthOptionsBody": {
         "additionalProperties": false,
         "properties": {
@@ -16482,6 +17124,1309 @@
         ],
         "type": "object"
       },
+      "ReleaseCommit": {
+        "additionalProperties": false,
+        "properties": {
+          "author_email": {
+            "type": "string"
+          },
+          "author_name": {
+            "type": "string"
+          },
+          "committed_at": {
+            "description": "RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "files": {
+            "description": "Files the commit touched; at most 500.",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseFile"
+            },
+            "maxItems": 500,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "Commit message; cut to 4096 bytes.",
+            "type": "string"
+          },
+          "repository": {
+            "description": "Repository the commit belongs to, e.g. acme/shop.",
+            "type": "string"
+          },
+          "sha": {
+            "description": "Commit id.",
+            "examples": [
+              "9f3a1b2c4d5e6f708192a3b4c5d6e7f809a1b2c3"
+            ],
+            "maxLength": 64,
+            "minLength": 4,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha"
+        ],
+        "type": "object"
+      },
+      "ReleaseCommitFile": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "description": "A added, M modified, D deleted, R renamed.",
+            "enum": [
+              "A",
+              "M",
+              "D",
+              "R"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "change"
+        ],
+        "type": "object"
+      },
+      "ReleaseCommitOut": {
+        "additionalProperties": false,
+        "properties": {
+          "author_email": {
+            "type": "string"
+          },
+          "author_name": {
+            "type": "string"
+          },
+          "committed_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseCommitFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "position": {
+            "description": "Order CI sent it in; 0 is the head.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "sha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha",
+          "position",
+          "repository",
+          "message",
+          "author_name",
+          "author_email",
+          "committed_at",
+          "files"
+        ],
+        "type": "object"
+      },
+      "ReleaseCommitsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseCommitsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "commits": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseCommitOut"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next_cursor": {
+            "description": "Empty on the last page.",
+            "type": "string"
+          },
+          "total": {
+            "description": "Commits the release has.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "commits",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "ReleaseDeploy": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "description": "Empty when not reported.",
+            "type": "string"
+          },
+          "deployed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "id": {
+            "description": "The deploy's id, for GET /api/v1/deploys/{id}.",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "description": "Empty when not reported.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "deployed_at",
+          "environment",
+          "commit",
+          "url",
+          "received_at"
+        ],
+        "type": "object"
+      },
+      "ReleaseDeploysOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseDeploysOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "deploys": {
+            "description": "Newest first, at most 100.",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseDeploy"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "deploys"
+        ],
+        "type": "object"
+      },
+      "ReleaseDetailOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseDetailOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "current": {
+            "$ref": "#/components/schemas/ReleaseWindow",
+            "description": "This release over the last range of its traffic in the environment; null without an environment."
+          },
+          "environment": {
+            "description": "The environment the metrics cover; empty when the release was seen in none.",
+            "type": "string"
+          },
+          "ordering": {
+            "description": "The project's release ordering, which decided previous.",
+            "enum": [
+              "time",
+              "semver"
+            ],
+            "type": "string"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/PreviousRelease",
+            "description": "The previous release of the app in the environment; null when there is none."
+          },
+          "range": {
+            "type": "string"
+          },
+          "release": {
+            "$ref": "#/components/schemas/ReleaseSummary"
+          }
+        },
+        "required": [
+          "release",
+          "ordering",
+          "environment",
+          "range",
+          "current",
+          "previous"
+        ],
+        "type": "object"
+      },
+      "ReleaseEndpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/SplitSide",
+            "description": "This release over the last range of its traffic."
+          },
+          "before": {
+            "$ref": "#/components/schemas/SplitSide",
+            "description": "The previous release over the last range of its traffic."
+          },
+          "change": {
+            "description": "compared: both releases served it; new: only this release; gone: only the previous one.",
+            "enum": [
+              "compared",
+              "new",
+              "gone"
+            ],
+            "type": "string"
+          },
+          "method": {
+            "description": "HTTP method.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Route template.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "path",
+          "change",
+          "before",
+          "after"
+        ],
+        "type": "object"
+      },
+      "ReleaseEndpointsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseEndpointsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "endpoints": {
+            "description": "Compared endpoints by biggest regression first, then new, then gone (at most 500).",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseEndpoint"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "environment": {
+            "description": "The environment compared; empty when the release was seen in none.",
+            "type": "string"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/ReleaseRef",
+            "description": "The release compared against; null when there is none."
+          }
+        },
+        "required": [
+          "environment",
+          "previous",
+          "endpoints"
+        ],
+        "type": "object"
+      },
+      "ReleaseEnvironment": {
+        "additionalProperties": false,
+        "properties": {
+          "adopted_at": {
+            "description": "When it was first adopted there.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "adoption": {
+            "description": "Its share of the app's requests there over the last 15 minutes, when last staged.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "checked_at": {
+            "description": "When the bad-release check last ran.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_deploy_at": {
+            "description": "The first deploy of it there; null when no deploy was reported.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_seen": {
+            "description": "When data (or a deploy) first named the release there.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "health": {
+            "description": "The bad-release check's verdict; unknown until it ran.",
+            "enum": [
+              "unknown",
+              "healthy",
+              "watch",
+              "faulty"
+            ],
+            "type": "string"
+          },
+          "incident_id": {
+            "description": "The Incident the check opened for it.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_seen": {
+            "description": "When data last named it there, to the minute.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "Environment name.",
+            "type": "string"
+          },
+          "replaced_at": {
+            "description": "When it was replaced there; null unless replaced.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stage": {
+            "description": "adopted: serves at least half of the app's requests there over the last 15 minutes, or runs on most live instances; replaced: was adopted and now serves under 5%; low_adoption: otherwise.",
+            "enum": [
+              "low_adoption",
+              "adopted",
+              "replaced"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "first_seen",
+          "last_seen",
+          "first_deploy_at",
+          "stage",
+          "adoption",
+          "adopted_at",
+          "replaced_at",
+          "health",
+          "checked_at",
+          "incident_id"
+        ],
+        "type": "object"
+      },
+      "ReleaseFile": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "description": "A added, M modified (the default), D deleted, R renamed.",
+            "enum": [
+              "A",
+              "M",
+              "D",
+              "R"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "description": "Path in the repository.",
+            "examples": [
+              "app/payments.py"
+            ],
+            "maxLength": 1024,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "ReleaseHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseHealth.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "checked_at": {
+            "description": "When the check last ran; null before the first.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environment": {
+            "description": "The environment judged; empty when the release was seen in none.",
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Evidence",
+            "description": "Both sides of the comparison: windows and metrics, new exception types with their counts and the endpoints that got worse (at most 20 each). Null before the first check."
+          },
+          "incident": {
+            "$ref": "#/components/schemas/IncidentRef",
+            "description": "The Incident the check opened or joined when the release turned faulty there."
+          },
+          "previous": {
+            "$ref": "#/components/schemas/ReleaseRef",
+            "description": "The release compared against: the latest adopted one before it, else the one right before it; null when there is none."
+          },
+          "reasons": {
+            "description": "The signals behind a faulty or watch verdict, the 5xx rate first, then new exceptions by events, then endpoints by how much worse.",
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "verdict": {
+            "description": "faulty: against the previous release over the same number of requests, the 5xx rate rose by at least 1 point and at least doubled, or a new exception type has at least 10 events, or an endpoint that served before fails (5xx) at least 5 points more. watch: p95 rose by at least 50% and 50 ms, without those. unknown: not checked yet, no previous release or too little traffic.",
+            "enum": [
+              "unknown",
+              "healthy",
+              "watch",
+              "faulty"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "verdict",
+          "checked_at",
+          "previous",
+          "reasons",
+          "evidence",
+          "incident"
+        ],
+        "type": "object"
+      },
+      "ReleaseIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "culprit": {
+            "type": "string"
+          },
+          "first_release": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_release": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "occurrences": {
+            "description": "Occurrences in this release (in environment when set), over the 90 days the release rollups keep.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "regressed": {
+            "description": "True while the Issue is regressed.",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "exception",
+              "response",
+              "performance"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "unresolved",
+              "resolved",
+              "ignored"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "culprit",
+          "source",
+          "status",
+          "regressed",
+          "first_seen",
+          "last_seen",
+          "first_release",
+          "last_release",
+          "occurrences"
+        ],
+        "type": "object"
+      },
+      "ReleaseIssueCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "description": "Issues with occurrences in this release (in environment when set).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "new": {
+            "description": "Issues first seen in this release.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "regressed": {
+            "description": "Issues an occurrence in this release brought back.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "resolved": {
+            "description": "Issues resolved in this release.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "regressed",
+          "resolved",
+          "all"
+        ],
+        "type": "object"
+      },
+      "ReleaseIssuesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseIssuesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ReleaseIssueCounts"
+          },
+          "issues": {
+            "description": "The Issues of kind, most occurrences first.",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseIssue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next_cursor": {
+            "description": "Pass as cursor for the next page; empty on the last page.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "counts",
+          "issues",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "ReleaseListItem": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "description": "The app; null for a project-wide release (a deploy without app).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit": {
+            "description": "Head commit; empty when unknown.",
+            "type": "string"
+          },
+          "commit_count": {
+            "description": "Commits CI sent for it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "environments": {
+            "description": "Every environment it was seen or deployed in, by name.",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseEnvironment"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "first_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/ReleaseListMetrics",
+            "description": "Over the range, in environment when set (else every environment)."
+          },
+          "previous_commit": {
+            "description": "Head commit of the release before, as CI reported it.",
+            "type": "string"
+          },
+          "semver": {
+            "description": "The version parses as semantic versioning.",
+            "type": "boolean"
+          },
+          "source": {
+            "description": "How it was first found: data (sdk), POST /v1/deploys (deploy) or POST /v1/releases (api).",
+            "enum": [
+              "sdk",
+              "deploy",
+              "api"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "Link to the release or CI run; empty when none.",
+            "type": "string"
+          },
+          "version": {
+            "description": "As the data names it; may be a commit sha.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "metrics",
+          "id",
+          "app_id",
+          "version",
+          "semver",
+          "commit",
+          "previous_commit",
+          "commit_count",
+          "url",
+          "source",
+          "first_seen",
+          "last_seen",
+          "environments"
+        ],
+        "type": "object"
+      },
+      "ReleaseListMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "client_error_rate": {
+            "description": "Share answered 4xx.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "deploy_count": {
+            "description": "Deploys of the release (POST /v1/deploys), in environment when set (else in any); not limited to the range.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "error_free_rate": {
+            "description": "Share of requests answered below 500 without an exception; 0 without requests.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "new_issues": {
+            "description": "Issues first seen in this release (their first_release), in environment when set (else in any).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "p95_ms": {
+            "description": "p95 latency over the range; 0 without requests.",
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "description": "Requests served.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_error_rate": {
+            "description": "Share answered 5xx.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "p95_ms",
+          "new_issues",
+          "deploy_count",
+          "requests",
+          "error_free_rate",
+          "client_error_rate",
+          "server_error_rate"
+        ],
+        "type": "object"
+      },
+      "ReleaseMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "client_error_rate": {
+            "description": "Share answered 4xx.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "consumers": {
+            "description": "Distinct consumers; Anonymous traffic counts as one.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error_free_rate": {
+            "description": "Share of requests answered below 500 without an exception; 0 without requests.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "exceptions": {
+            "description": "Exceptions raised while serving requests.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "new_issues": {
+            "description": "Issues of the app first seen in this release (its first_release) that occurred in the environment; GET /api/v1/releases/{id}/issues?kind=new lists them.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "p95_ms": {
+            "description": "p95 latency; 0 without requests.",
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "description": "Requests served.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_error_rate": {
+            "description": "Share answered 5xx.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "p95_ms",
+          "consumers",
+          "exceptions",
+          "new_issues",
+          "requests",
+          "error_free_rate",
+          "client_error_rate",
+          "server_error_rate"
+        ],
+        "type": "object"
+      },
+      "ReleasePoint": {
+        "additionalProperties": false,
+        "properties": {
+          "client_errors": {
+            "description": "Of them answered 4xx.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "p95_ms": {
+            "description": "p95 latency; 0 without requests.",
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "description": "Requests the release served.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_errors": {
+            "description": "Of them answered 5xx.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "share": {
+            "description": "The release's share of the app's requests in the environment; 0 when the app had none.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "ts": {
+            "description": "Start of the bucket.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "requests",
+          "client_errors",
+          "server_errors",
+          "p95_ms",
+          "share"
+        ],
+        "type": "object"
+      },
+      "ReleaseRecorded": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseRecorded.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "commit": {
+            "description": "Head commit stored; empty when unknown.",
+            "type": "string"
+          },
+          "commit_count": {
+            "description": "Commits the release has now.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "created": {
+            "description": "True when this call created the release; false when data or an earlier call already had.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The release's id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "commit",
+          "commit_count",
+          "created"
+        ],
+        "type": "object"
+      },
+      "ReleaseRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "ReleaseReport": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseReport.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The app: its name (an unknown name creates the app when the key may create apps), slug or UUID. Omitted or empty: a project-wide release.",
+            "examples": [
+              "storefront"
+            ],
+            "type": "string"
+          },
+          "commit": {
+            "description": "Head commit; defaults to the first of commits.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "commits": {
+            "description": "Commits of the release, head first; at most 1000 per call (send more in further calls).",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseCommit"
+            },
+            "maxItems": 1000,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "deployed_at": {
+            "description": "When it was deployed (RFC 3339); defaults to now.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "environment": {
+            "description": "Where it was deployed. When set, a deploy is recorded there (as POST /v1/deploys does) at deployed_at.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "previous_commit": {
+            "description": "Head commit of the release before, where the commit range starts.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "project_slug": {
+            "description": "Optional; must match the API key's project",
+            "type": "string"
+          },
+          "url": {
+            "description": "Link to the release or CI run.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "version": {
+            "description": "The release, as the SDKs send it in release.",
+            "examples": [
+              "v1.4.0"
+            ],
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "ReleaseSeriesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseSeriesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bucket_seconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "environment": {
+            "description": "The environment read; empty when the release was seen in none (then no points).",
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the first bucket.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "points": {
+            "description": "Every bucket of the range, oldest first, zero-filled.",
+            "items": {
+              "$ref": "#/components/schemas/ReleasePoint"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "range": {
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the last bucket (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "range",
+          "from",
+          "to",
+          "bucket_seconds",
+          "points"
+        ],
+        "type": "object"
+      },
+      "ReleaseSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "description": "The app; null for a project-wide release (a deploy without app).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit": {
+            "description": "Head commit; empty when unknown.",
+            "type": "string"
+          },
+          "commit_count": {
+            "description": "Commits CI sent for it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "environments": {
+            "description": "Every environment it was seen or deployed in, by name.",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseEnvironment"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "first_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "previous_commit": {
+            "description": "Head commit of the release before, as CI reported it.",
+            "type": "string"
+          },
+          "semver": {
+            "description": "The version parses as semantic versioning.",
+            "type": "boolean"
+          },
+          "source": {
+            "description": "How it was first found: data (sdk), POST /v1/deploys (deploy) or POST /v1/releases (api).",
+            "enum": [
+              "sdk",
+              "deploy",
+              "api"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "Link to the release or CI run; empty when none.",
+            "type": "string"
+          },
+          "version": {
+            "description": "As the data names it; may be a commit sha.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "app_id",
+          "version",
+          "semver",
+          "commit",
+          "previous_commit",
+          "commit_count",
+          "url",
+          "source",
+          "first_seen",
+          "last_seen",
+          "environments"
+        ],
+        "type": "object"
+      },
+      "ReleaseSuspectCommit": {
+        "additionalProperties": false,
+        "properties": {
+          "issue_count": {
+            "description": "How many Issues it is the suspect of.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "issue_ids": {
+            "description": "Those Issues (at most 50), newest first.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sha": {
+            "description": "The commit sha.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha",
+          "issue_count",
+          "issue_ids"
+        ],
+        "type": "object"
+      },
+      "ReleaseSuspectsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseSuspectsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "commits": {
+            "description": "The release's commits that are the suspect of at least one Issue, most Issues first.",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseSuspectCommit"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "commits"
+        ],
+        "type": "object"
+      },
+      "ReleaseWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/ReleaseMetrics"
+          },
+          "to": {
+            "description": "End of the window (exclusive): the end of the minute the release was last seen in the environment, at most now.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "metrics"
+        ],
+        "type": "object"
+      },
       "RenameAppInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -16555,6 +18500,80 @@
         },
         "required": [
           "names"
+        ],
+        "type": "object"
+      },
+      "RepositoryConnection": {
+        "additionalProperties": false,
+        "properties": {
+          "connected_at": {
+            "description": "When it was connected.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "connected_by": {
+            "description": "Who connected it: the person's name or email; empty when they are gone.",
+            "type": "string"
+          },
+          "installation_id": {
+            "description": "The GitHub App installation.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "owner": {
+            "description": "The account the repository belongs to.",
+            "type": "string"
+          },
+          "provider": {
+            "description": "The repository host.",
+            "enum": [
+              "github"
+            ],
+            "type": "string"
+          },
+          "repo": {
+            "description": "The repository name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "owner",
+          "repo",
+          "installation_id",
+          "connected_at",
+          "connected_by"
+        ],
+        "type": "object"
+      },
+      "RepositoryConnectionOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RepositoryConnectionOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "app_slug": {
+            "description": "The App's URL name, when configured.",
+            "type": "string"
+          },
+          "configured": {
+            "description": "Whether this server has a GitHub App set up (integrations.github_app). Without one the connection cannot be made; suspect commits still come from the commits CI sends.",
+            "type": "boolean"
+          },
+          "connection": {
+            "$ref": "#/components/schemas/RepositoryConnection",
+            "description": "The project's connection; null when it has none."
+          }
+        },
+        "required": [
+          "configured",
+          "connection"
         ],
         "type": "object"
       },
@@ -19499,6 +21518,26 @@
             "readOnly": true,
             "type": "string"
           },
+          "commit": {
+            "description": "in_commit: the commit sha that fixes it, or a prefix of at least 4 hex digits.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "release": {
+            "description": "in_release: the version it is resolved in; empty: the app's latest release (the current one).",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "resolution": {
+            "description": "With status resolved, how: now (default; any later occurrence brings it back), next_release (only an occurrence in a release after the app's latest one does), in_release (only one in a release after release does), in_commit (only one in a release after the first release holding commit does). Order is the project's release ordering.",
+            "enum": [
+              "now",
+              "next_release",
+              "in_release",
+              "in_commit"
+            ],
+            "type": "string"
+          },
           "status": {
             "description": "resolved resolves; ignored ignores; unresolved unresolves or un-ignores.",
             "enum": [
@@ -19604,6 +21643,53 @@
         },
         "required": [
           "severity"
+        ],
+        "type": "object"
+      },
+      "SideMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "client_error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "client_errors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "exceptions": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "p95_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "server_errors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "client_errors",
+          "server_errors",
+          "exceptions",
+          "server_error_rate",
+          "client_error_rate",
+          "p95_ms"
         ],
         "type": "object"
       },
@@ -20311,6 +22397,28 @@
         ],
         "type": "object"
       },
+      "StartConnectionOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/StartConnectionOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "install_url": {
+            "description": "Open this in the browser to install the App; GitHub comes back to the callback. Valid 30 minutes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "install_url"
+        ],
+        "type": "object"
+      },
       "StatusSplit": {
         "additionalProperties": false,
         "properties": {
@@ -20567,6 +22675,106 @@
         ],
         "type": "object"
       },
+      "Suspect": {
+        "additionalProperties": false,
+        "properties": {
+          "author_email": {
+            "description": "The commit author's email.",
+            "type": "string"
+          },
+          "author_name": {
+            "description": "The commit author's name.",
+            "type": "string"
+          },
+          "commit_path": {
+            "description": "The repository path of that file the commit changed (or blame read).",
+            "type": "string"
+          },
+          "committed_at": {
+            "description": "When it was committed, when known.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "files_changed": {
+            "description": "How many files the commit changed; 0 when not known (a blamed commit outside the release's commits).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "function": {
+            "description": "The frame's function.",
+            "type": "string"
+          },
+          "line": {
+            "description": "The frame's line.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "description": "The commit message.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file of the Issue's top in-app frame, as the stack trace names it.",
+            "type": "string"
+          },
+          "release_id": {
+            "description": "The release whose commits hold it (blame: the release whose head was blamed).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_version": {
+            "description": "That release's version.",
+            "type": "string"
+          },
+          "sha": {
+            "description": "The commit sha.",
+            "type": "string"
+          },
+          "short_sha": {
+            "description": "Its first 7 characters.",
+            "type": "string"
+          },
+          "source": {
+            "description": "release_commits: the newest commit of the release (or of the one or two before it) that changed the frame's file. blame: GitHub blame of the frame's line at the release's head commit.",
+            "enum": [
+              "release_commits",
+              "blame"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "The commit's web page, from the project's repository link or its GitHub connection; null without either.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "sha",
+          "short_sha",
+          "message",
+          "author_name",
+          "author_email",
+          "committed_at",
+          "files_changed",
+          "path",
+          "line",
+          "function",
+          "commit_path",
+          "release_id",
+          "release_version",
+          "url",
+          "source"
+        ],
+        "type": "object"
+      },
       "TestSSOConnectionInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -20677,7 +22885,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at).",
+            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error), not_notified (payload reason non_production and notification) mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at), release_faulty (the bad-release check judged the release it is blamed on faulty; payload release_id, version, previous_version, requests and reasons) or release_recovered (a later check no longer judged it faulty; payload release_id, version and verdict).",
             "type": "string"
           },
           "payload": {
@@ -22143,6 +24351,14 @@
             "minLength": 1,
             "type": "string"
           },
+          "release_ordering": {
+            "description": "How releases are ordered: time (by first seen) or semver (by semantic version, first seen for versions that do not parse). It decides a release's previous release, which release health compares against.",
+            "enum": [
+              "time",
+              "semver"
+            ],
+            "type": "string"
+          },
           "repository_url": {
             "description": "The https URL of the project's source repository on github.com, gitlab.com or bitbucket.org (any https host when the install sets integrations.allow_any_repository_host), at most 2048 characters. Surrounding spaces, a trailing slash and a trailing .git are dropped; an empty string removes the link.",
             "maxLength": 2048,
@@ -22352,6 +24568,28 @@
           "sections",
           "two_factor_setup_required",
           "capabilities"
+        ],
+        "type": "object"
+      },
+      "Window": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/SideMetrics"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "metrics"
         ],
         "type": "object"
       }
@@ -30644,6 +32882,94 @@
         ]
       }
     },
+    "/api/v1/integrations/github/callback": {
+      "get": {
+        "description": "The GitHub App's callback (and setup) URL. Checks the state of the install link and that the person who authorized can see the installation, stores the project's connection and redirects to the project's Integrations settings. The state, not a session, authenticates the call.",
+        "operationId": "github-connection-callback",
+        "parameters": [
+          {
+            "description": "The installation GitHub made or updated.",
+            "explode": false,
+            "in": "query",
+            "name": "installation_id",
+            "schema": {
+              "description": "The installation GitHub made or updated.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "install, update or request.",
+            "explode": false,
+            "in": "query",
+            "name": "setup_action",
+            "schema": {
+              "description": "install, update or request.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The state of the install link.",
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "description": "The state of the install link.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The OAuth code of the person who installed it.",
+            "explode": false,
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "description": "The OAuth code of the person who installed it.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "description": "{public_ui_url}/project/\u003cslug\u003e/settings/integrations?github=connected, or ?github=\u003cerror\u003e on failure.",
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Where GitHub returns after the App is installed",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
     "/api/v1/issues": {
       "get": {
         "description": "The project's Issues with occurrences in the range, each with its app, status, first and last seen, occurrences, affected consumers, a sparkline and its environments. Filter by status, app and environment; sort by last seen or occurrences. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
@@ -37124,7 +39450,8 @@
                 "latency_regression",
                 "new_issue",
                 "issue_escalation",
-                "traffic_drop"
+                "traffic_drop",
+                "release"
               ],
               "type": "string"
             }
@@ -37242,7 +39569,8 @@
                 "latency_regression",
                 "new_issue",
                 "issue_escalation",
-                "traffic_drop"
+                "traffic_drop",
+                "release"
               ],
               "type": "string"
             }
@@ -37369,7 +39697,8 @@
                 "latency_regression",
                 "new_issue",
                 "issue_escalation",
-                "traffic_drop"
+                "traffic_drop",
+                "release"
               ],
               "type": "string"
             }
@@ -40112,6 +42441,118 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/issues/{issue}/suspect/dismiss": {
+      "post": {
+        "description": "Dismisses the Issue's suspect commit: it is hidden and never chosen for the Issue again, and the next most likely commit is looked for. 404 when the Issue has no suspect. Needs a user session with respond_incidents on the project (editors and above).",
+        "operationId": "dismiss-issue-suspect",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Issue id.",
+            "in": "path",
+            "name": "issue",
+            "required": true,
+            "schema": {
+              "description": "Issue id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissSuspectInputBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DismissSuspectOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Say an Issue's suspect commit is not the cause",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/mutes": {
       "post": {
         "description": "Silences a Detector (optionally narrowed to an app or an endpoint) or one Alert rule from starts_at (default now) until ends_at, or for duration_minutes. An Incident opened meanwhile is still recorded, labelled muted, with a Timeline entry and no notification. Needs a user session with manage_alerts on the project; 403 for other members.",
@@ -40303,6 +42744,273 @@
           }
         ],
         "summary": "Lift a Mute",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/repository-connection": {
+      "delete": {
+        "description": "Removes the project's GitHub connection; commits already read stay. The App stays installed on GitHub until removed there. 404 when the project has no connection. Needs manage_access on the project (admins).",
+        "operationId": "delete-repository-connection",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Disconnect GitHub",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "get": {
+        "description": "Whether this server has a GitHub App set up, and the project's connection to it. Needs view on the project.",
+        "operationId": "get-repository-connection",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryConnectionOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "A project's GitHub connection",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/repository-connection/start": {
+      "post": {
+        "description": "Answers the GitHub App's install link for this project, carrying a signed state valid 30 minutes. 409 when the server has no GitHub App set up. Needs manage_access on the project (admins): the connection lets the server read the repository.",
+        "operationId": "start-repository-connection",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartConnectionOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Start connecting GitHub",
         "tags": [
           "Projects"
         ]
@@ -41158,7 +43866,7 @@
         ]
       },
       "patch": {
-        "description": "Changes the project's name, description and source repository link. An empty name, a description over 280 characters or a repository link that is not https, names a host that is not allowed, carries credentials, a query or a fragment, or does not name a repository answers `invalid_request`; a slug other than the current one answers `slug_immutable`. A change moves `updated_at` and emits the `project.updated` audit event with the previous and next values. Needs `edit` on the project (project admins and editors; 403 `forbidden` for viewers). A project that does not exist or the user cannot view answers `not_found` (404), so the cases cannot be told apart; `authz_unavailable` (503) when permissions cannot be checked.",
+        "description": "Changes the project's name, description, source repository link and release ordering. An empty name, a description over 280 characters or a repository link that is not https, names a host that is not allowed, carries credentials, a query or a fragment, or does not name a repository answers `invalid_request`; a slug other than the current one answers `slug_immutable`. A change moves `updated_at` and emits the `project.updated` audit event with the previous and next values. Needs `edit` on the project (project admins and editors; 403 `forbidden` for viewers). A project that does not exist or the user cannot view answers `not_found` (404), so the cases cannot be told apart; `authz_unavailable` (503) when permissions cannot be checked.",
         "operationId": "update-project",
         "parameters": [
           {
@@ -45403,6 +48111,903 @@
         "summary": "Resume ingest for a project",
         "tags": [
           "Projects"
+        ]
+      }
+    },
+    "/api/v1/releases": {
+      "get": {
+        "description": "The project's releases, newest first (sort=first_seen) or highest version first (sort=version: semantic versions in version order, other versions where first seen puts them), with their stage, adoption and health in every environment and their requests, error-free rate and 4xx and 5xx rates over the range (in environment when set). app, environment, q (part of the version) and stage narrow the list; cursor pages through it. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-releases",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this app's releases.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only this app's releases.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only releases seen or deployed in this environment; the metrics cover only it.",
+            "explode": false,
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "description": "Only releases seen or deployed in this environment; the metrics cover only it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only versions containing this text, any case.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Only versions containing this text, any case.",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only releases in this stage (in environment when set, else in any).",
+            "explode": false,
+            "in": "query",
+            "name": "stage",
+            "schema": {
+              "description": "Only releases in this stage (in environment when set, else in any).",
+              "enum": [
+                "low_adoption",
+                "adopted",
+                "replaced"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "first_seen: newest first. version: highest version first.",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "first_seen",
+              "description": "first_seen: newest first. version: highest version first.",
+              "enum": [
+                "first_seen",
+                "version"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The range of the metrics, ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "The range of the metrics, ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "next_cursor of the previous page.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "next_cursor of the previous page.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListReleasesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Releases with their stage per environment and health in the range",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}": {
+      "get": {
+        "description": "The release, its stage, adoption and health in every environment, and for one environment (environment, else the one that saw it last) its requests, error-free rate, 4xx and 5xx rates, p95, consumers and new Issues over the last range of its traffic there, next to the same for the previous release of the app in that environment (in the project's release ordering) over the last range of that release's traffic. An unknown id, or another project's, answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-release",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Release id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The environment to read; empty: the one that saw the release last.",
+            "explode": false,
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "description": "The environment to read; empty: the one that saw the release last.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "How much traffic to read: the last range of each release's traffic in the environment (for series: the range ending now).",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "How much traffic to read: the last range of each release's traffic in the environment (for series: the range ending now).",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseDetailOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "One release: per-environment stage and health, metrics against the previous release",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/commits": {
+      "get": {
+        "description": "The commits CI sent for the release, in the order sent (head first), with the files each touched; cursor pages through them. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-release-commits",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Release id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "next_cursor of the previous page.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "next_cursor of the previous page.",
+              "maxLength": 16,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseCommitsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The commits of a release",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/deploys": {
+      "get": {
+        "description": "The deploys that named the release (POST /v1/deploys, POST /v1/releases with an environment, CI), newest first, at most 100. Each id opens GET /api/v1/deploys/{id}. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-release-deploys",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Release id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseDeploysOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The deploys of a release",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/endpoints": {
+      "get": {
+        "description": "Per endpoint, requests, 4xx, 5xx, error rate and p95 of the previous release (before) and this release (after), each over the last range of its traffic in the environment: compared endpoints by biggest regression first, then endpoints only this release served (new), then endpoints only the previous one served (gone). Without a previous release every endpoint is new. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-release-endpoints",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Release id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The environment to read; empty: the one that saw the release last.",
+            "explode": false,
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "description": "The environment to read; empty: the one that saw the release last.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "How much traffic to read: the last range of each release's traffic in the environment (for series: the range ending now).",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "How much traffic to read: the last range of each release's traffic in the environment (for series: the range ending now).",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseEndpointsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Per-endpoint comparison of a release with the previous one",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/health": {
+      "get": {
+        "description": "The latest verdict of the bad-release check in the environment (environment, else the one that saw the release last): faulty, watch, healthy or unknown, the signals behind it, the comparison with the previous release over the same number of requests, and the Incident it opened. Before the first check the verdict is unknown and evidence null. An unknown id, or another project's, answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-release-health",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Release id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The environment; empty: the one that saw the release last.",
+            "explode": false,
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "description": "The environment; empty: the one that saw the release last.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseHealth"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The bad-release check's verdict on a release in one environment",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/issues": {
+      "get": {
+        "description": "The Issues new in the release (first seen in it), regressed in it, resolved in it, or all with occurrences in it, with the count of each kind and each Issue's occurrences in the release (in environment when set). An unknown release, or another project's, answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-release-issues",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Release id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Count occurrences, and list all, in this environment only; empty: every environment. new, regressed and resolved do not depend on it.",
+            "explode": false,
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "description": "Count occurrences, and list all, in this environment only; empty: every environment. new, regressed and resolved do not depend on it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "new: first seen in this release. regressed: brought back by an occurrence in it. resolved: resolved in it (in_release, a commit it shipped, or the next release after the one before it). all: every Issue with occurrences in it.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "default": "all",
+              "description": "new: first seen in this release. regressed: brought back by an occurrence in it. resolved: resolved in it (in_release, a commit it shipped, or the next release after the one before it). all: every Issue with occurrences in it.",
+              "enum": [
+                "new",
+                "regressed",
+                "resolved",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "next_cursor of the previous page.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "next_cursor of the previous page.",
+              "maxLength": 16,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseIssuesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The Issues of a release",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/series": {
+      "get": {
+        "description": "Per bucket of the range ending now (1 minute for 1h, 5 for 6h, 15 for 24h, 1 hour for 7d, 6 hours for 30d), zero-filled: the release's requests, 4xx, 5xx and p95 in the environment and its share of the app's requests there. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-release-series",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Release id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The environment to read; empty: the one that saw the release last.",
+            "explode": false,
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "description": "The environment to read; empty: the one that saw the release last.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "How much traffic to read: the last range of each release's traffic in the environment (for series: the range ending now).",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "How much traffic to read: the last range of each release's traffic in the environment (for series: the range ending now).",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseSeriesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "A release's requests, 4xx, 5xx, p95 and share of traffic per bucket",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/suspects": {
+      "get": {
+        "description": "For each commit of the release that is the (not dismissed) suspect commit of Issues, how many and which, so the commit list can say \"Suspect for 2 issues\". An unknown release, or another project's, answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-release-suspects",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Release id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The environment to read; empty: the one that saw the release last.",
+            "explode": false,
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "description": "The environment to read; empty: the one that saw the release last.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "How much traffic to read: the last range of each release's traffic in the environment (for series: the range ending now).",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "How much traffic to read: the last range of each release's traffic in the environment (for series: the range ending now).",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseSuspectsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The commits of a release that are suspect commits",
+        "tags": [
+          "Dashboard"
         ]
       }
     },
@@ -50298,6 +53903,209 @@
           }
         ],
         "summary": "Report app metadata",
+        "tags": [
+          "Ingest"
+        ]
+      }
+    },
+    "/v1/releases": {
+      "post": {
+        "description": "Creates the release of the app (or adds to the one data already created), stores its commits (head first, at most 1000 per call and 500 files per commit; a commit sent again replaces its details), its head and previous commit and URL. With an environment it also records a deploy there at deployed_at (default now), exactly as POST /v1/deploys does. No SDK needs this call: a release exists as soon as data names it.",
+        "operationId": "ingest-release",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRecorded"
+                }
+              }
+            },
+            "description": "Stored"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "API key lacks the ingest scope, may not create the app it names, is limited to other apps, or is pinned to other environments (environment_not_allowed)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "The app was deleted less than 30 days ago; restore it from Apps"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Invalid payload or an app limit reached"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Temporarily unavailable; retry after Retry-After"
+          }
+        },
+        "security": [
+          {
+            "ingestKey": []
+          }
+        ],
+        "summary": "Report a release from CI",
+        "tags": [
+          "Ingest"
+        ]
+      }
+    },
+    "/v1/releases/latest": {
+      "get": {
+        "description": "The app's newest release (in the project's release ordering) whose head commit is known, so CI knows where the next release's commit range starts. environment keeps the releases seen or deployed there. 404 when there is none.",
+        "operationId": "ingest-latest-release",
+        "parameters": [
+          {
+            "description": "The app: name, slug or UUID; omitted for project-wide releases.",
+            "in": "query",
+            "name": "app_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only releases seen or deployed in this environment.",
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LatestRelease"
+                }
+              }
+            },
+            "description": "The newest release"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "API key lacks the ingest scope, may not create the app it names, is limited to other apps, or is pinned to other environments (environment_not_allowed)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "No release of the app has a known head commit"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "The app was deleted less than 30 days ago; restore it from Apps"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Invalid payload or an app limit reached"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Temporarily unavailable; retry after Retry-After"
+          }
+        },
+        "security": [
+          {
+            "ingestKey": []
+          }
+        ],
+        "summary": "The newest release with a known head commit",
         "tags": [
           "Ingest"
         ]

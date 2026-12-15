@@ -1,9 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiLensClient } from "../src/client.js";
-import { COMMIT_ENV_VARS, detectCommit, detectRelease } from "../src/release.js";
+import {
+  COMMIT_ENV_VARS,
+  DEPLOY_ID_ENV_VARS,
+  detectCommit,
+  detectRelease,
+  RELEASE_ENV_VARS,
+} from "../src/release.js";
 
-const ALL_VARS = ["APILENS_RELEASE", ...COMMIT_ENV_VARS];
+const ALL_VARS = RELEASE_ENV_VARS;
+
+// The shared table, in order. The Python and Java SDKs assert the same list.
+const EXPECTED_COMMIT_ORDER = [
+  "APILENS_COMMIT",
+  "GIT_COMMIT",
+  "SOURCE_VERSION",
+  "RENDER_GIT_COMMIT",
+  "VERCEL_GIT_COMMIT_SHA",
+  "HEROKU_BUILD_COMMIT",
+  "HEROKU_SLUG_COMMIT",
+  "GITHUB_SHA",
+  "RAILWAY_GIT_COMMIT_SHA",
+  "CODEBUILD_RESOLVED_SOURCE_VERSION",
+  "CIRCLE_SHA1",
+  "CI_COMMIT_SHA",
+  "BITBUCKET_COMMIT",
+  "COMMIT_REF",
+];
 
 function clearReleaseEnv(): void {
   for (const name of ALL_VARS) {
@@ -55,20 +79,41 @@ describe("release/commit detection", () => {
     expect(detectCommit()).toBe(`sha-${name}`);
   });
 
-  it("prefers sources in Python SDK order, then Vercel, then Heroku", () => {
-    vi.stubEnv("HEROKU_SLUG_COMMIT", "heroku");
-    expect(detectCommit()).toBe("heroku");
-    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "vercel");
-    expect(detectCommit()).toBe("vercel");
-    vi.stubEnv("RENDER_GIT_COMMIT", "render");
-    expect(detectCommit()).toBe("render");
-    vi.stubEnv("SOURCE_VERSION", "source");
-    expect(detectCommit()).toBe("source");
-    vi.stubEnv("GIT_COMMIT", "git");
-    expect(detectCommit()).toBe("git");
-    vi.stubEnv("APILENS_COMMIT", "explicit");
-    expect(detectCommit()).toBe("explicit");
+  it("matches the shared table", () => {
+    expect([...COMMIT_ENV_VARS]).toEqual(EXPECTED_COMMIT_ORDER);
+    expect([...DEPLOY_ID_ENV_VARS]).toEqual(["GAE_DEPLOYMENT_ID", "K_REVISION", "FLY_IMAGE_REF"]);
+    expect([...RELEASE_ENV_VARS]).toEqual([
+      "APILENS_RELEASE",
+      ...EXPECTED_COMMIT_ORDER,
+      ...DEPLOY_ID_ENV_VARS,
+    ]);
   });
+
+  it("earlier variables win", () => {
+    for (const name of [...EXPECTED_COMMIT_ORDER].reverse()) {
+      vi.stubEnv(name, name.toLowerCase());
+      expect(detectCommit()).toBe(name.toLowerCase());
+    }
+    vi.stubEnv("APILENS_RELEASE", "v2");
+    expect(detectRelease()).toBe("v2");
+    expect(detectCommit()).toBe("apilens_commit");
+  });
+
+  it.each(COMMIT_ENV_VARS.map((name) => [name]))(
+    "uses %s as the release when APILENS_RELEASE is unset",
+    (name) => {
+      expect(detectRelease({ [name]: "abc" })).toBe("abc");
+    },
+  );
+
+  it.each(DEPLOY_ID_ENV_VARS.map((name) => [name]))(
+    "reads %s for the release only, after any SHA",
+    (name) => {
+      expect(detectRelease({ [name]: "rev-7" })).toBe("rev-7");
+      expect(detectCommit({ [name]: "rev-7" })).toBe("");
+      expect(detectRelease({ [name]: "rev-7", GITHUB_SHA: "abc" })).toBe("abc");
+    },
+  );
 
   it("skips blank values and returns empty when nothing is set", () => {
     expect(detectRelease()).toBe("");

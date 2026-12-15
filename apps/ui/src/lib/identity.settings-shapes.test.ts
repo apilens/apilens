@@ -51,10 +51,11 @@ const project: Required<ProjectDetail> = {
   paused_at: null,
   paused_by: null,
   canonical_slug: "shop",
+  release_ordering: "time",
 };
 const rename = { slug: "shop-api" };
 // The slug is left out on purpose: renaming goes through `renameProject` (#794), not PATCH.
-const update: Required<UpdateProjectRequest> & { slug: string } = { name: "Shop", description: "", repository_url: "", slug: "shop" };
+const update: Required<UpdateProjectRequest> & { slug: string } = { name: "Shop", description: "", repository_url: "", release_ordering: "semver", slug: "shop" };
 const deleted: Required<DeletedProject> = { id: ID, slug: "shop", name: "Shop", description: "", created_at: T, deleted_at: T, purge_after: T };
 const environment: Required<Environment> = {
   name: "production",

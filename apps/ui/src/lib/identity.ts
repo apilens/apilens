@@ -17,6 +17,8 @@
 import "server-only";
 import type { DetectorKey, Sensitivity } from "@/app/project/[project]/settings/detector-actions";
 import { env } from "./env";
+import type { RepositoryConnectionState } from "./github-connection";
+import type { ReleaseSuspects, Suspect } from "./suspects";
 
 // ---------------------------------------------------------------------------------------------
 // Errors
@@ -960,6 +962,8 @@ export interface UpdateProjectRequest {
   name?: string;
   /** Trimmed; at most 280 characters, "" clears it (#805). */
   description?: string;
+  /** Releases ADR 0026: which release is "next" and when an issue counts as regressed. */
+  release_ordering?: ReleaseOrdering;
 }
 
 export interface CreateProjectRequest {
@@ -2400,6 +2404,230 @@ export interface DeployComparison {
   consumers_affected: number;
 }
 
+// Releases (ADR 0026): a version of an app found in its data, with a state per environment, its
+// health against the previous release, deploys, commits and issues. Shapes as in
+// internal/query/releases.go.
+
+/** The ranges the release reads take. */
+export type ReleaseRange = "1h" | "6h" | "24h" | "7d" | "30d";
+export type ReleaseStage = "low_adoption" | "adopted" | "replaced";
+export type ReleaseHealth = "unknown" | "healthy" | "watch" | "faulty";
+export type ReleaseOrdering = "time" | "semver";
+
+/** A release in one environment. */
+export interface ReleaseEnvironment {
+  name: string;
+  first_seen: string;
+  last_seen: string;
+  /** The first deploy reported there; null when none was. */
+  first_deploy_at: string | null;
+  stage: ReleaseStage;
+  /** 0..1: its share of the app's requests there over the last 15 minutes. */
+  adoption: number;
+  adopted_at: string | null;
+  replaced_at: string | null;
+  health: ReleaseHealth;
+  checked_at: string | null;
+  /** The Incident the bad-release check opened for it. */
+  incident_id: string | null;
+}
+
+/** Error rates over a window; every rate is 0..1, and 0 without requests. */
+export interface ReleaseRates {
+  requests: number;
+  error_free_rate: number;
+  client_error_rate: number;
+  server_error_rate: number;
+}
+
+/** A release as every release read returns it. */
+export interface ReleaseSummary {
+  id: string;
+  app_id: string | null;
+  version: string;
+  semver: boolean;
+  commit: string;
+  previous_commit: string;
+  commit_count: number;
+  url: string;
+  source: "sdk" | "deploy" | "api";
+  first_seen: string;
+  last_seen: string;
+  environments: ReleaseEnvironment[] | null;
+}
+
+/** A row's numbers in `GET /releases`, over the list's range and in its environment (else every one). */
+export interface ReleaseListMetrics extends ReleaseRates {
+  /** 0 without requests. */
+  p95_ms: number;
+  /** Issues first seen in the release. */
+  new_issues: number;
+  /** Deploys of the release; not limited to the range. */
+  deploy_count: number;
+}
+
+/** One row of `GET /releases`: the release with its numbers over the list's range. */
+export interface ReleaseListItem extends ReleaseSummary {
+  metrics: ReleaseListMetrics;
+}
+
+/** `GET /releases`. */
+export interface ReleaseList {
+  releases: ReleaseListItem[] | null;
+  next_cursor: string;
+}
+
+/** The scope of `GET /releases`. */
+export interface ReleaseListQuery {
+  app?: string;
+  environment?: string;
+  q?: string;
+  stage?: ReleaseStage;
+  sort?: "first_seen" | "version";
+  range?: ReleaseRange;
+  cursor?: string;
+  limit?: number;
+}
+
+/** A release's health over a window of its traffic. */
+export interface ReleaseMetrics extends ReleaseRates {
+  p95_ms: number;
+  consumers: number;
+  exceptions: number;
+  new_issues: number;
+}
+
+/** A window of a release's traffic and its metrics. */
+export interface ReleaseWindow {
+  from: string;
+  to: string;
+  metrics: ReleaseMetrics;
+}
+
+/** `GET /releases/{id}`. */
+export interface ReleaseDetail {
+  release: ReleaseSummary;
+  ordering: ReleaseOrdering;
+  /** The environment the metrics cover; empty when the release was seen in none. */
+  environment: string;
+  range: ReleaseRange;
+  current: ReleaseWindow | null;
+  previous: (ReleaseWindow & { id: string; version: string }) | null;
+}
+
+/** One bucket of `GET /releases/{id}/series`. */
+export interface ReleasePoint {
+  ts: string;
+  requests: number;
+  client_errors: number;
+  server_errors: number;
+  p95_ms: number;
+  /** 0..1: the release's share of the app's requests in the environment. */
+  share: number;
+}
+
+/** `GET /releases/{id}/series`: the range ending now, zero-filled. */
+export interface ReleaseSeries {
+  environment: string;
+  range: ReleaseRange;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  points: ReleasePoint[] | null;
+}
+
+/** One side of an endpoint in `GET /releases/{id}/endpoints`. */
+export interface ReleaseEndpointSide {
+  requests: number;
+  error_rate: number;
+  p95_ms: number;
+  client_errors: number;
+  server_errors: number;
+}
+
+/** One endpoint compared with the previous release. */
+export interface ReleaseEndpoint {
+  method: string;
+  path: string;
+  change: "compared" | "new" | "gone";
+  before: ReleaseEndpointSide;
+  after: ReleaseEndpointSide;
+}
+
+/** `GET /releases/{id}/endpoints`. */
+export interface ReleaseEndpoints {
+  environment: string;
+  previous: { id: string; version: string } | null;
+  endpoints: ReleaseEndpoint[] | null;
+}
+
+/** One deploy of a release. */
+export interface ReleaseDeploy {
+  id: string;
+  deployed_at: string;
+  environment: string;
+  commit: string;
+  url: string;
+  received_at: string;
+}
+
+/** A file one commit changed: A added, M modified, D deleted, R renamed. */
+export interface ReleaseCommitFile {
+  path: string;
+  change: "A" | "M" | "D" | "R";
+}
+
+/** One commit of a release, as CI sent it. */
+export interface ReleaseCommit {
+  sha: string;
+  /** Order CI sent it in; 0 is the head. */
+  position: number;
+  repository: string;
+  message: string;
+  author_name: string;
+  author_email: string;
+  committed_at: string | null;
+  files: ReleaseCommitFile[] | null;
+}
+
+/** `GET /releases/{id}/commits`. */
+export interface ReleaseCommits {
+  total: number;
+  commits: ReleaseCommit[] | null;
+  next_cursor: string;
+}
+
+/** Which issues of a release `GET /releases/{id}/issues` lists. */
+export type ReleaseIssueKind = "new" | "regressed" | "resolved" | "all";
+
+/** One issue of a release. */
+export interface ReleaseIssue {
+  id: string;
+  title: string;
+  culprit: string;
+  source: string;
+  status: string;
+  regressed: boolean;
+  first_seen: string;
+  last_seen: string;
+  /** The release of its first occurrence that named one; null when none did. */
+  first_release: string | null;
+  last_release: string | null;
+  /** Occurrences in this release (in the environment when set). */
+  occurrences: number;
+  /** Distinct consumers it hit, when the API counts them. */
+  consumers?: number;
+  /** Release id of each version above that is a release of the Issue's app, by version. */
+  release_ids?: Record<string, string>;
+}
+
+/** `GET /releases/{id}/issues`. */
+export interface ReleaseIssues {
+  counts: Record<ReleaseIssueKind, number>;
+  issues: ReleaseIssue[] | null;
+  next_cursor?: string;
+}
+
 // Alerts (#609): threshold rules, notification channels, events and the incidents feed. -----
 
 /** What an alert rule aggregates over its window. */
@@ -2842,7 +3070,9 @@ export type TimelineKind =
   | "notification_sent"
   | "notification_failed"
   | "not_notified"
-  | "mute_active";
+  | "mute_active"
+  | "release_faulty"
+  | "release_recovered";
 
 /** A URL pasted onto an Incident or an Issue (ticket 24). The remote and sync fields stay null until automatic sync exists. */
 export interface ExternalLink {
@@ -2883,12 +3113,47 @@ export interface IncidentCause extends IncidentIssue {
   edited: boolean;
 }
 
+/** One signal behind the bad-release check's verdict (ADR 0026). `before`/`after` are a rate (0..1), events or ms, as `unit` says. */
+export interface ReleaseHealthReason {
+  kind: "server_errors" | "new_exception" | "endpoint" | "latency";
+  /** The signal in plain words, e.g. `5xx rate 0.1% → 4.2%`. */
+  text: string;
+  /** The rule that fired, e.g. `up 1+ pt and doubled`. */
+  rule: string;
+  /** Null for a new exception (it had none before). */
+  before: number | null;
+  after: number;
+  unit: "rate" | "events" | "ms";
+  endpoint?: string;
+  fingerprint?: string;
+  title?: string;
+}
+
+/** The release an Incident is blamed on, with what the bad-release check found. */
+export interface IncidentRelease {
+  id: string;
+  version: string;
+  app_id: string | null;
+  environment: string;
+  first_seen: string;
+  first_deploy_at: string | null;
+  /** Whole minutes from its first deploy (else first seen) to the Incident's start. */
+  minutes_after: number;
+  previous: { id: string; version: string } | null;
+  /** The requests each side was compared over. */
+  requests: number;
+  reasons: ReleaseHealthReason[] | null;
+  checked_at: string | null;
+}
+
 /** `GET /projects/{slug}/incidents/{ref}`: the Incident with its Alerts and Timeline, oldest first. */
 export interface IncidentDetail extends IncidentSummary {
   /** The Issue that explains the Incident, or null when none does. */
   cause: IncidentCause | null;
   /** The Issues behind 10 to 50% of the failures, the largest share first. */
   related_issues: IncidentIssue[] | null;
+  /** The suspect commit of the Cause Issue; null without one. Absent from older servers. */
+  suspect?: Suspect | null;
   /** The one project member the Incident is assigned to. */
   assignee: { user_id: string; name: string } | null;
   /** How many times the Incident reopened. */
@@ -2900,6 +3165,8 @@ export interface IncidentDetail extends IncidentSummary {
   alerts: IncidentAlert[] | null;
   timeline: TimelineEntry[] | null;
   links: ExternalLink[] | null;
+  /** The release the Incident is blamed on; null unless the bad-release check opened or joined it. Absent from older servers. */
+  release?: IncidentRelease | null;
 }
 
 /** Another Incident of the project, as a link. */
@@ -3057,6 +3324,19 @@ export interface IssueSummary {
   server_caused?: "suggested" | "confirmed" | "rejected";
   /** A response Issue: one redacted example of the raw response message. */
   example?: string;
+  /** The release of the Issue's first occurrence that named one; null when none did. Absent from older servers. */
+  first_release?: string | null;
+  /** The latest release, in the project's release ordering, it occurred in. */
+  last_release?: string | null;
+  /** How a resolved Issue was resolved, which decides what brings it back; `none` while not resolved. */
+  resolution?: "none" | "now" | "next_release" | "in_release" | "in_commit";
+  /** next_release: the latest release when resolved. in_release: the release named. in_commit: the first release holding the commit. */
+  resolved_in_release?: string | null;
+  resolved_in_commit?: string | null;
+  /** The release whose occurrence brought it back, while regressed. */
+  regressed_in_release?: string | null;
+  /** Release id of each version above that is a release of the Issue's app, by version: links to the release. */
+  release_ids?: Record<string, string>;
 }
 
 /** What a performance detector looks for in a stored trace (ADR 0018). */
@@ -3141,6 +3421,13 @@ export interface IssueDetail extends IssueSummary {
   /** A performance Issue: the latest traces the pattern was found in, newest first (at most 10). Absent from older servers. */
   evidence?: PerformanceEvidence[] | null;
   links: ExternalLink[] | null;
+  /** The app's latest release in the project's release ordering: what "In current release" resolves in. Absent from older servers. */
+  current_release?: string | null;
+  current_release_id?: string | null;
+  /** The project's release ordering, which decides the next release. */
+  release_ordering?: "time" | "semver";
+  /** The commit most likely to have introduced an exception Issue; null when none is known. Absent from older servers. */
+  suspect?: Suspect | null;
 }
 
 /** One SDK-reported group of `GET /consumer-groups`. */
@@ -3489,6 +3776,8 @@ export interface ProjectDetail extends Project {
   paused_by: string | null;
   /** The current slug: differs from the one asked for when that one was retired by a rename (#794). */
   canonical_slug: string;
+  /** How releases are ordered (ADR 0026): by first seen, or by semantic version. */
+  release_ordering?: ReleaseOrdering;
 }
 
 /** A deleted project, restorable until `purge_after` (`DeletedProject`, #753 D8). */
@@ -3563,6 +3852,7 @@ export type RetentionSignalKey =
   | "rum_replays"
   | "instance_rollups_1m"
   | "deploys"
+  | "releases"
   | "bodies";
 
 /** How long one signal is kept (`RetentionSignal`, #753 D10); read-only in the UI. */
@@ -4473,6 +4763,35 @@ export function createClient(config: ClientConfig) {
     deployComparison: (projectSlug: string, id: string, o: Authed) =>
       request<DeployComparison>("GET", `/deploys/${seg(id)}/comparison`, { ...o, query: { project: projectSlug } }),
 
+    // api: releases (ADR 0026) --------------------------------------------------------------
+    listReleases: (projectSlug: string, q: ReleaseListQuery, o: Authed) =>
+      request<ReleaseList>("GET", "/releases", {
+        ...o,
+        query: {
+          project: projectSlug,
+          app: q.app || undefined,
+          environment: q.environment || undefined,
+          q: q.q || undefined,
+          stage: q.stage,
+          sort: q.sort,
+          range: q.range,
+          cursor: q.cursor || undefined,
+          limit: q.limit,
+        },
+      }),
+    getRelease: (projectSlug: string, id: string, q: { environment?: string; range?: ReleaseRange }, o: Authed) =>
+      request<ReleaseDetail>("GET", `/releases/${seg(id)}`, { ...o, query: { project: projectSlug, environment: q.environment || undefined, range: q.range } }),
+    releaseSeries: (projectSlug: string, id: string, q: { environment?: string; range?: ReleaseRange }, o: Authed) =>
+      request<ReleaseSeries>("GET", `/releases/${seg(id)}/series`, { ...o, query: { project: projectSlug, environment: q.environment || undefined, range: q.range } }),
+    releaseEndpoints: (projectSlug: string, id: string, q: { environment?: string; range?: ReleaseRange }, o: Authed) =>
+      request<ReleaseEndpoints>("GET", `/releases/${seg(id)}/endpoints`, { ...o, query: { project: projectSlug, environment: q.environment || undefined, range: q.range } }),
+    releaseDeploys: (projectSlug: string, id: string, o: Authed) =>
+      request<{ deploys: ReleaseDeploy[] | null }>("GET", `/releases/${seg(id)}/deploys`, { ...o, query: { project: projectSlug } }),
+    releaseCommits: (projectSlug: string, id: string, q: { cursor?: string; limit?: number }, o: Authed) =>
+      request<ReleaseCommits>("GET", `/releases/${seg(id)}/commits`, { ...o, query: { project: projectSlug, cursor: q.cursor || undefined, limit: q.limit } }),
+    releaseIssues: (projectSlug: string, id: string, q: { environment?: string; kind?: ReleaseIssueKind }, o: Authed) =>
+      request<ReleaseIssues>("GET", `/releases/${seg(id)}/issues`, { ...o, query: { project: projectSlug, environment: q.environment || undefined, kind: q.kind } }),
+
     // api: alerts (#609) -------------------------------------------------------------------
     listAlertRules: (projectSlug: string, o: Authed) =>
       request<{ rules: AlertRule[] | null }>("GET", `/projects/${seg(projectSlug)}/alerts/rules`, o),
@@ -4694,11 +5013,28 @@ export function createClient(config: ClientConfig) {
     getIssue: (projectSlug: string, issueId: string, q: { range?: IssueRange; env?: string }, o: Authed) =>
       request<IssueDetail>("GET", `/issues/${seg(issueId)}`, { ...o, query: { project: projectSlug, ...q } }),
 
-    setIssueStatus: (projectSlug: string, issueId: string, status: IssueSummary["status"], o: Authed) =>
-      request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/status`, { ...o, body: { status } }),
+    setIssueStatus: (
+      projectSlug: string,
+      issueId: string,
+      status: IssueSummary["status"],
+      o: Authed,
+      resolve?: { resolution: "now" | "next_release" | "in_release" | "in_commit"; release?: string; commit?: string },
+    ) => request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/status`, { ...o, body: { status, ...resolve } }),
 
     setServerCaused: (projectSlug: string, body: { app_id: string; fingerprint: string; state: "confirmed" | "rejected" }, o: Authed) =>
       request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/server-caused`, { ...o, body }),
+
+    // query: suspect commits and the GitHub connection (ADR 0026) ---------------------------
+    dismissSuspect: (projectSlug: string, issueId: string, sha: string, o: Authed) =>
+      request<{ sha: string }>("POST", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/suspect/dismiss`, { ...o, body: { sha } }),
+    releaseSuspects: (projectSlug: string, releaseId: string, o: Authed) =>
+      request<ReleaseSuspects>("GET", `/releases/${seg(releaseId)}/suspects`, { ...o, query: { project: projectSlug } }),
+    getRepositoryConnection: (projectSlug: string, o: Authed) =>
+      request<RepositoryConnectionState>("GET", `/projects/${seg(projectSlug)}/repository-connection`, o),
+    startRepositoryConnection: (projectSlug: string, o: Authed) =>
+      request<{ install_url: string }>("POST", `/projects/${seg(projectSlug)}/repository-connection/start`, o),
+    deleteRepositoryConnection: (projectSlug: string, o: Authed) =>
+      request<void>("DELETE", `/projects/${seg(projectSlug)}/repository-connection`, o),
 
     projectApps: (projectSlug: string, o: Authed) =>
       request<ProjectApps>("GET", "/project", { ...o, query: { project: projectSlug } }),

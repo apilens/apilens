@@ -34,7 +34,8 @@
               "dashboard/tracing",
               "dashboard/traces",
               "dashboard/consumers",
-              "dashboard/errors"
+              "dashboard/errors",
+              "dashboard/releases"
             ]
           },
           {

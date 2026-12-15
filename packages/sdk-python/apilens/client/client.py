@@ -23,6 +23,7 @@ from typing import Literal
 from .._version import __version__
 from ._env import apply_env_defaults, parse_mode
 from ._policy import ALLOW_ALL, DISABLED, Policy, ResourcesPolicy, parse_policy
+from ._release import detect_commit, detect_release
 from ._routes import cap_routes
 from ._sanitize import mask_log_attributes, mask_log_text
 from ._stats import ClientStats
@@ -384,18 +385,6 @@ def _truncate_wire(wire: dict, budget: int) -> bytes:
     return encoded
 
 
-def _detect_release() -> str:
-    return (os.getenv("APILENS_RELEASE") or "").strip()
-
-
-def _detect_commit() -> str:
-    for var in ("APILENS_COMMIT", "GIT_COMMIT", "SOURCE_VERSION", "RENDER_GIT_COMMIT"):
-        value = (os.getenv(var) or "").strip()
-        if value:
-            return value
-    return ""
-
-
 # Any field the caller does not pass is read from its ``APILENS_*`` env var
 # when set (api_key, base_url, environment, enabled, batch_size,
 # flush_interval, capture_ip, anonymize_ip): explicit kwarg > env > default.
@@ -430,8 +419,9 @@ class ApiLensConfig:
 
     # Deploy correlation: stamped on every request/span/log record so the
     # dashboard can answer "did this release cause the regression?". When left
-    # empty they are auto-detected from the environment (APILENS_RELEASE;
-    # APILENS_COMMIT / GIT_COMMIT / SOURCE_VERSION / RENDER_GIT_COMMIT).
+    # empty they are auto-detected from the environment: APILENS_RELEASE /
+    # APILENS_COMMIT, then the commit SHA CI and hosting platforms set (see
+    # ``_release.py`` and the README table). The release falls back to the commit.
     release: str = ""
     commit: str = ""
 
@@ -522,9 +512,9 @@ class ApiLensConfig:
 
     def __post_init__(self) -> None:
         if not self.release:
-            self.release = _detect_release()
+            self.release = detect_release()
         if not self.commit:
-            self.commit = _detect_commit()
+            self.commit = detect_commit()
         if not self.proxy_url:
             self.proxy_url = (os.getenv(ENV_PROXY) or "").strip()
         self.mode = _resolve_mode(self.mode)

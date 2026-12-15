@@ -77,6 +77,8 @@ type Edge struct {
 	keySeen       keyAppSeen          // throttles keyApps writes
 	appRejections AppRejectionStore   // nil: app rejections count in Prometheus only
 	envs          EnvironmentRegistry // nil: environments are not registered from ingest
+	releases      ReleaseRegistry     // nil: releases are not found in the data (ADR 0026)
+	releaseStore  ReleaseStore        // nil: /v1/releases and /v1/releases/latest answer 503
 
 	records   *prometheus.CounterVec
 	batches   *prometheus.CounterVec
@@ -156,6 +158,8 @@ func (e *Edge) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/logs", e.handleLogs)
 	mux.HandleFunc("POST /v1/traces", e.handleSpans)
 	mux.HandleFunc("POST /v1/deploys", e.handleDeploys)
+	mux.HandleFunc("POST /v1/releases", e.handleRelease)
+	mux.HandleFunc("GET /v1/releases/latest", e.handleLatestRelease)
 	mux.HandleFunc("POST /v1/metadata", e.handleMetadata)
 	mux.HandleFunc("POST /v1/heartbeat", e.handleHeartbeat)
 	mux.HandleFunc("POST /v1/rum", e.handleRum)
