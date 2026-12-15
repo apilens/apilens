@@ -42,9 +42,13 @@ type releaseListOut struct {
 		Version      string          `json:"version"`
 		Semver       bool            `json:"semver"`
 		Environments []releaseEnvOut `json:"environments"`
+		AppID        *string         `json:"app_id"`
 		Metrics      struct {
 			Requests        uint64  `json:"requests"`
 			ServerErrorRate float64 `json:"server_error_rate"`
+			P95Ms           float64 `json:"p95_ms"`
+			NewIssues       int     `json:"new_issues"`
+			DeployCount     int     `json:"deploy_count"`
 		} `json:"metrics"`
 	} `json:"releases"`
 	NextCursor string `json:"next_cursor"`
@@ -232,8 +236,16 @@ func TestReleasesReadAndStage(t *testing.T) {
 	if len(list.Releases) != 2 || list.Releases[0].Version != "v1.1.0" || list.Releases[1].Version != "v1.0.0" {
 		t.Fatalf("list = %+v", list)
 	}
-	if m := list.Releases[0].Metrics; m.Requests != 12 || m.ServerErrorRate != 2.0/12 {
+	if m := list.Releases[0].Metrics; m.Requests != 12 || m.ServerErrorRate != 2.0/12 || m.P95Ms <= 0 || m.NewIssues != 1 || m.DeployCount != 1 {
 		t.Errorf("v1.1.0 list metrics = %+v", m)
+	}
+	if m := list.Releases[1].Metrics; m.Requests != 15 || m.P95Ms <= 0 || m.NewIssues != 0 || m.DeployCount != 1 {
+		t.Errorf("v1.0.0 list metrics = %+v", m)
+	}
+	var staging releaseListOut
+	get(mine.ReadKey, "/api/v1/releases?range=6h&environment=staging", http.StatusOK, &staging)
+	if len(staging.Releases) != 0 {
+		t.Errorf("staging lists %+v", staging)
 	}
 	if e := list.Releases[0].Environments; len(e) != 1 || e[0].Stage != "adopted" || e[0].Adoption != 1 || e[0].Health != "unknown" {
 		t.Errorf("v1.1.0 environments = %+v", e)
@@ -349,5 +361,27 @@ func TestReleasesReadAndStage(t *testing.T) {
 	get(mine.ReadKey, "/api/v1/releases/"+newID.String()+"/commits?limit=2&cursor="+commits.NextCursor, http.StatusOK, &commits)
 	if len(commits.Commits) != 1 || commits.Commits[0].SHA != "aaaa1111" || commits.NextCursor != "" {
 		t.Fatalf("commits page 2 = %+v", commits)
+	}
+
+	// A project-wide release of the same name (a deploy without app) reads
+	// every app's traffic and Issues of the name, but only its own deploys.
+	if _, err := q.TouchRelease(ctx, db.TouchReleaseParams{
+		ProjectID: mine.ProjectID, Version: "v1.1.0", Environment: "production", SeenAt: now, Source: releases.SourceDeploy,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	get(mine.ReadKey, "/api/v1/releases?range=6h&q=1.1", http.StatusOK, &page)
+	if len(page.Releases) != 2 {
+		t.Fatalf("q=1.1 with the project-wide release = %+v", page)
+	}
+	for _, r := range page.Releases {
+		m := r.Metrics
+		wantDeploys := 1
+		if r.AppID == nil {
+			wantDeploys = 0
+		}
+		if m.Requests != 12 || m.P95Ms <= 0 || m.NewIssues != 1 || m.DeployCount != wantDeploys {
+			t.Errorf("v1.1.0 (app %v) list metrics = %+v", r.AppID, m)
+		}
 	}
 }

@@ -557,3 +557,13 @@ export function releaseActionYaml(appName: string, environment: string): string 
     `    environment: ${environment || "production"}`,
   ].join("\n");
 }
+
+/**
+ * Full sha → how many Issues name the commit their suspect, from `GET /releases/{id}/suspects`;
+ * commits no Issue suspects are left out. Null (the read failed or does not exist yet) reads as none.
+ */
+export function suspectsBySha(s: { commits: readonly { sha: string; issue_count: number }[] | null } | null): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const c of s?.commits ?? []) if (c.issue_count > 0) out[c.sha] = (out[c.sha] ?? 0) + c.issue_count;
+  return out;
+}

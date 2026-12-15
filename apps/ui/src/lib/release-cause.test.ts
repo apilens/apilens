@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentRelease, TimelineEntry } from "./identity";
 import { timelineText } from "./incidents";
-import { minutesText, reasonRows, releaseCauseHeading, releaseCauseLine, releaseDetailHref } from "./release-cause";
+import { minutesText, reasonRows, releaseCauseHeading, releaseCauseLine } from "./release-cause";
 
 const release = (over: Partial<IncidentRelease> = {}): IncidentRelease => ({
   id: "6b1f0c4e-9a59-4b0e-8f53-2a3cf7d1e001",
@@ -48,10 +48,6 @@ describe("release cause", () => {
       ["p95 latency", "100 ms", "160 ms", "up 50% and 50+ ms", false],
     ]);
     expect(reasonRows(null)).toEqual([]);
-  });
-
-  it("links to the release page", () => {
-    expect(releaseDetailHref("shop", "abc")).toBe("/project/shop/releases/abc");
   });
 
   it("words the release check's timeline entries", () => {

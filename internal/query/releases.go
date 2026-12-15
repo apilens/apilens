@@ -136,10 +136,21 @@ type ReleaseSummary struct {
 	Environments   []ReleaseEnvironment `json:"environments" doc:"Every environment it was seen or deployed in, by name."`
 }
 
+// ReleaseListMetrics are what a row of the list shows: the rates and p95 over
+// the list's range, the release's new Issues and its deploys. The list reads
+// them for the whole page in three batched queries, so a page of releases
+// costs the same few reads however long it is.
+type ReleaseListMetrics struct {
+	ReleaseRates
+	P95Ms       float64 `json:"p95_ms" doc:"p95 latency over the range; 0 without requests."`
+	NewIssues   int     `json:"new_issues" doc:"Issues first seen in this release (their first_release), in environment when set (else in any)."`
+	DeployCount int     `json:"deploy_count" doc:"Deploys of the release (POST /v1/deploys), in environment when set (else in any); not limited to the range."`
+}
+
 // ReleaseListItem is a release with its health over the list's range.
 type ReleaseListItem struct {
 	ReleaseSummary
-	Metrics ReleaseRates `json:"metrics" doc:"Over the range, in environment when set (else every environment)."`
+	Metrics ReleaseListMetrics `json:"metrics" doc:"Over the range, in environment when set (else every environment)."`
 }
 
 type listReleasesInput struct {
@@ -323,7 +334,15 @@ func (s *Service) listReleases(ctx context.Context, in *listReleasesInput) (*lis
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
 	now := s.now().UTC()
-	rates, err := s.releaseListRates(qctx, p.ProjectID, in.Environment, page, now.Truncate(time.Minute).Add(time.Minute-span.span), now)
+	metrics, err := s.releaseListRates(qctx, p.ProjectID, in.Environment, page, now.Truncate(time.Minute).Add(time.Minute-span.span))
+	if err != nil {
+		return nil, err
+	}
+	issues, err := s.releaseListNewIssues(qctx, p.ProjectID, in.Environment, ids)
+	if err != nil {
+		return nil, err
+	}
+	deploys, err := s.releaseListDeploys(qctx, p.ProjectID, in.Environment, page)
 	if err != nil {
 		return nil, err
 	}
@@ -333,10 +352,11 @@ func (s *Service) listReleases(ctx context.Context, in *listReleasesInput) (*lis
 		if r.AppID != nil {
 			app = *r.AppID
 		}
-		out.Body.Releases = append(out.Body.Releases, ReleaseListItem{
-			ReleaseSummary: r.summary(envs[e.ID]),
-			Metrics:        rates[releaseKey{app, r.Version}],
-		})
+		k := releaseKey{app, r.Version}
+		m := metrics[k]
+		m.NewIssues = issues[e.ID]
+		m.DeployCount = deploys[k]
+		out.Body.Releases = append(out.Body.Releases, ReleaseListItem{ReleaseSummary: r.summary(envs[e.ID]), Metrics: m})
 	}
 	return out, nil
 }
@@ -346,43 +366,121 @@ type releaseKey struct {
 	version string
 }
 
-// releaseListRates reads the rates of the page's releases from the release
-// rollup since from. A project-wide release counts the release name across
-// every app.
-func (s *Service) releaseListRates(ctx context.Context, project uuid.UUID, env string, page []releases.Entry, from, now time.Time) (map[releaseKey]ReleaseRates, error) {
+// releaseListRates reads the rates and p95 of the page's releases from the
+// release rollup since from, in one query. A project-wide release (no app)
+// counts the release name across every app: the second half of the UNION
+// merges every app's latency digest, which Go could not do from per-app p95s.
+func (s *Service) releaseListRates(ctx context.Context, project uuid.UUID, env string, page []releases.Entry, from time.Time) (map[releaseKey]ReleaseListMetrics, error) {
+	versions := make([]string, 0, len(page))
+	for _, e := range page {
+		versions = append(versions, e.Version)
+	}
+	where, args := tenantFilter(project, env)
+	sel := `sum(requests), sum(client_errors), sum(server_errors), uniqMerge(exception_requests_non_5xx), ` + quantiles + `
+		FROM api_releases_1m WHERE ` + where + ` AND release IN ? AND bucket >= ?`
+	args = append(args, versions, from)
+	rows, err := s.ch.Query(ctx, `
+		SELECT 0 AS whole, app_id, release, `+sel+` GROUP BY app_id, release
+		UNION ALL
+		SELECT 1 AS whole, toUUID('00000000-0000-0000-0000-000000000000'), release, `+sel+` GROUP BY release`,
+		append(args, args...)...)
+	if err != nil {
+		return nil, internalError("release rates", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[releaseKey]ReleaseListMetrics{}
+	for rows.Next() {
+		var (
+			whole              uint8
+			k                  releaseKey
+			req, cli, srv, exc uint64
+			q                  []float32
+		)
+		if err := rows.Scan(&whole, &k.app, &k.version, &req, &cli, &srv, &exc, &q); err != nil {
+			return nil, internalError("release rates", err)
+		}
+		// An app's row keys that app's release; the whole row keys the
+		// project-wide release of the name (app uuid.Nil). Data without an
+		// app is never an app's release, so its per-app row is dropped.
+		if (whole == 1) != (k.app == uuid.Nil) {
+			continue
+		}
+		m := ReleaseListMetrics{ReleaseRates: ratesOf(req, cli, srv, exc)}
+		if req > 0 {
+			m.P95Ms = quantile(q, 3)
+		}
+		out[k] = m
+	}
+	if err := rows.Err(); err != nil {
+		return nil, internalError("release rates", err)
+	}
+	return out, nil
+}
+
+// releaseListNewIssues counts each listed release's new Issues (first seen in
+// it, as releaseMetrics counts them) in one Postgres query: an app's release
+// counts that app's Issues, a project-wide release every app's.
+func (s *Service) releaseListNewIssues(ctx context.Context, project uuid.UUID, env string, ids []uuid.UUID) (map[uuid.UUID]int, error) {
+	rows, err := s.releases.Query(ctx, `
+		SELECT r.id, count(i.id) FROM releases r
+		LEFT JOIN issues i ON i.project_id = r.project_id AND i.first_release = r.version
+		  AND (r.app_id IS NULL OR i.app_id = r.app_id)
+		  AND ($3 = '' OR EXISTS (SELECT 1 FROM issue_environment_counts c WHERE c.issue_id = i.id AND c.environment = $3))
+		WHERE r.project_id = $1 AND r.id = ANY($2)
+		GROUP BY r.id`, project, ids, env)
+	if err != nil {
+		return nil, internalError("release new issues", err)
+	}
+	defer rows.Close()
+	out := make(map[uuid.UUID]int, len(ids))
+	for rows.Next() {
+		var (
+			id uuid.UUID
+			n  int64
+		)
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, internalError("release new issues", err)
+		}
+		out[id] = int(n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, internalError("release new issues", err)
+	}
+	return out, nil
+}
+
+// releaseListDeploys counts each listed release's deploys in one ClickHouse
+// query. A deploy is what GET /api/v1/releases/{id}/deploys lists as one: the
+// distinct (environment, commit, url, deployed_at) of the app's release, so a
+// retried POST counts once. A project-wide release's deploys are the ones
+// sent without an app (app_id uuid.Nil), exactly as that read keys them.
+func (s *Service) releaseListDeploys(ctx context.Context, project uuid.UUID, env string, page []releases.Entry) (map[releaseKey]int, error) {
 	versions := make([]string, 0, len(page))
 	for _, e := range page {
 		versions = append(versions, e.Version)
 	}
 	where, args := tenantFilter(project, env)
 	rows, err := s.ch.Query(ctx, `
-		SELECT app_id, release, sum(requests), sum(client_errors), sum(server_errors), uniqMerge(exception_requests_non_5xx)
-		FROM api_releases_1m WHERE `+where+` AND release IN ? AND bucket >= ?
-		GROUP BY app_id, release`, append(args, versions, from)...)
+		SELECT app_id, release, uniqExact(environment, commit, url, deployed_at)
+		FROM api_deploys WHERE `+where+` AND release IN ?
+		GROUP BY app_id, release`, append(args, versions)...)
 	if err != nil {
-		return nil, internalError("release rates", err)
+		return nil, internalError("release deploys", err)
 	}
 	defer func() { _ = rows.Close() }()
-	type counts struct{ req, cli, srv, exc uint64 }
-	got := map[releaseKey]counts{}
+	out := map[releaseKey]int{}
 	for rows.Next() {
 		var (
 			k releaseKey
-			c counts
+			n uint64
 		)
-		if err := rows.Scan(&k.app, &k.version, &c.req, &c.cli, &c.srv, &c.exc); err != nil {
-			return nil, internalError("release rates", err)
+		if err := rows.Scan(&k.app, &k.version, &n); err != nil {
+			return nil, internalError("release deploys", err)
 		}
-		got[k] = c
-		all := got[releaseKey{uuid.Nil, k.version}] // project-wide: every app
-		got[releaseKey{uuid.Nil, k.version}] = counts{all.req + c.req, all.cli + c.cli, all.srv + c.srv, all.exc + c.exc}
+		out[k] = int(n)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, internalError("release rates", err)
-	}
-	out := make(map[releaseKey]ReleaseRates, len(got))
-	for k, c := range got {
-		out[k] = ratesOf(c.req, c.cli, c.srv, c.exc)
+		return nil, internalError("release deploys", err)
 	}
 	return out, nil
 }

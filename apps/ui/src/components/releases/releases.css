@@ -141,12 +141,13 @@
 /* Commits: rows that open to their files. */
 .rel-commits { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); overflow: hidden; }
 .rel-commit + .rel-commit { border-top: 1px solid var(--border); }
-.rel-commit__row { display: grid; grid-template-columns: 16px 80px minmax(0, 1fr) 72px 96px 112px; align-items: center; gap: 12px; width: 100%; min-height: 32px; padding: 6px 16px; border: 0; background: none; font: 400 13px/16px var(--font-sans); color: var(--ink); text-align: left; cursor: pointer; }
+.rel-commit__row { display: grid; grid-template-columns: 16px 80px minmax(0, 1fr) auto 72px 96px 112px; align-items: center; gap: 12px; width: 100%; min-height: 32px; padding: 6px 16px; border: 0; background: none; font: 400 13px/16px var(--font-sans); color: var(--ink); text-align: left; cursor: pointer; }
 .rel-commit__row:hover { background: var(--selection); }
 .rel-commit__row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .rel-commit__row svg { width: 14px; height: 14px; fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .12s; }
 .rel-commit[data-open="true"] .rel-commit__row svg { transform: rotate(90deg); }
 .rel-commit__msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rel-commit__suspect { font-size: 12px; color: var(--error); white-space: nowrap; }
 .rel-commit__files { margin: 0; padding: 0 16px 12px 124px; list-style: none; font: 400 12px/20px var(--font-mono); color: var(--ink); }
 .rel-commit__files span { display: inline-block; width: 24px; color: var(--ink-muted); }
 

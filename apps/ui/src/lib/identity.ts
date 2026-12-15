@@ -2413,9 +2413,19 @@ export interface ReleaseSummary {
   environments: ReleaseEnvironment[] | null;
 }
 
-/** One row of `GET /releases`: the release with its rates over the list's range. */
+/** A row's numbers in `GET /releases`, over the list's range and in its environment (else every one). */
+export interface ReleaseListMetrics extends ReleaseRates {
+  /** 0 without requests. */
+  p95_ms: number;
+  /** Issues first seen in the release. */
+  new_issues: number;
+  /** Deploys of the release; not limited to the range. */
+  deploy_count: number;
+}
+
+/** One row of `GET /releases`: the release with its numbers over the list's range. */
 export interface ReleaseListItem extends ReleaseSummary {
-  metrics: ReleaseRates;
+  metrics: ReleaseListMetrics;
 }
 
 /** `GET /releases`. */

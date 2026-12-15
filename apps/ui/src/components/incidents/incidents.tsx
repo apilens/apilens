@@ -251,7 +251,7 @@ export function IncidentView({
 
       <div className="inc-layout">
         <div className="inc-main">
-          {incident.release ? <ReleaseCauseBlock project={project} release={incident.release} apps={apps} tz={tz} /> : null}
+          {incident.release ? <ReleaseCauseBlock project={project} release={incident.release} apps={apps} tz={tz} suspect={incident.suspect} /> : null}
 
           <section className="inc-section" aria-labelledby="inc-chart-h">
             <h2 id="inc-chart-h">Failures over time</h2>

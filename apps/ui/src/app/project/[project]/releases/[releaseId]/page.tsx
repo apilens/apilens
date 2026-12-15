@@ -5,7 +5,7 @@ import { type ReleaseData, ReleaseView } from "@/components/releases/release-det
 import { getContext } from "@/lib/auth/server";
 import { type ReleaseDetail, identity } from "@/lib/identity";
 import type { SearchParams } from "@/lib/pagination";
-import { parseReleaseQuery, releaseEnv, releaseHref, releasesHref, sinceDeployRange } from "@/lib/releases";
+import { parseReleaseQuery, releaseEnv, releaseHref, releasesHref, sinceDeployRange, suspectsBySha } from "@/lib/releases";
 import { findProject } from "@/lib/scope";
 import { read } from "@/lib/server-read";
 import { resolveTimeZone } from "@/lib/time-zone";
@@ -43,7 +43,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
   const d = detail;
   const envName = d.environment;
   const scope = { environment: envName, range };
-  const [apps, series, endpoints, issues, commits, deploys] = await Promise.all([
+  const [apps, series, endpoints, issues, commits, deploys, suspects] = await Promise.all([
     read(next, (o) => identity().projectApps(project, o)),
     q.tab === "overview" ? read(next, (o) => identity().releaseSeries(project, releaseId, scope, o)) : Promise.resolve(null),
     read(next, (o) => identity().releaseEndpoints(project, releaseId, scope, o)),
@@ -51,6 +51,8 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
     read(next, (o) => identity().releaseIssues(project, releaseId, { environment: envName, kind: q.kind }, o)),
     read(next, (o) => identity().releaseCommits(project, releaseId, { cursor: q.cursor }, o)),
     read(next, (o) => identity().releaseDeploys(project, releaseId, o)),
+    // Which commits Issues suspect: only the Commits tab marks them.
+    q.tab === "commits" ? read(next, (o) => identity().releaseSuspects(project, releaseId, o)) : Promise.resolve(null),
   ]);
 
   // Overview's environments table: requests per environment over the same range.
@@ -81,6 +83,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
     endpoints: ok(endpoints),
     issues: ok(issues),
     commits: ok(commits),
+    suspects: suspectsBySha(ok(suspects)),
     deploys: ok(deploys) === null ? null : (ok(deploys)?.deploys ?? []),
     envRequests,
     incident,

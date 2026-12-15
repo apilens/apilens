@@ -17856,7 +17856,7 @@
             "type": "string"
           },
           "metrics": {
-            "$ref": "#/components/schemas/ReleaseRates",
+            "$ref": "#/components/schemas/ReleaseListMetrics",
             "description": "Over the range, in environment when set (else every environment)."
           },
           "previous_commit": {
@@ -17899,6 +17899,63 @@
           "first_seen",
           "last_seen",
           "environments"
+        ],
+        "type": "object"
+      },
+      "ReleaseListMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "client_error_rate": {
+            "description": "Share answered 4xx.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "deploy_count": {
+            "description": "Deploys of the release (POST /v1/deploys), in environment when set (else in any); not limited to the range.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "error_free_rate": {
+            "description": "Share of requests answered below 500 without an exception; 0 without requests.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "new_issues": {
+            "description": "Issues first seen in this release (their first_release), in environment when set (else in any).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "p95_ms": {
+            "description": "p95 latency over the range; 0 without requests.",
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "description": "Requests served.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_error_rate": {
+            "description": "Share answered 5xx.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "p95_ms",
+          "new_issues",
+          "deploy_count",
+          "requests",
+          "error_free_rate",
+          "client_error_rate",
+          "server_error_rate"
         ],
         "type": "object"
       },
@@ -18013,45 +18070,6 @@
           "server_errors",
           "p95_ms",
           "share"
-        ],
-        "type": "object"
-      },
-      "ReleaseRates": {
-        "additionalProperties": false,
-        "properties": {
-          "client_error_rate": {
-            "description": "Share answered 4xx.",
-            "format": "double",
-            "maximum": 1,
-            "minimum": 0,
-            "type": "number"
-          },
-          "error_free_rate": {
-            "description": "Share of requests answered below 500 without an exception; 0 without requests.",
-            "format": "double",
-            "maximum": 1,
-            "minimum": 0,
-            "type": "number"
-          },
-          "requests": {
-            "description": "Requests served.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "server_error_rate": {
-            "description": "Share answered 5xx.",
-            "format": "double",
-            "maximum": 1,
-            "minimum": 0,
-            "type": "number"
-          }
-        },
-        "required": [
-          "requests",
-          "error_free_rate",
-          "client_error_rate",
-          "server_error_rate"
         ],
         "type": "object"
       },

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ReleasesView, type RowExtra } from "@/components/releases/releases-list";
+import { ReleasesView } from "@/components/releases/releases-list";
 import { getContext } from "@/lib/auth/server";
 import { identity } from "@/lib/identity";
 import type { SearchParams } from "@/lib/pagination";
@@ -15,7 +15,7 @@ const ok = <T,>(v: T | null | 404): T | null => (v === 404 ? null : v);
 
 // Releases (ADR 0026, Figma RL1): every version the project's apps report, newest first, with its
 // stage, health and adoption in the environment, over the range in the URL. The list read gives
-// the rates; each row's p95, new issues and deploys come from its own reads (one page at a time).
+// every number a row shows (rates, p95, new issues, deploys), so a page costs one read.
 export default async function ReleasesPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<SearchParams> }) {
   const { project } = await params;
   const raw = await searchParams;
@@ -36,27 +36,6 @@ export default async function ReleasesPage({ params, searchParams }: { params: P
   ]);
   const releases = ok(list)?.releases ?? (list === null ? null : []);
 
-  // Each row's own reads: its metrics over its traffic (p95, new issues) and its deploys.
-  const extras: Record<string, RowExtra> = {};
-  await Promise.all(
-    (releases ?? []).map(async (r) => {
-      const env = q.env || releaseEnv(r, "")?.name || "";
-      const [d, deploys] = await Promise.all([
-        read(next, (o) => identity().getRelease(project, r.id, { environment: env, range: q.range }, o)),
-        read(next, (o) => identity().releaseDeploys(project, r.id, o)),
-      ]);
-      const m = ok(d)?.current?.metrics;
-      const dl = ok(deploys);
-      extras[r.id] = {
-        requests: m?.requests ?? 0,
-        error_free_rate: m?.error_free_rate ?? r.metrics.error_free_rate,
-        p95_ms: m?.p95_ms ?? 0,
-        new_issues: m?.new_issues ?? 0,
-        deploys: dl === null ? null : (dl.deploys ?? []).filter((x) => !q.env || x.environment === q.env).length,
-      };
-    }),
-  );
-
   // The Faulty tile names the incident the bad-release check opened.
   const incidents: Record<string, string> = {};
   if ((releases ?? []).some((r) => releaseEnv(r, q.env)?.incident_id)) {
@@ -72,7 +51,6 @@ export default async function ReleasesPage({ params, searchParams }: { params: P
         environments={environments}
         releases={releases}
         nextCursor={ok(list)?.next_cursor ?? ""}
-        extras={extras}
         points={ok(series)?.points ?? null}
         incidents={incidents}
         ordering={ordering}

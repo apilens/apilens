@@ -3,13 +3,15 @@
 import { useState } from "react";
 import type { ReleaseCommit } from "@/lib/identity";
 import { authorText, filesText, formatWhen, shortSha, subject } from "@/lib/releases";
+import { suspectCount } from "@/lib/suspects";
 import { useTimeZone } from "@/lib/time-zone-context";
 
 /**
  * The Commits tab's rows (Figma RL5): sha, subject, how many files, author and time; a whole row
- * opens to the files it changed (with their change letter), the newest commit open to start.
+ * opens to the files it changed (with their change letter), the newest commit open to start. A commit
+ * that Issues name as their suspect says so in plain words (Figma Release/Commit row, State=Suspect).
  */
-export function CommitList({ commits }: { commits: readonly ReleaseCommit[] }) {
+export function CommitList({ commits, suspects = {} }: { commits: readonly ReleaseCommit[]; suspects?: Readonly<Record<string, number>> }) {
   const tz = useTimeZone();
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(commits.length ? [commits[0].sha] : []));
   const toggle = (sha: string) =>
@@ -37,6 +39,7 @@ export function CommitList({ commits }: { commits: readonly ReleaseCommit[] }) {
               <span className="rel-commit__msg" title={c.message}>
                 {subject(c.message)}
               </span>
+              <span className="rel-commit__suspect">{suspectCount(suspects[c.sha] ?? 0)}</span>
               <span className="rel-mono rel-soft rel-num" style={{ fontSize: 12 }}>
                 {filesText(files.length)}
               </span>

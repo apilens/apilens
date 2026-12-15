@@ -7,9 +7,6 @@ import type { IncidentRelease, ReleaseHealthReason } from "@/lib/identity";
  * bad-release check judge it faulty.
  */
 
-/** The release's page (the Releases view). */
-export const releaseDetailHref = (project: string, id: string): string => `/project/${encodeURIComponent(project)}/releases/${encodeURIComponent(id)}`;
-
 /** `10 min`, `1 h`, `2 h 5 min`, `3 d`: a whole-minute gap in plain words. */
 export function minutesText(minutes: number): string {
   const m = Math.max(0, Math.floor(minutes));

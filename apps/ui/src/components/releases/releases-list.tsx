@@ -27,16 +27,6 @@ import { RowLink } from "./row-link";
 import { Adoption, type MenuGroup, ReleasesBar, StateWord, ToolbarMenu } from "./toolbar";
 import "./releases.css";
 
-/** What each row reads beyond the list: its metrics over its own traffic and its deploys. */
-export interface RowExtra {
-  error_free_rate: number;
-  p95_ms: number;
-  new_issues: number;
-  requests: number;
-  /** Null when the deploys could not be read. */
-  deploys: number | null;
-}
-
 export const RELEASES_LOAD_FAILED = "Couldn’t load the releases just now.";
 
 /** The scope menu of the band: the app, then the environment. */
@@ -77,7 +67,6 @@ export function ReleasesView({
   environments,
   releases,
   nextCursor,
-  extras,
   points,
   incidents,
   ordering,
@@ -91,7 +80,6 @@ export function ReleasesView({
   /** Null when the API could not answer. */
   releases: ReleaseListItem[] | null;
   nextCursor: string;
-  extras: Record<string, RowExtra>;
   points: TrafficPoint[] | null;
   /** Incident id → its reference (INC-42), for the Faulty tile. */
   incidents: Record<string, string>;
@@ -216,10 +204,10 @@ export function ReleasesView({
             <tbody>
               {releases.map((r) => {
                 const e = releaseEnv(r, q.env);
-                const x = extras[r.id];
+                const m = r.metrics;
                 const faulty = e?.health === "faulty";
                 const href = releaseHref(project, r.id, { env: q.env || e?.name });
-                const served = (x?.requests ?? r.metrics.requests) > 0;
+                const served = m.requests > 0;
                 return (
                   <RowLink key={r.id} href={href}>
                     <th scope="row">
@@ -232,11 +220,11 @@ export function ReleasesView({
                     <td>{e ? <StateWord kind={e.stage} text={STAGE_LABEL[e.stage]} /> : null}</td>
                     <td>{e ? <StateWord kind={e.health} text={HEALTH_LABEL[e.health]} /> : null}</td>
                     <td>{e ? <Adoption share={e.adoption} /> : null}</td>
-                    <td className={`rel-num rel-mono${faulty ? " rel-worse" : ""}`}>{served ? pct(x?.error_free_rate ?? r.metrics.error_free_rate) : "–"}</td>
-                    <td className={`rel-num rel-mono${faulty ? " rel-worse" : ""}`}>{x && x.requests > 0 ? formatLatency(x.p95_ms) : "–"}</td>
-                    <td className="rel-num rel-mono">{x ? formatCount(x.new_issues) : "–"}</td>
+                    <td className={`rel-num rel-mono${faulty ? " rel-worse" : ""}`}>{served ? pct(m.error_free_rate) : "–"}</td>
+                    <td className={`rel-num rel-mono${faulty ? " rel-worse" : ""}`}>{served ? formatLatency(m.p95_ms) : "–"}</td>
+                    <td className="rel-num rel-mono">{formatCount(m.new_issues)}</td>
                     <td className="rel-mono rel-soft">{formatWhen(e?.first_seen ?? r.first_seen, tz)}</td>
-                    <td className="rel-num rel-mono">{x?.deploys === null || x?.deploys === undefined ? "–" : formatCount(x.deploys)}</td>
+                    <td className="rel-num rel-mono">{formatCount(m.deploy_count)}</td>
                   </RowLink>
                 );
               })}
