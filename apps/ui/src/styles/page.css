@@ -30,12 +30,12 @@
   margin-bottom: var(--stack-gap);
 }
 
-/* Every page's H1, from PageHeader or a page's own title row: 20px/28px, weight 600. */
+/* Every page's H1, from PageHeader or a page's own title row: 20px/28px in the display face. */
 .page h1.cp-lede {
   margin: 0;
   max-width: none;
-  font: 600 20px/28px var(--font-sans);
-  letter-spacing: -0.01em;
+  font: var(--font-display-weight) 20px/28px var(--font-display);
+  letter-spacing: var(--font-display-tracking);
   color: var(--ink);
   overflow-wrap: anywhere;
 }

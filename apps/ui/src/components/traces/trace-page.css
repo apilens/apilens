@@ -11,7 +11,7 @@
 .tp-crumbs__copy .cv__value { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 .tp-head { margin: 0 0 12px; }
-.tp-title { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font: 600 20px/28px var(--font-sans); color: var(--ink); min-width: 0; }
+.tp-title { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font: var(--font-display-weight) 20px/28px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); min-width: 0; }
 .tp-title > span:not(.tp-badge) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tp-title__method { font: 500 13px/20px var(--font-mono); color: var(--ink-muted); }
 .tp-badge { flex: none; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font: 500 12px/18px var(--font-mono); color: var(--ink-muted); }
