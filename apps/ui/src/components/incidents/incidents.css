@@ -72,7 +72,7 @@
 .inc-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
 .inc-head__main { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 420px; }
 .inc-head__ref { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
-.inc-head__title { margin: 0; font: 600 22px/30px var(--font-sans); color: var(--ink); overflow-wrap: anywhere; text-wrap: balance; }
+.inc-head__title { margin: 0; font: var(--font-display-weight) 22px/30px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); overflow-wrap: anywhere; text-wrap: balance; }
 .inc-head__scope { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .inc-head__totals { display: flex; gap: var(--space-6); margin: 0; }
 .inc-head__totals div { display: flex; flex-direction: column; align-items: flex-end; }

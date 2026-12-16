@@ -47,7 +47,7 @@
 
 /* ── Heading group ── */
 .sx-head { margin-bottom: var(--sx-gap-form); }
-.sx-h { margin: 0; font: 600 24px/32px var(--font-sans); letter-spacing: -0.02em; color: var(--ink); }
+.sx-h { margin: 0; font: var(--font-display-weight) 24px/32px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .sx-p { margin: var(--sx-gap-lead) 0 0; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); }
 .sx-p b { color: var(--ink); font-weight: 500; }
 .sx-acct { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin-top: var(--sx-gap-next); padding: 4px 12px 4px 4px; border: 1px solid var(--border); border-radius: var(--radius-pill); font: 500 13px/20px var(--font-sans); color: var(--ink); }
@@ -135,7 +135,7 @@
 
 /* ── Type: headings in the wordmark's Space Grotesk, everything else in the product's Geist ── */
 /* Headings share the wordmark's face (Space Grotesk Bold, as on apilens.ai); body text stays Geist. */
-.sx-h { font: 700 28px/36px var(--f-display), var(--font-sans); letter-spacing: -0.02em; color: var(--ink); }
+.sx-h { font: var(--font-display-weight) 28px/36px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .sx-p { color: var(--ink-soft); }
 .sx .ob-l { color: var(--ink); }
 

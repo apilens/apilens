@@ -54,7 +54,7 @@
 .ob2 > .ob-fp { grid-column: 1; grid-row: 1; }
 .ob2 > .ob-bp { grid-column: 2; grid-row: 1; }
 .ob-bp { border-right: 0; border-left: 1px solid var(--border); padding: 40px 44px; }
-.ob-bp h2 { font: 600 28px/36px var(--font-sans); letter-spacing: -0.02em; }
+.ob-bp h2 { font: var(--font-display-weight) 28px/36px var(--font-display); letter-spacing: var(--font-display-tracking); }
 .ob-bp p { margin-top: 14px; max-width: 340px; font: 400 14px/22px var(--font-sans); }
 .ob-eb { margin-bottom: 14px; }
 .ob-rc { margin-top: 28px; }
@@ -118,7 +118,7 @@ button.ah-btn { cursor: pointer; }
 .ob2 .ob-ftop { justify-content: space-between; }
 .ob2 .ob-mlogo { display: inline-flex; }
 .ob2 .ob-badge { margin-inline: auto; }
-.ob2 .ob-h { font: 600 22px/28px var(--font-sans); letter-spacing: -0.02em; }
+.ob2 .ob-h { font: var(--font-display-weight) 22px/28px var(--font-display); letter-spacing: var(--font-display-tracking); }
 .ob2 .ob-h, .ob2 .ob-h + .ob-p { text-align: center; }
 .ob2 .ob-h + .ob-p { margin-top: 6px; font-size: 13px; line-height: 20px; }
 /* One gap under the lead on every screen. Without the icon badge nothing else separates the
@@ -175,7 +175,7 @@ button.ah-btn { cursor: pointer; }
 .brand-lockup { display: inline-flex; align-items: center; }
 .brand-art { display: block; flex: none; }
 /* The wordmark: Space Grotesk Bold as on apilens.ai, with open tracking so the letters breathe; the theme's ink. */
-.brand-word { font-family: var(--f-display), var(--font-sans); font-weight: 700; letter-spacing: 0.03em; line-height: 1; color: var(--ink); white-space: nowrap; }
+.brand-word { font-family: var(--f-wordmark), var(--font-sans); font-weight: 700; letter-spacing: 0.03em; line-height: 1; color: var(--ink); white-space: nowrap; }
 .brand-art--on-light { display: none; }
 [data-theme="light"] .brand-art--on-dark { display: none; }
 [data-theme="light"] .brand-art--on-light { display: block; }
@@ -593,7 +593,7 @@ button.cp-av--btn:active { background: var(--border-strong); }
 
 /* ───────── /design/nav: sidebar link style comparison ───────── */
 .nvx-page { min-height: 100dvh; padding: 32px; background: var(--bg); }
-.nvx-head h1 { margin: 0; font: 600 20px/28px var(--font-sans); color: var(--ink); }
+.nvx-head h1 { margin: 0; font: var(--font-display-weight) 20px/28px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .nvx-head p { margin: 4px 0 24px; font: 400 14px/20px var(--font-sans); color: var(--ink-muted); }
 .nvx-grid { display: grid; grid-template-columns: repeat(3, 248px); gap: 32px 40px; justify-content: start; }
 @media (max-width: 900px) { .nvx-grid { grid-template-columns: repeat(auto-fill, 248px); } }

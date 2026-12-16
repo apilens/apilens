@@ -4,7 +4,7 @@
 .page.pf { overflow-y: auto; padding-top: 16px; padding-bottom: 32px; }
 .pf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
 .pf-head__title { display: flex; align-items: center; gap: 20px; min-width: 0; }
-.pf-head h1 { margin: 0; font: 600 20px/28px var(--font-sans); color: var(--ink); }
+.pf-head h1 { margin: 0; font: var(--font-display-weight) 20px/28px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .pf-tabs { display: flex; gap: 4px; }
 .pf-tabs a { padding: 4px 10px; border-radius: 6px; font: 500 13px/20px var(--font-sans); color: var(--ink-muted); text-decoration: none; }
 .pf-tabs a:hover { color: var(--ink); }
