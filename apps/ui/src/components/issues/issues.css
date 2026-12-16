@@ -17,7 +17,7 @@
 .is-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px 16px; margin: 0; }
 .is-facts dt { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .is-facts dd { margin: 2px 0 0; font: 500 18px/24px var(--font-sans); color: var(--ink); font-variant-numeric: tabular-nums; }
-.page.is h2 { margin: 0 0 8px; font: 600 14px/20px var(--font-sans); color: var(--ink); }
+.page.is h2 { margin: 0 0 8px; font: 600 14px/20px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .is-badge { display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: 10px; background: var(--surface-2); color: var(--ink-soft); font: 500 11px/18px var(--font-sans); vertical-align: middle; }
 .is-badge--server-suggested, .is-badge--server-confirmed { background: var(--accent-soft); color: var(--accent-ink); }
 .is-badge--regression { background: var(--accent-soft); color: var(--accent-ink); }

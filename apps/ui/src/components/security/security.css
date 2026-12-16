@@ -10,7 +10,7 @@
 .pk-empty { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-8) var(--space-4); border: 1px dashed var(--border); border-radius: var(--radius-md); text-align: center; }
 .pk-empty__ic { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--accent-ink); }
 .pk-empty__ic .ob-ic { width: 20px; height: 20px; }
-.pk-empty h3 { margin: var(--space-2) 0 0; font: 600 14px/20px var(--font-sans); color: var(--ink); }
+.pk-empty h3 { margin: var(--space-2) 0 0; font: 600 14px/20px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .pk-empty p { max-width: 440px; margin: 0 0 var(--space-3); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .pk-load-err { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--error); }
 

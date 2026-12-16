@@ -9,7 +9,7 @@
 .al-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .al > .pagehead + .al-bar { margin-top: 0; }
 .al-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin: var(--space-6) 0 var(--space-4); }
-.al-bar h2 { margin: 0; font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.al-bar h2 { margin: 0; font: var(--font-display-weight) 15px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .al-bar h2 span { margin-left: 6px; font: 400 13px/22px var(--font-mono); color: var(--ink-muted); }
 /* "Resolved in" and the shared range picker, on the Resolved bar: the range narrows resolved incidents only (#981). */
 .al-range-group { display: inline-flex; align-items: center; gap: var(--space-2); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
@@ -105,7 +105,7 @@ a.al-name:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 
 .al-monitors td { vertical-align: top; }
 .al-monitor-group { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-8); }
 .al-monitor-group__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
-.al-monitor-group__head h2 { margin: 0; font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.al-monitor-group__head h2 { margin: 0; font: var(--font-display-weight) 15px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 
 .al-overview { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
 .al-overview__state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
@@ -116,7 +116,7 @@ a.al-name:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 
 .al-sentences dt { font-weight: 600; color: var(--ink); }
 .al-sentences dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .al-panel { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--card-gap); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
-.al-panel__head h2 { margin: 0; font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.al-panel__head h2 { margin: 0; font: var(--font-display-weight) 15px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .al-panel__head p { margin: 2px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .al-incidents--rows { gap: 0; }
 .al-incidents--rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name state" "meta state"; gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border); }
@@ -127,7 +127,7 @@ a.al-name:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 
 .al-state { display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 11px; font: 500 12px/16px var(--font-sans); background: var(--surface-2); color: var(--ink-muted); white-space: nowrap; }
 .al-state--open { background: var(--error-soft); color: var(--error); }
 .al-state--acknowledged { background: var(--accent-soft); color: var(--accent-ink); }
-.al-settings-h { margin: var(--space-8) 0 var(--space-3); font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.al-settings-h { margin: var(--space-8) 0 var(--space-3); font: var(--font-display-weight) 15px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 
 .al-detector { align-items: center; }
 .al-detector .al-name .al-type { margin-left: var(--space-2); }

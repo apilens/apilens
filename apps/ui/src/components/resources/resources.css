@@ -13,7 +13,7 @@
 .rs-notice + .tr-card { margin-top: 0; }
 
 .rs-runtime { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6) var(--space-8); }
-.rs-runtime__item h3 { margin: 0; font: 500 13px/20px var(--font-sans); color: var(--ink); }
+.rs-runtime__item h3 { margin: 0; font: 500 13px/20px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .rs-runtime__item .rs-chart { margin-top: var(--space-3); }
 
 /* Instances table */
@@ -63,7 +63,7 @@
 .rs-drawer__body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-4) var(--space-6) var(--space-8); font: 400 13px/20px var(--font-sans); }
 .rs-drawer__link { margin: 0 0 var(--space-4); }
 .rs-drawer__sec { margin-bottom: var(--space-6); }
-.rs-drawer__sec h3 { margin: 0 0 var(--space-2); font: 600 13px/20px var(--font-sans); }
+.rs-drawer__sec h3 { margin: 0 0 var(--space-2); font: 600 13px/20px var(--font-display); letter-spacing: var(--font-display-tracking); }
 .rs-dl { display: grid; grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); margin: 0; border-top: 1px solid var(--border); }
 .rs-dl > div { display: contents; }
 .rs-dl dt, .rs-dl dd { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--border); }

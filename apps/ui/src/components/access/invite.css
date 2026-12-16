@@ -4,5 +4,5 @@
 .am-dialog .ob-f + .ob-f { margin-top: var(--space-4); }
 
 .am-inv { margin-top: var(--space-6); }
-.am-inv__h { margin: 0 0 var(--space-3); font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.am-inv__h { margin: 0 0 var(--space-3); font: var(--font-display-weight) 15px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .am-inv__none { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }

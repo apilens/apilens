@@ -16,7 +16,7 @@
 .ap-card { position: relative; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
 .ap-card:hover { border-color: var(--border-strong); }
 .ap-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.ap-card h2 { margin: 0; min-width: 0; font: 600 15px/22px var(--font-sans); color: var(--ink); overflow-wrap: anywhere; }
+.ap-card h2 { margin: 0; min-width: 0; font: var(--font-display-weight) 15px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); overflow-wrap: anywhere; }
 .ap-card__link { color: inherit; text-decoration: none; }
 .ap-card__link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .ap-card__link:focus-visible { outline: none; }
@@ -68,7 +68,7 @@
 .ap-notice { margin: 0 0 var(--space-4); }
 .ap-notice code { font: 400 12.5px/20px var(--font-mono); }
 .ap-notice__body { min-width: 0; }
-.ap-notice__body h2 { margin: 0; font: 600 14px/22px var(--font-sans); color: var(--ink); }
+.ap-notice__body h2 { margin: 0; font: 600 14px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .ap-notice__body p + p, .ap-notice__body p + ul, .ap-notice__body ul + p { margin-top: var(--space-2); }
 .ap-notice--warn { border-color: color-mix(in srgb, var(--warn) 35%, var(--border)); background: var(--warn-soft); }
 .ap-notice--warn svg { color: var(--warn); }
@@ -120,7 +120,7 @@
 .ap-facts dt { font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .ap-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); margin: 4px 0 0; min-height: 22px; }
 .ap-envs { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-.ap-d-h { margin: 0 0 var(--space-3); font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.ap-d-h { margin: 0 0 var(--space-3); font: var(--font-display-weight) 15px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .ap-detail > .ap-notice { margin-bottom: var(--space-6); }
 .ap-detail > section > .ap-notice, .tr-card--table > .ap-notice { margin: 0 var(--space-4) var(--space-4); }
 .ap-detail > section > .ap-notice { margin: 0 0 var(--space-6); }

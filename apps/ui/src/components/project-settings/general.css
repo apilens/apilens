@@ -5,7 +5,7 @@
 .pgen-notice { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3); margin-bottom: var(--space-6); padding: var(--space-3) var(--space-4); border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); border-radius: var(--radius-md); background: var(--warn-soft); }
 .pgen-notice > .ob-ic { margin-top: 3px; color: var(--warn); }
 .pgen-notice .t { flex: 1; min-width: 220px; }
-.pgen-notice h2 { margin: 0; font: 600 14px/20px var(--font-sans); color: var(--ink); }
+.pgen-notice h2 { margin: 0; font: 600 14px/20px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .pgen-notice p { margin: 2px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 
 /* Description: a textarea with its character count under it, the error on the left. */

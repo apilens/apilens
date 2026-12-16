@@ -11,6 +11,13 @@ html {
   line-height: 24px;
   -webkit-font-smoothing: antialiased;
 }
+/* Headings default to the display face; component rules may set size and weight. */
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+}
 body {
   margin: 0;
   min-height: 100dvh;
