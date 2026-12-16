@@ -2,7 +2,7 @@
 .cd { width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-1); color: var(--ink); box-shadow: var(--shadow-frame); }
 .cd::backdrop { background: color-mix(in srgb, #000 45%, transparent); }
 .cd__in { padding: var(--space-6); }
-.cd__title { margin: 0 0 var(--space-2); font: 600 16px/22px var(--font-sans); color: var(--ink); }
+.cd__title { margin: 0 0 var(--space-2); font: var(--font-display-weight) 16px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .cd__body { font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .cd__body p { margin: 0 0 var(--space-2); }
 .cd__field { margin-top: var(--space-4); }

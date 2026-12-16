@@ -3,7 +3,7 @@
 
 /* Team (`/org/<org>/team`): Members, then Invitations, each under its own heading. */
 .om-sec + .om-sec { margin-top: var(--space-12); }
-.om-sec__title { margin: 0 0 var(--space-3); font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.om-sec__title { margin: 0 0 var(--space-3); font: var(--font-display-weight) 15px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 
 .om-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
 .om-count { margin: 0; font: 500 13px/20px var(--font-sans); color: var(--ink); }
@@ -55,7 +55,7 @@
 .om-dialog { width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--surface-1); color: var(--ink); box-shadow: var(--shadow-frame); }
 .om-dialog::backdrop { background: color-mix(in srgb, #000 45%, transparent); }
 .om-dialog__in { padding: var(--space-6); }
-.om-dialog h2 { margin: 0 0 var(--space-2); font: 600 16px/22px var(--font-sans); color: var(--ink); }
+.om-dialog h2 { margin: 0 0 var(--space-2); font: var(--font-display-weight) 16px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .om-dialog__p { margin: 0 0 var(--space-4); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .om-dialog .ob-f + .ob-f { margin-top: var(--space-4); }
 .om-dialog__row { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-6); }

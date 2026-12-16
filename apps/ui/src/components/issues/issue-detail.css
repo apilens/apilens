@@ -27,7 +27,7 @@
   .isd-layout { grid-template-columns: minmax(0, 1fr); }
   .isd-side { padding: 0 var(--page-gutter) var(--space-12); border-left: 0; border-top: 1px solid var(--border); }
 }
-.page.is.isd h2 { margin: 0; font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.page.is.isd h2 { margin: 0; font: var(--font-display-weight) 15px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .isd-card { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
 .isd-section { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .isd-chart { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
@@ -48,7 +48,7 @@
 
 .isd-side__block { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) 0; border-bottom: 1px solid var(--border); min-width: 0; }
 .isd-side__block:last-child { border-bottom: 0; }
-.page.is.isd .isd-side h2 { font: 600 13px/20px var(--font-sans); }
+.page.is.isd .isd-side h2 { font: 600 13px/20px var(--font-display); letter-spacing: var(--font-display-tracking); }
 .isd-side__facts { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; }
 .isd-side__facts div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--space-2); font: 400 13px/20px var(--font-sans); }
 .isd-side__facts dt { color: var(--ink-muted); }

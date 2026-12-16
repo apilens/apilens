@@ -8,7 +8,7 @@
 .tf-row__ic { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink-muted); }
 .tf-row__ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .tf-row__t { flex: 1; min-width: 0; }
-.tf-row__t h3 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font: 500 14px/20px var(--font-sans); color: var(--ink); }
+.tf-row__t h3 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font: 500 14px/20px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .tf-row__t p { margin: 4px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .tf-row__act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); flex: none; }
 .tf-pill { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-2); border-radius: var(--radius-pill); font: 500 11px/1 var(--font-sans); white-space: nowrap; }
@@ -33,7 +33,7 @@
 .tf-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); color: var(--ink); box-shadow: 0 24px 64px rgb(0 0 0 / .28); }
 .tf-dialog::backdrop { background: color-mix(in srgb, var(--bg) 72%, transparent); }
 .tf-dialog__head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-6) 0; }
-.tf-dialog__head h2 { flex: 1; margin: 0; font: 600 16px/24px var(--font-sans); }
+.tf-dialog__head h2 { flex: 1; margin: 0; font: var(--font-display-weight) 16px/24px var(--font-display); letter-spacing: var(--font-display-tracking); }
 .tf-x { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: pointer; }
 .tf-x:hover { background: var(--surface-2); color: var(--ink); }
 .tf-x:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }

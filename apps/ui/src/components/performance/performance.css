@@ -33,7 +33,7 @@
 .pf-card--table { padding: 0; overflow: hidden; }
 .pf-card__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .pf-card--table .pf-card__head { padding: 12px 14px; }
-.pf-card__title { margin: 0 0 8px; font: 500 14px/20px var(--font-sans); color: var(--ink); }
+.pf-card__title { margin: 0 0 8px; font: 500 14px/20px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .pf-card--table .pf-card__title { margin: 0; }
 .pf-card__title span { margin-left: 4px; font-weight: 400; font-size: 12px; color: var(--ink-muted); }
 .pf-hint { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }

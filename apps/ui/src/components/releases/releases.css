@@ -9,7 +9,7 @@
 .rel-bar__crumbs a { color: var(--ink-muted); font-weight: 400; text-decoration: none; }
 .rel-bar__crumbs a:hover { color: var(--ink); }
 .rel-bar__crumbs .rel-sep { color: var(--ink-muted); font-weight: 400; }
-.rel-bar__crumbs .rel-bar__title { margin: 0; padding: 0; border: 0; font: 500 13px/16px var(--font-sans); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rel-bar__crumbs .rel-bar__title { margin: 0; padding: 0; border: 0; font: 500 13px/16px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rel-bar__end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 
 /* A toolbar menu (scope, range): a 26px button that opens its options as links. */
@@ -41,7 +41,7 @@
 /* Charts: a bordered card with a header, the plot and the time axis. */
 .rel-chart { margin: 0; padding: 12px 12px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
 .rel-chart__head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; }
-.rel-chart__title { font: 500 13px/16px var(--font-sans); color: var(--ink); }
+.rel-chart__title { font: 500 13px/16px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .rel-chart__value { font: 400 12px/16px var(--font-mono); color: var(--ink-soft); }
 .rel-chart__legend { display: flex; gap: 16px; margin: 0 0 0 auto; padding: 0; list-style: none; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
 .rel-chart__legend li { display: inline-flex; align-items: center; gap: 6px; }
@@ -125,7 +125,7 @@
 .rel-tabs__n { font: 400 12px/16px var(--font-mono); color: var(--ink-muted); }
 
 .rel-section-head { display: flex; align-items: baseline; gap: 8px; margin: 8px 0 -4px; }
-.rel-section-head h3 { margin: 0; font: 500 13px/16px var(--font-sans); color: var(--ink); }
+.rel-section-head h3 { margin: 0; font: 500 13px/16px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .rel-section-head p { margin: 0; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
 
 /* The Issues tab's kinds: plain segments, the current one on a soft fill. */
@@ -153,7 +153,7 @@
 
 /* Empty and waiting states (RL10). */
 .rel-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 56px 24px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); text-align: center; }
-.rel-empty h2 { margin: 0; font: 600 14px/20px var(--font-sans); color: var(--ink); }
+.rel-empty h2 { margin: 0; font: 600 14px/20px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .rel-empty p { margin: 0; max-width: 560px; font: 400 13px/20px var(--font-sans); color: var(--ink-soft); text-wrap: balance; }
 .rel-empty pre { margin: 0; width: min(560px, 100%); padding: 12px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); font: 400 12px/16px var(--font-mono); color: var(--ink); text-align: left; white-space: pre-wrap; }
 .rel-empty pre .rel-cm { color: var(--ink-muted); }

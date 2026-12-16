@@ -7,7 +7,7 @@
 .os-card { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
 .os-card + .os-card { margin-top: var(--card-gap); }
 .os-card__head { padding: var(--card-pad) var(--card-pad) 0; }
-.os-card__head h2 { margin: 0; font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.os-card__head h2 { margin: 0; font: var(--font-display-weight) 15px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .os-card__head p { margin: 2px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .os-card__body { padding: var(--space-2) var(--card-pad) var(--card-pad); }
 .os-card__body .ob-f:first-child { margin-top: var(--space-4); }

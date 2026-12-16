@@ -164,7 +164,7 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 .shell-menu-exit { flex: none; box-shadow: inset -1px 0 0 var(--border); animation: sp-out .12s ease-out forwards; }
 @keyframes sp-out { to { width: 0; opacity: 0; } }
 .sp-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--tb-h); padding: 0 24px; border-bottom: 1px solid var(--border); }
-.sp-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/calc(1.25 / 0.875) var(--font-sans); color: var(--ink); }
+.sp-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/calc(1.25 / 0.875) var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .sp-actions { display: flex; align-items: center; gap: var(--space-1); flex: none; }
 /* Its own scroll (ProductMenuBar.tsx:43 grow overflow-y-auto); the scrollbar shows only while hovered. */
 .sp-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
