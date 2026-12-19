@@ -102,11 +102,9 @@ type UsageStore interface {
 type appTally struct {
 	Counts
 	Breakdown
-	project  uuid.UUID
-	bytes    int64
-	logs     int64
-	logBytes int64
-	reason   string // the quota limit that refused the call
+	project uuid.UUID
+	volume  ProjectVolume
+	reason  string // the quota limit that refused the call
 }
 
 // call returns the call-level entry of t.
@@ -122,15 +120,15 @@ func (t tally) call() *appTally {
 // charge records bytes admitted for projectID.
 func (t tally) charge(projectID uuid.UUID, bytes int) {
 	c := t.call()
-	c.project, c.bytes = projectID, c.bytes+int64(bytes)
+	c.project, c.volume.Bytes = projectID, c.volume.Bytes+int64(bytes)
 }
 
 // storeLogs records the log lines stored for the call's project.
 func (t tally) storeLogs(rows []pipeline.LogRow) {
 	c := t.call()
 	for _, row := range rows {
-		c.logs++
-		c.logBytes += int64(len(row.Message) + len(row.Payload))
+		c.volume.Logs++
+		c.volume.LogBytes += int64(len(row.Message) + len(row.Payload))
 	}
 }
 
