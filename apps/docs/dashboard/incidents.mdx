@@ -14,7 +14,7 @@ Open a sample's **Trace** tab to see its spans and logs in time order, as in the
 ### Logs in a sample
 
 - A sample keeps at most **200** logs of its trace. When the trace wrote more, `WARNING` and above are kept first, then the lines nearest the request, and the tab says the list was cut.
-- When a whole bundle is too big to keep, logs are cut before the request and trace data, and `ERROR` and above are the last lines to go.
+- When a whole bundle is too big to keep, it is cut in this order: spans first, then logs below `ERROR` (the lowest level first), then Affected consumers, then request and response payloads, and last the `ERROR` and above logs.
 - Messages and attributes are redacted at capture with the project and app [privacy policies](/platform/project-settings#privacy) current at that moment, so a frozen log is never less redacted than the live one.
 - Evidence keeps logs even when your install hides the Logs section.
 - Refreshing the Evidence of an open Incident picks up logs that arrived late.
