@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentSummary, TimelineEntry } from "./identity";
-import { actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownServerCausedActions, curveShape, BEFORE_LOGS_NOTE, evidenceLinks, evidenceTraceLog, logsKept, incidentDuration, incidentRef, timelineText } from "./incidents";
+import { actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownHref, breakdownServerCausedActions, curveShape, stripCells, BEFORE_LOGS_NOTE, evidenceLinks, evidenceTraceLog, logsKept, incidentDuration, incidentRef, timelineText } from "./incidents";
 
 const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
   id: 1,
@@ -161,5 +161,40 @@ describe("evidence", () => {
   it("reads a kept log as a trace log for the timeline", () => {
     const log = { timestamp: "2026-12-01T09:00:00Z", level: "WARNING", severity_number: 13, logger_name: "pay", message: "retrying", attributes: { attempt: "2" }, trace_id: "t", span_id: "s", request_span_id: "r" };
     expect(evidenceTraceLog(log)).toEqual({ timestamp: "2026-12-01T09:00:00Z", level: "WARNING", message: "retrying", logger_name: "pay", span_id: "s", payload: "", attributes: { attempt: "2" } });
+  });
+});
+
+describe("breakdown links", () => {
+  const incident = { environment: "production", started_at: "2026-12-01T09:00:00Z", resolved_at: "2026-12-01T09:40:00Z", apps: [{ id: "app-1", name: "Storefront" }] };
+  const now = Date.parse("2026-12-01T10:00:00Z");
+  const params = (href: string | null) => new URL(href ?? "", "http://x").searchParams;
+
+  it("opens Explore over the window with the endpoint, status, consumer or group", () => {
+    const endpoint = params(breakdownHref("shop", incident, "endpoint", "POST /v1/orders/{id}", now));
+    expect([endpoint.get("method"), endpoint.get("path"), endpoint.get("env"), endpoint.get("app")]).toEqual(["POST", "/v1/orders/{id}", "production", "app-1"]);
+    expect([endpoint.get("from"), endpoint.get("to")]).toEqual(["2026-12-01T09:00:00Z", "2026-12-01T09:40:00Z"]);
+    expect(params(breakdownHref("shop", incident, "status", "503", now)).get("status")).toBe("503");
+    expect(params(breakdownHref("shop", incident, "consumer", "c-1", now)).get("consumer_id")).toBe("c-1");
+    expect(params(breakdownHref("shop", incident, "group", "mobile", now)).get("consumer_group")).toBe("mobile");
+  });
+
+  it("links nothing Explore cannot filter on", () => {
+    for (const d of ["message", "release", "instance"] as const) expect(breakdownHref("shop", incident, d, "x", now)).toBeNull();
+    expect(breakdownHref("shop", incident, "status", "5xx", now)).toBeNull();
+  });
+});
+
+describe("minute strip", () => {
+  const point = (minute: number, requests: number, failures: number) => ({ t: new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString(), requests, failures, p95_ms: 0 });
+
+  it("shades a minute by the share of its requests that failed", () => {
+    const cells = stripCells([point(0, 0, 0), point(1, 200, 1), point(2, 100, 3), point(3, 100, 10), point(4, 100, 50)]);
+    expect(cells.map((c) => c.level)).toEqual(["none", "ok", "low", "mid", "high"]);
+  });
+
+  it("sums a long curve into wider cells", () => {
+    const cells = stripCells(Array.from({ length: 180 }, (_, i) => point(i, 10, 1)));
+    expect(cells).toHaveLength(90);
+    expect(cells[0]).toMatchObject({ requests: 20, failures: 2, rate: 0.1 });
   });
 });

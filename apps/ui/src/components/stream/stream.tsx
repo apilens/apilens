@@ -82,27 +82,6 @@ export function StreamSegments({ label, options }: { label: string; options: Opt
   );
 }
 
-const initials = (name: string) =>
-  name
-    .split(/[\s@._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join("");
-
-/** Who has it: initials with the name on hover. Nothing when no one does. */
-export function StreamAssignee({ name }: { name: string | null | undefined }) {
-  if (!name) return <span className="st-sr-text">Unassigned</span>;
-  return (
-    <span className="st-who" title={`Assigned to ${name}`}>
-      <span className="st-avatar" aria-hidden="true">
-        {initials(name)}
-      </span>
-      <span className="st-sr-text">Assigned to {name}</span>
-    </span>
-  );
-}
-
 /** A small bar chart of counts, scaled to its own highest value; empty buckets show as a baseline. */
 export function StreamSpark({ values, label }: { values: readonly number[]; label: string }) {
   const W = 120;

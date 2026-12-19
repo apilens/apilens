@@ -5,7 +5,7 @@ import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
 import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, LinkedIncident, NamedApp } from "@/lib/identity";
-import { DIMENSION_LABEL, STATE_LABEL, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, incidentFacts, incidentTitle, splitDimensions } from "@/lib/incidents";
+import { DIMENSION_LABEL, STATE_LABEL, alertObserved, breakdownHref, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, incidentFacts, incidentTitle, splitDimensions } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import "../traffic/traffic.css";
 import { ExternalLinks } from "../external-links";
@@ -13,6 +13,7 @@ import { BreakdownServerCaused } from "./breakdown-actions";
 import { IncidentCauseSection } from "./cause";
 import { IncidentActivity } from "./activity";
 import { DiagnosisSection, EvidenceSection, IncidentChart } from "./evidence";
+import { MinuteStrip } from "./minute-strip";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
 
@@ -53,7 +54,7 @@ function Summary({ incident, facts, now }: { incident: IncidentDetail; facts: Re
  * dimension where they spread shows its top values with their share, flagged when a value fails
  * far more than its share of normal traffic. Replaces separate impact and breakdown tables.
  */
-function SharedTraits({ project, breakdowns, impact, now }: { project: string; breakdowns: IncidentBreakdowns | null; impact: IncidentImpact | null; now: number }) {
+function SharedTraits({ project, incident, breakdowns, impact, now }: { project: string; incident: IncidentDetail; breakdowns: IncidentBreakdowns | null; impact: IncidentImpact | null; now: number }) {
   if (breakdowns === null) return <p className="inc-note">We couldn’t load what the failures have in common just now.</p>;
   if (!breakdowns.computed) return <p className="inc-note">This fills in a few minutes after the incident opens.</p>;
   const { common, split } = splitDimensions(breakdowns.dimensions);
@@ -92,9 +93,7 @@ function SharedTraits({ project, breakdowns, impact, now }: { project: string; b
             {values.map((v) => (
               <tr key={v.value}>
                 <th scope="row">
-                  <span className="inc-split__label" title={v.label}>
-                    {v.label}
-                  </span>
+                  <SplitLabel href={breakdownHref(project, incident, dimension, v.value, now)} label={v.label} dimension={DIMENSION_LABEL[dimension].toLowerCase()} />
                   {flag && v.highlighted && v.lift >= 1.5 ? <span className="inc-split__hot" title={`${pct(v.failure_share)} of failures, ${pct(v.traffic_share)} of normal traffic`}>{v.lift >= 10 ? "10×+" : `${v.lift.toFixed(1)}×`} usual</span> : null}
                   {dimension === "message" ? <BreakdownServerCaused project={project} value={v} /> : null}
                 </th>
@@ -139,6 +138,22 @@ function SharedTraits({ project, breakdowns, impact, now }: { project: string; b
       ) : null}
       {nudge ? <p className="inc-note">{nudge}</p> : null}
     </>
+  );
+}
+
+/** A breakdown value, as a link to its requests in Explore when Explore can filter on it. */
+function SplitLabel({ href, label, dimension }: { href: string | null; label: string; dimension: string }) {
+  if (!href) {
+    return (
+      <span className="inc-split__label" title={label}>
+        {label}
+      </span>
+    );
+  }
+  return (
+    <Link className="inc-split__label inc-split__link" href={href} title={`See the requests with ${dimension} ${label}`}>
+      {label}
+    </Link>
   );
 }
 
@@ -258,6 +273,7 @@ export function IncidentView({
         </p>
         <h1 className="inc-head__title">{incidentTitle(incident.title)}</h1>
         <Summary incident={incident} facts={facts} now={now} />
+        {curve?.points?.length ? <MinuteStrip points={curve.points} tz={tz} /> : null}
       </header>
 
       <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} severity={incident.severity} assignee={incident.assignee} assignees={assignees} />
@@ -273,7 +289,7 @@ export function IncidentView({
 
           <section className="inc-section" aria-labelledby="inc-traits-h">
             <h2 id="inc-traits-h">What the failures have in common</h2>
-            <SharedTraits project={project} breakdowns={breakdowns} impact={impact} now={now} />
+            <SharedTraits project={project} incident={incident} breakdowns={breakdowns} impact={impact} now={now} />
           </section>
 
           <EvidenceSection project={project} evidence={evidence} links={evidenceLinks(project, incident, evidence ?? { samples: [] }, apps, now)} apps={apps} environment={incident.environment} now={now} tz={tz} />

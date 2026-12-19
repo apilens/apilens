@@ -33,9 +33,9 @@ function useRespond() {
 }
 
 /**
- * The Incident's action bar, one row under the header: resolve or reopen, acknowledge, edit the
- * title, and on the right the Severity (it then stops changing on its own) and the assignee as
- * compact pickers. People without `incidents.respond` see the Severity and assignee as plain
+ * The Incident's action bar, one row under the header: acknowledge first while it is open (the one
+ * thing someone should do next), then resolve or reopen, edit the title, and on the right the
+ * Severity (it then stops changing on its own) and the assignee as compact pickers. People without `incidents.respond` see the Severity and assignee as plain
  * values. The API checks every request; this only hides what the user can't do. `assignees` is
  * null when the project's members could not be loaded.
  */
@@ -89,20 +89,20 @@ export function IncidentRespond({
   return (
     <section className="inc-respond" aria-label="Respond">
       <div className="inc-bar">
+        {state === "open" ? (
+          <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={() => respond("acknowledge")} disabled={pending}>
+            Acknowledge
+          </button>
+        ) : null}
         {state === "resolved" ? (
           <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={() => respond("reopen")} disabled={pending}>
             Reopen
           </button>
         ) : (
-          <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={() => respond("resolve")} disabled={pending}>
+          <button type="button" className={`ah-btn ${state === "open" ? "ah-btn--secondary" : "ah-btn--primary"} ah-btn--sm`} onClick={() => respond("resolve")} disabled={pending}>
             Resolve
           </button>
         )}
-        {state === "open" ? (
-          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => respond("acknowledge")} disabled={pending}>
-            Acknowledge
-          </button>
-        ) : null}
         <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => (setDraftTitle(title), setEditing(!editing))} disabled={pending} aria-expanded={editing}>
           Edit title
         </button>
