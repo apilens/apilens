@@ -671,6 +671,7 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	rows = e.dropByLogPolicy(r.Context(), p.ProjectID, rows, t)
 	if len(rows) > 0 {
 		StampFingerprints(rows)
 		if err := e.sink.SubmitLogs(r.Context(), rows); err != nil {

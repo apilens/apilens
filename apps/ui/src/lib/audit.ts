@@ -149,6 +149,7 @@ export const AUDIT_CATALOGUE: Record<string, { group: AuditGroup; sentence: Sent
   "app_settings.updated": { group: "data", sentence: did("updated the settings of app") },
   "endpoint_settings.updated": { group: "data", sentence: did("updated the settings of endpoint") },
   "capture_policy.updated": { group: "data", sentence: did("updated the capture policy of") },
+  "log_policy.updated": { group: "data", sentence: did("updated the log policy of") },
   "privacy_policy.updated": { group: "data", sentence: did("updated the privacy policy of") },
   "detector_settings.updated": { group: "alerts", sentence: did("updated the settings of Detector") },
   "detector_exclusion.created": { group: "alerts", sentence: did("added an Exclusion to Detector") },

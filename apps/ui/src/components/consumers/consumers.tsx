@@ -17,10 +17,12 @@ import {
 import { exploreHrefFor } from "@/lib/explore";
 import { formatAgo } from "@/lib/first-data";
 import { formatPercent, ratio } from "@/lib/format";
+import { type LogCounts, countOf, warningLogsHref } from "@/lib/log-counts";
 import type { AnonymousCallers, ConsumerDetail, ConsumerGroupTraffic, ConsumerRow, ConsumersList, NamedApp, QueryRange } from "@/lib/identity";
 import type { SearchParams } from "@/lib/pagination";
 import { endpointHref, formatLatency, trafficHref } from "@/lib/traffic";
 import { Pagination } from "../pagination/pagination";
+import { WarningCount } from "../logs/warning-count";
 import { ErrorState } from "../states";
 import { LiveNumber } from "../traffic/live";
 import { IdentifyConsumers } from "./identify-consumers";
@@ -52,6 +54,8 @@ export interface ConsumersData {
   /** Requests per status code (the sidebar's Level and Status, the bar's Status). */
   statuses: FacetOption[];
   detail?: DetailState;
+  /** WARNING-and-above Application logs per consumer id; undefined while the Logs section is off, null when unread. */
+  logCounts?: LogCounts | null;
   sdks: ConsumerSdk[] | null;
 }
 
@@ -115,7 +119,7 @@ export function ConsumersView({
             </div>
           ) : null}
           <section className="tr-sec tr-sec--table" aria-label="Consumers">
-            <UsersTable project={project} q={q} params={params} list={list} now={now} scope={scope} />
+            <UsersTable project={project} q={q} params={params} list={list} now={now} scope={scope} logCounts={data.logCounts} />
           </section>
         </>
       )}
@@ -197,7 +201,7 @@ function Split({ n, requests }: { n: number; requests: number }) {
 }
 
 /** The list: one row per username, its group beside it; the row opens the user's drawer. */
-function UsersTable({ project, q, params, list, now, scope }: { project: string; q: ConsumersQuery; params: SearchParams; list: ConsumersList; now: number; scope: string }) {
+function UsersTable({ project, q, params, list, now, scope, logCounts }: { project: string; q: ConsumersQuery; params: SearchParams; list: ConsumersList; now: number; scope: string; logCounts?: LogCounts | null }) {
   const rows = list.consumers ?? [];
   if (rows.length === 0) {
     return (
@@ -234,11 +238,16 @@ function UsersTable({ project, q, params, list, now, scope }: { project: string;
                 title="Outbound HTTP time per request: the average over the user's requests that reported their calls. Counted on every request, sampled or not. Sort by it, most first."
               />
               <SortHeader project={project} q={q} sort="last_seen" label="Last seen" />
+              {logCounts !== undefined ? (
+                <th scope="col" className="tr-num" title="Application logs at WARNING and above in the range, from the logs the user's requests wrote">
+                  Warnings
+                </th>
+              ) : null}
             </tr>
           </thead>
           <tbody>
             {rows.map((c) => (
-              <UserRow key={c.consumer_id} project={project} q={q} c={c} now={now} />
+              <UserRow key={c.consumer_id} project={project} q={q} c={c} now={now} logCounts={logCounts} />
             ))}
           </tbody>
         </table>
@@ -248,7 +257,7 @@ function UsersTable({ project, q, params, list, now, scope }: { project: string;
   );
 }
 
-function UserRow({ project, q, c, now }: { project: string; q: ConsumersQuery; c: ConsumerRow; now: number }) {
+function UserRow({ project, q, c, now, logCounts }: { project: string; q: ConsumersQuery; c: ConsumerRow; now: number; logCounts?: LogCounts | null }) {
   const label = consumerLabel(c);
   const open = q.consumer === c.consumer_id;
   return (
@@ -277,6 +286,11 @@ function UserRow({ project, q, c, now }: { project: string; q: ConsumersQuery; c
       <DepTimeCell ms={c.db_ms_per_request} summaries={c.summary_requests} requests={c.requests} what="database" />
       <DepTimeCell ms={c.http_ms_per_request} summaries={c.summary_requests} requests={c.requests} what="outbound HTTP" />
       <td className="tr-num tr-muted">{formatAgo(c.last_seen, now)}</td>
+      {logCounts !== undefined ? (
+        <td className="tr-num" data-label="Warnings">
+          <WarningCount n={countOf(logCounts, c.consumer_id)} href={warningLogsHref(project, { range: q.range, env: q.env, from: q.from, to: q.to }, [`consumer:eq:${c.consumer_id}`])} />
+        </td>
+      ) : null}
     </tr>
   );
 }

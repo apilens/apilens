@@ -19,6 +19,7 @@ type PolicySource interface {
 // on top of the built-in defaults. Without it only the defaults apply.
 func (e *Edge) WithPrivacy(src PolicySource) *Edge {
 	e.privacy = src
+	e.logPolicy, _ = src.(LogPolicySource) // one cached source, one refresh delay
 	return e
 }
 
