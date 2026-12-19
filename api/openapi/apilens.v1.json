@@ -11345,6 +11345,10 @@
             "description": "Opened while a Mute covered its Alert: recorded, but nothing was sent about it.",
             "type": "boolean"
           },
+          "quiet": {
+            "description": "A person quieted its notifications until it gets worse: they are held back until its Severity rises, a person unmutes it or it reopens.",
+            "type": "boolean"
+          },
           "recurrence_of": {
             "$ref": "#/components/schemas/IncidentLink",
             "description": "The earlier Incident with the same cause that this one is a Recurrence of."
@@ -11455,6 +11459,7 @@
           "started_at",
           "resolved_at",
           "muted",
+          "quiet",
           "resolve_on_deploy_since",
           "impact",
           "last_alert_at",
@@ -11586,6 +11591,10 @@
             "description": "Opened while a Mute covered its Alert: recorded, but nothing was sent about it.",
             "type": "boolean"
           },
+          "quiet": {
+            "description": "A person quieted its notifications until it gets worse: they are held back until its Severity rises, a person unmutes it or it reopens.",
+            "type": "boolean"
+          },
           "ref": {
             "description": "The number in the project: 42 for INC-42.",
             "format": "int32",
@@ -11655,6 +11664,7 @@
           "started_at",
           "resolved_at",
           "muted",
+          "quiet",
           "resolve_on_deploy_since",
           "impact",
           "last_alert_at",
@@ -22257,7 +22267,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "opened, alert_joined, alert_resolved, resolved (payload firing_alerts; an Incident that resolved on a deploy has the system as actor and the deploy's release and commit), acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), resolve_on_deploy and resolve_on_deploy_cancelled (a person asked the Incident to resolve itself when the next deploy lands, or withdrew the request), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at).",
+            "description": "opened, alert_joined, alert_resolved, resolved (payload firing_alerts; an Incident that resolved on a deploy has the system as actor and the deploy's release and commit), acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), resolve_on_deploy and resolve_on_deploy_cancelled (a person asked the Incident to resolve itself when the next deploy lands, or withdrew the request), quieted and quiet_ended (a person quieted the Incident's notifications until it gets worse, or ended it; a Severity rise ends it with the system as actor and payload severity), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production or quiet, and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at).",
             "type": "string"
           },
           "payload": {
@@ -42152,6 +42162,212 @@
           }
         ],
         "summary": "Remove an Incident's external link",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/incidents/{ref}/quiet": {
+      "delete": {
+        "description": "Ends the quiet by hand; the Timeline names who did. A resolved Incident, or one that is not quiet, answers 409. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key.",
+        "operationId": "unquiet-incident",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Incident's number: 42 for INC-42.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The Incident's number: 42 for INC-42.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Unmute an Incident",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "post": {
+        "description": "Holds back the Incident's notifications until its Severity next rises, which ends it and is notified as usual: each notification held back is recorded as not_notified with the reason quiet. Reopening the Incident ends it too; resolving does not, so the resolution is held back as well. A resolved Incident, or one already quiet, answers 409. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key.",
+        "operationId": "quiet-incident",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Incident's number: 42 for INC-42.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The Incident's number: 42 for INC-42.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mute an Incident until it gets worse",
         "tags": [
           "Projects"
         ]

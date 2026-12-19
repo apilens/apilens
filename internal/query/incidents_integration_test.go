@@ -320,6 +320,8 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 		{"reopen", http.MethodPost, "/reopen", nil},
 		{"resolve on deploy", http.MethodPost, "/resolve-on-deploy", nil},
 		{"cancel resolve on deploy", http.MethodDelete, "/resolve-on-deploy", nil},
+		{"mute until worse", http.MethodPost, "/quiet", nil},
+		{"unmute", http.MethodDelete, "/quiet", nil},
 		{"assign", http.MethodPut, "/assignee", map[string]any{"user_id": viewer.String()}},
 		{"comment", http.MethodPost, "/comments", map[string]any{"body": "looking"}},
 		{"edit title", http.MethodPut, "/title", map[string]any{"title": "Mine"}},
@@ -432,6 +434,53 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 	expect(http.StatusOK, do(http.MethodDelete, path+"/resolve-on-deploy", member, nil, &asked), "cancel resolve on deploy")
 	if e := asked.Timeline[len(asked.Timeline)-1]; asked.ResolveOnDeploySince != nil || e.Kind != "resolve_on_deploy_cancelled" || e.Actor.Label != "member@example.com" {
 		t.Fatalf("after cancelling: since %v, last entry %+v", asked.ResolveOnDeploySince, e)
+	}
+	got = read()
+
+	// Muting until it gets worse: shown on the Incident and in the list, named in
+	// the Timeline; while quiet the resolution is held back and recorded as such,
+	// and reopening clears it and is announced.
+	type quietState struct {
+		Quiet    bool           `json:"quiet"`
+		State    string         `json:"state"`
+		Timeline []respondEntry `json:"timeline"`
+	}
+	var q quietState
+	expect(http.StatusConflict, do(http.MethodDelete, path+"/quiet", member, nil, nil), "unmute without muting")
+	expect(http.StatusOK, do(http.MethodPost, path+"/quiet", member, nil, &q), "mute until it gets worse")
+	if e := q.Timeline[len(q.Timeline)-1]; !q.Quiet || e.Kind != "quieted" || e.Actor.Kind != "user" || e.Actor.Label != "member@example.com" {
+		t.Fatalf("after muting: quiet %v, last entry %+v", q.Quiet, q.Timeline[len(q.Timeline)-1])
+	}
+	expect(http.StatusConflict, do(http.MethodPost, path+"/quiet", member, nil, nil), "mute twice")
+	var quietList struct {
+		Incidents []struct {
+			Ref   int  `json:"ref"`
+			Quiet bool `json:"quiet"`
+		} `json:"incidents"`
+	}
+	expect(http.StatusOK, do(http.MethodGet, base+"/incidents", member, nil, &quietList), "list a quiet incident")
+	for _, l := range quietList.Incidents {
+		if l.Quiet != (l.Ref == int(inc.Ref)) {
+			t.Fatalf("INC-%d lists quiet %v, want it only on INC-%d", l.Ref, l.Quiet, inc.Ref)
+		}
+	}
+	expect(http.StatusOK, do(http.MethodDelete, path+"/quiet", member, nil, &q), "unmute")
+	if e := q.Timeline[len(q.Timeline)-1]; q.Quiet || e.Kind != "quiet_ended" || e.Actor.Label != "member@example.com" {
+		t.Fatalf("after unmuting: quiet %v, last entry %+v", q.Quiet, e)
+	}
+
+	expect(http.StatusOK, do(http.MethodPost, path+"/quiet", member, nil, &q), "mute again")
+	expect(http.StatusOK, do(http.MethodPost, path+"/resolve", member, nil, &q), "resolve while quiet")
+	expect(http.StatusConflict, do(http.MethodPost, path+"/quiet", member, nil, nil), "mute a resolved incident")
+	if held := q.Timeline[len(q.Timeline)-1]; !q.Quiet || q.State != "resolved" || held.Kind != "not_notified" || held.Payload["reason"] != "quiet" || held.Payload["notification"] != "resolved" {
+		t.Fatalf("resolved while quiet: quiet %v, state %s, last entry %+v, want the resolution held back for the reason quiet", q.Quiet, q.State, held)
+	}
+	expect(http.StatusOK, do(http.MethodPost, path+"/reopen", member, nil, &q), "reopen")
+	if q.Quiet || q.State != "open" {
+		t.Fatalf("after reopening: quiet %v, state %s, want open and not quiet", q.Quiet, q.State)
+	}
+	if sent := jobs.notifications(inc.ID); !slices.Equal(sent, []alerts.NotificationKind{alerts.NotifyResolved, alerts.NotifyReopened, alerts.NotifyReopened}) {
+		t.Fatalf("notifications = %v, want the quiet resolution held back and the reopening announced", sent)
 	}
 	got = read()
 

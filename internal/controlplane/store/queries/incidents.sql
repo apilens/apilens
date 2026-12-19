@@ -76,7 +76,7 @@ RETURNING *;
 -- name: ReopenIncidentForAlert :one
 -- The same cause fires again after the Incident resolved.
 UPDATE incidents
-SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, reopen_count = reopen_count + 1,
+SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, quiet = false, reopen_count = reopen_count + 1,
     last_alert_at = greatest(last_alert_at, @at::timestamptz), updated_at = now()
 WHERE id = @id AND state = 'resolved'
 RETURNING *;
@@ -131,9 +131,20 @@ RETURNING *;
 -- name: ReopenIncident :one
 -- Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
 UPDATE incidents
-SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, reopen_count = reopen_count + 1, updated_at = now()
+SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, quiet = false, reopen_count = reopen_count + 1, updated_at = now()
 WHERE id = @id AND state = 'resolved'
 RETURNING *;
+
+-- name: SetIncidentQuiet :one
+-- Quiets an unresolved Incident's notifications until it gets worse, or ends
+-- that. Returns pgx.ErrNoRows when it is resolved or already is as asked.
+UPDATE incidents
+SET quiet = @quiet, updated_at = now()
+WHERE id = @id AND state <> 'resolved' AND quiet <> @quiet
+RETURNING *;
+
+-- name: GetIncidentQuiet :one
+SELECT quiet FROM incidents WHERE id = @id;
 
 -- name: RequestIncidentResolveOnDeploy :one
 -- Asks an unresolved Incident to resolve itself when the next deploy of its
@@ -356,7 +367,7 @@ WHERE id = @id AND NOT impact_final;
 -- name: LockIncidentSeverity :one
 -- An Incident's Severity state, locked until the transaction ends so two
 -- evaluations or a person's change cannot interleave.
-SELECT severity, severity_overridden, severity_notified_at, state, impact_at
+SELECT severity, severity_overridden, severity_notified_at, state, impact_at, quiet
 FROM incidents
 WHERE id = @id
 FOR UPDATE;

@@ -59,6 +59,7 @@ type IncidentSummary struct {
 	StartedAt            time.Time         `json:"started_at"`
 	ResolvedAt           *time.Time        `json:"resolved_at" required:"true" nullable:"true"`
 	Muted                bool              `json:"muted" doc:"Opened while a Mute covered its Alert: recorded, but nothing was sent about it."`
+	Quiet                bool              `json:"quiet" doc:"A person quieted its notifications until it gets worse: they are held back until its Severity rises, a person unmutes it or it reopens."`
 	ResolveOnDeploySince *time.Time        `json:"resolve_on_deploy_since" required:"true" nullable:"true" doc:"When a person asked the Incident to resolve itself when the next deploy of its apps lands; null when nobody did. The request ends when the Incident resolves or reopens."`
 	Impact               *ImpactSummary    `json:"impact" required:"true" doc:"The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."`
 	LastAlertAt          time.Time         `json:"last_alert_at" doc:"When an Alert last joined the Incident or changed in it."`
@@ -127,7 +128,7 @@ type TimelineActor struct {
 type TimelineEntry struct {
 	ID      int64          `json:"id"`
 	At      time.Time      `json:"at"`
-	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved (payload firing_alerts; an Incident that resolved on a deploy has the system as actor and the deploy's release and commit), acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), resolve_on_deploy and resolve_on_deploy_cancelled (a person asked the Incident to resolve itself when the next deploy lands, or withdrew the request), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at)."`
+	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved (payload firing_alerts; an Incident that resolved on a deploy has the system as actor and the deploy's release and commit), acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), resolve_on_deploy and resolve_on_deploy_cancelled (a person asked the Incident to resolve itself when the next deploy lands, or withdrew the request), quieted and quiet_ended (a person quieted the Incident's notifications until it gets worse, or ended it; a Severity rise ends it with the system as actor and payload severity), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production or quiet, and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at)."`
 	Actor   TimelineActor  `json:"actor"`
 	Payload map[string]any `json:"payload" doc:"What the entry says; its shape depends on kind."`
 }
@@ -443,7 +444,7 @@ func incidentSummary(r db.Incident, names map[uuid.UUID]string, assignees map[uu
 	}
 	return IncidentSummary{
 		ID: r.ID.String(), Ref: r.Ref, Reference: incidents.Reference(r.Ref), Title: r.Title, State: r.State,
-		Severity: r.Severity, Environment: r.Environment, Apps: apps, StartedAt: r.StartedAt.UTC(), ResolvedAt: utcPtr(r.ResolvedAt), Muted: r.Muted, ResolveOnDeploySince: utcPtr(r.ResolveOnDeploySince), Impact: impact,
+		Severity: r.Severity, Environment: r.Environment, Apps: apps, StartedAt: r.StartedAt.UTC(), ResolvedAt: utcPtr(r.ResolvedAt), Muted: r.Muted, Quiet: r.Quiet, ResolveOnDeploySince: utcPtr(r.ResolveOnDeploySince), Impact: impact,
 		LastAlertAt: r.LastAlertAt.UTC(), ReopenCount: r.ReopenCount, Assignee: assigneeOf(r.AssigneeID, assignees),
 	}
 }

@@ -31,6 +31,7 @@ const (
 	IncidentResolvePath         = IncidentPath + "/resolve"
 	IncidentReopenPath          = IncidentPath + "/reopen"
 	IncidentResolveOnDeployPath = IncidentPath + "/resolve-on-deploy"
+	IncidentQuietPath           = IncidentPath + "/quiet"
 	IncidentAssigneePath        = IncidentPath + "/assignee"
 	IncidentCommentsPath        = IncidentPath + "/comments"
 	IncidentTitlePath           = IncidentPath + "/title"
@@ -115,6 +116,10 @@ func registerIncidentResponse(api huma.API, s *Service, guard *authz.Guard) {
 		"Asks an unresolved Incident to resolve itself, within a minute, once the next deploy of one of its apps lands in its environment: a deploy whose time (reported, else first seen) is after this request. The Timeline entry resolved then names the deploy's release and commit and no person, and the Incident reopens as usual if the same cause fires again. Resolving or reopening by hand ends the request. A resolved Incident, or one that already asked, answers 409."), s.requestResolveOnDeploy)
 	huma.Register(api, op("cancel-incident-resolve-on-deploy", http.MethodDelete, IncidentResolveOnDeployPath, "Cancel resolving an Incident on a deploy",
 		"Withdraws the request to resolve when a deploy lands. A resolved Incident, or one that did not ask, answers 409."), s.cancelResolveOnDeploy)
+	huma.Register(api, op("quiet-incident", http.MethodPost, IncidentQuietPath, "Mute an Incident until it gets worse",
+		"Holds back the Incident's notifications until its Severity next rises, which ends it and is notified as usual: each notification held back is recorded as not_notified with the reason quiet. Reopening the Incident ends it too; resolving does not, so the resolution is held back as well. A resolved Incident, or one already quiet, answers 409."), s.quietIncident)
+	huma.Register(api, op("unquiet-incident", http.MethodDelete, IncidentQuietPath, "Unmute an Incident",
+		"Ends the quiet by hand; the Timeline names who did. A resolved Incident, or one that is not quiet, answers 409."), s.unquietIncident)
 	huma.Register(api, op("assign-incident", http.MethodPut, IncidentAssigneePath, "Assign an Incident",
 		"Assigns the Incident to one project member, or to nobody with a null user_id. A user who is not a member of the project answers 422."), s.assignIncident)
 	huma.Register(api, op("comment-on-incident", http.MethodPost, IncidentCommentsPath, "Comment on an Incident",
@@ -226,6 +231,20 @@ func (s *Service) reopenIncident(ctx context.Context, in *incidentRefInput) (*in
 func (s *Service) requestResolveOnDeploy(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
 	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
 		_, err := incidents.RequestResolveOnDeploy(ctx, q, inc.ID, by)
+		return err
+	})
+}
+
+func (s *Service) quietIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
+	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		_, err := incidents.Quiet(ctx, q, inc.ID, by)
+		return err
+	})
+}
+
+func (s *Service) unquietIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
+	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		_, err := incidents.Unquiet(ctx, q, inc.ID, by)
 		return err
 	})
 }

@@ -29,6 +29,12 @@ const (
 
 	TimelineResolveOnDeploy          TimelineKind = "resolve_on_deploy"
 	TimelineResolveOnDeployCancelled TimelineKind = "resolve_on_deploy_cancelled"
+
+	// TimelineQuieted records that a person quieted the Incident's
+	// notifications until it gets worse; TimelineQuietEnded that it ended: by
+	// a person (naming them) or by a Severity rise (payload severity).
+	TimelineQuieted    TimelineKind = "quieted"
+	TimelineQuietEnded TimelineKind = "quiet_ended"
 )
 
 // ActorUser is a person working an Incident.
@@ -58,6 +64,7 @@ type ResponseStore interface {
 	ReopenIncident(ctx context.Context, id uuid.UUID) (db.Incident, error)
 	RequestIncidentResolveOnDeploy(ctx context.Context, arg db.RequestIncidentResolveOnDeployParams) (db.Incident, error)
 	CancelIncidentResolveOnDeploy(ctx context.Context, id uuid.UUID) (db.Incident, error)
+	SetIncidentQuiet(ctx context.Context, arg db.SetIncidentQuietParams) (db.Incident, error)
 	SetIncidentAssignee(ctx context.Context, arg db.SetIncidentAssigneeParams) (db.Incident, error)
 	SetIncidentTitle(ctx context.Context, arg db.SetIncidentTitleParams) (db.Incident, error)
 	SetGeneratedIncidentTitle(ctx context.Context, arg db.SetGeneratedIncidentTitleParams) (db.Incident, error)
@@ -189,6 +196,28 @@ func Reopen(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.In
 		return db.Incident{}, stateError(err, "reopen")
 	}
 	return inc, record(ctx, s, id, by, TimelineReopened, struct{}{})
+}
+
+// Quiet quiets an unresolved Incident's notifications until its Severity
+// rises. It returns ErrState when the Incident is resolved or already quiet.
+// Resolving leaves it quiet, so the resolution is not notified either;
+// reopening clears it.
+func Quiet(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.Incident, error) {
+	inc, err := s.SetIncidentQuiet(ctx, db.SetIncidentQuietParams{ID: id, Quiet: true})
+	if err != nil {
+		return db.Incident{}, stateError(err, "quiet")
+	}
+	return inc, record(ctx, s, id, by, TimelineQuieted, struct{}{})
+}
+
+// Unquiet ends the quiet by hand. It returns ErrState when the Incident is
+// resolved or not quiet.
+func Unquiet(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.Incident, error) {
+	inc, err := s.SetIncidentQuiet(ctx, db.SetIncidentQuietParams{ID: id, Quiet: false})
+	if err != nil {
+		return db.Incident{}, stateError(err, "unquiet")
+	}
+	return inc, record(ctx, s, id, by, TimelineQuietEnded, struct{}{})
 }
 
 type assignedPayload struct {

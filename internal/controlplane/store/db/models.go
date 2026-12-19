@@ -468,6 +468,7 @@ type Incident struct {
 	Failures             *int64
 	FailureTrend         []int64
 	ResolveOnDeploySince *time.Time
+	Quiet                bool
 }
 
 type IncidentEvidence struct {

@@ -230,6 +230,7 @@ type Querier interface {
 	// an Alert is a health check's, an uptime monitor's or a Detector's (they have no rule).
 	// Returns pgx.ErrNoRows when the Incident is gone.
 	GetIncidentNotification(ctx context.Context, id uuid.UUID) (GetIncidentNotificationRow, error)
+	GetIncidentQuiet(ctx context.Context, id uuid.UUID) (bool, error)
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (Invitation, error)
 	// As GetInvitationByTokenHash, by id.
 	GetInvitationByID(ctx context.Context, id uuid.UUID) (GetInvitationByIDRow, error)
@@ -827,6 +828,9 @@ type Querier interface {
 	// Caches an Incident's Impact summary. A final summary is never replaced.
 	SetIncidentImpact(ctx context.Context, arg SetIncidentImpactParams) error
 	SetIncidentMuted(ctx context.Context, arg SetIncidentMutedParams) error
+	// Quiets an unresolved Incident's notifications until it gets worse, or ends
+	// that. Returns pgx.ErrNoRows when it is resolved or already is as asked.
+	SetIncidentQuiet(ctx context.Context, arg SetIncidentQuietParams) (Incident, error)
 	SetIncidentSeverity(ctx context.Context, arg SetIncidentSeverityParams) error
 	// A person's title: generated titles never replace it afterwards.
 	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
