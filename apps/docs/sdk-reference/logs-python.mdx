@@ -1,0 +1,59 @@
+---
+title: "Python logs"
+description: "Send your Python logging records to APILens at the level you choose, linked to the request that wrote them."
+---
+
+The Python SDK ships what your app logs to the [Logs page](/dashboard/logs). By default it ships `ERROR` and above only, so upgrading never changes your log volume. Opt in to more with `capture_logs`.
+
+## Opt in to a level
+
+`capture_logs` sets the lowest level shipped: `"errors"` (the default), `"warning"`, `"info"` or `"debug"`. `"off"` ships none.
+
+```python
+from fastapi import FastAPI
+from apilens.fastapi import ApiLensMiddleware
+
+app = FastAPI()
+app.add_middleware(
+    ApiLensMiddleware,
+    api_key="apilens_xxx",
+    app_id="orders-api",
+    capture_logs="info",
+)
+```
+
+The same option is available as the environment variable `APILENS_CAPTURE_LOGS=info` and, in Django, as the setting `APILENS_CAPTURE_LOGS = "info"`. See [Python configuration](/sdk-reference/python-configuration).
+
+The middleware installs `apilens.logging.ApiLensHandler` on the root logger when it starts. A record must still pass its own logger's level: the SDK never changes your logging configuration, so a logger left at `WARNING` will not emit `INFO` records however `capture_logs` is set.
+
+## Log as usual
+
+```python
+import logging
+
+logger = logging.getLogger("orders")
+
+logger.info("order %s paid", 42)
+logger.warning("retrying charge", extra={"gateway": "stripe", "attempt": 2})
+
+try:
+    charge(order)
+except PaymentError:
+    logger.exception("charge failed")  # full stack on this request's trace
+```
+
+- A record with an exception (`logger.exception`, `exc_info=True`) becomes an `apilens.exception` log with the full exception. See [Exceptions](/sdk-reference/exceptions#logging-integrations).
+- A message logged with arguments keeps its format string as the **message template** (`order %s paid`) and the arguments as `message.parameter.<n>`, so the Logs page groups every "order … paid" line under one [pattern](/dashboard/logs#patterns).
+- `extra=` fields become attributes. Numbers stay numbers, so `amount > 10` works as a filter.
+- The file, line and function that wrote the line are sent when Python knows them.
+- The SDK's own `apilens` loggers are never shipped.
+
+## The request link
+
+Inside a request, each log carries the request's trace id and its `request_span_id`. On the Logs page the log's drawer then has a **Request** tab with the request and its payload next to the log. Outside a request (a worker, a scheduled job) logs are shipped without a trace id and have no request.
+
+The link needs span capture (`capture_spans`, on by default).
+
+## What gets stored
+
+What reaches storage is decided by the app's [log policy](/platform/log-policy): a minimum level and drop rules. Opting in at the SDK does not guarantee storage, and `ERROR` and above are always stored. Values are masked with the same [masking rules](/sdk-reference/masking) as other records, and log lines are kept for 90 days.

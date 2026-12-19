@@ -1,0 +1,45 @@
+---
+title: "Logs"
+description: "The Logs page: what your application logged, searchable by text, level and attribute, and linked to the request that wrote it."
+---
+
+The **Logs** page shows your **Application logs**: the lines your code wrote while serving requests, at every level you chose to send. It is not the [request log](/dashboard/request-logs), which lists the requests themselves. A log is tied to its request, so you can go from a line to the call it belonged to.
+
+Nothing appears until an SDK or an OTLP exporter sends logs. The SDKs send `ERROR` and above by default; the empty page shows how to opt in to `WARNING`, `INFO` or `DEBUG` for [Python](/sdk-reference/logs-python), [JavaScript](/sdk-reference/logs-javascript) and [Java](/sdk-reference/logs-java). [OTLP and Go](/sdk-reference/logs-otlp) senders use the OpenTelemetry log pipeline.
+
+## Reading the list
+
+- **Range and environment.** Choose the last hour, 6 hours, 24 hours or 7 days, or a custom window, and an environment.
+- **Search.** A text search over the message.
+- **Level.** A lowest level to show, from `TRACE` to `CRITICAL`.
+- **Facets.** The fields on the left (level, logger, endpoint, consumer, attributes you sent) count the lines in the view. Pick a value to *show only* it or *exclude* it. Attributes with numeric values take comparisons such as `amount > 10`.
+- **Columns.** Add any attribute as a column.
+- **Live tail.** *Live* reads the newest lines again every few seconds. It stops by itself after a while, and when the logs arrive faster than they can be read.
+
+The URL holds the whole view, so a link shares exactly what you see.
+
+## Patterns
+
+The **Patterns** tab groups the filtered logs by what wrote them. Lines logged with arguments (`order {} paid`) share their message template, so a million "order 42 paid" lines become one row with a count. Open a pattern to read its lines.
+
+## A single log
+
+Select a row to open its drawer:
+
+- **Log**: the full message and template, the logger, where in the code it was written, its attributes, and the payload (such as a stack trace). *Copy link* and *Copy as JSON* are in the header.
+- **Request**: the request the log was written in, with its headers and payload as the request drawer shows them. The tab says whether the link is exact (the SDK sent the request's span id) or was made by trace. See [the request link](/sdk-reference/logs-otlp#the-request-link).
+- **Trace**: the other logs of the same trace.
+
+A log's request may have been sampled out or stored without its payload; the tab says so.
+
+A row also has a **Drop logs like this** action. It proposes an exact-message rule for the app's [log policy](/platform/log-policy), for you to review and save.
+
+## Saved views, export and alerts
+
+- **Saved views** keep a search, level, filters and columns under a name. Your own views are private to you; shared views are visible to everyone in the project.
+- **Export** downloads the first 10,000 logs of the view as CSV or JSON Lines.
+- **Alerts**: when alert rules are available on your install, the page links to a new alert rule on error logs.
+
+## Retention
+
+Application logs are kept 90 days. An [Incident's Evidence](/dashboard/incidents#evidence) keeps the logs of its sample requests for 400 days.

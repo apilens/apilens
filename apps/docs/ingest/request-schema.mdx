@@ -77,21 +77,27 @@ A span of kind `db` or `http` (or an OpenTelemetry `client`, `producer` or `cons
 
 ## LogRecord — `POST /v1/logs`
 
-Log records surface in the request's **Exceptions** tab. The SDKs use this exclusively for automatic error capture; if you ingest directly you can send your own.
+Log records are **Application logs**: they show on the [Logs page](/dashboard/logs) and, when they carry a trace id, in the request's **Exceptions** and Trace tabs. The SDKs send exceptions here by default and lower levels when you opt in with `capture_logs` / `captureLogs` / `apilens.capture-logs`; if you ingest directly you can send your own. An app's [log policy](/platform/log-policy) can drop records below a level or matching a rule; `ERROR` and above are always stored.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `app_id` | string | **Yes** | |
 | `timestamp` | ISO 8601 datetime | Yes | |
-| `level` | string | Yes | e.g. `ERROR`. |
+| `level` | string | Yes | `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` (`WARN` and `FATAL` are accepted). Anything else is stored as `INFO`. |
 | `message` | string | Yes | Up to 8,192 chars; longer is cut, keeping the head. |
-| `logger_name` | string | No | SDKs use `apilens.exception` / `apilens.http`. |
+| `logger_name` | string | No | The logger that wrote the line. SDKs use `apilens.exception` / `apilens.http` for the errors they report. |
 | `payload` | string | No | Long-form detail (the full stack trace). Up to 64 KiB; longer is cut in the middle, keeping the head and the tail around `\n…[N chars truncated]…\n`. |
 | `endpoint_method` / `endpoint_path` | string | No | Correlate to an endpoint. |
 | `status_code` | integer | No | |
 | `consumer_id` / `consumer_name` / `consumer_group` | string | No | |
 | `trace_id` / `span_id` | string | No | Required in practice to appear on a request's Trace tab. |
-| `attributes` | object | No | Free-form key/values. Exception logs carry `exception.type`, `exception.message` and `exception.chain_depth`; the TypeScript SDK adds `exception.source_maps: enabled` when Node mapped the stack itself. |
+| `log_id` | string | No | An id for the line; generated when missing. |
+| `severity_number` | integer | No | The OpenTelemetry severity number (1–24); derived from `level` when missing. |
+| `message_template` | string | No | The message before its arguments were filled in (`order {} paid`), so the Logs page can group the line under [Patterns](/dashboard/logs#patterns). |
+| `origin` | string | No | What produced the line, e.g. an SDK or `otlp`. |
+| `request_span_id` | string | No | The span id of the request the line was written in. It links the log to its request on the Logs page; see [Request link](/sdk-reference/logs-otlp#the-request-link). |
+| `code` | object | No | Where the line was written: `{file, line, function}`. |
+| `attributes` | object | No | Free-form key/values; numbers stay numbers, so `amount > 10` works as a filter. Exception logs carry `exception.type`, `exception.message` and `exception.chain_depth`; the TypeScript SDK adds `exception.source_maps: enabled` when Node mapped the stack itself. |
 
 <Note>
 Each record is validated on its own: a malformed record is left out and named in the `200` answer's `errors`, and the rest of the batch is stored (see [Ingest API](/ingest/ingest-api)). Validate locally against these tables, and keep batches ≤ 1,000 records.

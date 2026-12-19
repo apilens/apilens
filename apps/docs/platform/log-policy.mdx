@@ -1,0 +1,36 @@
+---
+title: "Log policy"
+description: "Choose which of an app's application logs are stored: a minimum level and drop rules by logger or message. ERROR and above are always kept."
+---
+
+The log policy decides which of an app's **Application logs** are stored. It can only narrow what is stored. It lives in **Project settings → Log policy**, next to the app's privacy policy, and each app has its own. Project admins edit it; everyone who can see the project can read it. Every change is recorded in the audit log.
+
+A new app stores every line its SDK sends. The SDKs send only `ERROR` and above until you [opt in to a level](/dashboard/logs), so the policy matters once you do.
+
+## Minimum level
+
+The lowest level stored: *store every line*, or `TRACE`, `DEBUG`, `INFO`, `WARNING` or `ERROR` and above. Lines below it are dropped at ingest. Use it when an SDK sends `DEBUG` that you do not want to keep, for example from a worker you cannot redeploy.
+
+## Drop rules
+
+A rule drops matching lines whatever their level below `ERROR`:
+
+| Rule | Matches |
+|---|---|
+| Logger | A logger name and its children: `urllib3` also drops `urllib3.connectionpool`. |
+| Exact message | The whole message, exactly as stored. |
+| Message glob | The whole message, where `*` matches any text. Every other character is literal. |
+
+An app has at most 50 rules, each at most 256 bytes. The Logs page's **Drop logs like this** row action proposes an exact-message rule for you to review and save.
+
+## `ERROR` is never dropped
+
+`ERROR` and `CRITICAL` lines are always stored: the minimum cannot be set above `ERROR`, and rules never apply to them. Logs are never sampled either.
+
+## When it takes effect
+
+A saved policy applies to ingest within about a minute (`ingest.app_cache_ttl` on self-hosted installs). It applies to `/v1/logs` and to [OTLP](/sdk-reference/logs-otlp) alike.
+
+## Seeing what was dropped
+
+[Project settings → Usage](/platform/project-settings#usage) lists the log lines stored per day with their bytes, and the lines the policy dropped by level. `ERROR` and `CRITICAL` are listed and stay at zero. The SDKs' own [drop counters](/ingest/ingest-health#dropped-by-the-sdk) are separate: they count what an SDK did not send. A dropped line still counts toward your ingest quota, because it was sent.
