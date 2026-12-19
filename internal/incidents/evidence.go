@@ -278,7 +278,8 @@ func (b *EvidenceBundle) normalise() {
 }
 
 // fit cuts the bundle until its JSON is at most limit bytes: spans of each
-// trace, then Affected consumers, then request and response payloads.
+// trace, then sample logs below ERROR (lowest level first), then Affected
+// consumers, then request and response payloads, and ERROR and above last.
 func (b *EvidenceBundle) fit(limit int) ([]byte, error) {
 	for {
 		raw, err := json.Marshal(b)
@@ -291,9 +292,11 @@ func (b *EvidenceBundle) fit(limit int) ([]byte, error) {
 		b.Truncated = true
 		switch {
 		case cutSpans(b.Samples):
+		case cutLowestLogLevel(b.Samples):
 		case len(b.AffectedConsumers.Consumers) > 0:
 			b.AffectedConsumers.Consumers = b.AffectedConsumers.Consumers[:len(b.AffectedConsumers.Consumers)/2]
 		case cutPayloads(b.Samples):
+		case cutErrorLogs(b.Samples):
 		default:
 			return raw, nil
 		}
@@ -305,6 +308,43 @@ func cutSpans(samples []EvidenceSample) bool {
 	for i := range samples {
 		if n := len(samples[i].Trace); n > 0 {
 			samples[i].Trace = samples[i].Trace[:n/2]
+			cut = true
+		}
+	}
+	return cut
+}
+
+// severityError is the OTel severity number of ERROR; logs at or above it are cut last.
+const severityError = 17
+
+// cutLowestLogLevel drops every log of the lowest severity below ERROR, in
+// all samples together so no sample is preferred.
+func cutLowestLogLevel(samples []EvidenceSample) bool {
+	lowest := uint8(severityError)
+	for _, s := range samples {
+		for _, l := range s.Logs {
+			lowest = min(lowest, l.SeverityNumber)
+		}
+	}
+	if lowest >= severityError {
+		return false
+	}
+	for i := range samples {
+		samples[i].Logs = slices.DeleteFunc(samples[i].Logs, func(l EvidenceLog) bool {
+			return l.SeverityNumber == lowest
+		})
+		samples[i].LogsCut = true
+	}
+	return true
+}
+
+// cutErrorLogs halves the logs left, which are all ERROR and above.
+func cutErrorLogs(samples []EvidenceSample) bool {
+	cut := false
+	for i := range samples {
+		if n := len(samples[i].Logs); n > 0 {
+			samples[i].Logs = samples[i].Logs[:n/2]
+			samples[i].LogsCut = true
 			cut = true
 		}
 	}
