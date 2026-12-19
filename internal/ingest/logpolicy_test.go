@@ -178,3 +178,87 @@ func TestLogPolicyAbsentSourceStoresEverything(t *testing.T) {
 	post(t, h, "/v1/logs", sdkLogs("debug", "info"), nil)
 	wantLevels(t, sink, "DEBUG", "INFO")
 }
+
+type logLine struct{ level, logger, message string }
+
+func sdkLines(lines ...logLine) string {
+	var recs []map[string]any
+	for _, l := range lines {
+		recs = append(recs, map[string]any{"app_id": "storefront", "timestamp": "2026-10-22T11:59:00Z", "level": l.level, "message": l.message, "logger_name": l.logger})
+	}
+	b, _ := json.Marshal(map[string]any{"logs": recs})
+	return string(b)
+}
+
+func otlpLines(lines ...logLine) *collogs.ExportLogsServiceRequest {
+	sev := map[string]logspb.SeverityNumber{"INFO": logspb.SeverityNumber_SEVERITY_NUMBER_INFO, "ERROR": logspb.SeverityNumber_SEVERITY_NUMBER_ERROR}
+	var scopes []*logspb.ScopeLogs
+	for _, l := range lines {
+		scopes = append(scopes, &logspb.ScopeLogs{
+			Scope: &commonpb.InstrumentationScope{Name: l.logger},
+			LogRecords: []*logspb.LogRecord{{TimeUnixNano: startNs, SeverityNumber: sev[l.level],
+				Body: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: l.message}}}},
+		})
+	}
+	return &collogs.ExportLogsServiceRequest{ResourceLogs: []*logspb.ResourceLogs{{
+		Resource:  &resourcepb.Resource{Attributes: []*commonpb.KeyValue{str("apilens.app", "storefront")}},
+		ScopeLogs: scopes,
+	}}}
+}
+
+// Drop rules by logger, exact message and message glob remove matching
+// lines below ERROR on both endpoints and count them at their level; an
+// ERROR line from the dropped logger, or with the dropped message, is stored.
+func TestLogPolicyDropRules(t *testing.T) {
+	pol := logpolicy.Compile(logpolicy.Policy{Rules: []logpolicy.Rule{
+		{Kind: logpolicy.KindLogger, Pattern: "urllib3"},
+		{Kind: logpolicy.KindMessageExact, Pattern: "cache miss"},
+		{Kind: logpolicy.KindMessageGlob, Pattern: "health check *"},
+	}})
+	src := fakeLogPolicies{byApp: map[uuid.UUID]logpolicy.Policy{testApp: pol}}
+	lines := []logLine{
+		{"INFO", "urllib3.connectionpool", "Starting new HTTPS connection"},
+		{"INFO", "app", "cache miss"},
+		{"INFO", "app", "health check /ping"},
+		{"INFO", "app", "kept"},
+		{"ERROR", "urllib3", "connection failed"},
+		{"ERROR", "app", "cache miss"},
+		{"ERROR", "app", "health check failed"},
+	}
+	wantMessages := []string{"kept", "connection failed", "cache miss", "health check failed"}
+
+	messages := func(sink *fakeSink) []string {
+		var out []string
+		for _, l := range sink.logs {
+			out = append(out, l.Message)
+		}
+		return out
+	}
+
+	t.Run("/v1/logs", func(t *testing.T) {
+		sink, stats := &fakeSink{}, &memUsage{}
+		h := newLogPolicyEdge(t, src, sink, stats)
+		if rec := post(t, h, "/v1/logs", sdkLines(lines...), nil); rec.Code != http.StatusOK {
+			t.Fatalf("code %d %s", rec.Code, rec.Body)
+		}
+		if got := messages(sink); !slices.Equal(got, wantMessages) {
+			t.Fatalf("stored = %v, want %v", got, wantMessages)
+		}
+		wantDropped(t, stats, map[string]int64{"INFO": 3})
+		if len(stats.reasons[testApp]) != 0 {
+			t.Errorf("dropped lines counted as rejected: %v", stats.reasons[testApp])
+		}
+	})
+
+	t.Run("/otlp/v1/logs", func(t *testing.T) {
+		sink, stats := &fakeSink{}, &memUsage{}
+		h := newLogPolicyEdge(t, src, sink, stats)
+		if rec := otlpPost(t, h, "/otlp/v1/logs", otlpLines(lines...)); rec.Code != http.StatusOK {
+			t.Fatalf("code %d %s", rec.Code, rec.Body)
+		}
+		if got := messages(sink); !slices.Equal(got, wantMessages) {
+			t.Fatalf("stored = %v, want %v", got, wantMessages)
+		}
+		wantDropped(t, stats, map[string]int64{"INFO": 3})
+	})
+}

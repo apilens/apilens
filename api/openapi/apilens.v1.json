@@ -13839,6 +13839,42 @@
         ],
         "type": "object"
       },
+      "LogDropRule": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "logger drops the lines of the logger with that name or its children (urllib3 also drops urllib3.connectionpool); message_exact drops lines whose whole message equals the pattern; message_glob does the same where * matches any run of characters and every other character is literal. Matching is case-sensitive, and messages are matched as stored, after redaction.",
+            "enum": [
+              "logger",
+              "message_exact",
+              "message_glob"
+            ],
+            "type": "string"
+          },
+          "max_level": {
+            "description": "Limits the rule to lines at or below this level; empty applies it to every level below ERROR. A rule scoped to ERROR or above answers invalid_request.",
+            "enum": [
+              "",
+              "TRACE",
+              "DEBUG",
+              "INFO",
+              "WARNING"
+            ],
+            "type": "string"
+          },
+          "pattern": {
+            "description": "The logger name or the message (glob) to match.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "pattern"
+        ],
+        "type": "object"
+      },
       "LogFacetsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -14062,6 +14098,16 @@
             "format": "uuid",
             "type": "string"
           },
+          "drops": {
+            "description": "Rules that drop matching lines below ERROR at ingest; at most 50. Dropped lines are counted by level like those below the minimum.",
+            "items": {
+              "$ref": "#/components/schemas/LogDropRule"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "min_level": {
             "description": "The lowest level stored; lines below it are dropped at ingest. Empty stores every level. ERROR and above are always stored.",
             "enum": [
@@ -14100,6 +14146,7 @@
           "app",
           "project",
           "min_level",
+          "drops",
           "updated_at",
           "updated_by"
         ],
@@ -17034,6 +17081,17 @@
             "format": "uri",
             "readOnly": true,
             "type": "string"
+          },
+          "drops": {
+            "description": "The drop rules; the list replaces the stored one, so send every rule to keep. Omitted or empty removes them all.",
+            "items": {
+              "$ref": "#/components/schemas/LogDropRule"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "min_level": {
             "description": "The lowest level to store: TRACE, DEBUG, INFO, WARNING or ERROR; empty stores every level. CRITICAL, or any level above ERROR, answers invalid_request because ERROR and above are always stored.",
@@ -24809,7 +24867,7 @@
         ]
       },
       "put": {
-        "description": "Replaces the application log policy of the app. Needs `manage_capture` on its project (project admins, organization owners and admins; 403 `forbidden` for other members). A `min_level` above ERROR answers `invalid_request`. Audited as `log_policy.updated`. An app without a saved policy stores every line. Edges pick a change up within the app cache TTL (`ingest.app_cache_ttl`, 60 s by default). Lines dropped by the policy are counted per app, day and level in the ingest usage counters. An unknown app, or one in a project the caller cannot view, answers 404 `not_found`, so the cases cannot be told apart.",
+        "description": "Replaces the application log policy of the app. Needs `manage_capture` on its project (project admins, organization owners and admins; 403 `forbidden` for other members). A `min_level` above ERROR, or a drop rule that is empty, too long, of an unknown kind or scoped to ERROR or above, answers `invalid_request`. Audited as `log_policy.updated`. An app without a saved policy stores every line. Edges pick a change up within the app cache TTL (`ingest.app_cache_ttl`, 60 s by default). Lines dropped by the policy are counted per app, day and level in the ingest usage counters. An unknown app, or one in a project the caller cannot view, answers 404 `not_found`, so the cases cannot be told apart.",
         "operationId": "put-log-policy",
         "parameters": [
           {
