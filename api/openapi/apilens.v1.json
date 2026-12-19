@@ -11007,6 +11007,20 @@
               "null"
             ]
           },
+          "failure_trend": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "failures": {
+            "format": "int64",
+            "type": "integer"
+          },
           "peak_failing_share": {
             "format": "double",
             "type": "number"
@@ -11016,7 +11030,9 @@
           "consumers",
           "anonymous",
           "endpoints",
-          "peak_failing_share"
+          "peak_failing_share",
+          "failures",
+          "failure_trend"
         ],
         "type": "object"
       },
@@ -11040,6 +11056,25 @@
             "format": "int64",
             "type": "integer"
           },
+          "failure_trend": {
+            "description": "The failures over the Incident's window in at most 24 equal steps, oldest first; one step per minute when the window is under 24 minutes. Null until computed.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "failures": {
+            "description": "Requests that failed or were degraded since the Incident started. Null until computed, which an Incident open since before this was cached stays until its next refresh.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "peak_failing_share": {
             "description": "The highest share of one minute's requests that failed.",
             "format": "double",
@@ -11052,7 +11087,9 @@
           "affected_consumers",
           "anonymous_share",
           "endpoint_count",
-          "peak_failing_share"
+          "peak_failing_share",
+          "failures",
+          "failure_trend"
         ],
         "type": "object"
       },
@@ -11500,7 +11537,7 @@
         ],
         "type": "object"
       },
-      "IncidentSummary": {
+      "IncidentListItem": {
         "additionalProperties": false,
         "properties": {
           "apps": {
@@ -11515,6 +11552,10 @@
           "assignee": {
             "$ref": "#/components/schemas/IncidentAssignee",
             "description": "The one project member the Incident is assigned to."
+          },
+          "cause": {
+            "$ref": "#/components/schemas/ListCause",
+            "description": "The Issue behind the failures, with the share of them it is behind; null when the Incident has none."
           },
           "environment": {
             "type": "string"
@@ -11585,6 +11626,7 @@
           }
         },
         "required": [
+          "cause",
           "id",
           "ref",
           "reference",
@@ -11618,7 +11660,7 @@
           "incidents": {
             "description": "Unresolved first, then by Severity, then newest first.",
             "items": {
-              "$ref": "#/components/schemas/IncidentSummary"
+              "$ref": "#/components/schemas/IncidentListItem"
             },
             "type": [
               "array",
@@ -13744,6 +13786,30 @@
           "events",
           "next_cursor",
           "retention_days"
+        ],
+        "type": "object"
+      },
+      "ListCause": {
+        "additionalProperties": false,
+        "properties": {
+          "share": {
+            "description": "The share of the Incident's failures the Issue is behind when last looked at; null for a Cause a person chose.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "The title of the Cause Issue.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "share"
         ],
         "type": "object"
       },

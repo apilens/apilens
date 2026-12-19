@@ -312,6 +312,8 @@ SET affected_consumers = @affected_consumers,
     anonymous_share    = @anonymous_share,
     endpoint_count     = @endpoint_count,
     peak_failing_share = @peak_failing_share,
+    failures           = @failures,
+    failure_trend      = @failure_trend::bigint[],
     impact_at          = @impact_at::timestamptz,
     impact_final       = @final
 WHERE id = @id AND NOT impact_final;
@@ -394,6 +396,19 @@ JOIN issues i ON i.project_id = inc.project_id AND i.fingerprint = inc.cause_fin
 WHERE inc.id = @id
 ORDER BY i.last_seen DESC, i.id
 LIMIT 1;
+
+-- name: ListIncidentCauseTitles :many
+-- The title of the Issue that is each Incident's Cause, for the Incidents
+-- that have one.
+SELECT inc.id AS incident_id, i.title
+FROM incidents inc
+JOIN LATERAL (
+    SELECT iss.title FROM issues iss
+    WHERE iss.project_id = inc.project_id AND iss.fingerprint = inc.cause_fingerprint AND iss.app_id = ANY(inc.app_ids)
+    ORDER BY iss.last_seen DESC, iss.id
+    LIMIT 1
+) i ON true
+WHERE inc.id = ANY(@ids::uuid[]);
 
 -- name: ListIncidentRelatedIssues :many
 -- The Issues related to an Incident, the largest share first.

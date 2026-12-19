@@ -71,6 +71,21 @@ type ImpactSummary struct {
 	AnonymousShare    float64 `json:"anonymous_share" minimum:"0" maximum:"1" doc:"The share of the failures that came from Anonymous traffic."`
 	EndpointCount     int     `json:"endpoint_count" doc:"Endpoints that failed."`
 	PeakFailingShare  float64 `json:"peak_failing_share" minimum:"0" maximum:"1" doc:"The highest share of one minute's requests that failed."`
+	Failures          *int64  `json:"failures" required:"true" nullable:"true" doc:"Requests that failed or were degraded since the Incident started. Null until computed, which an Incident open since before this was cached stays until its next refresh."`
+	FailureTrend      []int64 `json:"failure_trend" required:"true" nullable:"true" doc:"The failures over the Incident's window in at most 24 equal steps, oldest first; one step per minute when the window is under 24 minutes. Null until computed."`
+}
+
+// IncidentListItem is an Incident in the list: its summary and what its Cause
+// is, which the detail gives in full as cause.
+type IncidentListItem struct {
+	IncidentSummary
+	Cause *ListCause `json:"cause" required:"true" doc:"The Issue behind the failures, with the share of them it is behind; null when the Incident has none."`
+}
+
+// ListCause is the Cause of an Incident in the list.
+type ListCause struct {
+	Title string   `json:"title" doc:"The title of the Cause Issue."`
+	Share *float64 `json:"share" required:"true" nullable:"true" minimum:"0" maximum:"1" doc:"The share of the Incident's failures the Issue is behind when last looked at; null for a Cause a person chose."`
 }
 
 // AlertSource is what raised an Alert.
@@ -191,9 +206,9 @@ func (s *Service) WithIngestHealth(r IngestHealthReader) *Service {
 
 type incidentsOutput struct {
 	Body struct {
-		Incidents      []IncidentSummary `json:"incidents" doc:"Unresolved first, then by Severity, then newest first."`
-		NextCursor     string            `json:"next_cursor" doc:"Pass as cursor for the next page; empty on the last page."`
-		IngestDegraded bool              `json:"ingest_degraded" doc:"True while APILens's own ingest is rejecting records or lagging for the project (the last few minutes). Traffic drop and uptime Alerts are held back then, and the Incidents page shows an \"APILens ingest degraded\" notice."`
+		Incidents      []IncidentListItem `json:"incidents" doc:"Unresolved first, then by Severity, then newest first."`
+		NextCursor     string             `json:"next_cursor" doc:"Pass as cursor for the next page; empty on the last page."`
+		IngestDegraded bool               `json:"ingest_degraded" doc:"True while APILens's own ingest is rejecting records or lagging for the project (the last few minutes). Traffic drop and uptime Alerts are held back then, and the Incidents page shows an \"APILens ingest degraded\" notice."`
 	}
 }
 
@@ -349,9 +364,13 @@ func (s *Service) listIncidents(ctx context.Context, in *listIncidentsInput) (*i
 	if err != nil {
 		return nil, err
 	}
-	out.Body.Incidents = make([]IncidentSummary, 0, len(rows))
+	causes, err := causeTitles(ctx, q, rows)
+	if err != nil {
+		return nil, err
+	}
+	out.Body.Incidents = make([]IncidentListItem, 0, len(rows))
 	for _, r := range rows {
-		out.Body.Incidents = append(out.Body.Incidents, incidentSummary(r, names, assignees))
+		out.Body.Incidents = append(out.Body.Incidents, IncidentListItem{IncidentSummary: incidentSummary(r, names, assignees), Cause: listCause(r, causes)})
 	}
 	return out, nil
 }
@@ -376,12 +395,43 @@ func appNames(ctx context.Context, q *db.Queries, project uuid.UUID, rows []db.I
 	return names, nil
 }
 
+// causeTitles reads the titles of the Cause Issues of the Incidents in one query.
+func causeTitles(ctx context.Context, q *db.Queries, rows []db.Incident) (map[uuid.UUID]string, error) {
+	var ids []uuid.UUID
+	for _, r := range rows {
+		if r.CauseFingerprint != nil {
+			ids = append(ids, r.ID)
+		}
+	}
+	titles := map[uuid.UUID]string{}
+	if len(ids) == 0 {
+		return titles, nil
+	}
+	found, err := q.ListIncidentCauseTitles(ctx, ids)
+	if err != nil {
+		return nil, internalError("list incident causes", err)
+	}
+	for _, c := range found {
+		titles[c.IncidentID] = c.Title
+	}
+	return titles, nil
+}
+
+func listCause(r db.Incident, titles map[uuid.UUID]string) *ListCause {
+	title, ok := titles[r.ID]
+	if !ok {
+		return nil
+	}
+	return &ListCause{Title: title, Share: r.CauseShare}
+}
+
 func incidentSummary(r db.Incident, names map[uuid.UUID]string, assignees map[uuid.UUID]string) IncidentSummary {
 	var impact *ImpactSummary
 	if r.AffectedConsumers != nil && r.AnonymousShare != nil && r.EndpointCount != nil && r.PeakFailingShare != nil {
 		impact = &ImpactSummary{
 			AffectedConsumers: int(*r.AffectedConsumers), AnonymousShare: *r.AnonymousShare,
 			EndpointCount: int(*r.EndpointCount), PeakFailingShare: *r.PeakFailingShare,
+			Failures: r.Failures, FailureTrend: r.FailureTrend,
 		}
 	}
 	apps := make([]IncidentApp, 0, len(r.AppIds))

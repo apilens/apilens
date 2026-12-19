@@ -16,7 +16,7 @@ const acknowledgeIncident = `-- name: AcknowledgeIncident :one
 UPDATE incidents
 SET state = 'acknowledged', updated_at = now()
 WHERE id = $1 AND state = 'open'
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend
 `
 
 // Acknowledges an open Incident. Returns pgx.ErrNoRows when it is not open.
@@ -57,6 +57,8 @@ func (q *Queries) AcknowledgeIncident(ctx context.Context, id uuid.UUID) (Incide
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
@@ -149,7 +151,7 @@ INSERT INTO incidents (id, project_id, ref, environment, app_ids, title, severit
                        started_at, last_alert_at, recurrence_of)
 VALUES ($1, $2, $3, $4, $5, $6, 'medium', $7,
         $8, $8, $9)
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend
 `
 
 type CreateIncidentParams struct {
@@ -211,6 +213,8 @@ func (q *Queries) CreateIncident(ctx context.Context, arg CreateIncidentParams) 
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
@@ -225,7 +229,7 @@ func (q *Queries) DeleteIncidentRelatedIssues(ctx context.Context, incidentID uu
 }
 
 const findJoinableIncident = `-- name: FindJoinableIncident :one
-SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted FROM incidents
+SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend FROM incidents
 WHERE project_id = $1 AND environment = $2
   AND app_ids = ARRAY[$3::uuid] AND state <> 'resolved'
   AND (started_at >= $4::timestamptz OR last_alert_at >= $4::timestamptz OR cause_key = $5::text
@@ -298,12 +302,14 @@ func (q *Queries) FindJoinableIncident(ctx context.Context, arg FindJoinableInci
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
 
 const findRecurrenceOrigin = `-- name: FindRecurrenceOrigin :one
-SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted FROM incidents
+SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend FROM incidents
 WHERE project_id = $1 AND environment = $2
   AND app_ids = ARRAY[$3::uuid] AND state = 'resolved'
   AND (cause_key = $4 OR ($5::text <> '' AND cause_fingerprint = $5::text))
@@ -365,12 +371,14 @@ func (q *Queries) FindRecurrenceOrigin(ctx context.Context, arg FindRecurrenceOr
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
 
 const findReopenableIncident = `-- name: FindReopenableIncident :one
-SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted FROM incidents
+SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend FROM incidents
 WHERE project_id = $1 AND environment = $2
   AND app_ids = ARRAY[$3::uuid] AND state = 'resolved'
   AND (cause_key = $4 OR ($5::text <> '' AND cause_fingerprint = $5::text))
@@ -436,12 +444,14 @@ func (q *Queries) FindReopenableIncident(ctx context.Context, arg FindReopenable
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
 
 const getIncidentByRef = `-- name: GetIncidentByRef :one
-SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted FROM incidents
+SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend FROM incidents
 WHERE project_id = $1 AND ref = $2
 `
 
@@ -489,6 +499,8 @@ func (q *Queries) GetIncidentByRef(ctx context.Context, arg GetIncidentByRefPara
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
@@ -715,7 +727,7 @@ const joinIncident = `-- name: JoinIncident :one
 UPDATE incidents
 SET last_alert_at = greatest(last_alert_at, $1::timestamptz), clear_since = NULL, updated_at = now()
 WHERE id = $2
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend
 `
 
 type JoinIncidentParams struct {
@@ -761,6 +773,8 @@ func (q *Queries) JoinIncident(ctx context.Context, arg JoinIncidentParams) (Inc
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
@@ -860,6 +874,45 @@ func (q *Queries) ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID)
 			&i.RuleAppID,
 			&i.CheckAppID,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIncidentCauseTitles = `-- name: ListIncidentCauseTitles :many
+SELECT inc.id AS incident_id, i.title
+FROM incidents inc
+JOIN LATERAL (
+    SELECT iss.title FROM issues iss
+    WHERE iss.project_id = inc.project_id AND iss.fingerprint = inc.cause_fingerprint AND iss.app_id = ANY(inc.app_ids)
+    ORDER BY iss.last_seen DESC, iss.id
+    LIMIT 1
+) i ON true
+WHERE inc.id = ANY($1::uuid[])
+`
+
+type ListIncidentCauseTitlesRow struct {
+	IncidentID uuid.UUID
+	Title      string
+}
+
+// The title of the Issue that is each Incident's Cause, for the Incidents
+// that have one.
+func (q *Queries) ListIncidentCauseTitles(ctx context.Context, ids []uuid.UUID) ([]ListIncidentCauseTitlesRow, error) {
+	rows, err := q.db.Query(ctx, listIncidentCauseTitles, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIncidentCauseTitlesRow{}
+	for rows.Next() {
+		var i ListIncidentCauseTitlesRow
+		if err := rows.Scan(&i.IncidentID, &i.Title); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1022,7 +1075,7 @@ func (q *Queries) ListIncidentTimeline(ctx context.Context, incidentID uuid.UUID
 }
 
 const listIncidents = `-- name: ListIncidents :many
-SELECT i.id, i.project_id, i.ref, i.environment, i.app_ids, i.title, i.title_edited, i.state, i.severity, i.severity_overridden, i.cause_key, i.started_at, i.resolved_at, i.last_alert_at, i.created_at, i.updated_at, i.assignee_id, i.clear_since, i.reopen_count, i.recurrence_of, i.affected_consumers, i.anonymous_share, i.endpoint_count, i.peak_failing_share, i.impact_at, i.impact_final, i.severity_notified_at, i.breakdowns, i.cause_fingerprint, i.cause_share, i.cause_edited, i.cause_at, i.muted FROM incidents i
+SELECT i.id, i.project_id, i.ref, i.environment, i.app_ids, i.title, i.title_edited, i.state, i.severity, i.severity_overridden, i.cause_key, i.started_at, i.resolved_at, i.last_alert_at, i.created_at, i.updated_at, i.assignee_id, i.clear_since, i.reopen_count, i.recurrence_of, i.affected_consumers, i.anonymous_share, i.endpoint_count, i.peak_failing_share, i.impact_at, i.impact_final, i.severity_notified_at, i.breakdowns, i.cause_fingerprint, i.cause_share, i.cause_edited, i.cause_at, i.muted, i.failures, i.failure_trend FROM incidents i
 WHERE i.project_id = $1
   AND (cardinality($2::text[]) = 0 OR i.state = ANY($2::text[]))
   AND ($3::text IS NULL OR i.environment = $3::text)
@@ -1120,6 +1173,8 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 			&i.CauseEdited,
 			&i.CauseAt,
 			&i.Muted,
+			&i.Failures,
+			&i.FailureTrend,
 		); err != nil {
 			return nil, err
 		}
@@ -1515,7 +1570,7 @@ const reopenIncident = `-- name: ReopenIncident :one
 UPDATE incidents
 SET state = 'open', resolved_at = NULL, clear_since = NULL, reopen_count = reopen_count + 1, updated_at = now()
 WHERE id = $1 AND state = 'resolved'
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend
 `
 
 // Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
@@ -1556,6 +1611,8 @@ func (q *Queries) ReopenIncident(ctx context.Context, id uuid.UUID) (Incident, e
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
@@ -1565,7 +1622,7 @@ UPDATE incidents
 SET state = 'open', resolved_at = NULL, clear_since = NULL, reopen_count = reopen_count + 1,
     last_alert_at = greatest(last_alert_at, $1::timestamptz), updated_at = now()
 WHERE id = $2 AND state = 'resolved'
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend
 `
 
 type ReopenIncidentForAlertParams struct {
@@ -1611,6 +1668,8 @@ func (q *Queries) ReopenIncidentForAlert(ctx context.Context, arg ReopenIncident
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
@@ -1621,7 +1680,7 @@ SET state       = 'resolved',
     resolved_at = $1::timestamptz,
     updated_at  = now()
 WHERE id = $2 AND state <> 'resolved'
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend
 `
 
 type ResolveIncidentParams struct {
@@ -1667,6 +1726,8 @@ func (q *Queries) ResolveIncident(ctx context.Context, arg ResolveIncidentParams
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
@@ -1676,7 +1737,7 @@ UPDATE incidents i
 SET state = 'resolved', resolved_at = $1::timestamptz, clear_since = NULL, updated_at = now()
 WHERE i.state <> 'resolved' AND i.clear_since <= $2::timestamptz
   AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.incident_id = i.id AND e.state = 'triggered')
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend
 `
 
 type ResolveQuietIncidentsParams struct {
@@ -1729,6 +1790,8 @@ func (q *Queries) ResolveQuietIncidents(ctx context.Context, arg ResolveQuietInc
 			&i.CauseEdited,
 			&i.CauseAt,
 			&i.Muted,
+			&i.Failures,
+			&i.FailureTrend,
 		); err != nil {
 			return nil, err
 		}
@@ -1761,7 +1824,7 @@ const setChosenIncidentCause = `-- name: SetChosenIncidentCause :one
 UPDATE incidents
 SET cause_fingerprint = $1::text, cause_share = NULL, cause_edited = true, cause_at = $2::timestamptz, updated_at = now()
 WHERE id = $3
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend
 `
 
 type SetChosenIncidentCauseParams struct {
@@ -1808,6 +1871,8 @@ func (q *Queries) SetChosenIncidentCause(ctx context.Context, arg SetChosenIncid
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
@@ -1840,7 +1905,7 @@ const setGeneratedIncidentTitle = `-- name: SetGeneratedIncidentTitle :one
 UPDATE incidents
 SET title = $1, updated_at = now()
 WHERE id = $2 AND NOT title_edited
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend
 `
 
 type SetGeneratedIncidentTitleParams struct {
@@ -1886,6 +1951,8 @@ func (q *Queries) SetGeneratedIncidentTitle(ctx context.Context, arg SetGenerate
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
@@ -1894,7 +1961,7 @@ const setIncidentAssignee = `-- name: SetIncidentAssignee :one
 UPDATE incidents
 SET assignee_id = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend
 `
 
 type SetIncidentAssigneeParams struct {
@@ -1940,6 +2007,8 @@ func (q *Queries) SetIncidentAssignee(ctx context.Context, arg SetIncidentAssign
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }
@@ -1967,9 +2036,11 @@ SET affected_consumers = $1,
     anonymous_share    = $2,
     endpoint_count     = $3,
     peak_failing_share = $4,
-    impact_at          = $5::timestamptz,
-    impact_final       = $6
-WHERE id = $7 AND NOT impact_final
+    failures           = $5,
+    failure_trend      = $6::bigint[],
+    impact_at          = $7::timestamptz,
+    impact_final       = $8
+WHERE id = $9 AND NOT impact_final
 `
 
 type SetIncidentImpactParams struct {
@@ -1977,6 +2048,8 @@ type SetIncidentImpactParams struct {
 	AnonymousShare    *float64
 	EndpointCount     *int32
 	PeakFailingShare  *float64
+	Failures          *int64
+	FailureTrend      []int64
 	ImpactAt          time.Time
 	Final             bool
 	ID                uuid.UUID
@@ -1989,6 +2062,8 @@ func (q *Queries) SetIncidentImpact(ctx context.Context, arg SetIncidentImpactPa
 		arg.AnonymousShare,
 		arg.EndpointCount,
 		arg.PeakFailingShare,
+		arg.Failures,
+		arg.FailureTrend,
 		arg.ImpactAt,
 		arg.Final,
 		arg.ID,
@@ -2026,7 +2101,7 @@ const setIncidentTitle = `-- name: SetIncidentTitle :one
 UPDATE incidents
 SET title = $1, title_edited = true, updated_at = now()
 WHERE id = $2
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend
 `
 
 type SetIncidentTitleParams struct {
@@ -2072,6 +2147,8 @@ func (q *Queries) SetIncidentTitle(ctx context.Context, arg SetIncidentTitlePara
 		&i.CauseEdited,
 		&i.CauseAt,
 		&i.Muted,
+		&i.Failures,
+		&i.FailureTrend,
 	)
 	return i, err
 }

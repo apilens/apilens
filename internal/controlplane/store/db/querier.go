@@ -380,6 +380,9 @@ type Querier interface {
 	// An Incident's Alerts, oldest first, with the app of the rule, health
 	// check or Detector that raised each (NULL once the rule is deleted).
 	ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentAlertsRow, error)
+	// The title of the Issue that is each Incident's Cause, for the Incidents
+	// that have one.
+	ListIncidentCauseTitles(ctx context.Context, ids []uuid.UUID) ([]ListIncidentCauseTitlesRow, error)
 	// The Incidents that are Recurrences of this one, oldest first.
 	ListIncidentRecurrences(ctx context.Context, id *uuid.UUID) ([]ListIncidentRecurrencesRow, error)
 	// The Issues related to an Incident, the largest share first.

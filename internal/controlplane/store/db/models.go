@@ -465,6 +465,8 @@ type Incident struct {
 	CauseEdited        bool
 	CauseAt            *time.Time
 	Muted              bool
+	Failures           *int64
+	FailureTrend       []int64
 }
 
 type IncidentEvidence struct {

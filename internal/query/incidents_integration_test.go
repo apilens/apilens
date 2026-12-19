@@ -473,6 +473,43 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 		t.Fatalf("cause entry = %+v", e)
 	}
 
+	// The list carries the cached failure facts and the Cause's title, without
+	// a query per row; an Incident without either has them null.
+	type listFacts struct {
+		Ref    int `json:"ref"`
+		Impact *struct {
+			Failures     *int64  `json:"failures"`
+			FailureTrend []int64 `json:"failure_trend"`
+		} `json:"impact"`
+		Cause *struct {
+			Title string   `json:"title"`
+			Share *float64 `json:"share"`
+		} `json:"cause"`
+	}
+	if _, err := pool.Exec(ctx, `UPDATE incidents SET affected_consumers = 3, anonymous_share = 0, endpoint_count = 1, peak_failing_share = 0.4,
+		failures = 42, failure_trend = '{1,2,39}' WHERE id = $1`, inc.ID); err != nil {
+		t.Fatal(err)
+	}
+	var facts struct {
+		Incidents []listFacts `json:"incidents"`
+	}
+	expect(http.StatusOK, do(http.MethodGet, base+"/incidents", member, nil, &facts), "list incident facts")
+	for _, l := range facts.Incidents {
+		switch l.Ref {
+		case int(inc.Ref):
+			if l.Impact == nil || l.Impact.Failures == nil || *l.Impact.Failures != 42 || !slices.Equal(l.Impact.FailureTrend, []int64{1, 2, 39}) {
+				t.Errorf("INC-%d impact = %+v, want 42 failures and trend 1, 2, 39", l.Ref, l.Impact)
+			}
+			if l.Cause == nil || l.Cause.Title != "429 Slow down" || l.Cause.Share != nil {
+				t.Errorf("INC-%d cause = %+v, want the chosen Issue without a share", l.Ref, l.Cause)
+			}
+		case 4:
+			if l.Impact != nil || l.Cause != nil {
+				t.Errorf("INC-4 impact = %+v, cause = %+v, want neither", l.Impact, l.Cause)
+			}
+		}
+	}
+
 	// The assignee picker lists the project's members for people who can respond.
 	var members struct {
 		Members []struct {

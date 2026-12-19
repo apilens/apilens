@@ -158,7 +158,7 @@ func (r *Refresher) refresh(ctx context.Context, q *db.Queries, inc db.ListIncid
 		}
 		return tq.SetIncidentImpact(ctx, db.SetIncidentImpactParams{
 			ID: inc.ID, AffectedConsumers: &consumers, AnonymousShare: &s.AnonymousShare, EndpointCount: &endpoints,
-			PeakFailingShare: &s.PeakFailingShare, ImpactAt: now, Final: inc.ResolvedAt != nil,
+			PeakFailingShare: &s.PeakFailingShare, Failures: &s.Failures, FailureTrend: s.Trend, ImpactAt: now, Final: inc.ResolvedAt != nil,
 		})
 	})
 }
