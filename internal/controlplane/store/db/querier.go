@@ -159,9 +159,10 @@ type Querier interface {
 	// Mute's app and endpoint, a rule's covers the rule's.
 	FindActiveMuteForIncident(ctx context.Context, arg FindActiveMuteForIncidentParams) (Mute, error)
 	// The unresolved Incident of this project, environment and app that an Alert
-	// joins: it started or had an Alert trigger since @since, or has the same
-	// cause, or an Alert's Fingerprint (when it has one) is the Incident's Cause
-	// or one of its Related issues, however long ago and on whatever endpoint.
+	// joins: it started or had an Alert trigger since @since and is about the
+	// same signal (either '' matches any), or has the same cause, or an Alert's
+	// Fingerprint (when it has one) is the Incident's Cause or one of its Related
+	// issues, however long ago and on whatever endpoint.
 	// The same cause first, then the same Fingerprint, then the latest. Returns
 	// pgx.ErrNoRows when there is none.
 	FindJoinableIncident(ctx context.Context, arg FindJoinableIncidentParams) (Incident, error)

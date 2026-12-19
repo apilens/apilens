@@ -485,7 +485,7 @@ func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scop
 				return Transition{}, fmt.Errorf("alerts: open detector alert: %w", err)
 			}
 			inc, placed, err := incidents.Place(ctx, s, incidents.Alert{
-				ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceDetector, Key: string(key), Name: key.Name()},
+				ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceDetector, Key: string(key), Name: key.Name()}, Signal: detectorSignal(key),
 				ProjectID: scope.project, AppID: scope.app, AppName: appName, Environment: scope.env,
 				Endpoint: scope.endpoint, Fingerprint: scope.fingerprint, IssueTitle: f.issueTitle, StartedAt: now, At: now,
 			})
@@ -545,3 +545,16 @@ func detectorDelays(key detect.Key) Delays {
 }
 
 func addr[T any](v T) *T { return &v }
+
+// detectorSignal is what a Detector's Alerts are about: latency for the latency
+// Detector, neither for a traffic drop (which can explain both), failures for
+// the rest.
+func detectorSignal(key detect.Key) incidents.Signal {
+	switch key {
+	case detect.LatencyRegression:
+		return incidents.SignalLatency
+	case detect.TrafficDrop:
+		return incidents.SignalAny
+	}
+	return incidents.SignalFailure
+}

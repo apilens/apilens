@@ -433,7 +433,7 @@ func openHealthCheckIncident(ctx context.Context, s HealthCheckTxStore, h db.Hea
 	}
 	name := incidents.HealthCheckSourceName(h.Url)
 	inc, placed, err := incidents.Place(ctx, s, incidents.Alert{
-		ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceHealthCheck, ID: h.ID, Name: name},
+		ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceHealthCheck, ID: h.ID, Name: name}, Signal: incidents.SignalFailure,
 		ProjectID: h.ProjectID, AppID: h.AppID, AppName: apps[0].Name, Environment: h.Environment, StartedAt: ev.StartedAt, At: at,
 	})
 	if err != nil {

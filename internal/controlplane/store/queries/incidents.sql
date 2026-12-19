@@ -12,9 +12,9 @@ RETURNING last_ref;
 
 -- name: CreateIncident :one
 INSERT INTO incidents (id, project_id, ref, environment, app_ids, title, severity, cause_key,
-                       started_at, last_alert_at, recurrence_of)
+                       started_at, last_alert_at, recurrence_of, signal)
 VALUES (@id, @project_id, @ref, @environment, @app_ids, @title, 'medium', @cause_key,
-        @started_at, @started_at, sqlc.narg(recurrence_of))
+        @started_at, @started_at, sqlc.narg(recurrence_of), @signal)
 RETURNING *;
 
 -- name: LockIncidentGrouping :exec
@@ -24,15 +24,18 @@ SELECT pg_advisory_xact_lock(hashtextextended(@key::text, 0));
 
 -- name: FindJoinableIncident :one
 -- The unresolved Incident of this project, environment and app that an Alert
--- joins: it started or had an Alert trigger since @since, or has the same
--- cause, or an Alert's Fingerprint (when it has one) is the Incident's Cause
--- or one of its Related issues, however long ago and on whatever endpoint.
+-- joins: it started or had an Alert trigger since @since and is about the
+-- same signal (either '' matches any), or has the same cause, or an Alert's
+-- Fingerprint (when it has one) is the Incident's Cause or one of its Related
+-- issues, however long ago and on whatever endpoint.
 -- The same cause first, then the same Fingerprint, then the latest. Returns
 -- pgx.ErrNoRows when there is none.
 SELECT * FROM incidents
 WHERE project_id = @project_id AND environment = @environment
   AND app_ids = ARRAY[@app_id::uuid] AND state <> 'resolved'
-  AND (started_at >= @since::timestamptz OR last_alert_at >= @since::timestamptz OR cause_key = @cause_key::text
+  AND (((started_at >= @since::timestamptz OR last_alert_at >= @since::timestamptz)
+         AND (@signal::text = '' OR signal = '' OR signal = @signal::text))
+       OR cause_key = @cause_key::text
        OR (@fingerprint::text <> '' AND (cause_fingerprint = @fingerprint::text OR EXISTS (
              SELECT 1 FROM incident_related_issues r WHERE r.incident_id = incidents.id AND r.fingerprint = @fingerprint::text))))
 ORDER BY (cause_key = @cause_key::text) DESC,
@@ -216,7 +219,7 @@ WHERE incident_id = @incident_id AND state = 'triggered';
 -- name: GetRuleIncidentScope :one
 -- What an Incident opened by a rule's Alert is scoped to and named after.
 -- Returns pgx.ErrNoRows when the rule was deleted.
-SELECT r.project_id, r.app_id, r.environment, r.name AS rule_name, a.name AS app_name
+SELECT r.project_id, r.app_id, r.environment, r.name AS rule_name, a.name AS app_name, r.metric
 FROM alert_rules r
 JOIN apps a ON a.id = r.app_id
 WHERE r.id = @rule_id;
