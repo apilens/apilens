@@ -123,6 +123,7 @@ type EvidenceLog struct {
 	TraceID        string            `json:"trace_id"`
 	SpanID         string            `json:"span_id"`
 	RequestSpanID  string            `json:"request_span_id"`
+	AppID          uuid.UUID         `json:"-"`
 }
 
 // EvidenceSample is one of the three requests an Incident keeps, with its
@@ -556,7 +557,7 @@ func (r *Reader) logs(ctx context.Context, project uuid.UUID, traceID string, at
 	if traceID == "" {
 		return logs, false, nil
 	}
-	rows, err := r.conn.Query(ctx, `SELECT timestamp, level, `+logSeverity+`, logger_name, message, attributes, trace_id, span_id, request_span_id
+	rows, err := r.conn.Query(ctx, `SELECT timestamp, level, `+logSeverity+`, logger_name, message, attributes, trace_id, span_id, request_span_id, app_id
 		FROM api_logs WHERE project_id = ? AND trace_id = ?
 		ORDER BY `+logSeverity+` >= 13 DESC, abs(toUnixTimestamp64Micro(timestamp) - ?), log_id LIMIT ?`,
 		project, traceID, at.UnixMicro(), MaxSampleLogs+1)
@@ -566,7 +567,7 @@ func (r *Reader) logs(ctx context.Context, project uuid.UUID, traceID string, at
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var l EvidenceLog
-		if err := rows.Scan(&l.Time, &l.Level, &l.SeverityNumber, &l.Logger, &l.Message, &l.Attributes, &l.TraceID, &l.SpanID, &l.RequestSpanID); err != nil {
+		if err := rows.Scan(&l.Time, &l.Level, &l.SeverityNumber, &l.Logger, &l.Message, &l.Attributes, &l.TraceID, &l.SpanID, &l.RequestSpanID, &l.AppID); err != nil {
 			return nil, false, fmt.Errorf("incidents: scan trace log: %w", err)
 		}
 		l.Time = l.Time.UTC()
@@ -772,7 +773,7 @@ func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) 
 		return err
 	}
 	var walk *originWalk
-	redactApps := inc.AppIDs
+	redactApps := slices.Clone(inc.AppIDs)
 	if len(inc.AppIDs) > 0 {
 		w, err := c.walkOrigin(ctx, inc, scope)
 		if err != nil {
@@ -781,6 +782,24 @@ func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) 
 		walk = &w
 		if w.Verdict.Found {
 			redactApps = append(slices.Clone(redactApps), w.App())
+		}
+	}
+	samples, err := c.reader.samples(ctx, scope)
+	if err != nil {
+		return err
+	}
+	sampleLogs := make([][]EvidenceLog, len(samples))
+	for i := range samples {
+		var cut bool
+		sampleLogs[i], cut, err = c.reader.logs(ctx, inc.ProjectID, samples[i].Request.TraceID, samples[i].Request.Timestamp)
+		if err != nil {
+			return err
+		}
+		samples[i].LogsCut = cut
+		for _, l := range sampleLogs[i] {
+			if !slices.Contains(redactApps, l.AppID) {
+				redactApps = append(redactApps, l.AppID)
+			}
 		}
 	}
 	red, err := loadRedactors(ctx, q, inc.ProjectID, redactApps)
@@ -794,10 +813,6 @@ func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) 
 			}
 		}
 	}
-	samples, err := c.reader.samples(ctx, scope)
-	if err != nil {
-		return err
-	}
 	for i := range samples {
 		s := &samples[i]
 		s.Request = red.request(s.Request)
@@ -808,13 +823,8 @@ func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) 
 		for _, sp := range trace {
 			s.Trace = append(s.Trace, red.span(s.Request.AppID, sp))
 		}
-		logs, cut, err := c.reader.logs(ctx, inc.ProjectID, s.Request.TraceID, s.Request.Timestamp)
-		if err != nil {
-			return err
-		}
-		s.LogsCut = cut
-		for _, l := range logs {
-			s.Logs = append(s.Logs, red.log(l, s.Request.AppID))
+		for _, l := range sampleLogs[i] {
+			s.Logs = append(s.Logs, red.log(l, l.AppID))
 		}
 	}
 	alerts, err := q.ListIncidentAlerts(ctx, &inc.ID)
