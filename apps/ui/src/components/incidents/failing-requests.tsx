@@ -7,14 +7,15 @@ import { exploreUrl, makeCond } from "@/lib/explore-query";
 import { windowAround } from "@/lib/explore-detail";
 import { statusText } from "@/lib/http-status";
 import type { EvidenceRequest, EvidenceRole, EvidenceSample, EvidenceSpan, NamedApp, RequestDetailRead, ServerStack, TraceLog, TraceSpan } from "@/lib/identity";
-import { SAMPLE_LABEL } from "@/lib/incidents";
+import { BEFORE_LOGS_NOTE, evidenceTraceLog, SAMPLE_LABEL } from "@/lib/incidents";
+import { traceLogsHref } from "@/lib/logs";
 import { formatExact } from "@/lib/passkey-settings";
 import { sourceHref } from "@/lib/repository";
 import { detailRead, parseHeaders, requestDetailPath, spanFailed, waterfall } from "@/lib/request-detail";
 import { EXCEPTION_LOGGER, type ExceptionBlock, exceptionLogs, frameLocation, parseException } from "@/lib/stack-trace";
 import { formatLatency } from "@/lib/traffic";
 import { AppNamesProvider } from "../explore/app-names";
-import { RequestDrawer, RequestPanel } from "../explore/request-panel";
+import { RequestDrawer, RequestPanel, Timeline } from "../explore/request-panel";
 import "../explore/explore.css";
 import "./incidents.css";
 
@@ -326,7 +327,7 @@ export function Trace({ role, spans }: { role: EvidenceRole; spans: TraceSpan[] 
  * the trace it ran. "Open request" opens the full request drawer of Explore on this page, with
  * logs and services, while the raw request is still kept; Evidence stays after it expires.
  */
-export function FailingRequests({ project, samples, apps, environment, tz }: { project: string; samples: EvidenceSample[]; apps: NamedApp[]; environment: string; tz: string }) {
+export function FailingRequests({ project, samples, apps, environment, tz, logsKept = true }: { project: string; samples: EvidenceSample[]; apps: NamedApp[]; environment: string; tz: string; logsKept?: boolean }) {
   const router = useRouter();
   const list = ROLES.map((r) => samples.find((s) => s.role === r)).filter((s): s is EvidenceSample => Boolean(s));
   const [role, setRole] = useState<EvidenceRole>(list[0]?.role ?? "worst");
@@ -343,6 +344,9 @@ export function FailingRequests({ project, samples, apps, environment, tz }: { p
   // The live trace when the request log still has it (it may hold more spans than the frozen copy).
   const spans = detail && (detail.spans ?? []).length >= frozen.length ? (detail.spans ?? []) : frozen;
   const logs = detail?.logs ?? [];
+  const keptLogs = (sample.logs ?? []).map(evidenceTraceLog);
+  // The live logs when the log store still has them (they may hold more lines than the kept copy).
+  const timelineLogs = detail && logs.length >= keptLogs.length ? logs : keptLogs;
   const around = windowAround(r.timestamp, 5) ?? {};
   const traceCond = r.trace_id ? makeCond("trace_id", "eq", r.trace_id) : null;
   // Explore opened from here keeps the incident's environment; the trace or field picked is added to it.
@@ -357,7 +361,7 @@ export function FailingRequests({ project, samples, apps, environment, tz }: { p
     { key: "exception", text: "Exception", count: detail ? errors.length : undefined },
     { key: "request", text: "Request" },
     { key: "response", text: "Response" },
-    { key: "trace", text: "Trace", count: spans.length },
+    { key: "trace", text: "Trace", count: spans.length + timelineLogs.length },
     ...(detail ? [{ key: "logs" as Part, text: "Logs", count: logs.filter((l) => l.logger_name !== EXCEPTION_LOGGER).length }] : []),
   ];
   const facts = [formatExact(r.timestamp, tz), formatLatency(r.response_time_ms), r.consumer_id || "Anonymous", r.release ? `release ${r.release}` : ""].filter(Boolean);
@@ -423,7 +427,18 @@ export function FailingRequests({ project, samples, apps, environment, tz }: { p
           ) : shown === "response" ? (
             <Half title="Response" headers={r.response_headers} body={r.response_payload} empty="No headers or body were captured for the response." />
           ) : shown === "trace" ? (
-            <Trace key={sample.role} role={sample.role} spans={spans} />
+            <>
+              {logsKept ? null : <p className="inc-note">{BEFORE_LOGS_NOTE}</p>}
+              {logsKept && sample.logs_cut ? <p className="inc-note">This trace wrote more logs than were kept: WARNING and above first, then the lines nearest the request.</p> : null}
+              {detail && r.trace_id ? (
+                <p className="inc-note">
+                  <Link className="inc-link" href={traceLogsHref(project, r.trace_id)}>
+                    Open in Logs
+                  </Link>
+                </p>
+              ) : null}
+              <Timeline key={sample.role} spans={spans} logs={timelineLogs} at={r.timestamp} requestSpanId={r.span_id} traced={Boolean(r.trace_id)} />
+            </>
           ) : (
             <TraceLogs logs={logs} tz={tz} />
           )}
