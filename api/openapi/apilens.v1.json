@@ -11385,6 +11385,14 @@
             "format": "int32",
             "type": "integer"
           },
+          "resolve_on_deploy_since": {
+            "description": "When a person asked the Incident to resolve itself when the next deploy of its apps lands; null when nobody did. The request ends when the Incident resolves or reopens.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "resolved_at": {
             "format": "date-time",
             "type": [
@@ -11447,6 +11455,7 @@
           "started_at",
           "resolved_at",
           "muted",
+          "resolve_on_deploy_since",
           "impact",
           "last_alert_at",
           "reopen_count",
@@ -11593,6 +11602,14 @@
             "format": "int32",
             "type": "integer"
           },
+          "resolve_on_deploy_since": {
+            "description": "When a person asked the Incident to resolve itself when the next deploy of its apps lands; null when nobody did. The request ends when the Incident resolves or reopens.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "resolved_at": {
             "format": "date-time",
             "type": [
@@ -11638,6 +11655,7 @@
           "started_at",
           "resolved_at",
           "muted",
+          "resolve_on_deploy_since",
           "impact",
           "last_alert_at",
           "reopen_count",
@@ -22239,7 +22257,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at).",
+            "description": "opened, alert_joined, alert_resolved, resolved (payload firing_alerts; an Incident that resolved on a deploy has the system as actor and the deploy's release and commit), acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), resolve_on_deploy and resolve_on_deploy_cancelled (a person asked the Incident to resolve itself when the next deploy lands, or withdrew the request), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at).",
             "type": "string"
           },
           "payload": {
@@ -42342,6 +42360,212 @@
           }
         ],
         "summary": "Resolve an Incident",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/incidents/{ref}/resolve-on-deploy": {
+      "delete": {
+        "description": "Withdraws the request to resolve when a deploy lands. A resolved Incident, or one that did not ask, answers 409. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key.",
+        "operationId": "cancel-incident-resolve-on-deploy",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Incident's number: 42 for INC-42.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The Incident's number: 42 for INC-42.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cancel resolving an Incident on a deploy",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "post": {
+        "description": "Asks an unresolved Incident to resolve itself, within a minute, once the next deploy of one of its apps lands in its environment: a deploy whose time (reported, else first seen) is after this request. The Timeline entry resolved then names the deploy's release and commit and no person, and the Incident reopens as usual if the same cause fires again. Resolving or reopening by hand ends the request. A resolved Incident, or one that already asked, answers 409. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key.",
+        "operationId": "resolve-incident-on-deploy",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Incident's number: 42 for INC-42.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The Incident's number: 42 for INC-42.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Resolve an Incident when the next deploy lands",
         "tags": [
           "Projects"
         ]

@@ -26,6 +26,9 @@ const (
 	TimelineTitleEdited  TimelineKind = "title_edited"
 	TimelineLinkAdded    TimelineKind = "link_added"
 	TimelineLinkRemoved  TimelineKind = "link_removed"
+
+	TimelineResolveOnDeploy          TimelineKind = "resolve_on_deploy"
+	TimelineResolveOnDeployCancelled TimelineKind = "resolve_on_deploy_cancelled"
 )
 
 // ActorUser is a person working an Incident.
@@ -53,6 +56,8 @@ type ResponseStore interface {
 	AcknowledgeIncident(ctx context.Context, id uuid.UUID) (db.Incident, error)
 	ResolveIncident(ctx context.Context, arg db.ResolveIncidentParams) (db.Incident, error)
 	ReopenIncident(ctx context.Context, id uuid.UUID) (db.Incident, error)
+	RequestIncidentResolveOnDeploy(ctx context.Context, arg db.RequestIncidentResolveOnDeployParams) (db.Incident, error)
+	CancelIncidentResolveOnDeploy(ctx context.Context, id uuid.UUID) (db.Incident, error)
 	SetIncidentAssignee(ctx context.Context, arg db.SetIncidentAssigneeParams) (db.Incident, error)
 	SetIncidentTitle(ctx context.Context, arg db.SetIncidentTitleParams) (db.Incident, error)
 	SetGeneratedIncidentTitle(ctx context.Context, arg db.SetGeneratedIncidentTitleParams) (db.Incident, error)
@@ -97,12 +102,11 @@ type firingAlert struct {
 	Name    string    `json:"name"`
 }
 
-// Resolve resolves an Incident by hand. Alerts still firing do not stop it:
-// the Incident stays resolved and the Timeline entry names them.
-func Resolve(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.Incident, error) {
+// firingAlerts lists the Alerts of the Incident that are still triggered.
+func firingAlerts(ctx context.Context, s ResponseStore, id uuid.UUID) ([]firingAlert, error) {
 	alerts, err := s.ListIncidentAlerts(ctx, &id)
 	if err != nil {
-		return db.Incident{}, fmt.Errorf("incidents: list alerts: %w", err)
+		return nil, fmt.Errorf("incidents: list alerts: %w", err)
 	}
 	firing := []firingAlert{}
 	for _, a := range alerts {
@@ -110,11 +114,72 @@ func Resolve(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.I
 			firing = append(firing, firingAlert{AlertID: a.ID, Name: a.SourceName})
 		}
 	}
+	return firing, nil
+}
+
+// Resolve resolves an Incident by hand. Alerts still firing do not stop it:
+// the Incident stays resolved and the Timeline entry names them.
+func Resolve(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.Incident, error) {
+	firing, err := firingAlerts(ctx, s, id)
+	if err != nil {
+		return db.Incident{}, err
+	}
 	inc, err := s.ResolveIncident(ctx, db.ResolveIncidentParams{ID: id, ResolvedAt: time.Now().UTC()})
 	if err != nil {
 		return db.Incident{}, stateError(err, "resolve")
 	}
 	return inc, record(ctx, s, id, by, TimelineResolved, map[string]any{"firing_alerts": firing})
+}
+
+// Deploy is the deploy that resolved an Incident.
+type Deploy struct {
+	Release string `json:"release"`
+	Commit  string `json:"commit"`
+}
+
+// ResolveOnDeploy resolves an Incident that asked to resolve when a deploy
+// lands, at now. The Timeline entry names the deploy's release and commit and
+// no person. It returns ErrState when the Incident was resolved meanwhile.
+func ResolveOnDeploy(ctx context.Context, s ResponseStore, id uuid.UUID, d Deploy, now time.Time) (db.Incident, error) {
+	firing, err := firingAlerts(ctx, s, id)
+	if err != nil {
+		return db.Incident{}, err
+	}
+	inc, err := s.ResolveIncident(ctx, db.ResolveIncidentParams{ID: id, ResolvedAt: now})
+	if err != nil {
+		return db.Incident{}, stateError(err, "resolve on deploy")
+	}
+	raw, err := json.Marshal(map[string]any{"release": d.Release, "commit": d.Commit, "firing_alerts": firing})
+	if err != nil {
+		return db.Incident{}, err
+	}
+	if _, err := s.AddIncidentTimelineEntry(ctx, db.AddIncidentTimelineEntryParams{
+		IncidentID: id, At: now, Kind: string(TimelineResolved), ActorKind: string(ActorSystem), Payload: raw,
+	}); err != nil {
+		return db.Incident{}, fmt.Errorf("incidents: timeline: %w", err)
+	}
+	return inc, nil
+}
+
+// RequestResolveOnDeploy asks an unresolved Incident to resolve itself when
+// the next deploy of its apps lands. It returns ErrState when the Incident
+// is resolved or already asked.
+func RequestResolveOnDeploy(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.Incident, error) {
+	inc, err := s.RequestIncidentResolveOnDeploy(ctx, db.RequestIncidentResolveOnDeployParams{ID: id, Since: time.Now().UTC()})
+	if err != nil {
+		return db.Incident{}, stateError(err, "resolve on deploy")
+	}
+	return inc, record(ctx, s, id, by, TimelineResolveOnDeploy, struct{}{})
+}
+
+// CancelResolveOnDeploy withdraws the request. It returns ErrState when the
+// Incident is resolved or nobody asked.
+func CancelResolveOnDeploy(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.Incident, error) {
+	inc, err := s.CancelIncidentResolveOnDeploy(ctx, id)
+	if err != nil {
+		return db.Incident{}, stateError(err, "cancel resolve on deploy")
+	}
+	return inc, record(ctx, s, id, by, TimelineResolveOnDeployCancelled, struct{}{})
 }
 
 // Reopen reopens a resolved Incident.

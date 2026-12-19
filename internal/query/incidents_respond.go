@@ -27,15 +27,16 @@ import (
 
 // The respond operations' paths, under IncidentPath.
 const (
-	IncidentAcknowledgePath = IncidentPath + "/acknowledge"
-	IncidentResolvePath     = IncidentPath + "/resolve"
-	IncidentReopenPath      = IncidentPath + "/reopen"
-	IncidentAssigneePath    = IncidentPath + "/assignee"
-	IncidentCommentsPath    = IncidentPath + "/comments"
-	IncidentTitlePath       = IncidentPath + "/title"
-	IncidentSeverityPath    = IncidentPath + "/severity"
-	IncidentCausePath       = IncidentPath + "/cause"
-	IncidentAssigneesPath   = IncidentsPath + "/assignees"
+	IncidentAcknowledgePath     = IncidentPath + "/acknowledge"
+	IncidentResolvePath         = IncidentPath + "/resolve"
+	IncidentReopenPath          = IncidentPath + "/reopen"
+	IncidentResolveOnDeployPath = IncidentPath + "/resolve-on-deploy"
+	IncidentAssigneePath        = IncidentPath + "/assignee"
+	IncidentCommentsPath        = IncidentPath + "/comments"
+	IncidentTitlePath           = IncidentPath + "/title"
+	IncidentSeverityPath        = IncidentPath + "/severity"
+	IncidentCausePath           = IncidentPath + "/cause"
+	IncidentAssigneesPath       = IncidentsPath + "/assignees"
 )
 
 type assignInput struct {
@@ -110,6 +111,10 @@ func registerIncidentResponse(api huma.API, s *Service, guard *authz.Guard) {
 		"Resolves an Incident by hand, even while an Alert still fires: it stays resolved and the Timeline names the Alerts still firing. A resolved Incident answers 409."), s.resolveIncident)
 	huma.Register(api, op("reopen-incident", http.MethodPost, IncidentReopenPath, "Reopen an Incident",
 		"Reopens a resolved Incident. An Incident that is not resolved answers 409."), s.reopenIncident)
+	huma.Register(api, op("resolve-incident-on-deploy", http.MethodPost, IncidentResolveOnDeployPath, "Resolve an Incident when the next deploy lands",
+		"Asks an unresolved Incident to resolve itself, within a minute, once the next deploy of one of its apps lands in its environment: a deploy whose time (reported, else first seen) is after this request. The Timeline entry resolved then names the deploy's release and commit and no person, and the Incident reopens as usual if the same cause fires again. Resolving or reopening by hand ends the request. A resolved Incident, or one that already asked, answers 409."), s.requestResolveOnDeploy)
+	huma.Register(api, op("cancel-incident-resolve-on-deploy", http.MethodDelete, IncidentResolveOnDeployPath, "Cancel resolving an Incident on a deploy",
+		"Withdraws the request to resolve when a deploy lands. A resolved Incident, or one that did not ask, answers 409."), s.cancelResolveOnDeploy)
 	huma.Register(api, op("assign-incident", http.MethodPut, IncidentAssigneePath, "Assign an Incident",
 		"Assigns the Incident to one project member, or to nobody with a null user_id. A user who is not a member of the project answers 422."), s.assignIncident)
 	huma.Register(api, op("comment-on-incident", http.MethodPost, IncidentCommentsPath, "Comment on an Incident",
@@ -215,6 +220,20 @@ func (s *Service) reopenIncident(ctx context.Context, in *incidentRefInput) (*in
 			return err
 		}
 		return s.notifyIncident(ctx, tx, alerts.IncidentChange{ID: inc.ID, Kind: alerts.NotifyReopened, At: time.Now().UTC()})
+	})
+}
+
+func (s *Service) requestResolveOnDeploy(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
+	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		_, err := incidents.RequestResolveOnDeploy(ctx, q, inc.ID, by)
+		return err
+	})
+}
+
+func (s *Service) cancelResolveOnDeploy(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
+	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		_, err := incidents.CancelResolveOnDeploy(ctx, q, inc.ID, by)
+		return err
 	})
 }
 

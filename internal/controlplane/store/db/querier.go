@@ -22,6 +22,9 @@ type Querier interface {
 	AddIncidentRelatedIssue(ctx context.Context, arg AddIncidentRelatedIssueParams) error
 	AddIncidentTimelineEntry(ctx context.Context, arg AddIncidentTimelineEntryParams) (IncidentTimeline, error)
 	ArchiveApp(ctx context.Context, id uuid.UUID) error
+	// Withdraws the request. Returns pgx.ErrNoRows when the Incident is resolved
+	// or nobody asked.
+	CancelIncidentResolveOnDeploy(ctx context.Context, id uuid.UUID) (Incident, error)
 	// Cancels a queued or running export. No row means it already finished.
 	CancelRequestExport(ctx context.Context, id uuid.UUID) (RequestExport, error)
 	// The relay's batch: the oldest unprocessed rows, locked until its
@@ -400,6 +403,10 @@ type Querier interface {
 	// The unresolved Incidents whose Cause was never looked for or last looked for
 	// at or before stale_before.
 	ListIncidentsDueCause(ctx context.Context, staleBefore time.Time) ([]ListIncidentsDueCauseRow, error)
+	// The unresolved Incidents that asked to resolve on a deploy and have one
+	// since: the first deploy of one of their apps in their environment whose
+	// time (reported_at, else first_seen) is after the request.
+	ListIncidentsDueDeployResolve(ctx context.Context) ([]ListIncidentsDueDeployResolveRow, error)
 	// The Incidents whose Impact summary needs computing: unresolved ones never
 	// computed or last computed at or before stale_before, and resolved ones not
 	// yet computed since they resolved.
@@ -752,6 +759,10 @@ type Querier interface {
 	RepointAppAliases(ctx context.Context, arg RepointAppAliasesParams) error
 	// Apps merged into the source follow it to the target.
 	RepointMergedApps(ctx context.Context, arg RepointMergedAppsParams) error
+	// Asks an unresolved Incident to resolve itself when the next deploy of its
+	// apps lands after @since. Returns pgx.ErrNoRows when it is resolved or
+	// already asked.
+	RequestIncidentResolveOnDeploy(ctx context.Context, arg RequestIncidentResolveOnDeployParams) (Incident, error)
 	// Rotates the token and extends the expiry of a pending invitation. With
 	// sent_before set, only an invitation last sent (created or resent) at or
 	// before it is resent, so concurrent resends respect a cooldown.

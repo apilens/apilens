@@ -318,6 +318,8 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 		{"acknowledge", http.MethodPost, "/acknowledge", nil},
 		{"resolve", http.MethodPost, "/resolve", nil},
 		{"reopen", http.MethodPost, "/reopen", nil},
+		{"resolve on deploy", http.MethodPost, "/resolve-on-deploy", nil},
+		{"cancel resolve on deploy", http.MethodDelete, "/resolve-on-deploy", nil},
 		{"assign", http.MethodPut, "/assignee", map[string]any{"user_id": viewer.String()}},
 		{"comment", http.MethodPost, "/comments", map[string]any{"body": "looking"}},
 		{"edit title", http.MethodPut, "/title", map[string]any{"title": "Mine"}},
@@ -401,6 +403,37 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 	if sent := jobs.notifications(inc.ID); !slices.Equal(sent, []alerts.NotificationKind{alerts.NotifyResolved, alerts.NotifyReopened}) {
 		t.Fatalf("notifications = %v, want resolved then reopened", sent)
 	}
+
+	// Asking to resolve when the next deploy lands: shown on the Incident and in
+	// the list until withdrawn, named in the Timeline, and never a notification.
+	type deployRequest struct {
+		ResolveOnDeploySince *time.Time     `json:"resolve_on_deploy_since"`
+		Timeline             []respondEntry `json:"timeline"`
+	}
+	var asked deployRequest
+	expect(http.StatusConflict, do(http.MethodDelete, path+"/resolve-on-deploy", member, nil, nil), "cancel without asking")
+	expect(http.StatusOK, do(http.MethodPost, path+"/resolve-on-deploy", member, nil, &asked), "ask to resolve on deploy")
+	if e := asked.Timeline[len(asked.Timeline)-1]; asked.ResolveOnDeploySince == nil || e.Kind != "resolve_on_deploy" || e.Actor.Kind != "user" || e.Actor.Label != "member@example.com" {
+		t.Fatalf("after asking: since %v, last entry %+v", asked.ResolveOnDeploySince, asked.Timeline[len(asked.Timeline)-1])
+	}
+	expect(http.StatusConflict, do(http.MethodPost, path+"/resolve-on-deploy", member, nil, nil), "ask twice")
+	var pending struct {
+		Incidents []struct {
+			Ref                  int        `json:"ref"`
+			ResolveOnDeploySince *time.Time `json:"resolve_on_deploy_since"`
+		} `json:"incidents"`
+	}
+	expect(http.StatusOK, do(http.MethodGet, base+"/incidents", member, nil, &pending), "list a pending request")
+	for _, l := range pending.Incidents {
+		if (l.Ref == int(inc.Ref)) != (l.ResolveOnDeploySince != nil) {
+			t.Fatalf("INC-%d lists resolve_on_deploy_since %v, want it only on INC-%d", l.Ref, l.ResolveOnDeploySince, inc.Ref)
+		}
+	}
+	expect(http.StatusOK, do(http.MethodDelete, path+"/resolve-on-deploy", member, nil, &asked), "cancel resolve on deploy")
+	if e := asked.Timeline[len(asked.Timeline)-1]; asked.ResolveOnDeploySince != nil || e.Kind != "resolve_on_deploy_cancelled" || e.Actor.Label != "member@example.com" {
+		t.Fatalf("after cancelling: since %v, last entry %+v", asked.ResolveOnDeploySince, e)
+	}
+	got = read()
 
 	// The Timeline is append-only: no operation edits or deletes an entry.
 	entry := got.Timeline[0].ID

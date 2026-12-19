@@ -33,6 +33,15 @@ func NotifySeverityRaisedIn(jobs Enqueuer) func(ctx context.Context, tx pgx.Tx, 
 	}
 }
 
+// NotifyResolvedIn is an incidents.RefreshOptions.OnResolved that enqueues
+// the "resolved" notification of an Incident that resolved on a deploy, in the
+// transaction that resolved it.
+func NotifyResolvedIn(jobs Enqueuer) func(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) error {
+	return func(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) error {
+		return notifyIncident(ctx, db.New(tx), jobs, tx, IncidentChange{ID: id, Kind: NotifyResolved, At: at})
+	}
+}
+
 // NotifyIncidentChange announces a transition a person made (resolved or
 // reopened by hand) in the transaction that made it, exactly as the
 // automatic transition would.

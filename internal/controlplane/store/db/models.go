@@ -432,41 +432,42 @@ type HealthCheck struct {
 }
 
 type Incident struct {
-	ID                 uuid.UUID
-	ProjectID          uuid.UUID
-	Ref                int32
-	Environment        string
-	AppIds             []uuid.UUID
-	Title              string
-	TitleEdited        bool
-	State              string
-	Severity           string
-	SeverityOverridden bool
-	CauseKey           string
-	StartedAt          time.Time
-	ResolvedAt         *time.Time
-	LastAlertAt        time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	AssigneeID         *uuid.UUID
-	ClearSince         *time.Time
-	ReopenCount        int32
-	RecurrenceOf       *uuid.UUID
-	AffectedConsumers  *int32
-	AnonymousShare     *float64
-	EndpointCount      *int32
-	PeakFailingShare   *float64
-	ImpactAt           *time.Time
-	ImpactFinal        bool
-	SeverityNotifiedAt *time.Time
-	Breakdowns         []byte
-	CauseFingerprint   *string
-	CauseShare         *float64
-	CauseEdited        bool
-	CauseAt            *time.Time
-	Muted              bool
-	Failures           *int64
-	FailureTrend       []int64
+	ID                   uuid.UUID
+	ProjectID            uuid.UUID
+	Ref                  int32
+	Environment          string
+	AppIds               []uuid.UUID
+	Title                string
+	TitleEdited          bool
+	State                string
+	Severity             string
+	SeverityOverridden   bool
+	CauseKey             string
+	StartedAt            time.Time
+	ResolvedAt           *time.Time
+	LastAlertAt          time.Time
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	AssigneeID           *uuid.UUID
+	ClearSince           *time.Time
+	ReopenCount          int32
+	RecurrenceOf         *uuid.UUID
+	AffectedConsumers    *int32
+	AnonymousShare       *float64
+	EndpointCount        *int32
+	PeakFailingShare     *float64
+	ImpactAt             *time.Time
+	ImpactFinal          bool
+	SeverityNotifiedAt   *time.Time
+	Breakdowns           []byte
+	CauseFingerprint     *string
+	CauseShare           *float64
+	CauseEdited          bool
+	CauseAt              *time.Time
+	Muted                bool
+	Failures             *int64
+	FailureTrend         []int64
+	ResolveOnDeploySince *time.Time
 }
 
 type IncidentEvidence struct {

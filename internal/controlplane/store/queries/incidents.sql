@@ -76,7 +76,7 @@ RETURNING *;
 -- name: ReopenIncidentForAlert :one
 -- The same cause fires again after the Incident resolved.
 UPDATE incidents
-SET state = 'open', resolved_at = NULL, clear_since = NULL, reopen_count = reopen_count + 1,
+SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, reopen_count = reopen_count + 1,
     last_alert_at = greatest(last_alert_at, @at::timestamptz), updated_at = now()
 WHERE id = @id AND state = 'resolved'
 RETURNING *;
@@ -91,7 +91,7 @@ WHERE id = @id AND state <> 'resolved';
 -- Resolves the unresolved Incidents that have had no firing Alert since
 -- @clear_before.
 UPDATE incidents i
-SET state = 'resolved', resolved_at = @resolved_at::timestamptz, clear_since = NULL, updated_at = now()
+SET state = 'resolved', resolved_at = @resolved_at::timestamptz, clear_since = NULL, resolve_on_deploy_since = NULL, updated_at = now()
 WHERE i.state <> 'resolved' AND i.clear_since <= @clear_before::timestamptz
   AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.incident_id = i.id AND e.state = 'triggered')
 RETURNING *;
@@ -111,6 +111,7 @@ ORDER BY started_at, id;
 UPDATE incidents
 SET state       = 'resolved',
     resolved_at = @resolved_at::timestamptz,
+    resolve_on_deploy_since = NULL,
     updated_at  = now()
 WHERE id = @id AND state <> 'resolved'
 RETURNING *;
@@ -130,9 +131,43 @@ RETURNING *;
 -- name: ReopenIncident :one
 -- Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
 UPDATE incidents
-SET state = 'open', resolved_at = NULL, clear_since = NULL, reopen_count = reopen_count + 1, updated_at = now()
+SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, reopen_count = reopen_count + 1, updated_at = now()
 WHERE id = @id AND state = 'resolved'
 RETURNING *;
+
+-- name: RequestIncidentResolveOnDeploy :one
+-- Asks an unresolved Incident to resolve itself when the next deploy of its
+-- apps lands after @since. Returns pgx.ErrNoRows when it is resolved or
+-- already asked.
+UPDATE incidents
+SET resolve_on_deploy_since = @since::timestamptz, updated_at = now()
+WHERE id = @id AND state <> 'resolved' AND resolve_on_deploy_since IS NULL
+RETURNING *;
+
+-- name: CancelIncidentResolveOnDeploy :one
+-- Withdraws the request. Returns pgx.ErrNoRows when the Incident is resolved
+-- or nobody asked.
+UPDATE incidents
+SET resolve_on_deploy_since = NULL, updated_at = now()
+WHERE id = @id AND state <> 'resolved' AND resolve_on_deploy_since IS NOT NULL
+RETURNING *;
+
+-- name: ListIncidentsDueDeployResolve :many
+-- The unresolved Incidents that asked to resolve on a deploy and have one
+-- since: the first deploy of one of their apps in their environment whose
+-- time (reported_at, else first_seen) is after the request.
+SELECT i.id, d.release, d.commit
+FROM incidents i
+JOIN LATERAL (
+    SELECT dp.release, dp.commit FROM deploys dp
+    WHERE dp.project_id = i.project_id AND dp.environment = i.environment AND dp.app_id = ANY(i.app_ids)
+      AND coalesce(dp.reported_at, dp.first_seen) > i.resolve_on_deploy_since
+    ORDER BY coalesce(dp.reported_at, dp.first_seen), dp.id
+    LIMIT 1
+) d ON true
+WHERE i.state <> 'resolved' AND i.resolve_on_deploy_since IS NOT NULL
+ORDER BY i.started_at, i.id
+LIMIT 200;
 
 -- name: SetIncidentAssignee :one
 -- Assigns the Incident to a user, or to nobody when assignee_id is NULL.
