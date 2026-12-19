@@ -9423,6 +9423,56 @@
         ],
         "type": "object"
       },
+      "EvidenceLog": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "level": {
+            "type": "string"
+          },
+          "logger_name": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "request_span_id": {
+            "type": "string"
+          },
+          "severity_number": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "span_id": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "level",
+          "severity_number",
+          "logger_name",
+          "message",
+          "attributes",
+          "trace_id",
+          "span_id",
+          "request_span_id"
+        ],
+        "type": "object"
+      },
       "EvidenceRequest": {
         "additionalProperties": false,
         "properties": {
@@ -9502,6 +9552,18 @@
       "EvidenceSample": {
         "additionalProperties": false,
         "properties": {
+          "logs": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceLog"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "logs_cut": {
+            "type": "boolean"
+          },
           "request": {
             "$ref": "#/components/schemas/EvidenceRequest"
           },
@@ -9521,7 +9583,9 @@
         "required": [
           "role",
           "request",
-          "trace"
+          "trace",
+          "logs",
+          "logs_cut"
         ],
         "type": "object"
       },

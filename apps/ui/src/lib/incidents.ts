@@ -8,7 +8,7 @@ import { NO_FILTERS } from "./explore-filters";
 import { isoSecond } from "./explore-timeline";
 import { formatPercent } from "./format";
 import { healthChecksPath } from "./health-checks";
-import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, CurvePoint, CurveWindow, EvidenceRole, IncidentAlert, IncidentBreakdowns, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp, TimelineEntry } from "./identity";
+import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, CurvePoint, CurveWindow, EvidenceLog, EvidenceRole, IncidentAlert, IncidentBreakdowns, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp, TimelineEntry, TraceLog } from "./identity";
 import { serverCausedActions } from "./issues";
 import { projectHref } from "./routes";
 import { endpointHref } from "./traffic";
@@ -175,6 +175,17 @@ export function breakdownServerCausedActions(v: BreakdownValue): { label: string
 }
 
 export const SAMPLE_LABEL: Record<EvidenceRole, string> = { first: "First failing request", latest: "Latest failing request", worst: "Worst failing request" };
+
+/** The Evidence schema version that began keeping each sample's Application logs. */
+const LOGS_KEPT_FROM = 3;
+
+/** Whether a bundle of this schema version kept its samples' Application logs. */
+export const logsKept = (schemaVersion: number): boolean => schemaVersion >= LOGS_KEPT_FROM;
+
+export const BEFORE_LOGS_NOTE = "Captured before Application logs were kept";
+
+/** A kept log as the request drawer's Timeline reads a trace log (no payload: exceptions are the Diagnosis's). */
+export const evidenceTraceLog = (l: EvidenceLog): TraceLog => ({ timestamp: l.timestamp, level: l.level, message: l.message, logger_name: l.logger_name, span_id: l.span_id, payload: "", attributes: l.attributes });
 
 export interface EvidenceLink {
   label: string;

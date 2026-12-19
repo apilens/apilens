@@ -56,20 +56,25 @@ const evidence = {
   captured: true,
   version: 1,
   versions: [1],
-  schema_version: 1,
+  schema_version: 3,
   captured_at: "2026-12-01T09:45:00Z",
   frozen: true,
   redaction_version: "p1-0123456789ab",
   window: { start: "2026-12-01T09:00:00Z", end: "2026-12-01T09:40:00Z" },
   breakdowns: { dimensions: [] },
   samples: [
-    { role: "first", request: request("GET", "/cart", 503, 40), trace: [] },
+    { role: "first", request: request("GET", "/cart", 503, 40), trace: [], logs: [], logs_cut: false },
     {
       role: "worst",
       request: request("POST", "/pay", 500, 900, { request_payload: '{"card_number":"[redacted]","note":"ok"}' }),
       trace: [span("1".repeat(16), "", "POST /pay", 0, 900, "error"), span("2".repeat(16), "1".repeat(16), "SELECT payments", 100, 700)],
+      logs: [
+        { timestamp: "2026-12-01T09:05:00.050Z", level: "INFO", severity_number: 9, logger_name: "pay", message: "charging card", attributes: { loyaltyid: "[redacted]" }, trace_id: "0".repeat(32), span_id: "1".repeat(16), request_span_id: "1".repeat(16) },
+        { timestamp: "2026-12-01T09:05:00.800Z", level: "WARNING", severity_number: 13, logger_name: "pay", message: "gateway slow", attributes: {}, trace_id: "0".repeat(32), span_id: "1".repeat(16), request_span_id: "1".repeat(16) },
+      ],
+      logs_cut: false,
     },
-    { role: "latest", request: request("GET", "/cart", 502, 60), trace: [] },
+    { role: "latest", request: request("GET", "/cart", 502, 60), trace: [], logs: [], logs_cut: false },
   ],
   curve: {
     resolution_s: 60,
@@ -100,23 +105,30 @@ test.beforeEach(async () => {
 
 test.afterEach(() => post("/__fake/sections", {}));
 
-test("the samples show their redacted bodies and the trace as a waterfall", async ({ page }) => {
+test("the samples show their redacted bodies and the trace timeline with its logs", async ({ page }) => {
   await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: evidence } });
   await signIn(page, "/project/shop/incidents/1");
 
-  await expect(page.getByRole("heading", { name: "Evidence" })).toBeVisible();
-  await expect(page.getByText(/Version 1 · frozen when the incident resolved/)).toBeVisible();
-  for (const label of ["First failing request", "Latest failing request", "Worst failing request"]) {
-    await expect(page.getByRole("region", { name: label })).toBeVisible();
-  }
+  await expect(page.getByRole("heading", { name: "A failing request" })).toBeVisible();
   const worst = page.getByRole("region", { name: "Worst failing request" });
-  await expect(worst).toContainText("POST /pay");
-  await worst.getByText("Request body").click();
-  await expect(worst).toContainText('"card_number":"[redacted]"');
-  const trace = page.getByRole("list", { name: "Trace of the worst failing request" });
-  await expect(trace.getByRole("listitem")).toHaveCount(2);
-  await expect(trace.getByRole("listitem").nth(0)).toContainText("POST /pay");
-  await expect(trace.getByRole("listitem").nth(1)).toContainText("SELECT payments");
+  await expect(worst).toContainText("/pay");
+  await worst.getByRole("tab", { name: "Request" }).click();
+  await expect(worst).toContainText('"card_number": "[redacted]"');
+  await worst.getByRole("tab", { name: /^Trace/ }).click();
+  const timeline = worst.getByRole("region", { name: "Timeline" });
+  await expect(timeline).toContainText("POST /pay");
+  await expect(timeline).toContainText("SELECT payments");
+  await expect(timeline).toContainText("charging card");
+  await expect(timeline).toContainText("gateway slow");
+  await expect(worst.getByText("Captured before Application logs were kept")).toHaveCount(0);
+});
+
+test("a bundle from before Application logs were kept says so", async ({ page }) => {
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...evidence, schema_version: 2 } } });
+  await signIn(page, "/project/shop/incidents/1");
+  const worst = page.getByRole("region", { name: "Worst failing request" });
+  await worst.getByRole("tab", { name: /^Trace/ }).click();
+  await expect(worst.getByText("Captured before Application logs were kept")).toBeVisible();
 });
 
 test("the metric curve shows its Alert band", async ({ page }) => {

@@ -3,7 +3,7 @@ import { formatCount } from "@/lib/consumers";
 import { incidentHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
 import type { DeployCandidate, DiagnosisAnswer, EvidenceStack, IncidentEvidence, LinkedIncident, NamedApp, OriginDetail, ServerStackFrame, SharedDependency } from "@/lib/identity";
-import { type EvidenceLink, curveShape } from "@/lib/incidents";
+import { type EvidenceLink, curveShape, logsKept } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { sourceHref } from "@/lib/repository";
 import { FailingRequests } from "./failing-requests";
@@ -262,7 +262,7 @@ export function EvidenceSection({
       ) : !evidence.captured ? (
         <p className="inc-note">Evidence is captured when the incident opens and refreshes every 5 minutes while it is open.</p>
       ) : (
-        <FailingRequests project={project} samples={evidence.samples ?? []} apps={apps} environment={environment} tz={tz} />
+        <FailingRequests project={project} samples={evidence.samples ?? []} apps={apps} environment={environment} tz={tz} logsKept={logsKept(evidence.schema_version)} />
       )}
       <EvidenceLinks links={links} />
     </section>

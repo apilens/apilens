@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentSummary, TimelineEntry } from "./identity";
-import { actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownServerCausedActions, curveShape, evidenceLinks, incidentDuration, incidentRef, timelineText } from "./incidents";
+import { actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownServerCausedActions, curveShape, BEFORE_LOGS_NOTE, evidenceLinks, evidenceTraceLog, logsKept, incidentDuration, incidentRef, timelineText } from "./incidents";
 
 const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
   id: 1,
@@ -150,5 +150,16 @@ describe("evidence", () => {
     expect(shape.requests).toBe("0.0,20.0 50.0,0.0");
     expect(shape.failures).toBe("0.0,40.0 50.0,20.0");
     expect(shape.bands).toEqual([{ x: 50, width: 50, alertId: "a", name: "5xx" }]);
+  });
+
+  it("knows which bundles kept Application logs", () => {
+    expect(logsKept(2)).toBe(false);
+    expect(logsKept(3)).toBe(true);
+    expect(BEFORE_LOGS_NOTE).toBe("Captured before Application logs were kept");
+  });
+
+  it("reads a kept log as a trace log for the timeline", () => {
+    const log = { timestamp: "2026-12-01T09:00:00Z", level: "WARNING", severity_number: 13, logger_name: "pay", message: "retrying", attributes: { attempt: "2" }, trace_id: "t", span_id: "s", request_span_id: "r" };
+    expect(evidenceTraceLog(log)).toEqual({ timestamp: "2026-12-01T09:00:00Z", level: "WARNING", message: "retrying", logger_name: "pay", span_id: "s", payload: "", attributes: { attempt: "2" } });
   });
 });
