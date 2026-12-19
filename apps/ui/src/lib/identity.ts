@@ -4899,7 +4899,7 @@ export function createClient(config: ClientConfig) {
     logTimeline: (projectSlug: string, q: LogsFilter, o: Authed) =>
       request<LogTimeline>("GET", "/logs/timeline", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /logs/facets` (ADR 0025): the filtered logs per value of `field`, its own conditions left out. */
-    logFacets: (projectSlug: string, q: LogsFilter & { field: string; limit?: number; search?: string }, o: Authed) =>
+    logFacets: (projectSlug: string, q: LogsFilter & { field: string; limit?: number; offset?: number; search?: string }, o: Authed) =>
       request<LogFacets>("GET", "/logs/facets", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /logs/fields` (ADR 0025): the attribute keys of the project's logs, most seen first. */
     logFields: (projectSlug: string, q: { app?: string; search?: string; limit?: number }, o: Authed) =>
