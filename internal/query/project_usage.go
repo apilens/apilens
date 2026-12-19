@@ -27,11 +27,37 @@ const ProjectUsagePath = server.APIPrefix + "/projects/{" + authz.ParamProject +
 const ReasonUnspecified = "unspecified"
 
 // UsageReader reads the per app and day counters with their breakdowns and
-// the per project bytes; *ingest.ValkeyStats satisfies it. The ingest stats
+// the per project bytes and stored log volume; *ingest.ValkeyStats satisfies it. The ingest stats
 // reader (WithIngestStats) must implement it, or project usage answers 503.
 type UsageReader interface {
 	AppUsage(ctx context.Context, appID uuid.UUID, days []time.Time) ([]ingest.AppUsage, error)
 	ProjectBytes(ctx context.Context, projectID uuid.UUID, days []time.Time) ([]int64, error)
+	ProjectLogs(ctx context.Context, projectID uuid.UUID, days []time.Time) ([]ingest.ProjectVolume, error)
+}
+
+// usageLogLevels are the levels dropped log lines are reported at, lowest
+// first. Every one is always listed.
+var usageLogLevels = []string{"TRACE", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+
+// DroppedLogs is the log lines one level lost to the log policy.
+type DroppedLogs struct {
+	Level   string `json:"level" enum:"TRACE,DEBUG,INFO,WARNING,ERROR,CRITICAL" doc:"Log level of the dropped lines."`
+	Records int64  `json:"records" doc:"Lines the app's log policy did not store at this level. ERROR and CRITICAL are listed too and stay zero: the policy never drops them."`
+}
+
+// LogUsage is the Application log volume of a day or of the whole period.
+type LogUsage struct {
+	Logs               int64         `json:"logs" doc:"Application log lines stored; lines the log policy dropped are not counted."`
+	LogBytes           int64         `json:"log_bytes" doc:"Bytes of the stored lines (message and payload). Information only: logs are not billed."`
+	LogsDroppedByLevel []DroppedLogs `json:"logs_dropped_by_level" doc:"Log lines the log policy dropped, one entry per level, lowest first; zero when none were dropped."`
+}
+
+func logUsage(volume ingest.ProjectVolume, dropped map[string]int64) LogUsage {
+	out := LogUsage{Logs: volume.Logs, LogBytes: volume.LogBytes, LogsDroppedByLevel: make([]DroppedLogs, len(usageLogLevels))}
+	for i, level := range usageLogLevels {
+		out.LogsDroppedByLevel[i] = DroppedLogs{Level: level, Records: dropped[level]}
+	}
+	return out
 }
 
 // RejectedRecords is the rejected records of one reason.
@@ -51,6 +77,7 @@ type UsageDay struct {
 	Date string `json:"date" format:"date" doc:"UTC day, YYYY-MM-DD."`
 	UsageCounts
 	Bytes int64 `json:"bytes" doc:"Decompressed body bytes of the ingest calls admitted that day, as charged to the bytes_per_day quota."`
+	LogUsage
 }
 
 // AppUsageTotals is one app's usage over the period.
@@ -85,6 +112,7 @@ type ProjectUsage struct {
 	Apps         []AppUsageTotals   `json:"apps" doc:"Totals per app of the project, most accepted records first."`
 	Environments []EnvironmentUsage `json:"environments" doc:"Accepted records per environment, most first. Records counted before environments were kept are in totals only."`
 	Quota        QuotaUsage         `json:"quota" doc:"The configured ingest limits and today's use of them."`
+	LogUsage
 }
 
 type projectUsageInput struct {
@@ -178,7 +206,17 @@ func (s *Service) projectUsage(ctx context.Context, in *projectUsageInput) (*pro
 		return nil, internalError("project usage", err)
 	}
 
+	logs, err := reader.ProjectLogs(ctx, t.ProjectID, days)
+	if err == nil && len(logs) != n {
+		err = fmt.Errorf("got %d days of logs, want %d", len(logs), n)
+	}
+	if err != nil {
+		return nil, internalError("project usage", err)
+	}
+
 	daily := make([]usageSum, n)
+	dailyDropped := make([]map[string]int64, n)
+	totalDropped := map[string]int64{}
 	var total usageSum
 	var quotaRejectedToday int64
 	envs := map[string]int64{}
@@ -194,6 +232,13 @@ func (s *Service) projectUsage(ctx context.Context, in *projectUsageInput) (*pro
 		var appSum usageSum
 		for i, u := range usage {
 			daily[i].add(u)
+			if dailyDropped[i] == nil {
+				dailyDropped[i] = map[string]int64{}
+			}
+			for level, k := range u.DroppedBy {
+				dailyDropped[i][level] += k
+				totalDropped[level] += k
+			}
 			appSum.add(u)
 			total.add(u)
 			for env, k := range u.Environments {
@@ -208,10 +253,14 @@ func (s *Service) projectUsage(ctx context.Context, in *projectUsageInput) (*pro
 
 	out.Body.Totals = total.counts()
 	out.Body.Daily = make([]UsageDay, n)
+	var totalLogs ingest.ProjectVolume
 	for i, d := range daily {
-		out.Body.Daily[i] = UsageDay{Date: days[i].Format(time.DateOnly), UsageCounts: d.counts(), Bytes: bytes[i]}
+		out.Body.Daily[i] = UsageDay{Date: days[i].Format(time.DateOnly), UsageCounts: d.counts(), Bytes: bytes[i], LogUsage: logUsage(logs[i], dailyDropped[i])}
 		out.Body.Bytes += bytes[i]
+		totalLogs.Logs += logs[i].Logs
+		totalLogs.LogBytes += logs[i].LogBytes
 	}
+	out.Body.LogUsage = logUsage(totalLogs, totalDropped)
 	out.Body.Environments = make([]EnvironmentUsage, 0, len(envs))
 	for env, k := range envs {
 		out.Body.Environments = append(out.Body.Environments, EnvironmentUsage{Environment: env, Accepted: k})

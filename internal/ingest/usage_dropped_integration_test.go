@@ -29,7 +29,7 @@ func TestDroppedLogLinesInValkey(t *testing.T) {
 
 	for range 2 {
 		deltas := map[uuid.UUID]Breakdown{app: {DroppedBy: map[string]int64{"INFO": 3, "DEBUG": 1}, RejectedBy: map[string]int64{ReasonInvalid: 1}}}
-		if err := stats.AddUsage(ctx, day, uuid.Nil, 0, deltas); err != nil {
+		if err := stats.AddUsage(ctx, day, uuid.Nil, ProjectVolume{}, deltas); err != nil {
 			t.Fatal(err)
 		}
 	}

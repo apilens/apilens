@@ -910,7 +910,7 @@ type Querier interface {
 	UpsertEmailUnsubscribe(ctx context.Context, arg UpsertEmailUnsubscribeParams) (UpsertEmailUnsubscribeRow, error)
 	UpsertEndpointSettings(ctx context.Context, arg UpsertEndpointSettingsParams) (EndpointSetting, error)
 	UpsertEnvironment(ctx context.Context, arg UpsertEnvironmentParams) (UpsertEnvironmentRow, error)
-	// Replaces the minimum level; the drop rules are kept as stored.
+	// Replaces the minimum level and the drop rules (a JSON array).
 	UpsertLogPolicy(ctx context.Context, arg UpsertLogPolicyParams) (UpsertLogPolicyRow, error)
 	// Creates or replaces an organization's OIDC connection. created_at and
 	// last_login_at survive a replace.

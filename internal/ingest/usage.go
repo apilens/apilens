@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/valkey-io/valkey-go"
+
+	"github.com/apilens/apilens/internal/pipeline"
 )
 
 // Project usage breakdowns. Next to the per app and day counters (stats.go)
@@ -23,7 +25,9 @@ import (
 //   - env:<name>: accepted records by environment; they sum to accepted.
 //
 // and, per project and UTC day (UsageKeyPrefix), the decompressed body bytes
-// of the ingest calls admitted, as charged to the bytes_per_day quota.
+// of the ingest calls admitted, as charged to the bytes_per_day quota, and
+// the Application log lines stored with the bytes of their message and
+// payload (what the log policy kept, not what was sent).
 // Counters written before the breakdowns existed have no reason or
 // environment fields.
 
@@ -43,6 +47,8 @@ const (
 	statDroppedPrefix  = "dropped:"
 	statEnvPrefix      = "env:"
 	usageBytes         = "bytes"
+	usageLogs          = "logs"
+	usageLogBytes      = "log_bytes"
 )
 
 // Breakdown is the reason and environment split of one app's counters.
@@ -72,22 +78,35 @@ type AppUsage struct {
 	Breakdown
 }
 
+// ProjectVolume is what one project's ingest calls added to its usage on a
+// day.
+type ProjectVolume struct {
+	// Bytes is the decompressed body bytes admitted.
+	Bytes int64
+	// Logs is the Application log lines stored.
+	Logs int64
+	// LogBytes is the message and payload bytes of those lines.
+	LogBytes int64
+}
+
 // UsageStore keeps the usage breakdowns; a StatsStore that also implements
 // it (*ValkeyStats) gets them written by the edge.
 type UsageStore interface {
-	// AddUsage adds per-app breakdown deltas and the bytes of one project on
+	// AddUsage adds per-app breakdown deltas and the volume of one project on
 	// the UTC day of day.
-	AddUsage(ctx context.Context, day time.Time, projectID uuid.UUID, bytes int64, deltas map[uuid.UUID]Breakdown) error
+	AddUsage(ctx context.Context, day time.Time, projectID uuid.UUID, volume ProjectVolume, deltas map[uuid.UUID]Breakdown) error
 }
 
 // appTally is the per-app deltas of one ingest call; the uuid.Nil entry of
-// a tally holds the call's project and admitted bytes instead.
+// a tally holds the call's project and volume instead.
 type appTally struct {
 	Counts
 	Breakdown
-	project uuid.UUID
-	bytes   int64
-	reason  string // the quota limit that refused the call
+	project  uuid.UUID
+	bytes    int64
+	logs     int64
+	logBytes int64
+	reason   string // the quota limit that refused the call
 }
 
 // call returns the call-level entry of t.
@@ -104,6 +123,15 @@ func (t tally) call() *appTally {
 func (t tally) charge(projectID uuid.UUID, bytes int) {
 	c := t.call()
 	c.project, c.bytes = projectID, c.bytes+int64(bytes)
+}
+
+// storeLogs records the log lines stored for the call's project.
+func (t tally) storeLogs(rows []pipeline.LogRow) {
+	c := t.call()
+	for _, row := range rows {
+		c.logs++
+		c.logBytes += int64(len(row.Message) + len(row.Payload))
+	}
 }
 
 // refuse records the quota limit that refused the call.
@@ -146,7 +174,7 @@ func usageKey(projectID uuid.UUID, day time.Time) string {
 }
 
 // AddUsage implements UsageStore.
-func (v *ValkeyStats) AddUsage(ctx context.Context, day time.Time, projectID uuid.UUID, bytes int64, deltas map[uuid.UUID]Breakdown) error {
+func (v *ValkeyStats) AddUsage(ctx context.Context, day time.Time, projectID uuid.UUID, volume ProjectVolume, deltas map[uuid.UUID]Breakdown) error {
 	ttl := int64(statsTTL.Seconds())
 	var cmds valkey.Commands
 	for appID, b := range deltas {
@@ -162,11 +190,14 @@ func (v *ValkeyStats) AddUsage(ctx context.Context, day time.Time, projectID uui
 		}
 		cmds = append(cmds, v.client.B().Expire().Key(key).Seconds(ttl).Build())
 	}
-	if bytes > 0 && projectID != uuid.Nil {
+	if projectID != uuid.Nil && volume != (ProjectVolume{}) {
 		key := usageKey(projectID, day)
-		cmds = append(cmds,
-			v.client.B().Hincrby().Key(key).Field(usageBytes).Increment(bytes).Build(),
-			v.client.B().Expire().Key(key).Seconds(ttl).Build())
+		for field, n := range map[string]int64{usageBytes: volume.Bytes, usageLogs: volume.Logs, usageLogBytes: volume.LogBytes} {
+			if n > 0 {
+				cmds = append(cmds, v.client.B().Hincrby().Key(key).Field(field).Increment(n).Build())
+			}
+		}
+		cmds = append(cmds, v.client.B().Expire().Key(key).Seconds(ttl).Build())
 	}
 	for _, res := range v.client.DoMulti(ctx, cmds...) {
 		if err := res.Error(); err != nil {
@@ -233,6 +264,33 @@ func (v *ValkeyStats) ProjectBytes(ctx context.Context, projectID uuid.UUID, day
 			return nil, fmt.Errorf("ingest usage: %w", err)
 		}
 		out[i] = n
+	}
+	return out, nil
+}
+
+// ProjectLogs returns the Application log lines stored by projectID, with
+// their bytes, on each UTC day of days, in order.
+func (v *ValkeyStats) ProjectLogs(ctx context.Context, projectID uuid.UUID, days []time.Time) ([]ProjectVolume, error) {
+	cmds := make(valkey.Commands, len(days))
+	for i, d := range days {
+		cmds[i] = v.client.B().Hmget().Key(usageKey(projectID, d)).Field(usageLogs, usageLogBytes).Build()
+	}
+	out := make([]ProjectVolume, len(days))
+	for i, res := range v.client.DoMulti(ctx, cmds...) {
+		vals, err := res.ToArray()
+		if err != nil {
+			return nil, fmt.Errorf("ingest usage: %w", err)
+		}
+		for j, dst := range []*int64{&out[i].Logs, &out[i].LogBytes} {
+			n, err := vals[j].AsInt64()
+			if valkey.IsValkeyNil(err) {
+				continue
+			}
+			if err != nil {
+				return nil, fmt.Errorf("ingest usage: %w", err)
+			}
+			*dst = n
+		}
 	}
 	return out, nil
 }

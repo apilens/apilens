@@ -98,4 +98,50 @@ func TestLogPolicy(t *testing.T) {
 	if pol, err := privacy.NewResolver(db.New(f.pool), time.Minute).LogPolicy(f.ctx, projectID, appID); err != nil || pol.MinLevel != "" {
 		t.Fatalf("resolver after clear = %+v, %v", pol, err)
 	}
+
+	// Drop rules are stored with the policy, served back, compiled by the resolver, and replaced as a list.
+	rules := []map[string]any{
+		{"kind": "logger", "pattern": "urllib3"},
+		{"kind": "message_glob", "pattern": "health check *", "max_level": "INFO"},
+	}
+	resp = f.api.Put(path, as(users["owner"]), map[string]any{"min_level": "", "drops": rules})
+	if resp.Code != http.StatusOK {
+		t.Fatalf("put rules: %d %s", resp.Code, resp.Body)
+	}
+	if got := decode[LogPolicy](t, f.api.Get(path, as(users["viewer"]))); len(got.Drops) != 2 || got.Drops[1].MaxLevel != "INFO" || got.Drops[0].Pattern != "urllib3" {
+		t.Fatalf("rules = %+v", got.Drops)
+	}
+	pol, err := privacy.NewResolver(db.New(f.pool), time.Minute).LogPolicy(f.ctx, projectID, appID)
+	if err != nil || !pol.Drops("INFO", "urllib3.connectionpool", "x") || !pol.Drops("INFO", "app", "health check /ping") || pol.Drops("ERROR", "urllib3", "x") {
+		t.Fatalf("resolver rules = %+v, %v", pol, err)
+	}
+
+	// A rule scoped to ERROR or above, an empty or unknown rule, or 51 rules are refused and change nothing.
+	tooMany := make([]map[string]any, 51)
+	for i := range tooMany {
+		tooMany[i] = map[string]any{"kind": "logger", "pattern": "x"}
+	}
+	for name, bad := range map[string][]map[string]any{
+		"error scope":    {{"kind": "logger", "pattern": "x", "max_level": "ERROR"}},
+		"critical scope": {{"kind": "logger", "pattern": "x", "max_level": "CRITICAL"}},
+		"empty pattern":  {{"kind": "logger", "pattern": " "}},
+		"unknown kind":   {{"kind": "regex", "pattern": "x"}},
+		"51 rules":       tooMany,
+	} {
+		resp := f.api.Put(path, as(users["owner"]), map[string]any{"drops": bad})
+		if resp.Code != http.StatusBadRequest && resp.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d %s, want a validation error", name, resp.Code, resp.Body)
+		}
+	}
+	if got := decode[LogPolicy](t, f.api.Get(path, as(users["owner"]))); len(got.Drops) != 2 {
+		t.Fatalf("refused put changed the rules: %+v", got.Drops)
+	}
+
+	// Removing every rule is a PUT of an empty list.
+	if resp := f.api.Put(path, as(users["owner"]), map[string]any{"min_level": "", "drops": []map[string]any{}}); resp.Code != http.StatusOK {
+		t.Fatalf("remove rules: %d %s", resp.Code, resp.Body)
+	}
+	if got := decode[LogPolicy](t, f.api.Get(path, as(users["owner"]))); len(got.Drops) != 0 {
+		t.Fatalf("rules after removal = %+v", got.Drops)
+	}
 }

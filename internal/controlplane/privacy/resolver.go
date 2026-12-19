@@ -111,7 +111,16 @@ func (r *Resolver) load(ctx context.Context, projectID uuid.UUID) (*projectRedac
 	}
 	out := &projectRedactors{apps: make(map[uuid.UUID]*Redactor, len(apps)), logs: make(map[uuid.UUID]logpolicy.Policy, len(logRows)), loadedAt: r.now()}
 	for _, row := range logRows {
-		out.logs[row.AppID] = logpolicy.Policy{MinLevel: row.MinLevel}
+		pol, err := logpolicy.Decode(row.MinLevel, row.Drops)
+		if err == nil {
+			err = pol.Validate()
+		}
+		if err != nil {
+			// One unreadable log policy must not fail the project's privacy
+			// policy; its app stores every line.
+			continue
+		}
+		out.logs[row.AppID] = logpolicy.Compile(pol)
 	}
 	if out.project, err = Compile(project); err != nil {
 		return nil, fmt.Errorf("privacy: compile project policy: %w", err)

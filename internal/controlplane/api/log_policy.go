@@ -29,15 +29,24 @@ type LogPolicyService interface {
 	Put(ctx context.Context, actor uuid.UUID, app capture.App, pol logpolicy.Policy) (logpolicy.Stored, error)
 }
 
+// LogDropRule drops the lines it matches that are below ERROR. It never
+// matches an ERROR or CRITICAL line.
+type LogDropRule struct {
+	Kind     string `json:"kind" enum:"logger,message_exact,message_glob" doc:"logger drops the lines of the logger with that name or its children (urllib3 also drops urllib3.connectionpool); message_exact drops lines whose whole message equals the pattern; message_glob does the same where * matches any run of characters and every other character is literal. Matching is case-sensitive, and messages are matched as stored, after redaction."`
+	Pattern  string `json:"pattern" minLength:"1" maxLength:"256" doc:"The logger name or the message (glob) to match."`
+	MaxLevel string `json:"max_level,omitempty" enum:",TRACE,DEBUG,INFO,WARNING" doc:"Limits the rule to lines at or below this level; empty applies it to every level below ERROR. A rule scoped to ERROR or above answers invalid_request."`
+}
+
 // LogPolicy is the application log policy of an app: what ingest stores of
 // its logs.
 type LogPolicy struct {
-	AppID     string     `json:"app_id" format:"uuid" doc:"The app's id."`
-	App       string     `json:"app" doc:"The app's slug."`
-	Project   string     `json:"project" doc:"The slug of the app's project."`
-	MinLevel  string     `json:"min_level" enum:",TRACE,DEBUG,INFO,WARNING,ERROR" doc:"The lowest level stored; lines below it are dropped at ingest. Empty stores every level. ERROR and above are always stored."`
-	UpdatedAt *time.Time `json:"updated_at" required:"true" nullable:"true" doc:"When the policy was last saved; null if it never was (the app stores every line)."`
-	UpdatedBy *string    `json:"updated_by" required:"true" nullable:"true" format:"uuid" doc:"The user who last saved the policy; null if it never was saved or that user is gone."`
+	AppID     string        `json:"app_id" format:"uuid" doc:"The app's id."`
+	App       string        `json:"app" doc:"The app's slug."`
+	Project   string        `json:"project" doc:"The slug of the app's project."`
+	MinLevel  string        `json:"min_level" enum:",TRACE,DEBUG,INFO,WARNING,ERROR" doc:"The lowest level stored; lines below it are dropped at ingest. Empty stores every level. ERROR and above are always stored."`
+	Drops     []LogDropRule `json:"drops" doc:"Rules that drop matching lines below ERROR at ingest; at most 50. Dropped lines are counted by level like those below the minimum."`
+	UpdatedAt *time.Time    `json:"updated_at" required:"true" nullable:"true" doc:"When the policy was last saved; null if it never was (the app stores every line)."`
+	UpdatedBy *string       `json:"updated_by" required:"true" nullable:"true" format:"uuid" doc:"The user who last saved the policy; null if it never was saved or that user is gone."`
 }
 
 // LogPolicyOutput is the response of the log policy operations.
@@ -49,7 +58,8 @@ type LogPolicyOutput struct {
 type PutLogPolicyInput struct {
 	CaptureAppInput
 	Body struct {
-		MinLevel string `json:"min_level" maxLength:"16" doc:"The lowest level to store: TRACE, DEBUG, INFO, WARNING or ERROR; empty stores every level. CRITICAL, or any level above ERROR, answers invalid_request because ERROR and above are always stored."`
+		MinLevel string        `json:"min_level" maxLength:"16" doc:"The lowest level to store: TRACE, DEBUG, INFO, WARNING or ERROR; empty stores every level. CRITICAL, or any level above ERROR, answers invalid_request because ERROR and above are always stored."`
+		Drops    []LogDropRule `json:"drops,omitempty" maxItems:"50" doc:"The drop rules; the list replaces the stored one, so send every rule to keep. Omitted or empty removes them all."`
 	}
 }
 
@@ -92,7 +102,7 @@ func (l *LogPolicies) Register(api huma.API) {
 		Path:        LogPolicyPath,
 		Summary:     "Replace an app's log policy",
 		Description: "Replaces the application log policy of the app. Needs `manage_capture` on its project (project admins, organization owners and admins; 403 `forbidden` for other members). " +
-			"A `min_level` above ERROR answers `invalid_request`. Audited as `log_policy.updated`. " + how,
+			"A `min_level` above ERROR, or a drop rule that is empty, too long, of an unknown kind or scoped to ERROR or above, answers `invalid_request`. Audited as `log_policy.updated`. " + how,
 		Tags:     tags,
 		Security: security,
 	}, identity.CodeInvalidRequest, identity.CodeUnauthenticated, identity.CodeForbidden, identity.CodeNotFound, identity.CodeAuthzUnavailable, identity.CodeInternal), l.put)
@@ -144,7 +154,10 @@ func (l *LogPolicies) problem(ctx context.Context, op string, err error) error {
 }
 
 func toLogPolicy(s logpolicy.Stored) LogPolicy {
-	out := LogPolicy{AppID: s.App.ID.String(), App: s.App.Slug, Project: s.App.ProjectSlug, MinLevel: s.Policy.MinLevel}
+	out := LogPolicy{AppID: s.App.ID.String(), App: s.App.Slug, Project: s.App.ProjectSlug, MinLevel: s.Policy.MinLevel, Drops: make([]LogDropRule, 0, len(s.Policy.Rules))}
+	for _, r := range s.Policy.Rules {
+		out.Drops = append(out.Drops, LogDropRule(r))
+	}
 	if s.UpdatedAt != nil {
 		t := s.UpdatedAt.UTC()
 		out.UpdatedAt = &t
@@ -182,7 +195,11 @@ func (l *LogPolicies) put(ctx context.Context, in *PutLogPolicyInput) (*LogPolic
 	if err != nil {
 		return nil, err
 	}
-	s, err := l.svc.Put(ctx, uid, app, logpolicy.Policy{MinLevel: in.Body.MinLevel})
+	pol := logpolicy.Policy{MinLevel: in.Body.MinLevel}
+	for _, r := range in.Body.Drops {
+		pol.Rules = append(pol.Rules, logpolicy.Rule(r))
+	}
+	s, err := l.svc.Put(ctx, uid, app, pol)
 	if err != nil {
 		return nil, l.problem(ctx, "put log policy", err)
 	}

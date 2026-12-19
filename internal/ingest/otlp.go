@@ -683,6 +683,7 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	t.storeLogs(rows)
 	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
 	}

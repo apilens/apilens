@@ -2939,13 +2939,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (!user) return problem(res, 401, "unauthenticated");
     const app = shopApps.find((a) => a.id === decodeURIComponent(logPolicyPath[1]));
     if (!app) return problem(res, 404, "not_found");
-    const policyOf = () => ({ app_id: app.id, app: app.slug, project: PROJECT, min_level: "", updated_at: null, updated_by: null, ...logPolicies.get(app.id) });
+    const policyOf = () => ({ app_id: app.id, app: app.slug, project: PROJECT, min_level: "", drops: [], updated_at: null, updated_by: null, ...logPolicies.get(app.id) });
     if (req.method === "GET") return send(res, 200, policyOf());
     if (req.method === "PUT") {
       if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden");
       const body = await readBody(req);
       if (typeof body.min_level !== "string" || !["", "TRACE", "DEBUG", "INFO", "WARNING", "ERROR"].includes(body.min_level)) return problem(res, 400, "invalid_request");
-      logPolicies.set(app.id, { min_level: body.min_level, updated_at: new Date().toISOString(), updated_by: user });
+      const drops = Array.isArray(body.drops) ? (body.drops as { kind?: string; pattern?: string; max_level?: string }[]) : [];
+      if (drops.length > 50 || drops.some((r) => !["logger", "message_exact", "message_glob"].includes(r.kind ?? "") || !r.pattern?.trim() || ["ERROR", "CRITICAL"].includes(r.max_level ?? ""))) {
+        return problem(res, 400, "invalid_request");
+      }
+      logPolicies.set(app.id, { min_level: body.min_level, drops, updated_at: new Date().toISOString(), updated_by: user });
       return send(res, 200, policyOf());
     }
     return problem(res, 404, "not_found");
@@ -2993,7 +2997,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return problem(res, 404, "not_found");
   }
   // Project usage (#819): the same seeded edge counters as ingest-stats, summed over shop's apps.
-  // A seeded day may carry `rejected_by` ({reason: n}), `environments` ({env: n}) and `bytes`.
+  // A seeded day may carry `rejected_by` ({reason: n}), `environments` ({env: n}), `bytes`, and `logs`, `log_bytes`, `logs_dropped` ({level: n}).
   if (req.method === "GET" && path === `/api/v1/projects/${PROJECT}/usage`) {
     if (!signedInUser(req)) return problem(res, 401, "unauthenticated");
     if (shopApps.some((a) => appIngest.get(a.id) === "off")) return problem(res, 503, "unavailable");
@@ -3024,6 +3028,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     });
     const daily = Array.from({ length: days }, zero);
     const bytes = Array.from({ length: days }, () => 0);
+    const logs = Array.from({ length: days }, () => ({ stored: 0, bytes: 0, dropped: {} as Record<string, number> }));
     const total = zero();
     const envs: Record<string, number> = {};
     let rejectedToday = 0;
@@ -3036,6 +3041,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         addDay(sum, d);
         addDay(total, d);
         bytes[i] += Number(d.bytes ?? 0);
+        logs[i].stored += Number(d.logs ?? 0);
+        logs[i].bytes += Number(d.log_bytes ?? 0);
+        for (const [level, n] of Object.entries((d.logs_dropped ?? {}) as Record<string, number>)) logs[i].dropped[level] = (logs[i].dropped[level] ?? 0) + n;
         for (const [env, n] of Object.entries((d.environments ?? {}) as Record<string, number>)) envs[env] = (envs[env] ?? 0) + n;
         if (i === days - 1) {
           const by = (d.rejected_by ?? {}) as Record<string, number>;
@@ -3046,15 +3054,25 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     });
     apps.sort((a, b) => b.accepted - a.accepted);
     const bytesToday = bytes[days - 1];
+    const logLevels = ["TRACE", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"];
+    const droppedLevels = (m: Record<string, number>) => logLevels.map((level) => ({ level, records: m[level] ?? 0 }));
+    const droppedTotal: Record<string, number> = {};
+    for (const l of logs) for (const [level, n] of Object.entries(l.dropped)) droppedTotal[level] = (droppedTotal[level] ?? 0) + n;
     return send(res, 200, {
       project: PROJECT,
       days,
       totals: counts(total),
       bytes: bytes.reduce((n, b) => n + b, 0),
+      logs: logs.reduce((n, l) => n + l.stored, 0),
+      log_bytes: logs.reduce((n, l) => n + l.bytes, 0),
+      logs_dropped_by_level: droppedLevels(droppedTotal),
       daily: daily.map((d, i) => ({
         date: new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10),
         ...counts(d),
         bytes: bytes[i],
+        logs: logs[i].stored,
+        log_bytes: logs[i].bytes,
+        logs_dropped_by_level: droppedLevels(logs[i].dropped),
       })),
       apps,
       environments: Object.entries(envs)
