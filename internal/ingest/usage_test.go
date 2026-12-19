@@ -17,6 +17,7 @@ type memUsage struct {
 	memStats
 	reasons map[uuid.UUID]map[string]int64
 	envs    map[uuid.UUID]map[string]int64
+	dropped map[uuid.UUID]map[string]int64
 	bytes   map[uuid.UUID]int64
 }
 
@@ -28,6 +29,15 @@ func (m *memUsage) AddUsage(_ context.Context, _ time.Time, projectID uuid.UUID,
 	}
 	m.bytes[projectID] += bytes
 	for id, b := range deltas {
+		for level, n := range b.DroppedBy {
+			if m.dropped == nil {
+				m.dropped = map[uuid.UUID]map[string]int64{}
+			}
+			if m.dropped[id] == nil {
+				m.dropped[id] = map[string]int64{}
+			}
+			m.dropped[id][level] += n
+		}
 		for r, n := range b.RejectedBy {
 			if m.reasons[id] == nil {
 				m.reasons[id] = map[string]int64{}
