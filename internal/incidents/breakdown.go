@@ -198,7 +198,7 @@ func (r *Reader) Breakdowns(ctx context.Context, s Scope) (Breakdowns, error) {
 			}
 			if d == DimMessage {
 				v.Fingerprint = v.Value
-				v.Label = fingerprint.ResponseMessage(sample)
+				v.Label = fingerprint.ResponseLabel(sample)
 				if v.Label == "" {
 					v.Label = fmt.Sprintf("HTTP %d", v.StatusCode)
 				}

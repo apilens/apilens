@@ -524,7 +524,7 @@ func (u *Upkeep) responseIssueFor(ctx context.Context, tx pgx.Tx, project uuid.U
 		ORDER BY timestamp DESC LIMIT 1`, project, g.app, g.fingerprint, g.version, from, upTo).Scan(&body, &method, &path); err != nil {
 		body, method, path = "", "", "" // the raw row aged out: the status is all that is left
 	}
-	message := fingerprint.ResponseMessage(body)
+	message := fingerprint.ResponseLabel(body)
 	serverCaused := ""
 	if g.status < 500 {
 		if !fingerprint.ServerCaused(message) {

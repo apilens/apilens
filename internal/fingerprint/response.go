@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"regexp"
 	"strings"
 )
@@ -72,6 +73,40 @@ func jsonMessage(obj map[string]json.RawMessage) string {
 		}
 	}
 	return ""
+}
+
+var (
+	htmlPage  = regexp.MustCompile(`(?i)^\s*(<!doctype html|<html)`)
+	htmlBreak = regexp.MustCompile(`(?i)<br\s*/?>`)
+	htmlTag   = regexp.MustCompile(`(?s)<[^>]*>`)
+	// htmlBlocks are the elements an error page states its error in, the
+	// most specific first.
+	htmlBlocks = []*regexp.Regexp{
+		regexp.MustCompile(`(?is)<h1[^>]*>(.*?)</h1>`),
+		regexp.MustCompile(`(?is)<pre[^>]*>(.*?)</pre>`),
+		regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`),
+	}
+)
+
+// ResponseLabel is the message shown for an error response: ResponseMessage,
+// except that an HTML page gives the first line of its first h1, pre or title
+// with any text, else "HTML error page". Fingerprints keep ResponseMessage, so
+// a better label never splits an Issue.
+func ResponseLabel(body string) string {
+	if !htmlPage.MatchString(body) {
+		return ResponseMessage(body)
+	}
+	for _, re := range htmlBlocks {
+		m := re.FindStringSubmatch(body)
+		if m == nil {
+			continue
+		}
+		text := html.UnescapeString(htmlTag.ReplaceAllString(htmlBreak.ReplaceAllString(m[1], "\n"), ""))
+		if line := strings.TrimSpace(ResponseMessage(strings.TrimLeft(text, " \t\r\n"))); line != "" {
+			return line
+		}
+	}
+	return "HTML error page"
 }
 
 // NormalizeMessage replaces what varies between occurrences of one message:

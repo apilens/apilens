@@ -92,7 +92,7 @@ func markServerCaused(ctx context.Context, pg dbtx, conn driver.Conn, project, a
 		if code >= 500 {
 			return uuid.Nil, ErrNotClientError
 		}
-		if id, err = insertResponseIssue(ctx, pg, project, app, fp, int16(fingerprint.Version), code, fingerprint.ResponseMessage(body), method, path, "", at, at); err != nil {
+		if id, err = insertResponseIssue(ctx, pg, project, app, fp, int16(fingerprint.Version), code, fingerprint.ResponseLabel(body), method, path, "", at, at); err != nil {
 			return uuid.Nil, fmt.Errorf("issues: create issue: %w", err)
 		}
 		if err := backfillOccurrences(ctx, pg, conn, project, app, fp, id); err != nil {
