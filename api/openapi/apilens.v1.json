@@ -7399,6 +7399,33 @@
         ],
         "type": "object"
       },
+      "DroppedLogs": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "description": "Log level of the dropped lines.",
+            "enum": [
+              "TRACE",
+              "DEBUG",
+              "INFO",
+              "WARNING",
+              "ERROR",
+              "CRITICAL"
+            ],
+            "type": "string"
+          },
+          "records": {
+            "description": "Lines the app's log policy did not store at this level. ERROR and CRITICAL are listed too and stay zero: the policy never drops them.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "records"
+        ],
+        "type": "object"
+      },
       "EmailChangeInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -16868,6 +16895,26 @@
               "null"
             ]
           },
+          "log_bytes": {
+            "description": "Bytes of the stored lines (message and payload). Information only: logs are not billed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "logs": {
+            "description": "Application log lines stored; lines the log policy dropped are not counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "logs_dropped_by_level": {
+            "description": "Log lines the log policy dropped, one entry per level, lowest first; zero when none were dropped.",
+            "items": {
+              "$ref": "#/components/schemas/DroppedLogs"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "project": {
             "description": "The project's slug.",
             "type": "string"
@@ -16889,7 +16936,10 @@
           "daily",
           "apps",
           "environments",
-          "quota"
+          "quota",
+          "logs",
+          "log_bytes",
+          "logs_dropped_by_level"
         ],
         "type": "object"
       },
@@ -23649,6 +23699,26 @@
             "format": "date",
             "type": "string"
           },
+          "log_bytes": {
+            "description": "Bytes of the stored lines (message and payload). Information only: logs are not billed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "logs": {
+            "description": "Application log lines stored; lines the log policy dropped are not counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "logs_dropped_by_level": {
+            "description": "Log lines the log policy dropped, one entry per level, lowest first; zero when none were dropped.",
+            "items": {
+              "$ref": "#/components/schemas/DroppedLogs"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "masked": {
             "description": "Records in which the server-side privacy policy masked at least one value.",
             "format": "int64",
@@ -23682,7 +23752,10 @@
           "accepted",
           "rejected",
           "truncated",
-          "masked"
+          "masked",
+          "logs",
+          "log_bytes",
+          "logs_dropped_by_level"
         ],
         "type": "object"
       },
