@@ -2765,12 +2765,29 @@ export interface EvidenceSpan {
   events: TraceSpanEvent[] | null;
 }
 
+/** An Application log of a sample's trace, redacted with the policy current at capture. */
+export interface EvidenceLog {
+  timestamp: string;
+  level: string;
+  severity_number: number;
+  logger_name: string;
+  message: string;
+  attributes: Record<string, string> | null;
+  trace_id: string;
+  span_id: string;
+  request_span_id: string;
+}
+
 export type EvidenceRole = "first" | "latest" | "worst";
 
 export interface EvidenceSample {
   role: EvidenceRole;
   request: EvidenceRequest;
   trace: EvidenceSpan[] | null;
+  /** Absent from bundles written before schema version 3 (`logsKept`). */
+  logs?: EvidenceLog[] | null;
+  /** The trace had more logs than were kept: WARNING and above first, then those nearest the request. */
+  logs_cut?: boolean;
 }
 
 /** One minute of the metric curve; failures are the 4xx and 5xx responses. */

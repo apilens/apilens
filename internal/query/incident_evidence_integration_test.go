@@ -162,8 +162,8 @@ func TestIncidentEvidence(t *testing.T) {
 			t.Errorf("bundle has no %s: %s", part, body)
 		}
 	}
-	if view.SchemaVersion != 2 || view.Diagnosis == nil || view.Diagnosis.Origin.State != incidents.DiagnosisFound {
-		t.Fatalf("bundle = %s, want schema version 2 with a Diagnosis", body)
+	if view.SchemaVersion != incidents.EvidenceSchemaVersion || view.Diagnosis == nil || view.Diagnosis.Origin.State != incidents.DiagnosisFound {
+		t.Fatalf("bundle = %s, want the current schema version with a Diagnosis", body)
 	}
 	if len(view.Samples) != 3 || len(view.Samples[0].Trace) != 1 || view.AffectedConsumers.Count != 3 {
 		t.Fatalf("bundle = %s, want 3 samples with traces and 3 Affected consumers", body)

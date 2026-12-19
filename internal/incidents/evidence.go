@@ -30,7 +30,7 @@ import (
 
 const (
 	// EvidenceSchemaVersion is the shape version of a bundle.
-	EvidenceSchemaVersion = 2
+	EvidenceSchemaVersion = 3
 	// EvidenceInterval is how often the capture job looks for Incidents to capture.
 	EvidenceInterval = time.Minute
 	// EvidenceEvery is how old an open Incident's Evidence may get before it is captured again.
@@ -42,9 +42,10 @@ const (
 
 	// The caps of a bundle (ADR 0014): the metric curve reads CurveMargin on
 	// each side of the start and of the end of the Incident, each sample keeps
-	// MaxTraceSpans spans of its trace, and a bundle is cut to fit MaxEvidenceBytes.
+	// MaxTraceSpans spans and MaxSampleLogs Application logs of its trace, and a bundle is cut to fit MaxEvidenceBytes.
 	CurveMargin          = 30 * time.Minute
 	MaxTraceSpans        = 200
+	MaxSampleLogs        = 200
 	MaxEvidenceBytes     = 512 << 10
 	MaxEvidenceConsumers = 100
 	MaxEvidenceIssues    = 20
@@ -110,11 +111,29 @@ type EvidenceSpan struct {
 	Events        []EvidenceSpanEvent `json:"events"`
 }
 
-// EvidenceSample is one of the three requests an Incident keeps, with its trace.
+// EvidenceLog is an Application log of a sample's trace, redacted with the
+// policies current at capture. The JSON names match the request drawer's trace log.
+type EvidenceLog struct {
+	Time           time.Time         `json:"timestamp"`
+	Level          string            `json:"level"`
+	SeverityNumber uint8             `json:"severity_number"`
+	Logger         string            `json:"logger_name"`
+	Message        string            `json:"message"`
+	Attributes     map[string]string `json:"attributes"`
+	TraceID        string            `json:"trace_id"`
+	SpanID         string            `json:"span_id"`
+	RequestSpanID  string            `json:"request_span_id"`
+}
+
+// EvidenceSample is one of the three requests an Incident keeps, with its
+// trace and the Application logs written in it. LogsCut says there were more
+// than MaxSampleLogs.
 type EvidenceSample struct {
 	Role    SampleRole      `json:"role"`
 	Request EvidenceRequest `json:"request"`
 	Trace   []EvidenceSpan  `json:"trace"`
+	Logs    []EvidenceLog   `json:"logs"`
+	LogsCut bool            `json:"logs_cut"`
 }
 
 // CurvePoint is one minute of the metric curve; Failures counts 4xx and 5xx responses.
@@ -234,6 +253,9 @@ func (b *EvidenceBundle) normalise() {
 	for i := range b.Samples {
 		if b.Samples[i].Trace == nil {
 			b.Samples[i].Trace = []EvidenceSpan{}
+		}
+		if b.Samples[i].Logs == nil {
+			b.Samples[i].Logs = []EvidenceLog{}
 		}
 	}
 	if b.Curve.Windows == nil {
@@ -391,6 +413,13 @@ func (r redactors) span(app uuid.UUID, s EvidenceSpan) EvidenceSpan {
 	return s
 }
 
+func (r redactors) log(l EvidenceLog, app uuid.UUID) EvidenceLog {
+	red := r.forApp(app)
+	l.Message = red.Text(l.Message)
+	l.Attributes = redactAttributes(red, l.Attributes)
+	return l
+}
+
 // evidenceWhere is the SQL test and arguments that select an Incident's requests.
 func (s Scope) evidenceWhere() (string, []any) {
 	return `project_id = ? AND environment = ? AND app_id IN ? AND timestamp >= ? AND timestamp <= ?`,
@@ -471,6 +500,43 @@ func (r *Reader) trace(ctx context.Context, project uuid.UUID, traceID string) (
 		spans = append(spans, sp)
 	}
 	return spans, rows.Err()
+}
+
+// logSeverity is the severity of an api_logs row: its own number, or for logs
+// stored before severity_number existed, the number of its level.
+const logSeverity = "if(severity_number = 0, transform(level, ['TRACE','DEBUG','INFO','WARNING','ERROR','CRITICAL'], [1,5,9,13,17,21], 9), severity_number)"
+
+// logs reads the Application logs of a trace, oldest first: at most
+// MaxSampleLogs, WARNING and above first and then the lines nearest at; cut says there were more.
+func (r *Reader) logs(ctx context.Context, project uuid.UUID, traceID string, at time.Time) (logs []EvidenceLog, cut bool, err error) {
+	logs = []EvidenceLog{}
+	if traceID == "" {
+		return logs, false, nil
+	}
+	rows, err := r.conn.Query(ctx, `SELECT timestamp, level, `+logSeverity+`, logger_name, message, attributes, trace_id, span_id, request_span_id
+		FROM api_logs WHERE project_id = ? AND trace_id = ?
+		ORDER BY `+logSeverity+` >= 13 DESC, abs(toUnixTimestamp64Micro(timestamp) - ?), log_id LIMIT ?`,
+		project, traceID, at.UnixMicro(), MaxSampleLogs+1)
+	if err != nil {
+		return nil, false, fmt.Errorf("incidents: trace logs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var l EvidenceLog
+		if err := rows.Scan(&l.Time, &l.Level, &l.SeverityNumber, &l.Logger, &l.Message, &l.Attributes, &l.TraceID, &l.SpanID, &l.RequestSpanID); err != nil {
+			return nil, false, fmt.Errorf("incidents: scan trace log: %w", err)
+		}
+		l.Time = l.Time.UTC()
+		logs = append(logs, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	if cut = len(logs) > MaxSampleLogs; cut {
+		logs = logs[:MaxSampleLogs]
+	}
+	slices.SortStableFunc(logs, func(a, b EvidenceLog) int { return a.Time.Compare(b.Time) })
+	return logs, cut, nil
 }
 
 // curve reads the per-minute rollup around the start and the end of the scope.
@@ -698,6 +764,14 @@ func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) 
 		}
 		for _, sp := range trace {
 			s.Trace = append(s.Trace, red.span(s.Request.AppID, sp))
+		}
+		logs, cut, err := c.reader.logs(ctx, inc.ProjectID, s.Request.TraceID, s.Request.Timestamp)
+		if err != nil {
+			return err
+		}
+		s.LogsCut = cut
+		for _, l := range logs {
+			s.Logs = append(s.Logs, red.log(l, s.Request.AppID))
 		}
 	}
 	alerts, err := q.ListIncidentAlerts(ctx, &inc.ID)
