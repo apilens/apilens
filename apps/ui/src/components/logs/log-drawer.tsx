@@ -14,8 +14,10 @@ import { AppNamesProvider } from "../explore/app-names";
 import { CopyAction } from "../explore/copy-action";
 import type { FilterApi } from "../explore/field-actions";
 import { RequestPanel } from "../explore/request-panel";
+import { ServerStackView } from "../incidents/failing-requests";
 import { LogTime } from "./log-time";
 import "../explore/explore.css";
+import "../incidents/incidents.css";
 
 type Load = { kind: "loading" } | { kind: "detail"; data: LogDetail } | { kind: "not_found" } | { kind: "error" };
 type Tab = "log" | "request" | "trace";
@@ -249,7 +251,18 @@ function LogTab({ project, query: q, detail: d, apps }: { project: string; query
       </dl>
       <h3 className="lg-d-h">Attributes</h3>
       {tree.length === 0 ? <p className="lg-d-note">This log has no attributes.</p> : <AttrList nodes={tree} project={project} query={q} depth={0} />}
-      {d.payload ? (
+      {d.stack?.exceptions.length ? (
+        <>
+          <h3 className="lg-d-h">Stack</h3>
+          <ServerStackView stack={d.stack} project={project} />
+          {d.payload ? (
+            <details className="lg-d-raw">
+              <summary>Raw payload</summary>
+              <pre className="lg-d-payload">{d.payload}</pre>
+            </details>
+          ) : null}
+        </>
+      ) : d.payload ? (
         <>
           <h3 className="lg-d-h">Payload</h3>
           <pre className="lg-d-payload">{d.payload}</pre>

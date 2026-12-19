@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apilens/apilens/internal/fingerprint"
 	"github.com/apilens/apilens/internal/stacktrace"
 )
 
@@ -18,7 +19,8 @@ type Loader interface {
 // mapped by the runtime and has an uploaded map. A frame whose map is missing,
 // unreadable or does not cover its position keeps the minified position; one
 // whose map was never uploaded is marked SourceMapMissing. Each
-// map is loaded once per call. Nothing is stored: the stored frames stay as
+// map is loaded once per call. A mapped frame is in app by its original file,
+// so one that maps into node_modules is a library frame. Nothing is stored: the stored frames stay as
 // they arrived.
 func Apply(ctx context.Context, loader Loader, project uuid.UUID, stack *stacktrace.Stack) {
 	if stack == nil {
@@ -60,6 +62,7 @@ func Apply(ctx context.Context, loader Loader, project uuid.UUID, stack *stacktr
 				continue
 			}
 			f.File, f.Line, f.Column, f.SourceMapped = pos.File, pos.Line, pos.Column, true
+			f.InApp = fingerprint.InApp(fingerprint.Node, f.File)
 			if pos.Function != "" {
 				f.Function = pos.Function
 			}

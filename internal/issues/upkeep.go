@@ -313,12 +313,26 @@ func (u *Upkeep) keepRepresentativeStack(ctx context.Context, q dbtx, project uu
 		return fmt.Errorf("read representative stack: %w", err)
 	}
 	var stack stacktrace.Stack
+	var culprit string
 	if json.Unmarshal([]byte(frames), &stack) == nil {
 		sourcemaps.Apply(ctx, sourcemaps.NewStore(u.ch), project, &stack)
 		frames = stack.JSON()
+		culprit = mappedCulprit(&stack)
 	}
-	_, err = q.Exec(ctx, `UPDATE issues SET stack_frames = $2::jsonb, stack_commit = $3 WHERE id = $1`, id, frames, commit)
+	_, err = q.Exec(ctx, `UPDATE issues SET stack_frames = $2::jsonb, stack_commit = $3, culprit = COALESCE(NULLIF($4, ''), culprit) WHERE id = $1`,
+		id, frames, commit, culprit)
 	return err
+}
+
+// mappedCulprit is the culprit of a source-mapped stack: its top in-app frame
+// as "file:function", the way the Fingerprint names it; empty when that frame
+// was not mapped, so the culprit taken from the raw stack stands.
+func mappedCulprit(stack *stacktrace.Stack) string {
+	top := stack.TopInApp()
+	if top == nil || !top.SourceMapped {
+		return ""
+	}
+	return fingerprint.Normalize(top.File + ":" + top.Function)
 }
 
 // addOccurrences counts occurrences of an Issue in an environment between

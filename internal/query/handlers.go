@@ -16,6 +16,7 @@ import (
 
 	"github.com/apilens/apilens/internal/authz"
 	"github.com/apilens/apilens/internal/platform/authn"
+	"github.com/apilens/apilens/internal/stacktrace"
 )
 
 // The quantile levels stored in the rollups (see the ClickHouse migration).
@@ -772,6 +773,7 @@ type traceLog struct {
 	SpanID     string            `json:"span_id" doc:"Span the record was emitted in; empty when none."`
 	Payload    string            `json:"payload" doc:"Structured payload of the record; for an apilens.exception log, the full exception (type, message, frames and chained causes), at most 64 KiB with head and tail kept."`
 	Attributes map[string]string `json:"attributes" doc:"Log attributes, as strings, e.g. exception.type, exception.message, exception.chain_depth."`
+	Stack      *stacktrace.Stack `json:"stack,omitempty" doc:"An exception log's stack parsed into frames, innermost first, with uploaded source maps applied; absent for other logs and runtimes the parser does not read."`
 }
 
 // Trace read limits: a trace answers at most this many spans and logs, and
@@ -867,7 +869,7 @@ func (s *Service) traceSpansAndLogs(ctx context.Context, project uuid.UUID, trac
 	spans, spansCut := capTrace(spans, maxTraceSpans)
 
 	lrows, err := s.ch.Query(ctx, `
-		SELECT timestamp, level, message, logger_name, span_id, payload, attributes
+		SELECT timestamp, level, message, logger_name, span_id, payload, attributes, frames
 		FROM api_logs WHERE project_id = ? AND trace_id = ? ORDER BY timestamp LIMIT ?`,
 		project, traceID, maxTraceLogs+1)
 	if err != nil {
@@ -876,10 +878,12 @@ func (s *Service) traceSpansAndLogs(ctx context.Context, project uuid.UUID, trac
 	defer func() { _ = lrows.Close() }()
 	for lrows.Next() {
 		var l traceLog
-		if err := lrows.Scan(&l.Timestamp, &l.Level, &l.Message, &l.LoggerName, &l.SpanID, &l.Payload, &l.Attributes); err != nil {
+		var frames string
+		if err := lrows.Scan(&l.Timestamp, &l.Level, &l.Message, &l.LoggerName, &l.SpanID, &l.Payload, &l.Attributes, &frames); err != nil {
 			return nil, nil, false, internalError("trace logs", err)
 		}
 		l.Attributes = nonNilAttrs(l.Attributes)
+		l.Stack = s.mappedStack(ctx, project, frames)
 		logs = append(logs, l)
 	}
 	if err := lrows.Err(); err != nil {

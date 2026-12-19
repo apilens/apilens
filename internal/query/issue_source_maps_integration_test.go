@@ -80,6 +80,7 @@ func TestUploadedSourceMapMapsAnIssueStackWhenRead(t *testing.T) {
 	}
 
 	now := time.Now().UTC().Truncate(time.Minute)
+	const traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
 	logFor := func(seed bootstrap.Result, message string, runtimeMapped bool) pipeline.LogRow {
 		file := minifiedFile
 		if runtimeMapped {
@@ -95,7 +96,7 @@ func TestUploadedSourceMapMapsAnIssueStackWhenRead(t *testing.T) {
 			ProjectID: seed.ProjectID, AppID: seed.AppID, Environment: "production", Timestamp: now.Add(-10 * time.Minute), Level: "ERROR",
 			Message: "Error: " + message, LoggerName: "apilens.exception", EndpointMethod: "GET", EndpointPath: "/orders/{id}", StatusCode: 500,
 			Payload: payload, Fingerprint: fingerprint.OfLog("Error: "+message, payload, ""), FingerprintVersion: fingerprint.Version,
-			Frames: stack.JSON(),
+			Frames: stack.JSON(), TraceID: traceID,
 		}
 	}
 	rows := []pipeline.LogRow{
@@ -184,6 +185,23 @@ func TestUploadedSourceMapMapsAnIssueStackWhenRead(t *testing.T) {
 		}
 	}
 
+	// The trace's exception log carries the mapped stack, for the incident sample and the log drawer.
+	code, body := call(http.MethodGet, "/api/v1/traces/"+traceID, "Authorization", "Bearer "+mine.ReadKey, "")
+	var trace struct {
+		Logs []struct {
+			Message string                                              `json:"message"`
+			Stack   *struct{ Exceptions []struct{ Frames []mapFrame } } `json:"stack"`
+		} `json:"logs"`
+	}
+	if code != http.StatusOK || json.Unmarshal(body, &trace) != nil {
+		t.Fatalf("trace: %d %s", code, body)
+	}
+	for _, l := range trace.Logs {
+		if l.Message == "Error: order not found" && (l.Stack == nil || l.Stack.Exceptions[0].Frames[0].File != "../orders.ts") {
+			t.Errorf("trace log stack = %+v, want it source-mapped", l.Stack)
+		}
+	}
+
 	// A frame the runtime already mapped is not mapped again.
 	if frames, _ := issueFrames(mine, "already mapped by node"); frames[0].File != "/app/dist/node-mapped.min.js" || frames[0].Line != 1 || frames[0].SourceMapped || frames[0].SourceMapMissing {
 		t.Errorf("runtime-mapped frame changed: %+v", frames[0])
@@ -217,5 +235,26 @@ func TestUploadedSourceMapMapsAnIssueStackWhenRead(t *testing.T) {
 	}
 	if top, _ := issueFrames(mine, "order not found"); top[0].File != "../orders.ts" {
 		t.Errorf("another project's upload replaced this project's map: %+v", top)
+	}
+
+	// The next upkeep after the upload names the mapped frame as the culprit.
+	later := logFor(mine, "order not found", false)
+	later.Timestamp = now.Add(time.Minute)
+	if err := pipeline.ClickHouseInserters(conn).Logs(ctx, []pipeline.LogRow{later}); err != nil {
+		t.Fatal(err)
+	}
+	ahead := func() time.Time { return now.Add(5 * time.Minute) }
+	if err := issues.New(pool, conn, logger, issues.Options{Settle: time.Minute, Now: ahead}).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	code, body = call(http.MethodGet, "/api/v1/issues?range=24h", "Authorization", "Bearer "+mine.ReadKey, "")
+	var list issueList
+	if code != http.StatusOK || json.Unmarshal(body, &list) != nil {
+		t.Fatalf("list: %d %s", code, body)
+	}
+	for _, is := range list.Issues {
+		if strings.Contains(is.Title, "order not found") && is.Culprit != "../orders.ts:loadOrder" {
+			t.Errorf("culprit = %q, want the mapped frame", is.Culprit)
+		}
 	}
 }

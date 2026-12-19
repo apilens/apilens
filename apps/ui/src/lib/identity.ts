@@ -1382,6 +1382,8 @@ export interface TraceLog {
   span_id: string;
   payload: string;
   attributes: Record<string, string> | null;
+  /** An exception log's stack, parsed and source-mapped by the server; absent for other logs and older servers. */
+  stack?: ServerStack;
 }
 
 /** `GET /requests/{id}`: the request with the spans and logs of its trace, oldest first. */
@@ -2059,6 +2061,8 @@ export interface LogDetail {
   attributes: Record<string, string> | null;
   numbers: Record<string, number> | null;
   payload: string;
+  /** An exception log's stack, parsed and source-mapped by the server; absent for other logs and older servers. */
+  stack?: ServerStack;
   release: string;
   code: { file: string; line: number; function: string } | null;
   request: LogRequest | null;

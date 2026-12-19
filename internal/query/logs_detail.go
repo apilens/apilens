@@ -8,6 +8,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
+
+	"github.com/apilens/apilens/internal/stacktrace"
 )
 
 // Log detail (ADR 0025): one log with every attribute, and the request it
@@ -66,6 +68,7 @@ type logDetailOutput struct {
 		Attributes map[string]string  `json:"attributes" doc:"Every attribute, as text."`
 		Numbers    map[string]float64 `json:"numbers" doc:"The attributes whose value is a number."`
 		Payload    string             `json:"payload" doc:"Free-form payload, e.g. a stack trace; empty when none."`
+		Stack      *stacktrace.Stack  `json:"stack,omitempty" doc:"An exception log's stack parsed into frames, innermost first, with uploaded source maps applied; absent otherwise."`
 		Release    string             `json:"release" doc:"Release the app reported."`
 		Code       *logCodeLocation   `json:"code" doc:"Where the log was written; null when the SDK did not say."`
 		Request    *logRequest        `json:"request" doc:"The request the log was written in; null when none is stored."`
@@ -89,12 +92,13 @@ func (s *Service) logDetail(ctx context.Context, in *logDetailInput) (*logDetail
 		app      uuid.UUID
 		file, fn string
 		line     uint32
+		frames   string
 	)
-	row := s.ch.QueryRow(qctx, `SELECT `+logColumns+`, attributes, attr_number, payload, release, code_file, code_line, code_function
+	row := s.ch.QueryRow(qctx, `SELECT `+logColumns+`, attributes, attr_number, payload, release, code_file, code_line, code_function, frames
 		FROM api_logs
 		WHERE project_id = ? AND timestamp = fromUnixTimestamp64Milli(?, 'UTC') AND log_id = ? AND `+logHash+` = ?
 		LIMIT 1`, p.ProjectID, k.ms, k.id, k.hash)
-	r, _, err := scanLogRow(row, &d.Attributes, &d.Numbers, &d.Payload, &d.Release, &file, &line, &fn)
+	r, _, err := scanLogRow(row, &d.Attributes, &d.Numbers, &d.Payload, &d.Release, &file, &line, &fn, &frames)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, huma.Error404NotFound("log not found")
@@ -102,6 +106,7 @@ func (s *Service) logDetail(ctx context.Context, in *logDetailInput) (*logDetail
 		return nil, internalError("log detail", err)
 	}
 	d.Log = r
+	d.Stack = s.mappedStack(qctx, p.ProjectID, frames)
 	if d.Attributes == nil {
 		d.Attributes = map[string]string{}
 	}

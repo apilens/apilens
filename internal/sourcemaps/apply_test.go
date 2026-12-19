@@ -1,6 +1,7 @@
 package sourcemaps_test
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -63,5 +64,21 @@ func TestLeavesFramesOfAnUnreadableMapAlone(t *testing.T) {
 	sourcemaps.Apply(context.Background(), fakeLoader{ordersID: []byte("not a map")}, uuid.New(), stack)
 	if got := stack.Exceptions[0].Frames[0]; got != frame {
 		t.Errorf("frame changed by an unreadable map: %+v", got)
+	}
+}
+
+func TestMarksFramesMappedIntoLibrariesAsNotInApp(t *testing.T) {
+	library := bytes.Replace(fixture(t), []byte(`"../orders.ts"`), []byte(`"../node_modules/router/lib/layer.js"`), 1)
+	stack := stackOf(
+		stacktrace.Frame{Function: "u", File: "/app/dist/orders.min.js", Line: 1, Column: 509, InApp: true, DebugID: ordersID},
+		stacktrace.Frame{Function: "u", File: "/app/dist/server.min.js", Line: 1, Column: 509, InApp: true, DebugID: "own"},
+	)
+	sourcemaps.Apply(context.Background(), fakeLoader{ordersID: library, "own": fixture(t)}, uuid.New(), stack)
+	got := stack.Exceptions[0].Frames
+	if f := got[0]; f.File != "../node_modules/router/lib/layer.js" || f.InApp {
+		t.Errorf("frame mapped into a library = %+v, want it not in app", f)
+	}
+	if f := got[1]; !f.InApp {
+		t.Errorf("frame mapped into the app's own source = %+v, want it in app", f)
 	}
 }

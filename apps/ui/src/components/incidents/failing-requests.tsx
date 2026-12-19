@@ -226,6 +226,7 @@ export function Exceptions({ logs }: { logs: TraceLog[] }) {
   return (
     <>
       {errors.map((l, i) => {
+        if (l.stack?.exceptions.length) return <ServerStackView key={`${l.timestamp}-${i}`} stack={l.stack} />;
         const parsed = parseException(l.payload || l.message);
         return (
           <div key={`${l.timestamp}-${i}`} className="inc-exc-group">

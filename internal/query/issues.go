@@ -747,6 +747,16 @@ func (s *Service) linkSources(ctx context.Context, r issueRow, stack *stacktrace
 	return nil
 }
 
+// mappedStack reads a log's stored frames and maps them through the project's
+// uploaded source maps; nil when the log has none.
+func (s *Service) mappedStack(ctx context.Context, project uuid.UUID, frames string) *stacktrace.Stack {
+	stack := decodeStack([]byte(frames))
+	if stack != nil && s.ch != nil {
+		sourcemaps.Apply(ctx, sourcemaps.NewStore(s.ch), project, stack)
+	}
+	return stack
+}
+
 // decodeStack reads stored frames; nil when there are none or they cannot be read.
 func decodeStack(raw []byte) *stacktrace.Stack {
 	if len(raw) == 0 {
