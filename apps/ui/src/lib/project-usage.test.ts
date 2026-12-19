@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QuotaUsage, UsageDay } from "./identity";
-import { quotaMeter, recordsLimitLine, rejectReasons, usageBars, usageSummary } from "./project-usage";
+import { droppedLogLevels, quotaMeter, recordsLimitLine, rejectReasons, usageBars, usageSummary } from "./project-usage";
 
 const day = (date: string, accepted: number, rejected = 0): UsageDay => ({
   date,
@@ -10,6 +10,9 @@ const day = (date: string, accepted: number, rejected = 0): UsageDay => ({
   masked: 0,
   rejected_by_reason: [],
   bytes: 0,
+  logs: 0,
+  log_bytes: 0,
+  logs_dropped_by_level: [],
 });
 
 const quota = (q: Partial<QuotaUsage>): QuotaUsage => ({
@@ -89,5 +92,23 @@ describe("recordsLimitLine", () => {
   it("names the limit or says unlimited", () => {
     expect(recordsLimitLine(quota({ records_per_minute: 1000 }))).toBe("1,000 records a minute");
     expect(recordsLimitLine(quota({}))).toBe("Unlimited");
+  });
+});
+
+describe("droppedLogLevels", () => {
+  it("lists all six levels lowest first, absent ones as zero, ERROR and CRITICAL marked as kept", () => {
+    expect(droppedLogLevels([{ level: "INFO", records: 12 }])).toEqual([
+      { level: "TRACE", records: 0, kept: false },
+      { level: "DEBUG", records: 0, kept: false },
+      { level: "INFO", records: 12, kept: false },
+      { level: "WARNING", records: 0, kept: false },
+      { level: "ERROR", records: 0, kept: true },
+      { level: "CRITICAL", records: 0, kept: true },
+    ]);
+  });
+
+  it("reads a missing list as all zero", () => {
+    expect(droppedLogLevels(null).every((l) => l.records === 0)).toBe(true);
+    expect(droppedLogLevels(undefined)).toHaveLength(6);
   });
 });

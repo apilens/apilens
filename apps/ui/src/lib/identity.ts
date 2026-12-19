@@ -3684,8 +3684,21 @@ export interface UsageCounts extends IngestCounts {
   rejected_by_reason: RejectedRecords[] | null;
 }
 
+/** Log lines one level lost to the log policy. */
+export interface DroppedLogs {
+  level: "TRACE" | "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+  records: number;
+}
+
+/** Application log volume of a day or of the period: stored lines (not the dropped ones) and their bytes, dropped lines per level (all six levels, lowest first, zero when none). */
+export interface LogUsage {
+  logs: number;
+  log_bytes: number;
+  logs_dropped_by_level: DroppedLogs[];
+}
+
 /** One UTC day of usage; `date` is `YYYY-MM-DD`. */
-export interface UsageDay extends UsageCounts {
+export interface UsageDay extends UsageCounts, LogUsage {
   date: string;
   bytes: number;
 }
@@ -3707,7 +3720,7 @@ export interface QuotaUsage {
 }
 
 /** `GET /projects/{slug}/usage?days=`: oldest day first; 503 when the install keeps no counters. */
-export interface ProjectUsage {
+export interface ProjectUsage extends LogUsage {
   project: string;
   days: number;
   totals: UsageCounts;

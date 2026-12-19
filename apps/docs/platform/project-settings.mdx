@@ -43,7 +43,7 @@ What reaches the ingest edge per app and what it rejects, truncates or masks, an
 
 ### Usage
 
-The records this project has sent: records accepted per day as a chart, bytes per day, accepted and rejected records by app and by environment, and records rejected by reason. **Quota** lists the ingest limits of this install; records over a limit are rejected at the edge. The counters need the Valkey store; an install without it says so.
+The records this project has sent: records accepted per day as a chart, bytes per day, accepted and rejected records by app and by environment, and records rejected by reason. **Application logs** shows the log lines stored per day with their bytes, and the lines the app's log policy dropped by level; ERROR and CRITICAL are listed and stay zero. It is information only, logs are not billed. **Quota** lists the ingest limits of this install; records over a limit are rejected at the edge. The counters need the Valkey store; an install without it says so.
 
 ## Alerting
 

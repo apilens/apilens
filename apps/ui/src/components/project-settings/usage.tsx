@@ -7,7 +7,7 @@ import { formatBytes } from "@/lib/explore";
 import type { ProjectUsage, QuotaUsage, UsageDay } from "@/lib/identity";
 import { formatCount, ingestPath } from "@/lib/ingest-health";
 import { formatDay } from "@/lib/passkey-settings";
-import { USAGE_DAYS, quotaMeter, recordsLimitLine, rejectReasons, usageBars, usageSummary } from "@/lib/project-usage";
+import { USAGE_DAYS, droppedLogLevels, quotaMeter, recordsLimitLine, rejectReasons, usageBars, usageSummary } from "@/lib/project-usage";
 import { PROJECT_SETTINGS } from "@/lib/data";
 import { PageHeader } from "../page-header";
 import "../org-settings/org-settings.css";
@@ -142,6 +142,36 @@ function Populated({ project, usage }: { project: string; usage: ProjectUsage })
         </div>
       ) : null}
 
+      <section className="os-card" aria-labelledby="us-logs">
+        <div className="os-card__head">
+          <h2 id="us-logs">Application logs</h2>
+          <p>
+            <b>{formatCount(usage.logs)}</b> log lines stored ({formatBytes(usage.log_bytes)}) in the last {usage.days} days. Information only: logs are not billed.
+          </p>
+        </div>
+        <div className="os-card__body">
+          <table className="pk-table ih-table" aria-label="Log lines dropped by the log policy, by level">
+            <thead>
+              <tr>
+                <th scope="col">Dropped by the log policy</th>
+                <th scope="col">Lines</th>
+              </tr>
+            </thead>
+            <tbody>
+              {droppedLogLevels(usage.logs_dropped_by_level).map((l) => (
+                <tr key={l.level} className="pk-row">
+                  <th scope="row" data-label="Level">
+                    {l.level}
+                    {l.kept ? <code>never dropped</code> : null}
+                  </th>
+                  <td data-label="Lines">{formatCount(l.records)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section className="os-card" aria-labelledby="us-rejected">
         <div className="os-card__head">
           <h2 id="us-rejected">Rejected records</h2>
@@ -205,6 +235,9 @@ function DaysChart({ days }: { days: UsageDay[] }) {
           { label: "Accepted", value: formatCount(days[i].accepted), swatch: "ih-fill-acc" },
           { label: "Rejected", value: formatCount(days[i].rejected) },
           { label: "Bytes", value: formatBytes(days[i].bytes) },
+          { label: "Logs stored", value: formatCount(days[i].logs) },
+          { label: "Log bytes", value: formatBytes(days[i].log_bytes) },
+          { label: "Logs dropped", value: formatCount(days[i].logs_dropped_by_level.reduce((n, l) => n + l.records, 0)) },
         ]
       : [];
   if (n === 0) return null;
