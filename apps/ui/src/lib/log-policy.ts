@@ -1,7 +1,9 @@
 // Project settings → Log policy: an app's application log policy (`GET|PUT /apps/{id}/log-policy`).
 // The form's check and the sentences shown for the server's error codes. The server stays the
 // authority; these only spare a round trip. Pure; safe in Client Components and Server Actions alike.
-import type { LogDropRule, PutLogPolicyRequest } from "./identity";
+import type { LogDropRule, LogRow, NamedApp, PutLogPolicyRequest } from "./identity";
+import { levelKey } from "./logs";
+import type { SearchParams } from "./pagination";
 import { projectHref } from "./routes";
 
 /** The section of project settings that edits log policies. */
@@ -59,6 +61,32 @@ export function checkDropRule(input: { kind: string; pattern: string }, existing
   if (existing.length >= MAX_DROP_RULES) return { ok: false, error: `An app has at most ${MAX_DROP_RULES} drop rules.` };
   if (existing.some((r) => r.kind === kind && r.pattern === pattern)) return { ok: false, error: "That rule is already in the list." };
   return { ok: true, rule: { kind, pattern } };
+}
+
+/** The exact-message rule a log would propose: its stored message, only when a rule can carry it unchanged (non-empty, untrimmed, within the pattern limit). */
+function exactMessageRule(message: string): LogDropRule | null {
+  const checked = checkDropRule({ kind: "message_exact", pattern: message }, []);
+  return checked.ok && checked.rule.pattern === message ? checked.rule : null;
+}
+
+/** Whether a log row offers "Drop logs like this": below ERROR (ERROR and above are never dropped), for users who can edit the app's log policy, with a message a rule can carry. */
+export function canDropLikeThis(log: Pick<LogRow, "level" | "severity_number" | "message">, canManage: boolean): boolean {
+  if (!canManage) return false;
+  const belowError = log.severity_number > 0 ? log.severity_number < 17 : levelKey(log.level) !== "error" && levelKey(log.level) !== "critical";
+  return belowError && exactMessageRule(log.message) !== null;
+}
+
+/** The log policy of the log's app with its message proposed as an exact-message rule; null when the app is not in `apps` or no rule can carry the message. Nothing is saved by following it. */
+export function dropLikeThisHref(project: string, apps: readonly NamedApp[], log: Pick<LogRow, "app_id" | "message">): string | null {
+  const app = apps.find((a) => a.id === log.app_id);
+  if (!app || !exactMessageRule(log.message)) return null;
+  return `${logPolicyPath(project, app.slug)}&drop=${encodeURIComponent(log.message)}`;
+}
+
+/** The rule a settings URL proposes (`?drop=`), or null when it is absent or no rule can carry it. */
+export function proposedDrop(search: SearchParams): LogDropRule | null {
+  const raw = Array.isArray(search.drop) ? search.drop[0] : search.drop;
+  return raw === undefined ? null : exactMessageRule(raw);
 }
 
 export type LogPolicyCheck = { ok: true; policy: PutLogPolicyRequest } | { ok: false; error: string };
