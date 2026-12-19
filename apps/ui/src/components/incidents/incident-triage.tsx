@@ -248,7 +248,7 @@ function Row({
             {i.state === "acknowledged" ? <span>Acknowledged</span> : null}
             {reopened > 0 ? <span className="inl-flag">Reopened{reopened > 1 ? ` ×${reopened}` : ""}</span> : null}
             {i.muted ? <span className="inl-flag inl-flag--muted">Muted</span> : null}
-            {i.quiet && i.state !== "resolved" ? <span className="inl-flag inl-flag--muted">Quiet</span> : null}
+            {i.quiet ? <span className="inl-flag inl-flag--muted">Quiet</span> : null}
             <span className="st-sr-text">{STATE_LABEL[i.state]}</span>
           </span>
           {i.cause ? <span className="inl-cause">{i.cause.title}</span> : null}

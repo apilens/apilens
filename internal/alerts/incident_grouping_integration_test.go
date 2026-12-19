@@ -328,6 +328,34 @@ func TestSameCauseFiringWithinThirtyMinutesReopens(t *testing.T) {
 	}
 }
 
+// TestQuietIncidentFlapsSilently: an Incident muted until it gets worse that
+// resolves and reopens on its own within 30 minutes stays muted, and neither
+// the resolution nor the reopening is notified; each is on its Timeline.
+func TestQuietIncidentFlapsSilently(t *testing.T) {
+	t.Parallel()
+	g, seed := newGroupingEngine(t)
+	r := g.rule(seed.AppID, "production", "Errors")
+	g.step(r, 0, true)
+	opened := g.only()
+	if _, err := g.q.SetIncidentQuiet(g.ctx, db.SetIncidentQuietParams{ID: opened.ID, Quiet: true}); err != nil {
+		t.Fatal(err)
+	}
+	for m := 1; m <= 11; m++ {
+		g.step(r, m, false)
+	}
+	g.step(r, 31, true)
+	inc := g.only()
+	if inc.State != incidents.StateOpen || inc.ReopenCount != 1 || !inc.Quiet {
+		t.Fatalf("incident = %+v, want it reopened once and still quiet", inc)
+	}
+	if n, m := g.sent.count(inc.ID, NotifyResolved), g.sent.count(inc.ID, NotifyReopened); n != 0 || m != 0 {
+		t.Errorf("resolved, reopened notifications = %d, %d, want none (all: %v)", n, m, g.sent.sent)
+	}
+	if n := countKind(g.timeline(inc.ID), incidents.TimelineNotNotified); n != 2 {
+		t.Errorf("not_notified entries = %d, want 2: the resolution and the reopening", n)
+	}
+}
+
 func TestSameCauseFiringAfterThirtyMinutesOpensARecurrence(t *testing.T) {
 	t.Parallel()
 	g, seed := newGroupingEngine(t)

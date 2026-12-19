@@ -1700,7 +1700,8 @@ WHERE id = $1 AND state = 'resolved'
 RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend, resolve_on_deploy_since, quiet
 `
 
-// Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
+// Reopens a resolved Incident by hand, which ends its quiet: a person
+// reopening it makes it news. Returns pgx.ErrNoRows when it is not resolved.
 func (q *Queries) ReopenIncident(ctx context.Context, id uuid.UUID) (Incident, error) {
 	row := q.db.QueryRow(ctx, reopenIncident, id)
 	var i Incident
@@ -1748,7 +1749,7 @@ func (q *Queries) ReopenIncident(ctx context.Context, id uuid.UUID) (Incident, e
 
 const reopenIncidentForAlert = `-- name: ReopenIncidentForAlert :one
 UPDATE incidents
-SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, quiet = false, reopen_count = reopen_count + 1,
+SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, reopen_count = reopen_count + 1,
     last_alert_at = greatest(last_alert_at, $1::timestamptz), updated_at = now()
 WHERE id = $2 AND state = 'resolved'
 RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted, failures, failure_trend, resolve_on_deploy_since, quiet
@@ -1759,7 +1760,8 @@ type ReopenIncidentForAlertParams struct {
 	ID uuid.UUID
 }
 
-// The same cause fires again after the Incident resolved.
+// The same cause fires again after the Incident resolved. A quiet Incident
+// stays quiet: it is flapping, which is what a person quieted it for.
 func (q *Queries) ReopenIncidentForAlert(ctx context.Context, arg ReopenIncidentForAlertParams) (Incident, error) {
 	row := q.db.QueryRow(ctx, reopenIncidentForAlert, arg.At, arg.ID)
 	var i Incident

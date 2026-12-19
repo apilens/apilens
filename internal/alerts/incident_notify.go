@@ -92,7 +92,8 @@ func incidentMuted(ctx context.Context, q IncidentNotifyStore, c IncidentChange)
 // its "Mute active" entry; or, when a person quieted the Incident until it
 // gets worse or its environment is not production and has its Incident
 // notifications off, a "not notified" entry on its Timeline and nothing sent.
-// A Severity rise or a reopening ends the quiet before it is announced.
+// A Severity rise, or a person reopening the Incident, ends the quiet before
+// it is announced; reopening on its own does not.
 func notifyIncident(ctx context.Context, q IncidentNotifyStore, jobs Enqueuer, tx pgx.Tx, c IncidentChange) error {
 	if muted, err := incidentMuted(ctx, q, c); err != nil || muted {
 		return err

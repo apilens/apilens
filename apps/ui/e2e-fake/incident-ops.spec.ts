@@ -154,3 +154,18 @@ test("a viewer sees that an incident is muted but cannot change it", async ({ pa
   await expect(page.locator(".inc-bar").getByText("Muted until it gets worse")).toBeVisible();
   await expect(page.getByRole("button", { name: /Mute until it gets worse|Unmute/ })).toHaveCount(0);
 });
+
+test("the mute holds through a resolution and a person reopening ends it", async ({ page }) => {
+  await signIn(page, `${LIST}/1`, "member");
+  const respond = page.getByRole("region", { name: "Respond" });
+  await respond.getByRole("button", { name: "Mute until it gets worse" }).click();
+  await expect(respond.getByText("Muted until it gets worse")).toBeVisible();
+
+  await respond.getByRole("button", { name: "Resolve", exact: true }).click();
+  await expect(respond.getByRole("button", { name: "Reopen" })).toBeVisible();
+  await expect(respond.getByText("Muted until it gets worse")).toBeVisible();
+
+  await respond.getByRole("button", { name: "Reopen" }).click();
+  await expect(respond.getByRole("button", { name: "Mute until it gets worse" })).toBeVisible();
+  await expect(respond.getByText("Muted until it gets worse")).toHaveCount(0);
+});

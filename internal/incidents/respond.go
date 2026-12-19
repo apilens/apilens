@@ -200,8 +200,8 @@ func Reopen(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.In
 
 // Quiet quiets an unresolved Incident's notifications until its Severity
 // rises. It returns ErrState when the Incident is resolved or already quiet.
-// Resolving leaves it quiet, so the resolution is not notified either;
-// reopening clears it.
+// It holds while the Incident resolves and reopens on its own (flapping), so
+// neither is notified; reopening it by hand ends it.
 func Quiet(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.Incident, error) {
 	inc, err := s.SetIncidentQuiet(ctx, db.SetIncidentQuietParams{ID: id, Quiet: true})
 	if err != nil {

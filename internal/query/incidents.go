@@ -59,7 +59,7 @@ type IncidentSummary struct {
 	StartedAt            time.Time         `json:"started_at"`
 	ResolvedAt           *time.Time        `json:"resolved_at" required:"true" nullable:"true"`
 	Muted                bool              `json:"muted" doc:"Opened while a Mute covered its Alert: recorded, but nothing was sent about it."`
-	Quiet                bool              `json:"quiet" doc:"A person quieted its notifications until it gets worse: they are held back until its Severity rises, a person unmutes it or it reopens."`
+	Quiet                bool              `json:"quiet" doc:"A person quieted its notifications until it gets worse: they are held back, also while it resolves and reopens on its own, until its Severity rises, a person unmutes it or a person reopens it."`
 	ResolveOnDeploySince *time.Time        `json:"resolve_on_deploy_since" required:"true" nullable:"true" doc:"When a person asked the Incident to resolve itself when the next deploy of its apps lands; null when nobody did. The request ends when the Incident resolves or reopens."`
 	Impact               *ImpactSummary    `json:"impact" required:"true" doc:"The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."`
 	LastAlertAt          time.Time         `json:"last_alert_at" doc:"When an Alert last joined the Incident or changed in it."`

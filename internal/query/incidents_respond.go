@@ -117,7 +117,7 @@ func registerIncidentResponse(api huma.API, s *Service, guard *authz.Guard) {
 	huma.Register(api, op("cancel-incident-resolve-on-deploy", http.MethodDelete, IncidentResolveOnDeployPath, "Cancel resolving an Incident on a deploy",
 		"Withdraws the request to resolve when a deploy lands. A resolved Incident, or one that did not ask, answers 409."), s.cancelResolveOnDeploy)
 	huma.Register(api, op("quiet-incident", http.MethodPost, IncidentQuietPath, "Mute an Incident until it gets worse",
-		"Holds back the Incident's notifications until its Severity next rises, which ends it and is notified as usual: each notification held back is recorded as not_notified with the reason quiet. Reopening the Incident ends it too; resolving does not, so the resolution is held back as well. A resolved Incident, or one already quiet, answers 409."), s.quietIncident)
+		"Holds back the Incident's notifications until its Severity next rises, which ends it and is notified as usual: each notification held back is recorded as not_notified with the reason quiet. It holds while the Incident resolves and reopens on its own (flapping), so neither is notified; a person reopening it ends it. A resolved Incident, or one already quiet, answers 409."), s.quietIncident)
 	huma.Register(api, op("unquiet-incident", http.MethodDelete, IncidentQuietPath, "Unmute an Incident",
 		"Ends the quiet by hand; the Timeline names who did. A resolved Incident, or one that is not quiet, answers 409."), s.unquietIncident)
 	huma.Register(api, op("assign-incident", http.MethodPut, IncidentAssigneePath, "Assign an Incident",

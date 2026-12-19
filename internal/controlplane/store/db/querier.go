@@ -753,9 +753,11 @@ type Querier interface {
 	// Run in the same transaction as DeleteNotificationChannel.
 	RemoveChannelFromAlertRules(ctx context.Context, arg RemoveChannelFromAlertRulesParams) (int64, error)
 	RenameApp(ctx context.Context, arg RenameAppParams) error
-	// Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
+	// Reopens a resolved Incident by hand, which ends its quiet: a person
+	// reopening it makes it news. Returns pgx.ErrNoRows when it is not resolved.
 	ReopenIncident(ctx context.Context, id uuid.UUID) (Incident, error)
-	// The same cause fires again after the Incident resolved.
+	// The same cause fires again after the Incident resolved. A quiet Incident
+	// stays quiet: it is flapping, which is what a person quieted it for.
 	ReopenIncidentForAlert(ctx context.Context, arg ReopenIncidentForAlertParams) (Incident, error)
 	RepointAppAliases(ctx context.Context, arg RepointAppAliasesParams) error
 	// Apps merged into the source follow it to the target.

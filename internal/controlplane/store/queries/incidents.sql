@@ -74,9 +74,10 @@ WHERE id = @id
 RETURNING *;
 
 -- name: ReopenIncidentForAlert :one
--- The same cause fires again after the Incident resolved.
+-- The same cause fires again after the Incident resolved. A quiet Incident
+-- stays quiet: it is flapping, which is what a person quieted it for.
 UPDATE incidents
-SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, quiet = false, reopen_count = reopen_count + 1,
+SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, reopen_count = reopen_count + 1,
     last_alert_at = greatest(last_alert_at, @at::timestamptz), updated_at = now()
 WHERE id = @id AND state = 'resolved'
 RETURNING *;
@@ -129,7 +130,8 @@ WHERE id = @id AND state = 'open'
 RETURNING *;
 
 -- name: ReopenIncident :one
--- Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
+-- Reopens a resolved Incident by hand, which ends its quiet: a person
+-- reopening it makes it news. Returns pgx.ErrNoRows when it is not resolved.
 UPDATE incidents
 SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, quiet = false, reopen_count = reopen_count + 1, updated_at = now()
 WHERE id = @id AND state = 'resolved'

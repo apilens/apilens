@@ -11346,7 +11346,7 @@
             "type": "boolean"
           },
           "quiet": {
-            "description": "A person quieted its notifications until it gets worse: they are held back until its Severity rises, a person unmutes it or it reopens.",
+            "description": "A person quieted its notifications until it gets worse: they are held back, also while it resolves and reopens on its own, until its Severity rises, a person unmutes it or a person reopens it.",
             "type": "boolean"
           },
           "recurrence_of": {
@@ -11592,7 +11592,7 @@
             "type": "boolean"
           },
           "quiet": {
-            "description": "A person quieted its notifications until it gets worse: they are held back until its Severity rises, a person unmutes it or it reopens.",
+            "description": "A person quieted its notifications until it gets worse: they are held back, also while it resolves and reopens on its own, until its Severity rises, a person unmutes it or a person reopens it.",
             "type": "boolean"
           },
           "ref": {
@@ -42271,7 +42271,7 @@
         ]
       },
       "post": {
-        "description": "Holds back the Incident's notifications until its Severity next rises, which ends it and is notified as usual: each notification held back is recorded as not_notified with the reason quiet. Reopening the Incident ends it too; resolving does not, so the resolution is held back as well. A resolved Incident, or one already quiet, answers 409. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key.",
+        "description": "Holds back the Incident's notifications until its Severity next rises, which ends it and is notified as usual: each notification held back is recorded as not_notified with the reason quiet. It holds while the Incident resolves and reopens on its own (flapping), so neither is notified; a person reopening it ends it. A resolved Incident, or one already quiet, answers 409. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key.",
         "operationId": "quiet-incident",
         "parameters": [
           {

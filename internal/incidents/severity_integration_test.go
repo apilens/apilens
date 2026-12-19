@@ -286,7 +286,8 @@ func TestSeverityByAPerson(t *testing.T) {
 
 // TestQuietEndsOnSeverityRise: a quiet Incident stays quiet while its Severity
 // holds, a rise ends the quiet (the Timeline says to which Severity) and is
-// announced as usual, and reopening an Incident that resolved quiet clears it.
+// announced as usual, and reopening by hand an Incident that resolved quiet
+// clears it.
 func TestQuietEndsOnSeverityRise(t *testing.T) {
 	r := newSeverityRun(t, "production", "server_errors", 1)
 	ada := incidents.Actor{UserID: uuid.New(), Label: "Ada"}

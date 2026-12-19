@@ -72,7 +72,7 @@ export function IncidentRespond({
     return (
       <div className="inc-bar">
         {resolveOnDeploy ? <span className="inc-chip inc-chip--note">Resolves on the next deploy</span> : null}
-        {quiet && state !== "resolved" ? <span className="inc-chip inc-chip--note">Muted until it gets worse</span> : null}
+        {quiet ? <span className="inc-chip inc-chip--note">Muted until it gets worse</span> : null}
         <span className="inc-bar__spacer" />
         <span className="inc-chip">
           <span className="inc-chip__label">Severity</span>
@@ -123,7 +123,9 @@ export function IncidentRespond({
             Resolve when the next deploy lands
           </button>
         )}
-        {state === "resolved" ? null : quiet ? (
+        {state === "resolved" ? (
+          quiet ? <span className="inc-chip inc-chip--note">Muted until it gets worse</span> : null
+        ) : quiet ? (
           <span className="inc-chip inc-chip--note">
             Muted until it gets worse
             <button type="button" className="inc-chip__act" onClick={() => run(() => muteUntilWorse(project, incidentRef, false))} disabled={pending}>
