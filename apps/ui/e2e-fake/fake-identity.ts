@@ -4682,7 +4682,7 @@ type FakeEvent = {
   ended_at: string | null;
   notified_at: string | null;
   /** The Impact `/__fake/alerts {impact}` seeded, as the API reads it from raw requests. */
-  impact?: { consumers: unknown[]; anonymous: unknown; endpoints: unknown[]; peak_failing_share: number };
+  impact?: { consumers: unknown[]; anonymous: unknown; endpoints: unknown[]; peak_failing_share: number; failures?: number; failure_trend?: number[] };
   /** The Breakdowns `/__fake/alerts {breakdowns}` seeded, as the refresh job caches them (ticket 21). */
   breakdowns?: { dimensions: { dimension: string; values: Record<string, unknown>[] }[] };
   /** The Evidence `/__fake/alerts {evidence}` seeded, as the capture job stores it (ticket 22). */
@@ -4746,6 +4746,19 @@ function eventOut(e: FakeEvent) {
   return { ...e, rule_name: r?.name ?? "", app_id: r?.app_id ?? "", environment: r?.environment ?? "", metric: r?.metric ?? "" };
 }
 
+/** The Impact summary an Incident caches: its failures are the seeded total, or the Consumers' and the anonymous traffic's. */
+function cachedImpact(i: NonNullable<FakeEvent["impact"]>) {
+  const counted = [...i.consumers, i.anonymous].reduce<number>((n, c) => n + Number((c as { failures?: number }).failures ?? 0), 0);
+  return {
+    affected_consumers: i.consumers.length,
+    anonymous_share: (i.anonymous as { share: number }).share,
+    endpoint_count: i.endpoints.length,
+    peak_failing_share: i.peak_failing_share,
+    failures: i.failures ?? counted,
+    failure_trend: i.failure_trend ?? null,
+  };
+}
+
 /** An Alert as an Incident's summary: its Incident, one per Alert. */
 function incidentOut(e: FakeEvent) {
   const r = alertRules.find((x) => x.id === e.rule_id);
@@ -4763,7 +4776,8 @@ function incidentOut(e: FakeEvent) {
     apps: app ? [{ id: app.id, name: app.name }] : [],
     started_at: e.started_at,
     resolved_at: state === "resolved" ? (e.response?.resolved_at ?? e.ended_at) : null,
-    impact: e.impact ? { affected_consumers: e.impact.consumers.length, anonymous_share: (e.impact.anonymous as { share: number }).share, endpoint_count: e.impact.endpoints.length, peak_failing_share: e.impact.peak_failing_share } : null,
+    impact: e.impact ? cachedImpact(e.impact) : null,
+    cause: e.cause ? { title: CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.title, share: e.cause.edited ? null : CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.share } : null,
   };
 }
 

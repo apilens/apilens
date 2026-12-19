@@ -2665,6 +2665,16 @@ export interface ImpactSummary {
   endpoint_count: number;
   /** 0..1: the highest share of one minute's requests that failed. */
   peak_failing_share: number;
+  /** Requests that failed or were degraded since the Incident began; null until computed. */
+  failures?: number | null;
+  /** The failures over the Incident's window in at most 24 steps, oldest first; null until computed. */
+  failure_trend?: number[] | null;
+}
+
+/** An Incident in the list: its summary and the Issue behind it, which the detail gives in full. */
+export interface IncidentListItem extends IncidentSummary {
+  /** The Issue behind the failures and the share of them it is behind; null when there is none. */
+  cause: { title: string; share: number | null } | null;
 }
 
 /** A Consumer that received at least one failed or degraded response. */
@@ -2701,6 +2711,8 @@ export interface IncidentImpact {
   anonymous: AnonymousTraffic;
   endpoints: AffectedEndpoint[] | null;
   peak_failing_share: number;
+  failures?: number;
+  failure_trend?: number[] | null;
 }
 
 export type BreakdownDimensionKey = "endpoint" | "status" | "message" | "consumer" | "group" | "release" | "instance";
@@ -2987,7 +2999,7 @@ export interface IncidentEvidence {
 
 /** `GET /projects/{slug}/incidents`: unresolved first, then by Severity, then newest first. */
 export interface IncidentList {
-  incidents: IncidentSummary[] | null;
+  incidents: IncidentListItem[] | null;
   next_cursor: string;
   /** True while APILens's own ingest is rejecting records or lagging for the project: Traffic drop and uptime Alerts are held back. */
   ingest_degraded: boolean;
