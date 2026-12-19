@@ -1,0 +1,84 @@
+---
+title: "OTLP and Go logs"
+description: "Send logs over OpenTelemetry (OTLP), including Go's slog, and link each log to its request."
+---
+
+Any OpenTelemetry log exporter can send **Application logs** to APILens at `/otlp/v1/logs`, over protobuf or JSON, with the API key in `X-API-Key` (or `Authorization: Bearer`). The app is read from the resource attribute `apilens.app`, else `service.name` (see [Projects, apps and keys](/platform/projects-apps-keys)). The same [log policy](/platform/log-policy) applies as for `/v1/logs`.
+
+The answer's `partialSuccess.rejectedLogRecords` says how many records were left out (an unknown app, or a timestamp in the future).
+
+## What is read from a record
+
+| OTLP field or attribute | Stored as |
+|---|---|
+| `time_unix_nano` (else `observed_time_unix_nano`) | The log's time |
+| `severity_text`, else `severity_number` | The level: `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. With neither, `INFO`. |
+| `body` | The message |
+| `trace_id`, `span_id` | The trace and span the log was written in |
+| `apilens.request_span_id` | The [request link](#the-request-link) |
+| `log.record.template` or `message.template` | The message template, for [patterns](/dashboard/logs#patterns) |
+| `exception.stacktrace` | The payload (the stack trace) |
+| `code.file.path`, `code.line.number`, `code.function.name` | Where the line was written |
+| `http.request.method`, `http.route` (else `url.path`) | The request the log belongs to |
+| Other attributes | Attributes. Integer and double values stay numbers. |
+| Instrumentation scope name | The logger name |
+
+## Go
+
+Bridge Go's `log/slog` to OpenTelemetry with `go.opentelemetry.io/contrib/bridges/otelslog`, and export to APILens with the OTLP/HTTP log exporter:
+
+```go
+import (
+	"context"
+	"log/slog"
+
+	"go.opentelemetry.io/contrib/bridges/otelslog"
+	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
+	"go.opentelemetry.io/otel/sdk/resource"
+	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
+)
+
+func newLogger(ctx context.Context) (*slog.Logger, func(context.Context) error, error) {
+	exp, err := otlploghttp.New(ctx,
+		otlploghttp.WithEndpointURL("https://ingest.example.com/otlp/v1/logs"),
+		otlploghttp.WithHeaders(map[string]string{"X-API-Key": "apilens_xxx"}),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	provider := sdklog.NewLoggerProvider(
+		sdklog.WithProcessor(sdklog.NewBatchProcessor(exp)),
+		sdklog.WithResource(resource.NewSchemaless(semconv.ServiceName("orders-api"))),
+	)
+	return otelslog.NewLogger("orders", otelslog.WithLoggerProvider(provider)), provider.Shutdown, nil
+}
+```
+
+Replace the endpoint, the key and the app name with your own. Log with the context-aware calls, so the bridge can read the active span:
+
+```go
+logger.InfoContext(ctx, "order paid", "order_id", 42, "amount", 19.5)
+```
+
+`InfoContext` fills `trace_id` and `span_id` from the span in `ctx`. A numeric attribute stays a number on the Logs page.
+
+## The request link
+
+On the Logs page a log's **Request** tab shows the request the log was written in. APILens finds it in one of two ways:
+
+1. **Exact.** Set the attribute `apilens.request_span_id` to the span id of the request. The log is linked to the request with that span id in the same trace.
+2. **Nearest.** Without the attribute, APILens uses the log's trace id and picks the most recent request of the app in that trace that started within the hour before the log. The tab says the link was made by trace, not by span.
+
+```go
+logger.InfoContext(ctx, "order paid",
+	"order_id", 42,
+	"apilens.request_span_id", requestSpanID, // hex span id of the request's server span
+)
+```
+
+A log with no trace id has no request in either case. The link needs the request itself to be reported to APILens, by an APILens SDK, or as an OTLP server span sent to `/otlp/v1/traces`.
+
+## What gets stored
+
+The app's [log policy](/platform/log-policy) decides what is stored: a minimum level and drop rules. `ERROR` and above are always stored.

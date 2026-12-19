@@ -1,0 +1,53 @@
+---
+title: "JavaScript logs"
+description: "Send your Node.js logs to APILens at the level you choose, from the SDK logger, pino, winston or console, linked to the request that wrote them."
+---
+
+The JavaScript SDK ships what your app logs to the [Logs page](/dashboard/logs). By default it ships `ERROR` and above only. Opt in to more with `captureLogs`.
+
+## Opt in to a level
+
+`captureLogs` sets the lowest level shipped: `"errors"` (the default), `"warning"`, `"info"` or `"debug"`. `"off"` ships none. The environment variable is `APILENS_CAPTURE_LOGS=info`.
+
+```js
+import express from "express";
+import { useApiLens } from "apilens-js-sdk";
+
+const app = express();
+useApiLens(app, { apiKey: "apilens_xxx", appId: "orders-api", captureLogs: "info" });
+```
+
+## Three ways in
+
+All three are filtered by the same level.
+
+```js
+import { logger, logStream } from "apilens-js-sdk";
+
+// 1. The SDK's logger. {name} is filled from the attributes; the message before
+//    filling is kept as the template, so the Logs page groups it.
+logger.info("order {orderId} paid", { orderId: 42, amount: 19.5 });
+logger.error("charge failed", { error: err, gateway: "stripe" }); // full exception
+logger.child("billing").warn("retrying charge");
+
+// 2. pino (or bunyan) next to stdout: the record's own fields become attributes.
+const log = pino(pino.multistream([{ stream: process.stdout }, { stream: logStream() }]));
+// winston: new winston.transports.Stream({ stream: logStream(), format: winston.format.json() })
+
+// 3. console, opt in with captureConsole (default false). The calls still print.
+useApiLens(app, { apiKey: "apilens_xxx", appId: "orders-api", captureLogs: "info", captureConsole: true });
+```
+
+- A `console` format string (`console.info("order %s paid", id)`) is kept as the template and its arguments as `message.parameter.<n>`.
+- A log that carries an `Error` becomes an `apilens.exception` log with the full exception, unless the middleware or `captureException` already sent that error. See [Exceptions](/sdk-reference/exceptions#typescript-process-level-and-manual-capture).
+- Numbers and booleans stay typed, so `amount > 10` works as a filter.
+- pino transports that run in a worker thread lose the request's trace; write to `logStream()` from the main thread.
+- The SDK's own diagnostics are never shipped.
+
+## The request link
+
+Inside a request, each log carries the request's trace id and its `request_span_id`, so the Logs page shows the request and its payload next to the log. The link needs `captureSpans` (on by default). Without it, or outside a request, logs are still shipped, without the link.
+
+## What gets stored
+
+The app's [log policy](/platform/log-policy) decides what is stored: a minimum level and drop rules. `ERROR` and above are always stored.

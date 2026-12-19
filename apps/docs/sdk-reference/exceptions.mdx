@@ -124,24 +124,22 @@ Local variables hold whatever your code held when it failed: request payloads, d
 
 ## Logging integrations
 
-Handled exceptions are often logged and never raised. The logging integrations ship them to the trace of the request that logged them.
+Handled exceptions are often logged and never raised. The logging integrations ship them to the trace of the request that logged them. The same switch also decides which lower-level lines reach the [Logs page](/dashboard/logs): `capture_logs` names the lowest level shipped, and the default stays errors only.
 
-| | Python | Java (Spring Boot) |
-|---|---|---|
-| Option | `capture_logs` (env and Django `APILENS_CAPTURE_LOGS`) | `apilens.capture-logs` |
-| Values | `"errors"` (default) or `"off"` | `errors` (default) or `off` |
-| What is installed | `apilens.logging.ApiLensHandler` on the root logger at level `ERROR`, when the middleware starts | A Logback appender on the root logger, or a Log4j2 appender when Log4j2 is the logging system |
-| A record with an exception (`logger.exception(...)`, `exc_info=True`, `log.error("…", ex)`) | An `apilens.exception` log with the full payload above; the logger name and the logged text go in the `log.logger` and `log.message` attributes | An `apilens.exception` log with the full payload above |
-| An `ERROR` record without an exception | A plain `ERROR` log under the record's logger name | Ignored |
-| Outside a request (a worker, a scheduled job) | Sent without a trace id | Sent without a trace id |
+| | Python | TypeScript | Java (Spring Boot) |
+|---|---|---|---|
+| Option | `capture_logs` (env and Django `APILENS_CAPTURE_LOGS`) | `captureLogs` (env `APILENS_CAPTURE_LOGS`) | `apilens.capture-logs` (env `APILENS_CAPTURE_LOGS`) |
+| Values | `"errors"` (default), `"warning"`, `"info"`, `"debug"` or `"off"` | `"errors"` (default), `"warning"`, `"info"`, `"debug"` or `"off"` | `errors` (default), `warning`, `info`, `debug` or `off` |
+| What is installed | `apilens.logging.ApiLensHandler` on the root logger, when the middleware starts | The SDK's `logger` and `logStream()` for pino, bunyan and winston; `console` too with `captureConsole` | A Logback appender on the root logger, or a Log4j2 appender when Log4j2 is the logging system |
+| A record with an exception (`logger.exception(...)`, `exc_info=True`, `log.error("…", ex)`) | An `apilens.exception` log with the full payload above; the logger name and the logged text go in the `log.logger` and `log.message` attributes | An `apilens.exception` log with the full payload above | An `apilens.exception` log with the full payload above |
+| An `ERROR` record without an exception | A plain `ERROR` log under the record's logger name | A plain `ERROR` log | A plain `ERROR` log |
+| Outside a request (a worker, a scheduled job) | Sent without a trace id | Sent without a trace id | Sent without a trace id |
 
-The SDK's own `apilens` loggers are never shipped, so a delivery problem cannot loop back into the queue. In a Java app without Spring Boot, attach the appender yourself:
+A record must still pass its own logger's level: the SDKs never change your logging configuration. The SDK's own loggers are never shipped, so a delivery problem cannot loop back into the queue. For levels below `ERROR`, the request link and each platform's setup, see [Python](/sdk-reference/logs-python), [JavaScript](/sdk-reference/logs-javascript) and [Java](/sdk-reference/logs-java). In a Java app without Spring Boot, attach the appender yourself:
 
 ```java
 ApiLensLogbackAppender appender = ApiLensLogbackAppender.attach(client); // or ApiLensLog4j2Appender.attach(client)
 ```
-
-The TypeScript SDK has no logging integration; use [`captureException`](#typescript-process-level-and-manual-capture).
 
 ## TypeScript: process-level and manual capture
 
@@ -174,14 +172,14 @@ An exception is only useful if it arrives. Between the SDK and ClickHouse:
 
 ## Retention
 
-Exception logs (`api_logs`) and spans (`api_spans`) are kept **90 days**, the same as the requests they belong to, so a request's trace and exception are available for as long as the request itself. Self-hosted installs change this with `retention.logs` and `retention.spans`; see [Retention](/getting-started/data-privacy#retention).
+Exception logs and other Application logs (`api_logs`) and spans (`api_spans`) are kept **90 days**, the same as the requests they belong to, so a request's trace and exception are available for as long as the request itself. An Incident's [Evidence](/dashboard/incidents#evidence) keeps its sample logs for 400 days. Self-hosted installs change this with `retention.logs` and `retention.spans`; see [Retention](/getting-started/data-privacy#retention).
 
 ## Options at a glance
 
 | Python | TypeScript | Java (Spring property) | Default | Section |
 |---|---|---|---|---|
 | `capture_locals` | not available | not available | `False` | [Local variables](#local-variables-python) |
-| `capture_logs` | not available | `apilens.capture-logs` | `"errors"` | [Logging integrations](#logging-integrations) |
+| `capture_logs` | `captureLogs` | `apilens.capture-logs` | `"errors"` | [Logging integrations](#logging-integrations) |
 | not applicable | `captureUnhandled` | not applicable | `true` | [Process-level capture](#typescript-process-level-and-manual-capture) |
 | not applicable | `stackTraceLimit` | not applicable | `50` | [What an exception contains](#what-an-exception-contains) |
 | `max_retry_seconds` | `maxRetrySeconds` | `maxRetryDuration` (`apilens.max-retry-duration`) | 300 s | [Delivery](/sdk-reference/delivery#retries) |

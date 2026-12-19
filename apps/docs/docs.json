@@ -34,7 +34,9 @@
               "dashboard/tracing",
               "dashboard/traces",
               "dashboard/consumers",
-              "dashboard/errors"
+              "dashboard/errors",
+              "dashboard/logs",
+              "dashboard/incidents"
             ]
           },
           {
@@ -68,6 +70,10 @@
               "sdk-reference/delivery",
               "sdk-reference/tracing",
               "sdk-reference/exceptions",
+              "sdk-reference/logs-python",
+              "sdk-reference/logs-javascript",
+              "sdk-reference/logs-java",
+              "sdk-reference/logs-otlp",
               "sdk-reference/runtime-resources"
             ]
           },
@@ -90,6 +96,7 @@
               "platform/api-keys",
               "platform/activity-log",
               "platform/project-settings",
+              "platform/log-policy",
               "platform/deleting-a-project",
               "auth/authentication-flow",
               "auth/passwordless-and-password"
