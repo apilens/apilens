@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { VIEWS } from "./data";
+import type { UserContext } from "./identity";
+import { released } from "./scope";
 import { navGroups, viewLabel, viewOffered } from "./nav-sections";
 
 describe("navGroups", () => {
@@ -47,5 +49,12 @@ describe("viewOffered", () => {
     expect(viewOffered("logs", { rum: false }, "traffic")).toBe(false);
     expect(viewOffered("logs", { rum: false, logs: true }, "traffic")).toBe(true);
     expect(viewOffered("logs", { rum: false }, "logs")).toBe(true);
+  });
+
+  it("offers Logs by default: the server releases it with no other section", () => {
+    const sections = { incidents: false, errors: false, notification_channels: false, detectors: false, logs: true };
+    const data = { rum: released({ sections } as UserContext, "rum"), logs: released({ sections } as UserContext, "logs") };
+    expect(viewOffered("logs", data, "traffic")).toBe(true);
+    expect(viewOffered("replays", data, "traffic")).toBe(false);
   });
 });

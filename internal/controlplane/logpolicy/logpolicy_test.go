@@ -45,24 +45,18 @@ func TestDrops(t *testing.T) {
 }
 
 func TestValidateRules(t *testing.T) {
-	ok := []Rule{{Kind: KindLogger, Pattern: "urllib3"}, {Kind: KindMessageExact, Pattern: "x", MaxLevel: "WARNING"}, {Kind: KindMessageGlob, Pattern: "health *", MaxLevel: "INFO"}}
+	ok := []Rule{{Kind: KindLogger, Pattern: "urllib3"}, {Kind: KindMessageExact, Pattern: "x"}, {Kind: KindMessageGlob, Pattern: "health *"}}
 	if err := (Policy{Rules: ok}).Validate(); err != nil {
 		t.Fatalf("valid rules refused: %v", err)
 	}
 	bad := map[string]Rule{
-		"drops[0].kind":      {Kind: "regex", Pattern: "x"},
-		"drops[0].pattern":   {Kind: KindLogger, Pattern: "  "},
-		"drops[0].max_level": {Kind: KindLogger, Pattern: "x", MaxLevel: "ERROR"},
+		"drops[0].kind":    {Kind: "regex", Pattern: "x"},
+		"drops[0].pattern": {Kind: KindLogger, Pattern: "  "},
 	}
 	for field, r := range bad {
 		var inv *InvalidError
 		if err := (Policy{Rules: []Rule{r}}).Validate(); !errors.As(err, &inv) || inv.Field != field {
 			t.Errorf("%+v: err = %v, want field %s", r, err, field)
-		}
-	}
-	for _, level := range []string{"CRITICAL", "error", "FATAL"} {
-		if err := (Policy{Rules: []Rule{{Kind: KindLogger, Pattern: "x", MaxLevel: level}}}).Validate(); !errors.Is(err, ErrInvalid) {
-			t.Errorf("max_level %q accepted", level)
 		}
 	}
 	long := Rule{Kind: KindMessageExact, Pattern: strings.Repeat("a", MaxPatternLen+1)}
@@ -80,7 +74,6 @@ func TestRuleDrops(t *testing.T) {
 		{Kind: KindMessageExact, Pattern: "cache miss"},
 		{Kind: KindMessageGlob, Pattern: "health check *"},
 		{Kind: KindMessageGlob, Pattern: "a.b?[c]\\d"},
-		{Kind: KindMessageExact, Pattern: "scoped", MaxLevel: "DEBUG"},
 	}})
 	cases := []struct {
 		level, logger, msg string
@@ -99,8 +92,6 @@ func TestRuleDrops(t *testing.T) {
 		{"INFO", "app", "a.b?[c]\\d", true},
 		{"INFO", "app", "aXb?[c]\\d", false},
 		{"INFO", "app", "a.bX[c]\\d", false},
-		{"DEBUG", "app", "scoped", true},
-		{"INFO", "app", "scoped", false},
 		{"INFO", "app", "multi\nline", false},
 	}
 	for _, c := range cases {

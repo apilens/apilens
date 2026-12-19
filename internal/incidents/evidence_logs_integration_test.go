@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/pipeline"
 )
@@ -18,7 +19,10 @@ import (
 func (f *evidenceFixture) insertLogs(t *testing.T, rows ...pipeline.LogRow) {
 	t.Helper()
 	for i := range rows {
-		rows[i].ProjectID, rows[i].AppID, rows[i].Environment = f.seed.ProjectID, f.seed.AppID, "production"
+		rows[i].ProjectID, rows[i].Environment = f.seed.ProjectID, "production"
+		if rows[i].AppID == uuid.Nil {
+			rows[i].AppID = f.seed.AppID
+		}
 		rows[i].LogID = uuid.Must(uuid.NewV7())
 	}
 	if err := pipeline.ClickHouseInserters(f.conn).Logs(f.ctx, rows); err != nil {
@@ -165,5 +169,53 @@ func TestEvidenceVersionTwoBundle(t *testing.T) {
 	v := f.evidence(t, inc.ID, 0)
 	if v.SchemaVersion != 2 || len(v.Samples) != 1 || v.Samples[0].Logs == nil || len(v.Samples[0].Logs) != 0 || v.Samples[0].LogsCut {
 		t.Fatalf("view = %+v, want schema 2 with an empty log list", v)
+	}
+}
+
+// TestEvidenceLogRedactedWithItsOwnAppPolicy: a log written by another app in
+// the sample's trace is redacted with that app's policy, not the sample app's.
+func TestEvidenceLogRedactedWithItsOwnAppPolicy(t *testing.T) {
+	f := newEvidenceFixture(t)
+	inc := f.openIncident(t, "", 0)
+	f.failingTraffic(t)
+	other := uuid.New()
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO apps (id, project_id, slug, name) VALUES ($1, $2, 'other', 'Other')`, other, f.seed.ProjectID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO privacy_policies (id, project_id, app_id, mask_body_fields) VALUES ($1, $2, $3, '{loyaltyid}')`, uuid.New(), f.seed.ProjectID, other); err != nil {
+		t.Fatal(err)
+	}
+	f.insertLogs(t,
+		pipeline.LogRow{Timestamp: f.worstAt().Add(10 * time.Millisecond), Level: "INFO", Message: "own", TraceID: workTrace, Attributes: map[string]string{"loyaltyid": "LX-1"}},
+		pipeline.LogRow{Timestamp: f.worstAt().Add(20 * time.Millisecond), Level: "INFO", AppID: other, Message: "other", TraceID: workTrace, Attributes: map[string]string{"loyaltyid": "LX-2"}},
+	)
+	f.capture(t)
+
+	for _, l := range worstSample(t, f.evidence(t, inc.ID, 0)).Logs {
+		want := map[string]string{"own": "LX-1", "other": privacy.Redacted}[l.Message]
+		if l.Attributes["loyaltyid"] != want {
+			t.Fatalf("%s log loyaltyid = %q, want %q", l.Message, l.Attributes["loyaltyid"], want)
+		}
+	}
+}
+
+// TestEvidenceRecaptureKeepsLateLogs: a log that arrives after a capture is in
+// the next capture of the same Incident.
+func TestEvidenceRecaptureKeepsLateLogs(t *testing.T) {
+	f := newEvidenceFixture(t)
+	inc := f.openIncident(t, "", 0)
+	f.failingTraffic(t)
+	f.insertLogs(t, pipeline.LogRow{Timestamp: f.worstAt().Add(time.Millisecond), Level: "INFO", Message: "early", TraceID: workTrace})
+	f.capture(t)
+	if n := len(worstSample(t, f.evidence(t, inc.ID, 0)).Logs); n != 1 {
+		t.Fatalf("%d logs after the first capture, want 1", n)
+	}
+
+	f.insertLogs(t, pipeline.LogRow{Timestamp: f.worstAt().Add(2 * time.Millisecond), Level: "ERROR", Message: "late", TraceID: workTrace})
+	f.clock = f.now.Add(6 * time.Minute)
+	f.capture(t)
+	logs := worstSample(t, f.evidence(t, inc.ID, 0)).Logs
+	if len(logs) != 2 || logs[1].Message != "late" {
+		t.Fatalf("logs = %+v, want the early and the late line", logs)
 	}
 }

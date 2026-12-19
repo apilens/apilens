@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 import { saveLogPolicy } from "@/app/project/[project]/settings/log-policy-actions";
 import type { LogDropRule, LogPolicy, NamedApp } from "@/lib/identity";
-import { DROP_KINDS, LOG_MIN_LEVELS, LOG_POLICY_APPLIES_WITHIN, checkDropRule, dropKindLabel, logPolicyPath, minLevelLabel } from "@/lib/log-policy";
+import { DROP_KINDS, LOG_MIN_LEVELS, LOG_POLICY_APPLIES_WITHIN, checkDropRule, dropKindHint, dropKindLabel, logPolicyPath, minLevelLabel } from "@/lib/log-policy";
 import { formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
 import { useTimeZone } from "@/lib/time-zone-context";
@@ -120,17 +120,23 @@ function PolicyCard({ project, app, initial, manage, userId, proposed }: { proje
   const [pending, start] = useTransition();
   const dirty = minLevel !== saved.min_level || JSON.stringify(drops) !== JSON.stringify(saved.drops);
 
+  const edit = (apply: () => void) => {
+    setProposing(false);
+    apply();
+  };
+
   const addRule = () => {
     const checked = checkDropRule({ kind, pattern }, drops);
     if (!checked.ok) {
       setRuleError(checked.error);
       return;
     }
-    setDrops([...drops, checked.rule]);
-    setProposing(false);
-    setPattern("");
-    setRuleError(null);
-    setStatus(null);
+    edit(() => {
+      setDrops([...drops, checked.rule]);
+      setPattern("");
+      setRuleError(null);
+      setStatus(null);
+    });
   };
 
   const submit = (e: FormEvent) => {
@@ -227,10 +233,7 @@ function PolicyCard({ project, app, initial, manage, userId, proposed }: { proje
             )}
             {manage ? (
               <div>
-                <select aria-label="Rule kind" value={kind} disabled={pending} onChange={(e) => {
-                    setProposing(false);
-                    setKind(e.target.value);
-                  }}>
+                <select aria-label="Rule kind" value={kind} disabled={pending} onChange={(e) => edit(() => setKind(e.target.value))}>
                   {DROP_KINDS.map((k) => (
                     <option key={k.value} value={k.value}>
                       {k.label}
@@ -241,11 +244,12 @@ function PolicyCard({ project, app, initial, manage, userId, proposed }: { proje
                   aria-label="Rule pattern"
                   value={pattern}
                   disabled={pending}
-                  onChange={(e) => {
-                    setProposing(false);
-                    setPattern(e.target.value);
-                    setRuleError(null);
-                  }}
+                  onChange={(e) =>
+                    edit(() => {
+                      setPattern(e.target.value);
+                      setRuleError(null);
+                    })
+                  }
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
@@ -265,7 +269,7 @@ function PolicyCard({ project, app, initial, manage, userId, proposed }: { proje
             </p>
           ) : null}
           <p className="os-help">
-            {DROP_KINDS.find((k) => k.value === kind)?.hint} Matching is case-sensitive, and messages are matched as stored, after redaction. A rule never drops an ERROR or CRITICAL line. Dropped lines are counted per level like those below the minimum.
+            {dropKindHint(kind)} Matching is case-sensitive, and messages are matched as stored, after redaction. A rule never drops an ERROR or CRITICAL line. Dropped lines are counted per level like those below the minimum.
           </p>
         </div>
         <p className="cps-audit">{savedLine(saved, userId, tz)}</p>

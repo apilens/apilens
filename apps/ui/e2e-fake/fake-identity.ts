@@ -2945,8 +2945,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden");
       const body = await readBody(req);
       if (typeof body.min_level !== "string" || !["", "TRACE", "DEBUG", "INFO", "WARNING", "ERROR"].includes(body.min_level)) return problem(res, 400, "invalid_request");
-      const drops = Array.isArray(body.drops) ? (body.drops as { kind?: string; pattern?: string; max_level?: string }[]) : [];
-      if (drops.length > 50 || drops.some((r) => !["logger", "message_exact", "message_glob"].includes(r.kind ?? "") || !r.pattern?.trim() || ["ERROR", "CRITICAL"].includes(r.max_level ?? ""))) {
+      const drops = Array.isArray(body.drops) ? (body.drops as { kind?: string; pattern?: string }[]) : [];
+      if (drops.length > 50 || drops.some((r) => !["logger", "message_exact", "message_glob"].includes(r.kind ?? "") || !r.pattern?.trim())) {
         return problem(res, 400, "invalid_request");
       }
       logPolicies.set(app.id, { min_level: body.min_level, drops, updated_at: new Date().toISOString(), updated_by: user });
@@ -5137,7 +5137,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       if (incidentAction === "impact") return found ? send(res, 200, found.impact ?? { consumers: [], anonymous: { requests: 0, failures: 0, share: 0 }, endpoints: [], peak_failing_share: 0 }) : problem(res, 404, "not_found"), true;
       if (incidentAction === "evidence") {
         if (!found) return problem(res, 404, "not_found"), true;
-        return send(res, 200, found.evidence ?? { captured: false, version: 0, versions: [], samples: [], issues: [] }), true;
+        return send(res, 200, found.evidence ?? { captured: false, version: 0, versions: [], samples: [], curve: { resolution_s: 60, windows: null, alert_bands: null }, issues: [] }), true;
       }
       if (incidentAction === "breakdowns") {
         if (!found) return problem(res, 404, "not_found"), true;

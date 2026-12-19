@@ -157,6 +157,6 @@ test("the links open Explore, Errors and the endpoint over the Incident's window
 
 test("an Incident with no Evidence yet says so", async ({ page }) => {
   await signIn(page, "/project/shop/incidents/1");
-  await expect(page.getByRole("heading", { name: "Evidence" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "A failing request" })).toBeVisible();
   await expect(page.getByText(/Evidence is captured when the incident opens/)).toBeVisible();
 });

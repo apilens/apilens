@@ -102,13 +102,13 @@ func TestLogPolicy(t *testing.T) {
 	// Drop rules are stored with the policy, served back, compiled by the resolver, and replaced as a list.
 	rules := []map[string]any{
 		{"kind": "logger", "pattern": "urllib3"},
-		{"kind": "message_glob", "pattern": "health check *", "max_level": "INFO"},
+		{"kind": "message_glob", "pattern": "health check *"},
 	}
 	resp = f.api.Put(path, as(users["owner"]), map[string]any{"min_level": "", "drops": rules})
 	if resp.Code != http.StatusOK {
 		t.Fatalf("put rules: %d %s", resp.Code, resp.Body)
 	}
-	if got := decode[LogPolicy](t, f.api.Get(path, as(users["viewer"]))); len(got.Drops) != 2 || got.Drops[1].MaxLevel != "INFO" || got.Drops[0].Pattern != "urllib3" {
+	if got := decode[LogPolicy](t, f.api.Get(path, as(users["viewer"]))); len(got.Drops) != 2 || got.Drops[0].Pattern != "urllib3" {
 		t.Fatalf("rules = %+v", got.Drops)
 	}
 	pol, err := privacy.NewResolver(db.New(f.pool), time.Minute).LogPolicy(f.ctx, projectID, appID)
@@ -116,17 +116,15 @@ func TestLogPolicy(t *testing.T) {
 		t.Fatalf("resolver rules = %+v, %v", pol, err)
 	}
 
-	// A rule scoped to ERROR or above, an empty or unknown rule, or 51 rules are refused and change nothing.
+	// An empty or unknown rule, or 51 rules are refused and change nothing.
 	tooMany := make([]map[string]any, 51)
 	for i := range tooMany {
 		tooMany[i] = map[string]any{"kind": "logger", "pattern": "x"}
 	}
 	for name, bad := range map[string][]map[string]any{
-		"error scope":    {{"kind": "logger", "pattern": "x", "max_level": "ERROR"}},
-		"critical scope": {{"kind": "logger", "pattern": "x", "max_level": "CRITICAL"}},
-		"empty pattern":  {{"kind": "logger", "pattern": " "}},
-		"unknown kind":   {{"kind": "regex", "pattern": "x"}},
-		"51 rules":       tooMany,
+		"empty pattern": {{"kind": "logger", "pattern": " "}},
+		"unknown kind":  {{"kind": "regex", "pattern": "x"}},
+		"51 rules":      tooMany,
 	} {
 		resp := f.api.Put(path, as(users["owner"]), map[string]any{"drops": bad})
 		if resp.Code != http.StatusBadRequest && resp.Code != http.StatusUnprocessableEntity {

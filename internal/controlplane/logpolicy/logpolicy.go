@@ -44,9 +44,6 @@ const (
 type Rule struct {
 	Kind    string `json:"kind"`
 	Pattern string `json:"pattern"`
-	// MaxLevel, when set, limits the rule to lines at or below that level
-	// (TRACE to WARNING); empty applies it to every level below ERROR.
-	MaxLevel string `json:"max_level,omitempty"`
 }
 
 // Policy is the log policy of one app. Call Compile before Drops when it has
@@ -62,7 +59,6 @@ type Policy struct {
 
 type compiledRule struct {
 	rule  Rule
-	max   int
 	match func(logger, message string) bool
 }
 
@@ -98,9 +94,6 @@ func (p Policy) Validate() error {
 		if len(r.Pattern) > MaxPatternLen {
 			return &InvalidError{Field: fmt.Sprintf("drops[%d].pattern", i), Reason: fmt.Sprintf("at most %d bytes", MaxPatternLen)}
 		}
-		if r.MaxLevel != "" && !slices.Contains(MinLevels[:4], r.MaxLevel) {
-			return &InvalidError{Field: fmt.Sprintf("drops[%d].max_level", i), Reason: "must be TRACE, DEBUG, INFO or WARNING, or empty: a rule never applies to ERROR and above"}
-		}
 	}
 	return nil
 }
@@ -110,10 +103,7 @@ func (p Policy) Validate() error {
 func Compile(p Policy) Policy {
 	p.compiled = make([]compiledRule, 0, len(p.Rules))
 	for _, r := range p.Rules {
-		c := compiledRule{rule: r, max: severity["ERROR"] - 1}
-		if n, ok := severity[r.MaxLevel]; ok {
-			c.max = n
-		}
+		c := compiledRule{rule: r}
 		switch r.Kind {
 		case KindLogger:
 			c.match = func(logger, _ string) bool {
@@ -153,7 +143,7 @@ func (p Policy) Drops(level, logger, message string) bool {
 		return true
 	}
 	for _, c := range p.compiled {
-		if n <= c.max && c.match(logger, message) {
+		if c.match(logger, message) {
 			return true
 		}
 	}
