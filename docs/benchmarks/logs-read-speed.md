@@ -2,9 +2,9 @@
 
 Does the `api_logs` sort key `(project_id, app_id, toStartOfHour(timestamp), level, timestamp)` serve the Logs page fast enough for a Cloud INFO default? This is the answer to open question 2 of [the logs plan](../superpowers/plans/2026-12-09-logs.md). Like [m1.md](m1.md), it is a **smoke baseline from one dev machine, not a capacity number**.
 
-## Target (provisional)
+## Target
 
-No target was set. This one is an assumption and **needs confirming**: p95 under 1 s for each of the four gated reads, on 10M logs over 24 h. The gated reads are marked `*` below.
+The target, confirmed on 2026-12-19: p95 under 1 s for each of the four gated reads, on 10M logs over 24 h. The gated reads are marked `*` below.
 
 ## Setup
 
@@ -39,7 +39,7 @@ Rows and MiB read are from `system.query_log` for the last SELECT the handler ra
 
 ## Verdict
 
-**Pass** against the provisional target: all four gated reads are under 1 s at p95 (434, 182, 102 and 136 ms).
+**Pass** against the target: all four gated reads are under 1 s at p95 (434, 182, 102 and 136 ms).
 
 ## Reading the numbers
 
@@ -54,7 +54,7 @@ Rows and MiB read are from `system.query_log` for the last SELECT the handler ra
 - Warm OS page cache: the whole table fits in RAM. A cold disk is slower.
 - Synthetic data compresses better than real messages and attributes.
 - `api_spans` was empty, so the trace read does not include span cost.
-- If the target is confirmed lower, or volume per project grows past this, the named follow-up is a projection ordered by `(project_id, app_id, timestamp)` (plan, "Open question for P1"). This ticket does not add it.
+- If the target is lowered, or volume per project grows past this, the named follow-up is a projection ordered by `(project_id, app_id, timestamp)` (plan, "Open question for P1"). This ticket does not add it.
 
 ## Reproduce
 
