@@ -62,3 +62,52 @@ func TestRecentAlertsJoinOnlyByTheirSignal(t *testing.T) {
 		t.Errorf("latency Incident signal = %q (%v), want latency", signal, err)
 	}
 }
+
+// TestFlappingIncidentReturnsOnAnyEndpointItHeld: a quieted Incident whose
+// Alerts come back on another of its endpoints first reopens, still quiet,
+// instead of opening a new Incident that notifies everyone again.
+func TestFlappingIncidentReturnsOnAnyEndpointItHeld(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.MigratedPostgres(t)
+	seed, err := bootstrap.Seed(ctx, pool, bootstrap.Options{OrgSlug: "acme", ProjectSlug: "chat", AppSlug: "api", Environment: "production"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
+	place := func(endpoint string, m int) (db.Incident, incidents.Placement) {
+		t.Helper()
+		var inc db.Incident
+		var placed incidents.Placement
+		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			var err error
+			inc, placed, err = incidents.Place(ctx, db.New(tx), incidents.Alert{
+				ID: insertAlert(t, ctx, tx), Source: incidents.Source{Kind: incidents.SourceDetector, Key: "client_error_burst", Name: "Client error burst"},
+				Signal: incidents.SignalFailure, ProjectID: seed.ProjectID, AppID: seed.AppID, AppName: "api", Environment: "production",
+				Endpoint: endpoint, StartedAt: t0.Add(time.Duration(m) * time.Minute),
+			})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return inc, placed
+	}
+
+	first, _ := place("GET /chats", 0)
+	if inc, placed := place("GET /chats/unread-total", 1); placed != incidents.Joined || inc.ID != first.ID {
+		t.Fatalf("second endpoint: placement %v on %s, want it joined to %s", placed, inc.ID, first.ID)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE incidents SET quiet = true, state = 'resolved', resolved_at = $2 WHERE id = $1`, first.ID, t0.Add(16*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	inc, placed := place("GET /chats/unread-total", 19)
+	if placed != incidents.Reopened || inc.ID != first.ID {
+		t.Fatalf("return on the second endpoint: placement %v on %s, want %s reopened", placed, inc.ID, first.ID)
+	}
+	if !inc.Quiet {
+		t.Error("the reopened Incident lost its quiet")
+	}
+	if inc, placed := place("GET /chats/unread-total", 60); placed != incidents.Joined || inc.ID != first.ID {
+		t.Errorf("while open, an Alert it held joins whatever its age: placement %v on %s", placed, inc.ID)
+	}
+}

@@ -470,6 +470,7 @@ type Incident struct {
 	ResolveOnDeploySince *time.Time
 	Quiet                bool
 	Signal               string
+	AlertKeys            []string
 }
 
 type IncidentEvidence struct {

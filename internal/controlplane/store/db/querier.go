@@ -160,19 +160,22 @@ type Querier interface {
 	FindActiveMuteForIncident(ctx context.Context, arg FindActiveMuteForIncidentParams) (Mute, error)
 	// The unresolved Incident of this project, environment and app that an Alert
 	// joins: it started or had an Alert trigger since @since and is about the
-	// same signal (either '' matches any), or has the same cause, or an Alert's
+	// same signal (either '' matches any), or has held an Alert of the same cause
+	// (its own cause_key or any of alert_keys), or an Alert's
 	// Fingerprint (when it has one) is the Incident's Cause or one of its Related
 	// issues, however long ago and on whatever endpoint.
 	// The same cause first, then the same Fingerprint, then the latest. Returns
 	// pgx.ErrNoRows when there is none.
 	FindJoinableIncident(ctx context.Context, arg FindJoinableIncidentParams) (Incident, error)
 	// The latest resolved Incident of this project, environment and app with this
-	// cause, or whose Cause is the Alert's Fingerprint: what a new Incident is a
-	// Recurrence of. Returns pgx.ErrNoRows when there is none.
+	// cause or that held an Alert of it, or whose Cause is the Alert's
+	// Fingerprint: what a new Incident is a Recurrence of. Returns pgx.ErrNoRows
+	// when there is none.
 	FindRecurrenceOrigin(ctx context.Context, arg FindRecurrenceOriginParams) (Incident, error)
-	// The latest Incident of this project, environment and app with this cause
-	// (or, for an Alert with a Fingerprint, whose Cause is that Fingerprint) that
-	// resolved at or after @since. Returns pgx.ErrNoRows when there is none.
+	// The latest Incident of this project, environment and app with this cause or
+	// that held an Alert of it (or, for an Alert with a Fingerprint, whose Cause is
+	// that Fingerprint) that resolved at or after @since. Returns pgx.ErrNoRows
+	// when there is none.
 	FindReopenableIncident(ctx context.Context, arg FindReopenableIncidentParams) (Incident, error)
 	FinishProjectPurge(ctx context.Context, projectID uuid.UUID) error
 	// Resolves an ingest key to its project. Revoked and expired keys never
@@ -331,7 +334,8 @@ type Querier interface {
 	// Whether an Incident's environment is production; one the project does not
 	// list counts as production.
 	IsIncidentEnvironmentProduction(ctx context.Context, id uuid.UUID) (bool, error)
-	// An Alert joins the Incident: it fires, so the Incident is no longer clear.
+	// An Alert joins the Incident: it fires, so the Incident is no longer clear,
+	// and the Incident now holds an Alert of the Alert's cause.
 	JoinIncident(ctx context.Context, arg JoinIncidentParams) (Incident, error)
 	// A project's incidents feed, newest first, with the rule each belongs to.
 	// Pass the last row's started_at and id as the cursor to page; NULLs start

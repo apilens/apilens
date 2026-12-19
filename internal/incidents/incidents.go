@@ -328,7 +328,7 @@ func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error
 	})
 	switch {
 	case err == nil:
-		if inc, err = s.JoinIncident(ctx, db.JoinIncidentParams{ID: inc.ID, At: a.At}); err != nil {
+		if inc, err = s.JoinIncident(ctx, db.JoinIncidentParams{ID: inc.ID, At: a.At, AlertKey: key}); err != nil {
 			return db.Incident{}, 0, fmt.Errorf("incidents: join: %w", err)
 		}
 		return inc, Joined, attach(ctx, s, inc, a, TimelineAlertJoined)
@@ -340,7 +340,7 @@ func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error
 	})
 	switch {
 	case err == nil:
-		if inc, err = s.ReopenIncidentForAlert(ctx, db.ReopenIncidentForAlertParams{ID: inc.ID, At: a.At}); err != nil {
+		if inc, err = s.ReopenIncidentForAlert(ctx, db.ReopenIncidentForAlertParams{ID: inc.ID, At: a.At, AlertKey: key}); err != nil {
 			return db.Incident{}, 0, fmt.Errorf("incidents: reopen: %w", err)
 		}
 		if err := entry(ctx, s, inc.ID, a, TimelineReopened, []byte(`{}`)); err != nil {
