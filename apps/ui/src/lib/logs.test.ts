@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LOG_RANGE, levelKey, logEndpoint, logsHref, logsParams, logsSearched, parseLogsQuery } from "./logs";
+import { DEFAULT_LOG_RANGE, levelKey, logEndpoint, logsHref, logsParams, logsSearched, optInSnippets, parseLogsQuery } from "./logs";
 
 describe("parseLogsQuery", () => {
   it("defaults to the last hour, every level", () => {
@@ -221,5 +221,15 @@ describe("sidebar with many values", () => {
     expect(toggleFacet(q, sidebarAttrs(q, seen), "attr.a")).toEqual(["attr.b", "attr.c", "attr.d", "attr.e"]);
     expect(toggleFacet(q, sidebarAttrs(q, seen), "attr.f")).toEqual([...seen]);
     expect(sidebarAttrs(parseLogsQuery({ facet: "attr.f" }), seen)).toEqual(["attr.f"]);
+  });
+});
+
+describe("optInSnippets", () => {
+  it("names the opt-in of each SDK platform", () => {
+    expect(optInSnippets.map((s) => s.platform)).toEqual(["Python", "JavaScript", "Java"]);
+    expect(optInSnippets.find((s) => s.platform === "Python")?.option).toBe('capture_logs="info"');
+    expect(optInSnippets.find((s) => s.platform === "JavaScript")?.option).toBe('captureLogs: "info"');
+    expect(optInSnippets.find((s) => s.platform === "Java")?.option).toBe("apilens.capture-logs=info");
+    for (const s of optInSnippets) expect(s.env).toBe("APILENS_CAPTURE_LOGS=info");
   });
 });

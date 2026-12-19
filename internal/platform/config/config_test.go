@@ -600,16 +600,22 @@ func TestSections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Sections != (SectionsConfig{}) {
-		t.Errorf("sections = %+v, want every section off by default", cfg.Sections)
+	if cfg.Sections != (SectionsConfig{Logs: true}) {
+		t.Errorf("sections = %+v, want only Logs on by default", cfg.Sections)
 	}
 	env := []string{kekEnv, "APILENS_SECTIONS__INCIDENTS=true", "APILENS_SECTIONS__NOTIFICATION_CHANNELS=true"}
 	if cfg, err = Load("", env, nil); err != nil {
 		t.Fatal(err)
 	}
-	want := SectionsConfig{Incidents: true, NotificationChannels: true}
+	want := SectionsConfig{Incidents: true, NotificationChannels: true, Logs: true}
 	if cfg.Sections != want {
 		t.Errorf("sections = %+v, want %+v", cfg.Sections, want)
+	}
+	if cfg, err = Load("", []string{kekEnv, "APILENS_SECTIONS__LOGS=false"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Sections.Logs {
+		t.Errorf("sections = %+v, want Logs off when the switch is false", cfg.Sections)
 	}
 }
 
