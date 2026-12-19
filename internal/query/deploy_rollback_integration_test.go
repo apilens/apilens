@@ -36,7 +36,9 @@ func TestV4ThenV5ThenV4AgainAfterFifteenMinutesIsARollback(t *testing.T) {
 	if len(got) != 3 || got[0].Release != "v4" || !got[0].Rollback || got[1].Release != "v5" || got[2].Release != "v4" || got[2].Rollback {
 		t.Fatalf("deploys = %+v, want [v4 (rollback), v5, v4]", got)
 	}
-	sameMinute(t, "rollback deployed_at", got[0].DeployedAt, f.ago(5))
+	if !got[0].DeployedAt.Equal(f.ago(5)) {
+		t.Errorf("rollback deployed_at = %v, want its first request %v", got[0].DeployedAt, f.ago(5))
+	}
 	if got[0].PreviousID != got[1].ID {
 		t.Errorf("rollback previous = %q, want v5 %q", got[0].PreviousID, got[1].ID)
 	}
@@ -53,8 +55,12 @@ func TestRollbackIsFoundInOneBackfillRun(t *testing.T) {
 	f.requests(app, "v4", "c4", f.ago(90), f.ago(80), f.ago(5))
 	f.requests(app, "v5", "c5", f.ago(70), f.ago(40))
 	f.run()
-	if got := rollbacks(f.changes(app)); len(got) != 1 || got[0] != "v4" {
-		t.Errorf("rollbacks = %v, want [v4]", got)
+	got := f.changes(app)
+	if r := rollbacks(got); len(r) != 1 || r[0] != "v4" {
+		t.Fatalf("rollbacks = %v, want [v4]", r)
+	}
+	if !got[0].DeployedAt.Equal(f.ago(5)) {
+		t.Errorf("rollback deployed_at = %v, want its first request %v", got[0].DeployedAt, f.ago(5))
 	}
 }
 

@@ -199,12 +199,12 @@ type returned struct {
 // the pairs are written, as that moves last_seen.
 func (i *Inferrer) readReturns(ctx context.Context, tx pgx.Tx, pairs []pair, from, to time.Time) ([]returned, error) {
 	rows, err := i.ch.Query(ctx, `
-		SELECT project_id, app_id, environment, release, commit, ts FROM (
-			SELECT project_id, app_id, environment, release, commit, ts,
+		SELECT project_id, app_id, environment, release, commit, first FROM (
+			SELECT project_id, app_id, environment, release, commit, ts, first,
 				lagInFrame(ts) OVER (PARTITION BY project_id, app_id, environment, release, commit ORDER BY ts
 					ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS prev
 			FROM (
-				SELECT project_id, app_id, environment, release, commit, toStartOfMinute(timestamp) AS ts
+				SELECT project_id, app_id, environment, release, commit, toStartOfMinute(timestamp) AS ts, min(timestamp) AS first
 				FROM api_requests
 				WHERE timestamp >= ? AND timestamp < ? AND (release != '' OR commit != '')
 				GROUP BY project_id, app_id, environment, release, commit, ts))
@@ -237,7 +237,7 @@ func (i *Inferrer) readReturns(ctx context.Context, tx pgx.Tx, pairs []pair, fro
 			return nil, fmt.Errorf("deploys: read last seen: %w", err)
 		}
 		if p.firstSeen.Sub(lastSeen) >= rollbackGap {
-			out = append(out, returned{p.project, p.app, p.environment, p.release, p.commit, p.firstSeen.Truncate(time.Minute)})
+			out = append(out, returned{p.project, p.app, p.environment, p.release, p.commit, p.firstSeen})
 		}
 	}
 	sort.SliceStable(out, func(a, b int) bool { return out[a].at.Before(out[b].at) })
