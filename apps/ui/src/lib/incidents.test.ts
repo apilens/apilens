@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentSummary, TimelineEntry } from "./identity";
-import { actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownHref, breakdownServerCausedActions, curveShape, stripCells, BEFORE_LOGS_NOTE, evidenceLinks, evidenceTraceLog, logsKept, incidentDuration, incidentRef, timelineText } from "./incidents";
+import { actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownHref, breakdownServerCausedActions, curveShape, stripCells, suggestedOwner, BEFORE_LOGS_NOTE, evidenceLinks, evidenceTraceLog, logsKept, incidentDuration, incidentRef, timelineText } from "./incidents";
 
 const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
   id: 1,
@@ -196,5 +196,23 @@ describe("minute strip", () => {
     const cells = stripCells(Array.from({ length: 180 }, (_, i) => point(i, 10, 1)));
     expect(cells).toHaveLength(90);
     expect(cells[0]).toMatchObject({ requests: 20, failures: 2, rate: 0.1 });
+  });
+});
+
+describe("suggested owner", () => {
+  const commit = (author: string, sha: string) => ({ sha, message: "Reserve stock", author, time: "2026-12-19T13:58:00Z", file: "store.go" }) as never;
+  const evidence = (commits: unknown[], state = "found") => ({ diagnosis: { code: { suspects: { state, commits, partial: false, checked: 1, total: 1, untrusted: true } } } }) as never;
+  const members = [{ user_id: "u1", name: "Priya Nair" }, { user_id: "u2", name: "Tomás Ruiz" }];
+
+  it("suggests the member who wrote a suspect commit, matching the name in any case", () => {
+    const s = suggestedOwner(evidence([commit("bot", "a1"), commit("tomás ruiz ", "b2")]), members);
+    expect(s?.member.user_id).toBe("u2");
+    expect((s?.commit as { sha: string }).sha).toBe("b2");
+  });
+
+  it("suggests no one without found suspects or a matching member", () => {
+    expect(suggestedOwner(evidence([commit("Tomás Ruiz", "b2")], "pending"), members)).toBeNull();
+    expect(suggestedOwner(evidence([commit("Someone Else", "c3")]), members)).toBeNull();
+    expect(suggestedOwner(null, members)).toBeNull();
   });
 });

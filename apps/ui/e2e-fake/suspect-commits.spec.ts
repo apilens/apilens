@@ -144,4 +144,20 @@ test.describe("under the Incident's Code row", () => {
     const row = await codeRow(page, { ...found, suspects: { state: "pending", partial: false, checked: 0, total: 0, commits: [], untrusted: true } });
     await expect(row.getByRole("group", { name: "Suspect commits" })).toContainText("Looking for Suspect commits");
   });
+
+  test("suggests the member who wrote the suspect commit as owner, and assigns them in one click", async ({ page }) => {
+    const graces = { ...suspects, commits: [{ ...suspects.commits[0], author: "Grace Hopper" }] };
+    await codeRow(page, { ...found, suspects: graces });
+    const suggest = page.getByRole("button", { name: "Assign Grace Hopper" });
+    await expect(suggest).toBeVisible();
+    await expect(page.getByText("who wrote the suspect commit")).toContainText("aaaa000");
+    await suggest.click();
+    await expect(suggest).toHaveCount(0);
+    await expect(page.getByLabel("Assignee")).toHaveValue("00000000-0000-4000-8000-0000000000b2");
+  });
+
+  test("suggests no one when no member wrote a suspect commit", async ({ page }) => {
+    await codeRow(page, { ...found, suspects });
+    await expect(page.getByText("who wrote the suspect commit")).toHaveCount(0);
+  });
 });

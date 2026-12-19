@@ -5,7 +5,7 @@ import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
 import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, LinkedIncident, NamedApp } from "@/lib/identity";
-import { DIMENSION_LABEL, STATE_LABEL, alertObserved, breakdownHref, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, incidentFacts, incidentTitle, splitDimensions } from "@/lib/incidents";
+import { DIMENSION_LABEL, STATE_LABEL, alertObserved, breakdownHref, suggestedOwner, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, incidentFacts, incidentTitle, splitDimensions } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import "../traffic/traffic.css";
 import { ExternalLinks } from "../external-links";
@@ -14,6 +14,7 @@ import { IncidentCauseSection } from "./cause";
 import { IncidentActivity } from "./activity";
 import { DiagnosisSection, EvidenceSection, IncidentChart } from "./evidence";
 import { MinuteStrip } from "./minute-strip";
+import { SuggestedOwner } from "./suggested-owner";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
 
@@ -259,6 +260,7 @@ export function IncidentView({
   tz: string;
 }) {
   const curve = (evidence?.curve.windows ?? []).find((w) => w.around === "incident");
+  const owner = !incident.assignee && incident.state !== "resolved" ? suggestedOwner(evidence ?? null, assignees ?? []) : null;
   const facts = incidentFacts(breakdowns, impact, curve ? (curve.points ?? []).reduce((n, p) => n + p.failures, 0) : null);
   return (
     <div className="page inc inc-detail">
@@ -277,6 +279,7 @@ export function IncidentView({
       </header>
 
       <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} severity={incident.severity} assignee={incident.assignee} assignees={assignees} />
+      {owner ? <SuggestedOwner project={project} incidentRef={incident.ref} member={owner.member} sha={owner.commit.sha} /> : null}
 
       <div className="inc-layout">
         <div className="inc-main">

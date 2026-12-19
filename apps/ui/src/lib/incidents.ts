@@ -8,7 +8,7 @@ import { NO_FILTERS } from "./explore-filters";
 import { isoSecond } from "./explore-timeline";
 import { formatPercent } from "./format";
 import { healthChecksPath } from "./health-checks";
-import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, CurvePoint, CurveWindow, EvidenceLog, EvidenceRole, IncidentAlert, IncidentBreakdowns, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp, TimelineEntry, TraceLog } from "./identity";
+import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, CurvePoint, CurveWindow, EvidenceLog, EvidenceRole, IncidentAlert, IncidentBreakdowns, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp, SuspectCommit, TimelineEntry, TraceLog } from "./identity";
 import { serverCausedActions } from "./issues";
 import { projectHref } from "./routes";
 import { endpointHref } from "./traffic";
@@ -255,6 +255,22 @@ export function breakdownHref(
     to: isoSecond(Math.ceil(end / 1000) * 1000),
     filters: { ...NO_FILTERS, env: incident.environment, app, ...narrow },
   });
+}
+
+/**
+ * Who to suggest as an unassigned Incident's owner: the project member who wrote a suspect
+ * commit, matched by name (a commit names its author, not an account), with that commit. The
+ * first suspect commit whose author is a member wins; null when none is.
+ */
+export function suggestedOwner(evidence: Pick<IncidentEvidence, "diagnosis"> | null, members: readonly { user_id: string; name: string }[]): { member: { user_id: string; name: string }; commit: SuspectCommit } | null {
+  const suspects = evidence?.diagnosis?.code.suspects;
+  if (suspects?.state !== "found") return null;
+  const key = (n: string) => n.trim().toLowerCase();
+  for (const commit of suspects.commits) {
+    const member = members.find((m) => key(m.name) !== "" && key(m.name) === key(commit.author));
+    if (member) return { member, commit };
+  }
+  return null;
 }
 
 /** How much of a minute's traffic failed, as the minute strip shades it. */
