@@ -2647,6 +2647,10 @@ export interface IncidentSummary {
   resolved_at: string | null;
   /** Opened while a Mute covered its Alert: recorded, nothing sent. */
   muted?: boolean;
+  /** When a person asked it to resolve itself when the next deploy of its apps lands; null when nobody did. */
+  resolve_on_deploy_since?: string | null;
+  /** A person muted its notifications until its Severity rises. */
+  quiet?: boolean;
   /** The cached Impact summary; null until first computed. */
   impact?: ImpactSummary | null;
   /** When an Alert last joined the Incident or changed in it. */
@@ -2665,6 +2669,16 @@ export interface ImpactSummary {
   endpoint_count: number;
   /** 0..1: the highest share of one minute's requests that failed. */
   peak_failing_share: number;
+  /** Requests that failed or were degraded since the Incident began; null until computed. */
+  failures?: number | null;
+  /** The failures over the Incident's window in at most 24 steps, oldest first; null until computed. */
+  failure_trend?: number[] | null;
+}
+
+/** An Incident in the list: its summary and the Issue behind it, which the detail gives in full. */
+export interface IncidentListItem extends IncidentSummary {
+  /** The Issue behind the failures and the share of them it is behind; null when there is none. */
+  cause: { title: string; share: number | null } | null;
 }
 
 /** A Consumer that received at least one failed or degraded response. */
@@ -2701,6 +2715,8 @@ export interface IncidentImpact {
   anonymous: AnonymousTraffic;
   endpoints: AffectedEndpoint[] | null;
   peak_failing_share: number;
+  failures?: number;
+  failure_trend?: number[] | null;
 }
 
 export type BreakdownDimensionKey = "endpoint" | "status" | "message" | "consumer" | "group" | "release" | "instance";
@@ -2987,7 +3003,7 @@ export interface IncidentEvidence {
 
 /** `GET /projects/{slug}/incidents`: unresolved first, then by Severity, then newest first. */
 export interface IncidentList {
-  incidents: IncidentSummary[] | null;
+  incidents: IncidentListItem[] | null;
   next_cursor: string;
   /** True while APILens's own ingest is rejecting records or lagging for the project: Traffic drop and uptime Alerts are held back. */
   ingest_degraded: boolean;
@@ -3014,6 +3030,10 @@ export type TimelineKind =
   | "resolved"
   | "acknowledged"
   | "reopened"
+  | "resolve_on_deploy"
+  | "resolve_on_deploy_cancelled"
+  | "quieted"
+  | "quiet_ended"
   | "assigned"
   | "commented"
   | "title_edited"
@@ -4860,6 +4880,14 @@ export function createClient(config: ClientConfig) {
       request<IncidentEvidence>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/evidence`, o),
     respondToIncident: (projectSlug: string, ref: number, action: "acknowledge" | "resolve" | "reopen", o: Authed) =>
       request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/${action}`, o),
+    resolveIncidentOnDeploy: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/resolve-on-deploy`, o),
+    cancelIncidentResolveOnDeploy: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("DELETE", `/projects/${seg(projectSlug)}/incidents/${ref}/resolve-on-deploy`, o),
+    quietIncident: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/quiet`, o),
+    unquietIncident: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("DELETE", `/projects/${seg(projectSlug)}/incidents/${ref}/quiet`, o),
     assignIncident: (projectSlug: string, ref: number, userId: string | null, o: Authed) =>
       request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/assignee`, { ...o, body: { user_id: userId } }),
     commentOnIncident: (projectSlug: string, ref: number, body: string, o: Authed) =>

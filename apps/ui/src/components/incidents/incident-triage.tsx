@@ -9,19 +9,20 @@ import { formatSpan, incidentHref } from "@/lib/alerts";
 import { formatCount } from "@/lib/consumers";
 import { formatAgo } from "@/lib/first-data";
 import { formatPercent } from "@/lib/format";
-import type { IncidentState, IncidentSummary } from "@/lib/identity";
+import type { IncidentListItem, IncidentState } from "@/lib/identity";
 import { STATE_LABEL, incidentDuration, incidentTitle } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
+import { StreamSpark } from "../stream/stream";
 import { MinuteStrip } from "./minute-strip";
 
 type Action = "acknowledge" | "resolve";
-type Group = { state: IncidentState; label: string; rows: IncidentSummary[] };
+type Group = { state: IncidentState; label: string; rows: IncidentListItem[] };
 type Preview = { ref: number; result: IncidentPreview | null } | null;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n: number, one: string) => `${formatCount(n)} ${one}${n === 1 ? "" : "s"}`;
-const can = (i: IncidentSummary, action: Action) => (action === "acknowledge" ? i.state === "open" : i.state !== "resolved");
+const can = (i: IncidentListItem, action: Action) => (action === "acknowledge" ? i.state === "open" : i.state !== "resolved");
 const clock = (iso: string, tz: string) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(new Date(iso));
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
 const DIAGNOSIS_STATE = { found: "Found", ruled_out: "Ruled out", not_known: "Not known" } as const;
@@ -64,7 +65,7 @@ export function IncidentTriage({ project, groups, showGroups, now, tz }: { proje
     };
   }, [project, sel, selectedState]);
 
-  const respond = (targets: IncidentSummary[], action: Action) => {
+  const respond = (targets: IncidentListItem[], action: Action) => {
     const todo = targets.filter((i) => can(i, action));
     if (pending || todo.length === 0 || !canRespond) return;
     setError("");
@@ -115,7 +116,7 @@ export function IncidentTriage({ project, groups, showGroups, now, tz }: { proje
   }, []);
 
   const all = rows.length > 0 && checked.size === rows.length;
-  const columns = canRespond ? 7 : 5;
+  const columns = canRespond ? 8 : 6;
   return (
     <div className="inq">
       <div className="inq-list">
@@ -128,9 +129,10 @@ export function IncidentTriage({ project, groups, showGroups, now, tz }: { proje
                 </th>
               ) : null}
               <th scope="col">Incident</th>
-              <th scope="col" className="st-num" title="The highest share of one minute’s requests that failed">
-                Peak failing
+              <th scope="col" className="st-num" title="Failed or slow requests since the incident began">
+                Failures
               </th>
+              <th scope="col">Trend</th>
               <th scope="col">Hit</th>
               <th scope="col" className="st-num">
                 Lasted
@@ -204,7 +206,7 @@ function Row({
   onRespond,
 }: {
   project: string;
-  incident: IncidentSummary;
+  incident: IncidentListItem;
   now: number;
   tz: string;
   selected: boolean;
@@ -218,6 +220,7 @@ function Row({
   const apps = (i.apps ?? []).map((a) => a.name).join(", ");
   const reopened = i.reopen_count ?? 0;
   const impact = i.impact;
+  const failures = impact?.failures ?? null;
   return (
     <tr
       className={`inq-row inq-row--${i.severity}`}
@@ -245,11 +248,25 @@ function Row({
             {i.state === "acknowledged" ? <span>Acknowledged</span> : null}
             {reopened > 0 ? <span className="inl-flag">Reopened{reopened > 1 ? ` ×${reopened}` : ""}</span> : null}
             {i.muted ? <span className="inl-flag inl-flag--muted">Muted</span> : null}
+            {i.quiet && i.state !== "resolved" ? <span className="inl-flag inl-flag--muted">Quiet</span> : null}
             <span className="st-sr-text">{STATE_LABEL[i.state]}</span>
           </span>
+          {i.cause ? <span className="inl-cause">{i.cause.title}</span> : null}
         </div>
       </th>
-      <td className="st-num">{impact && impact.peak_failing_share > 0 ? <span className="inq-big">{formatPercent(impact.peak_failing_share, { digits: 0 })}</span> : <span className="st-quiet">–</span>}</td>
+      <td className="st-num">
+        {failures !== null ? (
+          <>
+            <span className="inq-big">{formatCount(failures)}</span>
+            {impact && impact.peak_failing_share > 0 ? <span className="inl-sub">{formatPercent(impact.peak_failing_share, { digits: 0 })} at peak</span> : null}
+          </>
+        ) : impact && impact.peak_failing_share > 0 ? (
+          <span className="inq-big">{formatPercent(impact.peak_failing_share, { digits: 0 })}</span>
+        ) : (
+          <span className="st-quiet">–</span>
+        )}
+      </td>
+      <td>{impact?.failure_trend ? <StreamSpark values={impact.failure_trend} label={`Failures since ${i.reference} began`} /> : <span className="st-quiet">–</span>}</td>
       <td className="inq-hit">
         {impact && (impact.affected_consumers > 0 || impact.endpoint_count > 0) ? (
           <>
@@ -299,7 +316,7 @@ function PreviewPane({
   onRespond,
 }: {
   project: string;
-  incident: IncidentSummary;
+  incident: IncidentListItem;
   /** Undefined while loading, null when it could not be read. */
   preview: IncidentPreview | null | undefined;
   canRespond: boolean;
@@ -339,6 +356,8 @@ function PreviewPane({
           Open incident
         </Link>
       </div>
+
+      {i.resolve_on_deploy_since ? <p className="inc-note">Resolves on the next deploy</p> : null}
 
       {preview?.points.length ? <MinuteStrip points={preview.points} tz={tz} /> : null}
 

@@ -77,6 +77,7 @@
 .inl-meta > :not(:first-child):not(.st-sr-text)::before, .is-item__meta > :not(:first-child)::before { content: "·"; margin-right: 8px; opacity: .6; }
 .inl-flag { color: var(--warn); font-weight: 500; }
 .inl-flag--muted { color: var(--ink-muted); }
+.inl-cause { font: 400 12px/16px var(--font-mono); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 48ch; }
 .inl-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; }
 .inl-dot--open { background: var(--error); }
 .inl-dot--acknowledged { background: var(--warn); }

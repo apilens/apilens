@@ -91,6 +91,7 @@ func HigherSeverity(a, b string) bool {
 type SeverityStore interface {
 	LockIncidentSeverity(ctx context.Context, id uuid.UUID) (db.LockIncidentSeverityRow, error)
 	SetIncidentSeverity(ctx context.Context, arg db.SetIncidentSeverityParams) error
+	SetIncidentQuiet(ctx context.Context, arg db.SetIncidentQuietParams) (db.Incident, error)
 	AddIncidentTimelineEntry(ctx context.Context, arg db.AddIncidentTimelineEntryParams) (db.IncidentTimeline, error)
 }
 
@@ -113,7 +114,8 @@ type SeverityResult struct {
 // EvaluateSeverity applies the Severity the input calls for to an open or
 // acknowledged Incident in the caller's transaction. It never lowers Severity, except at
 // the first evaluation (before its Impact was ever computed), and leaves an
-// Incident a person set alone.
+// Incident a person set alone. A rise ends the Incident's quiet, so the
+// notification of the rise is not held back.
 func EvaluateSeverity(ctx context.Context, s SeverityStore, id uuid.UUID, in SeverityInput, now time.Time) (SeverityResult, error) {
 	cur, err := s.LockIncidentSeverity(ctx, id)
 	if err != nil {
@@ -138,7 +140,29 @@ func EvaluateSeverity(ctx context.Context, s SeverityStore, id uuid.UUID, in Sev
 	if err := severityEntry(ctx, s, id, now, ActorSystem, "", severityChange{From: cur.Severity, To: want, By: "system"}); err != nil {
 		return SeverityResult{}, err
 	}
+	if raised && cur.Quiet {
+		if err := endQuiet(ctx, s, id, now, want); err != nil {
+			return SeverityResult{}, err
+		}
+	}
 	return res, nil
+}
+
+// endQuiet ends the quiet of an Incident whose Severity rose to severity.
+func endQuiet(ctx context.Context, s SeverityStore, id uuid.UUID, at time.Time, severity string) error {
+	if _, err := s.SetIncidentQuiet(ctx, db.SetIncidentQuietParams{ID: id, Quiet: false}); err != nil {
+		return fmt.Errorf("incidents: end quiet: %w", err)
+	}
+	raw, err := json.Marshal(map[string]string{"severity": severity})
+	if err != nil {
+		return err
+	}
+	if _, err := s.AddIncidentTimelineEntry(ctx, db.AddIncidentTimelineEntryParams{
+		IncidentID: id, At: at, Kind: string(TimelineQuietEnded), ActorKind: string(ActorSystem), Payload: raw,
+	}); err != nil {
+		return fmt.Errorf("incidents: timeline: %w", err)
+	}
+	return nil
 }
 
 func severityEntry(ctx context.Context, s SeverityStore, id uuid.UUID, at time.Time, kind ActorKind, label string, c severityChange) error {

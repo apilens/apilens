@@ -1,6 +1,6 @@
 import { incidentsHref } from "@/lib/alerts";
 import { formatCount } from "@/lib/consumers";
-import type { IncidentState, IncidentSummary } from "@/lib/identity";
+import type { IncidentListItem, IncidentState } from "@/lib/identity";
 import { INCIDENT_VIEW_LABEL as VIEW_LABEL, INCIDENT_VIEW_STATES as VIEW_STATES, type IncidentView } from "@/lib/incidents";
 import { StreamChoice, StreamHead } from "../stream/stream";
 import { ErrorState } from "../states";
@@ -21,7 +21,7 @@ const GROUPS: readonly IncidentState[] = ["open", "acknowledged", "resolved"];
 const GROUP_LABEL: Record<IncidentState, string> = { open: "Open", acknowledged: "Acknowledged", resolved: "Resolved" };
 
 /** The page's first line on the Unresolved view: how many are open or acknowledged, and how many have no one on them. */
-function lead(rows: readonly IncidentSummary[]): string | undefined {
+function lead(rows: readonly IncidentListItem[]): string | undefined {
   if (rows.length === 0) return undefined;
   const open = rows.filter((i) => i.state === "open").length;
   const nobody = rows.filter((i) => !i.assignee).length;
@@ -59,7 +59,7 @@ export function IncidentsView({
   tz,
 }: {
   project: string;
-  incidents: IncidentSummary[] | null;
+  incidents: IncidentListItem[] | null;
   view?: IncidentView;
   env?: string;
   environments?: readonly string[];

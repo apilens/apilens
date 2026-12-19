@@ -76,7 +76,7 @@ RETURNING *;
 -- name: ReopenIncidentForAlert :one
 -- The same cause fires again after the Incident resolved.
 UPDATE incidents
-SET state = 'open', resolved_at = NULL, clear_since = NULL, reopen_count = reopen_count + 1,
+SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, quiet = false, reopen_count = reopen_count + 1,
     last_alert_at = greatest(last_alert_at, @at::timestamptz), updated_at = now()
 WHERE id = @id AND state = 'resolved'
 RETURNING *;
@@ -91,7 +91,7 @@ WHERE id = @id AND state <> 'resolved';
 -- Resolves the unresolved Incidents that have had no firing Alert since
 -- @clear_before.
 UPDATE incidents i
-SET state = 'resolved', resolved_at = @resolved_at::timestamptz, clear_since = NULL, updated_at = now()
+SET state = 'resolved', resolved_at = @resolved_at::timestamptz, clear_since = NULL, resolve_on_deploy_since = NULL, updated_at = now()
 WHERE i.state <> 'resolved' AND i.clear_since <= @clear_before::timestamptz
   AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.incident_id = i.id AND e.state = 'triggered')
 RETURNING *;
@@ -111,6 +111,7 @@ ORDER BY started_at, id;
 UPDATE incidents
 SET state       = 'resolved',
     resolved_at = @resolved_at::timestamptz,
+    resolve_on_deploy_since = NULL,
     updated_at  = now()
 WHERE id = @id AND state <> 'resolved'
 RETURNING *;
@@ -130,9 +131,54 @@ RETURNING *;
 -- name: ReopenIncident :one
 -- Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
 UPDATE incidents
-SET state = 'open', resolved_at = NULL, clear_since = NULL, reopen_count = reopen_count + 1, updated_at = now()
+SET state = 'open', resolved_at = NULL, clear_since = NULL, resolve_on_deploy_since = NULL, quiet = false, reopen_count = reopen_count + 1, updated_at = now()
 WHERE id = @id AND state = 'resolved'
 RETURNING *;
+
+-- name: SetIncidentQuiet :one
+-- Quiets an unresolved Incident's notifications until it gets worse, or ends
+-- that. Returns pgx.ErrNoRows when it is resolved or already is as asked.
+UPDATE incidents
+SET quiet = @quiet, updated_at = now()
+WHERE id = @id AND state <> 'resolved' AND quiet <> @quiet
+RETURNING *;
+
+-- name: GetIncidentQuiet :one
+SELECT quiet FROM incidents WHERE id = @id;
+
+-- name: RequestIncidentResolveOnDeploy :one
+-- Asks an unresolved Incident to resolve itself when the next deploy of its
+-- apps lands after @since. Returns pgx.ErrNoRows when it is resolved or
+-- already asked.
+UPDATE incidents
+SET resolve_on_deploy_since = @since::timestamptz, updated_at = now()
+WHERE id = @id AND state <> 'resolved' AND resolve_on_deploy_since IS NULL
+RETURNING *;
+
+-- name: CancelIncidentResolveOnDeploy :one
+-- Withdraws the request. Returns pgx.ErrNoRows when the Incident is resolved
+-- or nobody asked.
+UPDATE incidents
+SET resolve_on_deploy_since = NULL, updated_at = now()
+WHERE id = @id AND state <> 'resolved' AND resolve_on_deploy_since IS NOT NULL
+RETURNING *;
+
+-- name: ListIncidentsDueDeployResolve :many
+-- The unresolved Incidents that asked to resolve on a deploy and have one
+-- since: the first deploy of one of their apps in their environment whose
+-- time (reported_at, else first_seen) is after the request.
+SELECT i.id, d.release, d.commit
+FROM incidents i
+JOIN LATERAL (
+    SELECT dp.release, dp.commit FROM deploys dp
+    WHERE dp.project_id = i.project_id AND dp.environment = i.environment AND dp.app_id = ANY(i.app_ids)
+      AND coalesce(dp.reported_at, dp.first_seen) > i.resolve_on_deploy_since
+    ORDER BY coalesce(dp.reported_at, dp.first_seen), dp.id
+    LIMIT 1
+) d ON true
+WHERE i.state <> 'resolved' AND i.resolve_on_deploy_since IS NOT NULL
+ORDER BY i.started_at, i.id
+LIMIT 200;
 
 -- name: SetIncidentAssignee :one
 -- Assigns the Incident to a user, or to nobody when assignee_id is NULL.
@@ -312,6 +358,8 @@ SET affected_consumers = @affected_consumers,
     anonymous_share    = @anonymous_share,
     endpoint_count     = @endpoint_count,
     peak_failing_share = @peak_failing_share,
+    failures           = @failures,
+    failure_trend      = @failure_trend::bigint[],
     impact_at          = @impact_at::timestamptz,
     impact_final       = @final
 WHERE id = @id AND NOT impact_final;
@@ -319,7 +367,7 @@ WHERE id = @id AND NOT impact_final;
 -- name: LockIncidentSeverity :one
 -- An Incident's Severity state, locked until the transaction ends so two
 -- evaluations or a person's change cannot interleave.
-SELECT severity, severity_overridden, severity_notified_at, state, impact_at
+SELECT severity, severity_overridden, severity_notified_at, state, impact_at, quiet
 FROM incidents
 WHERE id = @id
 FOR UPDATE;
@@ -394,6 +442,19 @@ JOIN issues i ON i.project_id = inc.project_id AND i.fingerprint = inc.cause_fin
 WHERE inc.id = @id
 ORDER BY i.last_seen DESC, i.id
 LIMIT 1;
+
+-- name: ListIncidentCauseTitles :many
+-- The title of the Issue that is each Incident's Cause, for the Incidents
+-- that have one.
+SELECT inc.id AS incident_id, i.title
+FROM incidents inc
+JOIN LATERAL (
+    SELECT iss.title FROM issues iss
+    WHERE iss.project_id = inc.project_id AND iss.fingerprint = inc.cause_fingerprint AND iss.app_id = ANY(inc.app_ids)
+    ORDER BY iss.last_seen DESC, iss.id
+    LIMIT 1
+) i ON true
+WHERE inc.id = ANY(@ids::uuid[]);
 
 -- name: ListIncidentRelatedIssues :many
 -- The Issues related to an Incident, the largest share first.
