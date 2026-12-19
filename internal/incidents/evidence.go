@@ -330,10 +330,13 @@ func cutLowestLogLevel(samples []EvidenceSample) bool {
 		return false
 	}
 	for i := range samples {
+		before := len(samples[i].Logs)
 		samples[i].Logs = slices.DeleteFunc(samples[i].Logs, func(l EvidenceLog) bool {
 			return l.SeverityNumber == lowest
 		})
-		samples[i].LogsCut = true
+		if len(samples[i].Logs) < before {
+			samples[i].LogsCut = true
+		}
 	}
 	return true
 }
