@@ -74,10 +74,11 @@ func (q *Queries) ListProjectLogPolicies(ctx context.Context, projectID uuid.UUI
 }
 
 const upsertLogPolicy = `-- name: UpsertLogPolicy :one
-INSERT INTO log_policies (app_id, min_level, updated_at, updated_by)
-VALUES ($1, $2, now(), $3)
+INSERT INTO log_policies (app_id, min_level, drops, updated_at, updated_by)
+VALUES ($1, $2, $3, now(), $4)
 ON CONFLICT (app_id)
 DO UPDATE SET min_level  = EXCLUDED.min_level,
+              drops      = EXCLUDED.drops,
               updated_at = now(),
               updated_by = EXCLUDED.updated_by
 RETURNING min_level, drops, updated_at, updated_by
@@ -86,6 +87,7 @@ RETURNING min_level, drops, updated_at, updated_by
 type UpsertLogPolicyParams struct {
 	AppID     uuid.UUID
 	MinLevel  string
+	Drops     []byte
 	UpdatedBy *uuid.UUID
 }
 
@@ -96,9 +98,14 @@ type UpsertLogPolicyRow struct {
 	UpdatedBy *uuid.UUID
 }
 
-// Replaces the minimum level; the drop rules are kept as stored.
+// Replaces the minimum level and the drop rules (a JSON array).
 func (q *Queries) UpsertLogPolicy(ctx context.Context, arg UpsertLogPolicyParams) (UpsertLogPolicyRow, error) {
-	row := q.db.QueryRow(ctx, upsertLogPolicy, arg.AppID, arg.MinLevel, arg.UpdatedBy)
+	row := q.db.QueryRow(ctx, upsertLogPolicy,
+		arg.AppID,
+		arg.MinLevel,
+		arg.Drops,
+		arg.UpdatedBy,
+	)
 	var i UpsertLogPolicyRow
 	err := row.Scan(
 		&i.MinLevel,

@@ -36,7 +36,7 @@ func (e *Edge) dropByLogPolicy(ctx context.Context, projectID uuid.UUID, rows []
 			}
 			policies[row.AppID] = pol
 		}
-		if pol.Drops(row.Level) {
+		if pol.Drops(row.Level, row.LoggerName, row.Message) {
 			t.drop(row.AppID, row.Level, 1)
 			e.records.WithLabelValues("logs", "dropped").Inc()
 			continue

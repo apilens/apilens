@@ -142,3 +142,24 @@ func TestResolverLogPolicyChangeWithinTTL(t *testing.T) {
 		t.Fatalf("after failed reload: min level = %q, want WARNING", got)
 	}
 }
+
+func TestResolverCompilesDropRules(t *testing.T) {
+	ctx := context.Background()
+	project, app, broken := uuid.New(), uuid.New(), uuid.New()
+	store := &fakeStore{}
+	store.setLogs([]db.ListProjectLogPoliciesRow{
+		{AppID: app, MinLevel: "", Drops: []byte(`[{"kind":"logger","pattern":"urllib3"},{"kind":"message_glob","pattern":"health check *"}]`)},
+		{AppID: broken, Drops: []byte(`{`)},
+	})
+	r := NewResolver(store, time.Minute)
+	pol, err := r.LogPolicy(ctx, project, app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pol.Drops("INFO", "urllib3", "x") || !pol.Drops("DEBUG", "app", "health check 1") || pol.Drops("ERROR", "urllib3", "x") {
+		t.Errorf("rules not applied: %+v", pol)
+	}
+	if pol, err = r.LogPolicy(ctx, project, broken); err != nil || pol.Drops("INFO", "urllib3", "x") {
+		t.Errorf("unreadable rules: %+v, %v (want store every line)", pol, err)
+	}
+}

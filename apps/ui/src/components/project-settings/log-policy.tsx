@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 import { saveLogPolicy } from "@/app/project/[project]/settings/log-policy-actions";
-import type { LogPolicy, NamedApp } from "@/lib/identity";
-import { LOG_MIN_LEVELS, LOG_POLICY_APPLIES_WITHIN, logPolicyPath, minLevelLabel } from "@/lib/log-policy";
+import type { LogDropRule, LogPolicy, NamedApp } from "@/lib/identity";
+import { DROP_KINDS, LOG_MIN_LEVELS, LOG_POLICY_APPLIES_WITHIN, checkDropRule, dropKindLabel, logPolicyPath, minLevelLabel } from "@/lib/log-policy";
 import { formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
 import { useTimeZone } from "@/lib/time-zone-context";
@@ -109,21 +109,38 @@ function PolicyCard({ project, app, initial, manage, userId }: { project: string
   const tz = useTimeZone();
   const [saved, setSaved] = useState(initial);
   const [minLevel, setMinLevel] = useState(initial.min_level);
+  const [drops, setDrops] = useState<LogDropRule[]>(initial.drops);
+  const [kind, setKind] = useState<string>(DROP_KINDS[0].value);
+  const [pattern, setPattern] = useState("");
+  const [ruleError, setRuleError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>(null);
   const [pending, start] = useTransition();
-  const dirty = minLevel !== saved.min_level;
+  const dirty = minLevel !== saved.min_level || JSON.stringify(drops) !== JSON.stringify(saved.drops);
+
+  const addRule = () => {
+    const checked = checkDropRule({ kind, pattern }, drops);
+    if (!checked.ok) {
+      setRuleError(checked.error);
+      return;
+    }
+    setDrops([...drops, checked.rule]);
+    setPattern("");
+    setRuleError(null);
+    setStatus(null);
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!manage || !dirty || pending) return;
     start(async () => {
-      const result = await saveLogPolicy(project, saved.app_id, { min_level: minLevel });
+      const result = await saveLogPolicy(project, saved.app_id, { min_level: minLevel, drops });
       if (!result.ok) {
         setStatus({ tone: "err", text: result.error });
         return;
       }
       setSaved(result.policy);
       setMinLevel(result.policy.min_level);
+      setDrops(result.policy.drops);
       setStatus({ tone: "ok", text: `Saved. Ingest applies it to ${app.name} within ${LOG_POLICY_APPLIES_WITHIN}.` });
     });
   };
@@ -166,6 +183,75 @@ function PolicyCard({ project, app, initial, manage, userId }: { project: string
             ERROR and above are always stored, so the minimum cannot be set higher. Your ingest quota still counts everything the SDK sent.
           </p>
         </div>
+        <div className="ob-f">
+          <span className="ob-l" id="lp-drops-label">
+            Drop rules<small>matching lines are not stored</small>
+          </span>
+          <div className="ob-in">
+            {drops.length === 0 ? (
+              <p className="os-help">No drop rules.</p>
+            ) : (
+              <ul aria-labelledby="lp-drops-label">
+                {drops.map((r, i) => (
+                  <li key={`${r.kind}:${r.pattern}`}>
+                    <span>{dropKindLabel(r.kind)}</span> <code>{r.pattern}</code>
+                    {manage ? (
+                      <button
+                        type="button"
+                        className="ah-btn ah-btn--ghost ah-btn--sm"
+                        disabled={pending}
+                        aria-label={`Remove ${dropKindLabel(r.kind)} rule ${r.pattern}`}
+                        onClick={() => {
+                          setDrops(drops.filter((_, j) => j !== i));
+                          setStatus(null);
+                        }}
+                      >
+                        Remove
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {manage ? (
+              <div>
+                <select aria-label="Rule kind" value={kind} disabled={pending} onChange={(e) => setKind(e.target.value)}>
+                  {DROP_KINDS.map((k) => (
+                    <option key={k.value} value={k.value}>
+                      {k.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  aria-label="Rule pattern"
+                  value={pattern}
+                  disabled={pending}
+                  onChange={(e) => {
+                    setPattern(e.target.value);
+                    setRuleError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addRule();
+                    }
+                  }}
+                />
+                <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" disabled={pending} onClick={addRule}>
+                  Add rule
+                </button>
+              </div>
+            ) : null}
+          </div>
+          {ruleError ? (
+            <p className="os-help" role="alert">
+              {ruleError}
+            </p>
+          ) : null}
+          <p className="os-help">
+            {DROP_KINDS.find((k) => k.value === kind)?.hint} Matching is case-sensitive, and messages are matched as stored, after redaction. A rule never drops an ERROR or CRITICAL line. Dropped lines are counted per level like those below the minimum.
+          </p>
+        </div>
         <p className="cps-audit">{savedLine(saved, userId, tz)}</p>
       </div>
       {manage ? (
@@ -180,6 +266,8 @@ function PolicyCard({ project, app, initial, manage, userId }: { project: string
               disabled={pending}
               onClick={() => {
                 setMinLevel(saved.min_level);
+                setDrops(saved.drops);
+                setRuleError(null);
                 setStatus(null);
               }}
             >

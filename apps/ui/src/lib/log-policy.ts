@@ -1,7 +1,7 @@
 // Project settings → Log policy: an app's application log policy (`GET|PUT /apps/{id}/log-policy`).
 // The form's check and the sentences shown for the server's error codes. The server stays the
 // authority; these only spare a round trip. Pure; safe in Client Components and Server Actions alike.
-import type { PutLogPolicyRequest } from "./identity";
+import type { LogDropRule, PutLogPolicyRequest } from "./identity";
 import { projectHref } from "./routes";
 
 /** The section of project settings that edits log policies. */
@@ -31,13 +31,53 @@ export function minLevelLabel(minLevel: string): string {
   return LOG_MIN_LEVELS.find((l) => l.value === minLevel)?.label ?? minLevel;
 }
 
+/** The most drop rules an app may have, and the longest pattern, as the server enforces them. */
+export const MAX_DROP_RULES = 50;
+export const MAX_DROP_PATTERN_LEN = 256;
+
+/** The rule kinds, with how each matches. */
+export const DROP_KINDS: readonly { value: LogDropRule["kind"]; label: string; hint: string }[] = [
+  { value: "logger", label: "Logger", hint: "A logger name; its child loggers match too (urllib3 also drops urllib3.connectionpool)." },
+  { value: "message_exact", label: "Exact message", hint: "The whole message, as stored." },
+  { value: "message_glob", label: "Message glob", hint: "The whole message where * matches any text; every other character is literal." },
+];
+
+/** What a rule shows as its kind. */
+export function dropKindLabel(kind: string): string {
+  return DROP_KINDS.find((k) => k.value === kind)?.label ?? kind;
+}
+
+export type DropCheck = { ok: true; rule: LogDropRule } | { ok: false; error: string };
+
+/** Checks one rule before it is added to `existing`: a kind, a trimmed non-empty pattern, no repeat, room for it. Rules never apply to ERROR and above, so a rule has no level to pick. */
+export function checkDropRule(input: { kind: string; pattern: string }, existing: readonly LogDropRule[]): DropCheck {
+  const kind = DROP_KINDS.find((k) => k.value === input.kind)?.value;
+  const pattern = input.pattern.trim();
+  if (!kind) return { ok: false, error: "Pick what the rule matches." };
+  if (!pattern) return { ok: false, error: "Enter what to drop." };
+  if (new TextEncoder().encode(pattern).length > MAX_DROP_PATTERN_LEN) return { ok: false, error: `A pattern is at most ${MAX_DROP_PATTERN_LEN} bytes.` };
+  if (existing.length >= MAX_DROP_RULES) return { ok: false, error: `An app has at most ${MAX_DROP_RULES} drop rules.` };
+  if (existing.some((r) => r.kind === kind && r.pattern === pattern)) return { ok: false, error: "That rule is already in the list." };
+  return { ok: true, rule: { kind, pattern } };
+}
+
 export type LogPolicyCheck = { ok: true; policy: PutLogPolicyRequest } | { ok: false; error: string };
 
-/** Checks what a Server Action received: a minimum from TRACE to ERROR, or empty. */
+/** Checks what a Server Action received: a minimum from TRACE to ERROR, or empty, and the drop rules, none of them scoped to ERROR or above. */
 export function checkLogPolicy(input: unknown): LogPolicyCheck {
-  const level = input && typeof input === "object" ? (input as { min_level?: unknown }).min_level : undefined;
+  const body = input && typeof input === "object" ? (input as { min_level?: unknown; drops?: unknown }) : {};
+  const level = body.min_level;
   if (typeof level !== "string" || !LOG_MIN_LEVELS.some((l) => l.value === level)) return { ok: false, error: logPolicyError("invalid_request") };
-  return { ok: true, policy: { min_level: level } };
+  if (body.drops === undefined) return { ok: true, policy: { min_level: level } };
+  if (!Array.isArray(body.drops) || body.drops.length > MAX_DROP_RULES) return { ok: false, error: logPolicyError("invalid_request") };
+  const drops: LogDropRule[] = [];
+  for (const raw of body.drops as { kind?: unknown; pattern?: unknown; max_level?: unknown }[]) {
+    if (!raw || typeof raw !== "object" || typeof raw.kind !== "string" || typeof raw.pattern !== "string" || raw.max_level !== undefined) return { ok: false, error: logPolicyError("invalid_request") };
+    const checked = checkDropRule({ kind: raw.kind, pattern: raw.pattern }, []);
+    if (!checked.ok) return { ok: false, error: checked.error };
+    drops.push(checked.rule);
+  }
+  return { ok: true, policy: { min_level: level, drops } };
 }
 
 /** The sentence the log policy page shows for an API error `code`. */
@@ -46,7 +86,7 @@ export function logPolicyError(code: string): string {
     case "invalid_request":
     case "validation_failed":
     case "bad_request":
-      return "That minimum level wasn’t accepted. Pick a level from TRACE to ERROR: ERROR and above are always stored.";
+      return "That policy wasn’t accepted. Pick a minimum from TRACE to ERROR and keep each rule non-empty: ERROR and above are always stored, so no rule can apply to them.";
     case "forbidden":
       return "Only project admins can change the log policy.";
     case "not_found":
