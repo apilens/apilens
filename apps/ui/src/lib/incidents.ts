@@ -51,12 +51,19 @@ export function timelineText(e: TimelineEntry): string {
       return `Alert resolved${named}`;
     case "resolved": {
       const firing = Array.isArray(e.payload.firing_alerts) ? e.payload.firing_alerts.length : 0;
-      return firing > 0 ? `Incident resolved with ${firing} ${firing === 1 ? "alert" : "alerts"} still firing` : "Incident resolved";
+      const still = firing > 0 ? ` with ${firing} ${firing === 1 ? "alert" : "alerts"} still firing` : "";
+      const release = e.payload.release;
+      if (typeof release !== "string") return `Incident resolved${still}`;
+      return `Resolved: ${release ? `${release} deployed` : "a deploy landed"}${still}`;
     }
     case "acknowledged":
       return "Incident acknowledged";
     case "reopened":
       return "Incident reopened";
+    case "resolve_on_deploy":
+      return "Set to resolve when the next deploy lands";
+    case "resolve_on_deploy_cancelled":
+      return "No longer set to resolve on the next deploy";
     case "assigned": {
       const to = (e.payload.assignee as { label?: unknown } | null | undefined)?.label;
       return typeof to === "string" && to ? `Assigned to ${to}` : "Unassigned";

@@ -35,6 +35,10 @@ describe("incidents", () => {
   it("describes what people did", () => {
     expect(timelineText(entry({ kind: "acknowledged" }))).toBe("Incident acknowledged");
     expect(timelineText(entry({ kind: "reopened" }))).toBe("Incident reopened");
+    expect(timelineText(entry({ kind: "resolve_on_deploy" }))).toBe("Set to resolve when the next deploy lands");
+    expect(timelineText(entry({ kind: "resolve_on_deploy_cancelled" }))).toBe("No longer set to resolve on the next deploy");
+    expect(timelineText(entry({ kind: "resolved", payload: { release: "v2.31.1", commit: "abc123", firing_alerts: [] } }))).toBe("Resolved: v2.31.1 deployed");
+    expect(timelineText(entry({ kind: "resolved", payload: { release: "", commit: "", firing_alerts: [{ alert_id: "a", name: "5xx" }] } }))).toBe("Resolved: a deploy landed with 1 alert still firing");
     expect(timelineText(entry({ kind: "assigned", payload: { assignee: { user_id: "u", label: "Grace" } } }))).toBe("Assigned to Grace");
     expect(timelineText(entry({ kind: "assigned", payload: { assignee: null } }))).toBe("Unassigned");
     expect(timelineText(entry({ kind: "commented", payload: { body: "rolling back" } }))).toBe("rolling back");

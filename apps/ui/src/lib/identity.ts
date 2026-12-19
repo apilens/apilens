@@ -2647,6 +2647,8 @@ export interface IncidentSummary {
   resolved_at: string | null;
   /** Opened while a Mute covered its Alert: recorded, nothing sent. */
   muted?: boolean;
+  /** When a person asked it to resolve itself when the next deploy of its apps lands; null when nobody did. */
+  resolve_on_deploy_since?: string | null;
   /** The cached Impact summary; null until first computed. */
   impact?: ImpactSummary | null;
   /** When an Alert last joined the Incident or changed in it. */
@@ -3026,6 +3028,8 @@ export type TimelineKind =
   | "resolved"
   | "acknowledged"
   | "reopened"
+  | "resolve_on_deploy"
+  | "resolve_on_deploy_cancelled"
   | "assigned"
   | "commented"
   | "title_edited"
@@ -4872,6 +4876,10 @@ export function createClient(config: ClientConfig) {
       request<IncidentEvidence>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/evidence`, o),
     respondToIncident: (projectSlug: string, ref: number, action: "acknowledge" | "resolve" | "reopen", o: Authed) =>
       request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/${action}`, o),
+    resolveIncidentOnDeploy: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/resolve-on-deploy`, o),
+    cancelIncidentResolveOnDeploy: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("DELETE", `/projects/${seg(projectSlug)}/incidents/${ref}/resolve-on-deploy`, o),
     assignIncident: (projectSlug: string, ref: number, userId: string | null, o: Authed) =>
       request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/assignee`, { ...o, body: { user_id: userId } }),
     commentOnIncident: (projectSlug: string, ref: number, body: string, o: Authed) =>

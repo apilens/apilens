@@ -356,6 +356,8 @@ function PreviewPane({
         </Link>
       </div>
 
+      {i.resolve_on_deploy_since ? <p className="inc-note">Resolves on the next deploy</p> : null}
+
       {preview?.points.length ? <MinuteStrip points={preview.points} tz={tz} /> : null}
 
       <dl className="inq-preview__facts">
