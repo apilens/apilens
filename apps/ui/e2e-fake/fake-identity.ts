@@ -221,6 +221,7 @@
 //   GET  /api/v1/project?project=shop              shop's apps (#598): one app `shop` unless seeded
 //   GET|PUT /api/v1/apps/{id}/capture-policy       the app's capture policy (#598): everything captured
 //                                                  until saved; PUT answers 403 without capture.manage
+//   GET|PUT /api/v1/apps/{id}/log-policy           the app's log policy: no minimum until saved; PUT answers 403 without capture.manage
 //   GET  /api/v1/apps/{id}/metadata                what the app's SDKs reported, per environment (#598)
 //   GET|POST /api/v1/projects/shop/alerts/rules    shop's alert rules (#610): list (by name) and create; an app
 //   GET|PUT|DELETE /api/v1/projects/shop/alerts/rules/{id}  that is not shop's answers 422
@@ -1081,6 +1082,7 @@ function managedApp(app: FakeApp, i: number): Record<string, unknown> {
 }
 const isActive = (app: FakeApp) => (app.managed?.state ?? "active") === "active";
 const capturePolicies = new Map<string, Record<string, unknown>>();
+const logPolicies = new Map<string, Record<string, unknown>>();
 const appReports = new Map<string, Record<string, unknown>[]>();
 /** Ingest health (#602): seeded edge counters per day, newest last ("off": 503), and SDK counters. */
 const appIngest = new Map<string, Record<string, unknown>[] | "off">();
@@ -2931,6 +2933,23 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (url.searchParams.get("project") !== PROJECT) return problem(res, 404, "not_found");
     return send(res, 200, { org: { id: "org_acme", slug: "acme", name: "Acme" }, project: { id: "prj_shop", slug: PROJECT, name: "Shop" }, apps: shopApps.filter(isActive).map(({ id, slug, name }) => ({ id, slug, name })), environments: ["production"] });
   }
+  const logPolicyPath = path.match(/^\/api\/v1\/apps\/([^/]+)\/log-policy$/);
+  if (logPolicyPath) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const app = shopApps.find((a) => a.id === decodeURIComponent(logPolicyPath[1]));
+    if (!app) return problem(res, 404, "not_found");
+    const policyOf = () => ({ app_id: app.id, app: app.slug, project: PROJECT, min_level: "", updated_at: null, updated_by: null, ...logPolicies.get(app.id) });
+    if (req.method === "GET") return send(res, 200, policyOf());
+    if (req.method === "PUT") {
+      if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden");
+      const body = await readBody(req);
+      if (typeof body.min_level !== "string" || !["", "TRACE", "DEBUG", "INFO", "WARNING", "ERROR"].includes(body.min_level)) return problem(res, 400, "invalid_request");
+      logPolicies.set(app.id, { min_level: body.min_level, updated_at: new Date().toISOString(), updated_by: user });
+      return send(res, 200, policyOf());
+    }
+    return problem(res, 404, "not_found");
+  }
   const appPath = path.match(/^\/api\/v1\/apps\/([^/]+)\/(capture-policy|metadata)$/);
   if (appPath) {
     const user = signedInUser(req);
@@ -3132,6 +3151,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     usageQuota = { records_per_minute: Number(q.records_per_minute ?? 0), bytes_per_day: Number(q.bytes_per_day ?? 0) };
     usageError = usage === "error";
     capturePolicies.clear();
+    logPolicies.clear();
     appReports.clear();
     appIngest.clear();
     appSdkStats.clear();

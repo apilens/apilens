@@ -18,6 +18,8 @@ import (
 //     (ReasonRecordsPerMinute, ReasonBytesPerDay), the catalog's app refusal
 //     (catalog.Rejection.Reason), ReasonInvalid or ReasonStorageUnavailable;
 //     they sum to rejected.
+//   - dropped:<LEVEL>: log lines the app's log policy did not store, by
+//     level. They are neither accepted nor rejected.
 //   - env:<name>: accepted records by environment; they sum to accepted.
 //
 // and, per project and UTC day (UsageKeyPrefix), the decompressed body bytes
@@ -38,6 +40,7 @@ const (
 	ReasonStorageUnavailable = "storage_unavailable"
 
 	statRejectedPrefix = "rejected:"
+	statDroppedPrefix  = "dropped:"
 	statEnvPrefix      = "env:"
 	usageBytes         = "bytes"
 )
@@ -48,9 +51,13 @@ type Breakdown struct {
 	RejectedBy map[string]int64
 	// Environments is accepted records by environment.
 	Environments map[string]int64
+	// DroppedBy is log lines the log policy did not store, by level.
+	DroppedBy map[string]int64
 }
 
-func (b *Breakdown) empty() bool { return len(b.RejectedBy) == 0 && len(b.Environments) == 0 }
+func (b *Breakdown) empty() bool {
+	return len(b.RejectedBy) == 0 && len(b.Environments) == 0 && len(b.DroppedBy) == 0
+}
 
 func bump(m *map[string]int64, k string, n int64) {
 	if *m == nil {
@@ -125,6 +132,15 @@ func (t tally) reject(appID uuid.UUID, reason string, n int64) {
 	bump(&a.RejectedBy, reason, n)
 }
 
+// drop counts n log lines of appID at level that its log policy did not
+// store.
+func (t tally) drop(appID uuid.UUID, level string, n int64) {
+	if appID == uuid.Nil || n == 0 {
+		return
+	}
+	bump(&t.entry(appID).DroppedBy, level, n)
+}
+
 func usageKey(projectID uuid.UUID, day time.Time) string {
 	return UsageKeyPrefix + projectID.String() + ":" + day.UTC().Format(time.DateOnly)
 }
@@ -137,6 +153,9 @@ func (v *ValkeyStats) AddUsage(ctx context.Context, day time.Time, projectID uui
 		key := statsKey(appID, day)
 		for reason, n := range b.RejectedBy {
 			cmds = append(cmds, v.client.B().Hincrby().Key(key).Field(statRejectedPrefix+reason).Increment(n).Build())
+		}
+		for level, n := range b.DroppedBy {
+			cmds = append(cmds, v.client.B().Hincrby().Key(key).Field(statDroppedPrefix+level).Increment(n).Build())
 		}
 		for env, n := range b.Environments {
 			cmds = append(cmds, v.client.B().Hincrby().Key(key).Field(statEnvPrefix+env).Increment(n).Build())
@@ -187,6 +206,8 @@ func (v *ValkeyStats) AppUsage(ctx context.Context, appID uuid.UUID, days []time
 				u.Masked = n
 			case strings.HasPrefix(field, statRejectedPrefix):
 				bump(&u.RejectedBy, strings.TrimPrefix(field, statRejectedPrefix), n)
+			case strings.HasPrefix(field, statDroppedPrefix):
+				bump(&u.DroppedBy, strings.TrimPrefix(field, statDroppedPrefix), n)
 			case strings.HasPrefix(field, statEnvPrefix):
 				bump(&u.Environments, strings.TrimPrefix(field, statEnvPrefix), n)
 			}

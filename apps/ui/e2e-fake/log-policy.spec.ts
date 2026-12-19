@@ -1,0 +1,46 @@
+// Project settings → Log policy against the fake identity (e2e-fake/fake-identity.ts), which serves
+// shop's apps and `GET|PUT /apps/{id}/log-policy` (403 on PUT without `capture.manage`).
+import { type Page, expect, test } from "@playwright/test";
+
+const IDENTITY = "http://localhost:18080";
+const LOG_POLICY = "/project/shop/settings/log-policy";
+const ADMIN = ["project.read", "project.update", "capture.manage"];
+
+async function signIn(page: Page, capabilities: string[] = ADMIN) {
+  const res = await fetch(`${IDENTITY}/__fake/handoff`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ next: LOG_POLICY, capabilities }),
+  });
+  const { code } = (await res.json()) as { code: string };
+  await page.goto(`/auth/callback?code=${code}`);
+  await page.waitForURL((url) => url.pathname === LOG_POLICY);
+}
+
+const card = (page: Page) => page.locator("form").filter({ has: page.getByRole("heading", { name: "Log policy", exact: true }) });
+
+test.beforeEach(async () => {
+  await fetch(`${IDENTITY}/__fake/apps`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ apps: [] }) });
+});
+
+test("an admin sets a minimum level and never sees one above ERROR", async ({ page }) => {
+  await signIn(page);
+  const level = card(page).getByRole("combobox", { name: /Minimum level/ });
+  await expect(card(page)).toContainText("Never changed: the app stores every line.");
+  await expect(level).toHaveValue("");
+  await expect(level.locator("option")).toHaveText(["Store every line", "TRACE and above", "DEBUG and above", "INFO and above", "WARNING and above", "ERROR and above"]);
+  await expect(card(page).getByRole("button", { name: "Save" })).toBeDisabled();
+
+  await level.selectOption("WARNING");
+  await card(page).getByRole("button", { name: "Save" }).click();
+  await expect(card(page).getByRole("status")).toContainText("Saved. Ingest applies it");
+  await page.reload();
+  await expect(level).toHaveValue("WARNING");
+  await expect(card(page)).toContainText("by you");
+});
+
+test("a member without capture.manage sees the policy read-only", async ({ page }) => {
+  await signIn(page, ["project.read"]);
+  await expect(card(page).getByRole("combobox", { name: /Minimum level/ })).toBeDisabled();
+  await expect(card(page).getByRole("button", { name: "Save" })).toHaveCount(0);
+});

@@ -587,6 +587,14 @@ type IssueUpkeepState struct {
 	SyncedThrough time.Time
 }
 
+type LogPolicy struct {
+	AppID     uuid.UUID
+	MinLevel  string
+	Drops     []byte
+	UpdatedAt time.Time
+	UpdatedBy *uuid.UUID
+}
+
 type Membership struct {
 	OrgID     uuid.UUID
 	UserID    uuid.UUID

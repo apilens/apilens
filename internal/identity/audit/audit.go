@@ -160,6 +160,8 @@ const (
 	RepositoryConnectionRemoved Kind = "repository_connection.removed"
 	// OrgRestored: an owner brought back an organization they deleted.
 	OrgRestored Kind = "org.restored"
+	// LogPolicyUpdated: an app's application log policy was saved.
+	LogPolicyUpdated Kind = "log_policy.updated"
 )
 
 var kinds = []Kind{
@@ -183,6 +185,7 @@ var kinds = []Kind{
 	DetectorSettingsUpdated, DetectorExclusionCreated, DetectorExclusionDeleted, MuteCreated, MuteDeleted,
 	GitHubAppCreated, RepositoryConnectionCreated, RepositoryConnectionRemoved,
 	OrgRestored,
+	LogPolicyUpdated,
 }
 
 // Kinds returns every known event kind, in catalogue order.

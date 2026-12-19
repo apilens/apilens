@@ -3558,6 +3558,20 @@ export interface CapturePolicy {
   updated_by: string | null;
 }
 
+/** `GET|PUT /apps/{id}/log-policy`: the application log policy of an app. */
+export interface LogPolicy {
+  app_id: string;
+  app: string;
+  project: string;
+  /** The lowest level stored: TRACE to ERROR, or empty for every level. ERROR and above are always stored. */
+  min_level: string;
+  /** Null when the policy was never saved (the app stores every line). */
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export type PutLogPolicyRequest = Pick<LogPolicy, "min_level">;
+
 /** A collector of runtime resources a policy can switch off. */
 export type ResourceCollector =
   | "process.cpu"
@@ -4977,6 +4991,9 @@ export function createClient(config: ClientConfig) {
       request<CapturePolicy>("GET", `/apps/${seg(appId)}/capture-policy`, o),
     putCapturePolicy: (appId: string, body: PutCapturePolicyRequest, o: Authed) =>
       request<CapturePolicy>("PUT", `/apps/${seg(appId)}/capture-policy`, { ...o, body }),
+    getLogPolicy: (appId: string, o: Authed) => request<LogPolicy>("GET", `/apps/${seg(appId)}/log-policy`, o),
+    putLogPolicy: (appId: string, body: PutLogPolicyRequest, o: Authed) =>
+      request<LogPolicy>("PUT", `/apps/${seg(appId)}/log-policy`, { ...o, body }),
     appReports: (appId: string, o: Authed) => request<AppReports>("GET", `/apps/${seg(appId)}/metadata`, o),
 
     // query: ingest health of an app (#569, #582), read by the ingest health panel (#602) ----

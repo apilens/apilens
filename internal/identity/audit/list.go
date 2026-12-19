@@ -248,6 +248,7 @@ var labels = map[Kind]string{
 	SSOUpdated:           "SSO connection updated",
 	SSODeleted:           "SSO connection deleted",
 	CapturePolicyUpdated: "Capture policy updated",
+	LogPolicyUpdated:     "Log policy updated",
 	AppCreated:           "App created",
 	AppArchived:          "App archived",
 	AppRestored:          "App restored",
