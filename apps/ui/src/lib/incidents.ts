@@ -64,6 +64,10 @@ export function timelineText(e: TimelineEntry): string {
       return "Set to resolve when the next deploy lands";
     case "resolve_on_deploy_cancelled":
       return "No longer set to resolve on the next deploy";
+    case "quieted":
+      return "Muted until it gets worse";
+    case "quiet_ended":
+      return typeof e.payload.severity === "string" ? `Unmuted: severity rose to ${capitalised(e.payload.severity)}` : "Unmuted";
     case "assigned": {
       const to = (e.payload.assignee as { label?: unknown } | null | undefined)?.label;
       return typeof to === "string" && to ? `Assigned to ${to}` : "Unassigned";
@@ -91,7 +95,7 @@ export function timelineText(e: TimelineEntry): string {
     case "notification_failed":
       return `Notification to ${channelName(e)} failed`;
     case "not_notified":
-      return "Not notified: non-production";
+      return e.payload.reason === "quiet" ? "Not notified: muted until it gets worse" : "Not notified: non-production";
     case "mute_active":
       return "Mute active: not notified";
   }

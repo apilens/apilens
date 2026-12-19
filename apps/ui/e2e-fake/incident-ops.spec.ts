@@ -97,10 +97,60 @@ test("the list preview shows the pending deploy resolve, and the deploy resolves
 
 test("a viewer sees that a deploy will resolve it but has no controls", async ({ page }) => {
   await signIn(page, `${LIST}/1`, "member");
-  await page.getByRole("region", { name: "Respond" }).getByRole("button", { name: "Resolve when the next deploy lands" }).click();
-  await expect(page.getByText("Resolves on the next deploy")).toBeVisible();
+  const respond = page.getByRole("region", { name: "Respond" });
+  await respond.getByRole("button", { name: "Resolve when the next deploy lands" }).click();
+  await expect(respond.getByText("Resolves on the next deploy")).toBeVisible();
 
   await signIn(page, `${LIST}/1`, "viewer");
-  await expect(page.getByText("Resolves on the next deploy")).toBeVisible();
+  await expect(page.locator(".inc-bar").getByText("Resolves on the next deploy")).toBeVisible();
   await expect(page.getByRole("button", { name: /Resolve when the next deploy lands|Cancel/ })).toHaveCount(0);
+});
+
+test("an editor mutes an incident until it gets worse and unmutes it", async ({ page }) => {
+  await signIn(page, `${LIST}/1`, "member");
+  const respond = page.getByRole("region", { name: "Respond" });
+  const timeline = page.getByRole("list", { name: "Timeline" });
+
+  await respond.getByRole("button", { name: "Mute until it gets worse" }).click();
+  await expect(respond.getByText("Muted until it gets worse")).toBeVisible();
+  await expect(respond.getByRole("button", { name: "Mute until it gets worse" })).toHaveCount(0);
+  await expect(timeline.getByRole("listitem").first()).toContainText("Muted until it gets worse");
+  await expect(timeline.getByRole("listitem").first()).toContainText("Fake User");
+
+  await page.goto(LIST);
+  const list = page.getByRole("table", { name: "Incidents" });
+  await expect(list.getByRole("row").filter({ hasText: "INC-1" })).toContainText("Quiet");
+  await expect(list.getByRole("row").filter({ hasText: "INC-2" })).not.toContainText("Quiet");
+
+  await page.goto(`${LIST}/1`);
+  await respond.getByRole("button", { name: "Unmute" }).click();
+  await expect(respond.getByText("Muted until it gets worse")).toHaveCount(0);
+  await expect(respond.getByRole("button", { name: "Mute until it gets worse" })).toBeVisible();
+  await expect(timeline.getByRole("listitem").first()).toContainText("Unmuted");
+});
+
+test("a rise in severity ends the mute", async ({ page }) => {
+  await signIn(page, `${LIST}/1`, "member");
+  const respond = page.getByRole("region", { name: "Respond" });
+  await respond.getByRole("button", { name: "Mute until it gets worse" }).click();
+  await expect(respond.getByText("Muted until it gets worse")).toBeVisible();
+
+  await post("/__fake/alerts", { raise_severity: { rule: "Checkout 5xx", severity: "high" } });
+  await page.goto(`${LIST}/1`);
+  await expect(respond.getByText("Muted until it gets worse")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Timeline" }).getByRole("listitem").first()).toContainText("Unmuted: severity rose to High");
+
+  await page.goto(LIST);
+  await expect(page.getByRole("table", { name: "Incidents" }).getByRole("row").filter({ hasText: "INC-1" })).not.toContainText("Quiet");
+});
+
+test("a viewer sees that an incident is muted but cannot change it", async ({ page }) => {
+  await signIn(page, `${LIST}/1`, "member");
+  const respond = page.getByRole("region", { name: "Respond" });
+  await respond.getByRole("button", { name: "Mute until it gets worse" }).click();
+  await expect(respond.getByText("Muted until it gets worse")).toBeVisible();
+
+  await signIn(page, `${LIST}/1`, "viewer");
+  await expect(page.locator(".inc-bar").getByText("Muted until it gets worse")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Mute until it gets worse|Unmute/ })).toHaveCount(0);
 });

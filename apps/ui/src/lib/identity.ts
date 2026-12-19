@@ -2649,6 +2649,8 @@ export interface IncidentSummary {
   muted?: boolean;
   /** When a person asked it to resolve itself when the next deploy of its apps lands; null when nobody did. */
   resolve_on_deploy_since?: string | null;
+  /** A person muted its notifications until its Severity rises. */
+  quiet?: boolean;
   /** The cached Impact summary; null until first computed. */
   impact?: ImpactSummary | null;
   /** When an Alert last joined the Incident or changed in it. */
@@ -3030,6 +3032,8 @@ export type TimelineKind =
   | "reopened"
   | "resolve_on_deploy"
   | "resolve_on_deploy_cancelled"
+  | "quieted"
+  | "quiet_ended"
   | "assigned"
   | "commented"
   | "title_edited"
@@ -4880,6 +4884,10 @@ export function createClient(config: ClientConfig) {
       request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/resolve-on-deploy`, o),
     cancelIncidentResolveOnDeploy: (projectSlug: string, ref: number, o: Authed) =>
       request<IncidentDetail>("DELETE", `/projects/${seg(projectSlug)}/incidents/${ref}/resolve-on-deploy`, o),
+    quietIncident: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/quiet`, o),
+    unquietIncident: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("DELETE", `/projects/${seg(projectSlug)}/incidents/${ref}/quiet`, o),
     assignIncident: (projectSlug: string, ref: number, userId: string | null, o: Authed) =>
       request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/assignee`, { ...o, body: { user_id: userId } }),
     commentOnIncident: (projectSlug: string, ref: number, body: string, o: Authed) =>

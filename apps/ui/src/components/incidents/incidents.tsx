@@ -276,7 +276,7 @@ export function IncidentView({
         {curve?.points?.length ? <MinuteStrip points={curve.points} tz={tz} /> : null}
       </header>
 
-      <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} severity={incident.severity} resolveOnDeploy={Boolean(incident.resolve_on_deploy_since)} assignee={incident.assignee} assignees={assignees} />
+      <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} severity={incident.severity} resolveOnDeploy={Boolean(incident.resolve_on_deploy_since)} quiet={Boolean(incident.quiet)} assignee={incident.assignee} assignees={assignees} />
 
       <div className="inc-layout">
         <div className="inc-main">

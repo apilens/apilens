@@ -239,6 +239,8 @@
 //                                                  403 without incidents.respond, 409 for a state that does not allow it
 //   POST|DELETE .../incidents/{ref}/resolve-on-deploy   asks to resolve when the next deploy lands, or withdraws it; /__fake/alerts
 //                                                  {deploy: {rule, release, commit}} lands that deploy: the asking Incident resolves
+//   POST|DELETE .../incidents/{ref}/quiet          mutes the Incident's notifications until it gets worse, or unmutes; /__fake/alerts
+//                                                  {raise_severity: {rule, severity}} raises it: a quiet Incident is unmuted
 //   GET  .../incidents/{ref}/impact                 the Impact /__fake/alerts {impact: {rule, value}} seeded (empty when unseeded)
 //   GET  .../incidents/{ref}/breakdowns             the Breakdowns /__fake/alerts {breakdowns: {rule, value}} seeded (not computed when unseeded)
 //   GET  .../incidents/{ref}/evidence               the Evidence /__fake/alerts {evidence: {rule, value}} seeded (not captured when unseeded)
@@ -4694,7 +4696,7 @@ type FakeEvent = {
   /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
   /** The Cause `/__fake/alerts {cause: rule}` seeded and what people chose (ticket 15): the 412 response Issue at 70% and the KeyError exception Issue at 30%. */
   cause?: { issue: string; edited: boolean };
-  response?: { state?: "open" | "acknowledged" | "resolved"; resolved_at?: string | null; resolve_on_deploy_since?: string | null; title?: string; severity?: string; assignee?: { user_id: string; name: string } | null; entries: Record<string, unknown>[] };
+  response?: { state?: "open" | "acknowledged" | "resolved"; resolved_at?: string | null; resolve_on_deploy_since?: string | null; quiet?: boolean; title?: string; severity?: string; assignee?: { user_id: string; name: string } | null; entries: Record<string, unknown>[] };
 };
 const SEVERITY_RANK = ["critical", "high", "medium", "low"];
 /** The Issues an Incident's Cause can be: id, how the Issue reads, and the share of the failures it is behind when seeded. */
@@ -4779,6 +4781,7 @@ function incidentOut(e: FakeEvent) {
     started_at: e.started_at,
     resolved_at: state === "resolved" ? (e.response?.resolved_at ?? e.ended_at) : null,
     resolve_on_deploy_since: e.response?.resolve_on_deploy_since ?? null,
+    quiet: e.response?.quiet ?? false,
     impact: e.impact ? cachedImpact(e.impact) : null,
     cause: e.cause ? { title: CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.title, share: e.cause.edited ? null : CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.share } : null,
   };
@@ -4886,11 +4889,20 @@ function respondToFakeIncident(e: FakeEvent, action: string, user: string, body:
     if (state !== "resolved") return "conflict";
     response.state = "open";
     response.resolve_on_deploy_since = null;
+    response.quiet = false;
     add("reopened");
   } else if (action === "resolve-on-deploy") {
     if (state === "resolved" || response.resolve_on_deploy_since) return "conflict";
     response.resolve_on_deploy_since = at;
     add("resolve_on_deploy");
+  } else if (action === "quiet") {
+    if (state === "resolved" || response.quiet) return "conflict";
+    response.quiet = true;
+    add("quieted");
+  } else if (action === "unquiet") {
+    if (state === "resolved" || !response.quiet) return "conflict";
+    response.quiet = false;
+    add("quiet_ended");
   } else if (action === "cancel-resolve-on-deploy") {
     if (state === "resolved" || !response.resolve_on_deploy_since) return "conflict";
     response.resolve_on_deploy_since = null;
@@ -4982,6 +4994,22 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       asking.response.resolved_at = at;
       asking.response.resolve_on_deploy_since = null;
       asking.response.entries.push({ id: asking.ref * 10 + 10 + asking.response.entries.length, at, kind: "resolved", actor: { kind: "system", user_id: null, label: "" }, payload: { release: deployed.release ?? "", commit: deployed.commit ?? "", firing_alerts: [] } });
+    }
+    const raised = b.raise_severity as { rule?: string; severity?: string } | undefined;
+    if (raised) {
+      const r = alertRules.find((x) => x.name === raised.rule);
+      const rising = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!rising || !raised.severity) return problem(res, 404, "not_found"), true;
+      const response = (rising.response ??= { entries: [] });
+      const at = new Date().toISOString();
+      const system = { kind: "system", user_id: null, label: "" };
+      const entry = (kind: string, payload: Record<string, unknown>) => response.entries.push({ id: rising.ref * 10 + 10 + response.entries.length, at, kind, actor: system, payload });
+      entry("severity_changed", { from: response.severity ?? "medium", to: raised.severity, by: "system" });
+      response.severity = raised.severity;
+      if (response.quiet) {
+        response.quiet = false;
+        entry("quiet_ended", { severity: raised.severity });
+      }
     }
     const seededBreakdowns = b.breakdowns as { rule?: string; value?: FakeEvent["breakdowns"] } | undefined;
     if (seededBreakdowns) {
@@ -5135,7 +5163,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     });
     return true;
   }
-  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|resolve-on-deploy|assignee|comments|title|severity|cause|impact|breakdowns|evidence))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
+  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|resolve-on-deploy|quiet|assignee|comments|title|severity|cause|impact|breakdowns|evidence))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
   if (!m) return false;
   const user = signedInUser(req);
   if (!user) return problem(res, 401, "unauthenticated"), true;
@@ -5158,12 +5186,12 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     return send(res, 200, { members: INCIDENT_MEMBERS }), true;
   }
   if (incidentAction && incidentAction !== "impact" && incidentAction !== "breakdowns" && incidentAction !== "evidence") {
-    const toggles = incidentAction === "resolve-on-deploy";
+    const toggles = incidentAction === "resolve-on-deploy" || incidentAction === "quiet";
     if (req.method !== (incidentAction === "assignee" || incidentAction === "title" || incidentAction === "severity" || incidentAction === "cause" ? "PUT" : toggles && req.method === "DELETE" ? "DELETE" : "POST")) return problem(res, 405, "method_not_allowed"), true;
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
     const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
     if (!found) return problem(res, 404, "not_found"), true;
-    const out = respondToFakeIncident(found, toggles && req.method === "DELETE" ? `cancel-${incidentAction}` : incidentAction, user, await readBody(req));
+    const out = respondToFakeIncident(found, toggles && req.method === "DELETE" ? (incidentAction === "quiet" ? "unquiet" : `cancel-${incidentAction}`) : incidentAction, user, await readBody(req));
     return out === "conflict" || out === "invalid" ? problem(res, out === "conflict" ? 409 : 422, out === "conflict" ? "conflict" : "invalid_request") : send(res, 200, incidentDetailOut(found)), true;
   }
   if (what === "incidents" || what === "incidents/open-count" || incidentRefPath) {

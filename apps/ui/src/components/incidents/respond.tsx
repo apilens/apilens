@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, useId, useState, useTransition } from "react";
-import { assignIncident, commentOnIncident, editIncidentTitle, resolveOnNextDeploy, respondToIncident, setIncidentSeverity, type RespondResult } from "@/app/project/[project]/incidents/[ref]/actions";
+import { assignIncident, commentOnIncident, editIncidentTitle, muteUntilWorse, resolveOnNextDeploy, respondToIncident, setIncidentSeverity, type RespondResult } from "@/app/project/[project]/incidents/[ref]/actions";
 import type { IncidentSeverity, IncidentState } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
 import "../org-settings/org-settings.css";
@@ -46,6 +46,7 @@ export function IncidentRespond({
   title,
   severity,
   resolveOnDeploy,
+  quiet,
   assignee,
   assignees,
 }: {
@@ -56,6 +57,8 @@ export function IncidentRespond({
   severity: IncidentSeverity;
   /** Asked to resolve itself when the next deploy lands. */
   resolveOnDeploy: boolean;
+  /** Its notifications are muted until its Severity rises. */
+  quiet: boolean;
   assignee: Assignee | null;
   assignees: Assignee[] | null;
 }) {
@@ -69,6 +72,7 @@ export function IncidentRespond({
     return (
       <div className="inc-bar">
         {resolveOnDeploy ? <span className="inc-chip inc-chip--note">Resolves on the next deploy</span> : null}
+        {quiet && state !== "resolved" ? <span className="inc-chip inc-chip--note">Muted until it gets worse</span> : null}
         <span className="inc-bar__spacer" />
         <span className="inc-chip">
           <span className="inc-chip__label">Severity</span>
@@ -117,6 +121,18 @@ export function IncidentRespond({
         ) : (
           <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => run(() => resolveOnNextDeploy(project, incidentRef, true))} disabled={pending} title="Resolve this incident when the next deploy of its app lands">
             Resolve when the next deploy lands
+          </button>
+        )}
+        {state === "resolved" ? null : quiet ? (
+          <span className="inc-chip inc-chip--note">
+            Muted until it gets worse
+            <button type="button" className="inc-chip__act" onClick={() => run(() => muteUntilWorse(project, incidentRef, false))} disabled={pending}>
+              Unmute
+            </button>
+          </span>
+        ) : (
+          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => run(() => muteUntilWorse(project, incidentRef, true))} disabled={pending} title="Hold back this incident’s notifications until its severity rises">
+            Mute until it gets worse
           </button>
         )}
         <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => (setDraftTitle(title), setEditing(!editing))} disabled={pending} aria-expanded={editing}>
