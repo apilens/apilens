@@ -181,6 +181,7 @@ func TestCatalogue(t *testing.T) {
 		"detector_settings.updated", "detector_exclusion.created", "detector_exclusion.deleted", "mute.created", "mute.deleted",
 		"github_app.created", "repository_connection.created", "repository_connection.removed",
 		"org.restored",
+		"log_policy.updated",
 	}
 	got := Kinds()
 	if len(got) != len(want) {

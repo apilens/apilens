@@ -245,6 +245,8 @@ type Querier interface {
 	GetInviter(ctx context.Context, id uuid.UUID) (GetInviterRow, error)
 	// An Issue of the project: what a person picks as an Incident's Cause.
 	GetIssueForCause(ctx context.Context, arg GetIssueForCauseParams) (GetIssueForCauseRow, error)
+	// The log policy row of an active app; no row means store every line.
+	GetLogPolicy(ctx context.Context, appID uuid.UUID) (GetLogPolicyRow, error)
 	// An active organization by slug together with the user's role in it; no
 	// row when the organization does not exist or the user is not a member.
 	GetMemberOrganization(ctx context.Context, arg GetMemberOrganizationParams) (GetMemberOrganizationRow, error)
@@ -485,6 +487,8 @@ type Querier interface {
 	// The hashes of the project's keys that are not revoked, so a pause,
 	// resume, delete or restore can drop them from every verifier cache.
 	ListProjectKeyHashes(ctx context.Context, projectID uuid.UUID) ([]string, error)
+	// The log policy of every active app of a project that has one.
+	ListProjectLogPolicies(ctx context.Context, projectID uuid.UUID) ([]ListProjectLogPoliciesRow, error)
 	// The direct grants of a project, to rebuild its relationships on restore.
 	ListProjectMemberRoles(ctx context.Context, projectID uuid.UUID) ([]ListProjectMemberRolesRow, error)
 	// Direct grants of a project with their users; deleted accounts are hidden.
@@ -906,6 +910,8 @@ type Querier interface {
 	UpsertEmailUnsubscribe(ctx context.Context, arg UpsertEmailUnsubscribeParams) (UpsertEmailUnsubscribeRow, error)
 	UpsertEndpointSettings(ctx context.Context, arg UpsertEndpointSettingsParams) (EndpointSetting, error)
 	UpsertEnvironment(ctx context.Context, arg UpsertEnvironmentParams) (UpsertEnvironmentRow, error)
+	// Replaces the minimum level; the drop rules are kept as stored.
+	UpsertLogPolicy(ctx context.Context, arg UpsertLogPolicyParams) (UpsertLogPolicyRow, error)
 	// Creates or replaces an organization's OIDC connection. created_at and
 	// last_login_at survive a replace.
 	UpsertOrgSSOConnection(ctx context.Context, arg UpsertOrgSSOConnectionParams) (OrgSsoConnection, error)

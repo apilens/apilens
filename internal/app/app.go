@@ -33,6 +33,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/auditlog"
 	"github.com/apilens/apilens/internal/controlplane/capture"
 	"github.com/apilens/apilens/internal/controlplane/catalog"
+	"github.com/apilens/apilens/internal/controlplane/logpolicy"
 	"github.com/apilens/apilens/internal/controlplane/notify"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
@@ -723,6 +724,7 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 		APIKeys:       apikeys.NewService(a.pool, audit.New(a.pool), a.invalidateAPIKey, a.logger).WithMaxKeys(a.cfg.Ingest.MaxKeysPerProject).WithNotifier(notify.New(a.jobs)),
 		Privacy:       privacy.NewService(a.pool).WithAudit(audit.New(a.pool)),
 		Capture:       capture.NewService(a.pool, audit.New(a.pool)).WithLimit(int(a.cfg.Ingest.MaxPayloadBytesLimit)),
+		LogPolicy:     logpolicy.NewService(a.pool, audit.New(a.pool)),
 		Context:       usercontext.New(a.pool, a.checker()),
 		Guard:         a.guard(),
 		Roles:         a.checker(),
