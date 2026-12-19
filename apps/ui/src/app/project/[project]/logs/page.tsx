@@ -7,12 +7,15 @@ import { getContext } from "@/lib/auth/server";
 import { newRuleHref } from "@/lib/alerts";
 import { identity } from "@/lib/identity";
 import type { SidebarField } from "@/components/logs/log-fields";
-import { SIDEBAR_FIELDS, SIDEBAR_KEYS, SIDEBAR_MORE_VALUES, SIDEBAR_VALUES, isSearchable, logsHref, logsParams, parseLogsQuery, sidebarAttrs, unfiltered } from "@/lib/logs";
+import { SIDEBAR_FIELDS, SIDEBAR_KEYS, SIDEBAR_MORE_VALUES, SIDEBAR_VALUES, isSearchable, logsHref, logsParams, parseLogsQuery, previousWindow, sidebarAttrs, unfiltered } from "@/lib/logs";
 import type { SearchParams } from "@/lib/pagination";
 import { findProject, released } from "@/lib/scope";
 import { read } from "@/lib/server-read";
 
 export const metadata: Metadata = { title: "Logs" };
+
+/** The most patterns read of the window before; with fewer, a pattern missing from them is new. */
+const PATTERNS_BEFORE = 200;
 
 // Logs (ADR 0025): the application logs of a window, newest first. Released by the install
 // (sections.logs); until then a Coming soon note.
@@ -48,6 +51,9 @@ export default async function LogsPage({ params, searchParams }: { params: Promi
     }),
   );
   const patternsP = q.tab === "patterns" ? read(next, (o) => identity().logPatterns(project, { ...window, limit: 50 }, o)) : Promise.resolve(undefined);
+  // The window just before, as long, so each pattern says whether it is new or changed.
+  const before = q.tab === "patterns" ? previousWindow(q, Date.now()) : null;
+  const beforeP = before ? read(next, (o) => identity().logPatterns(project, { ...window, ...before, limit: PATTERNS_BEFORE }, o)) : Promise.resolve(null);
   const [logs, apps, timeline, all, ...pins] = await Promise.all([
     q.tab === "patterns" ? Promise.resolve(null) : read(next, (o) => identity().logs(project, { ...logsParams(q), limit: 200 }, o)),
     read(next, (o) => identity().projectApps(project, o)),
@@ -58,11 +64,12 @@ export default async function LogsPage({ params, searchParams }: { params: Promi
     ...q.pins.map((id) => read(next, (o) => identity().getLog(project, id, o))),
   ]);
   const pinned = pins.flatMap((p) => (p === null || p === 404 || !("log" in p) ? [] : [p.log]));
-  const [fields, patterns, views] = await Promise.all([facetsP, patternsP, read(next, (o) => identity().listSavedViews(project, "logs", o))]);
+  const [fields, patterns, earlier, views] = await Promise.all([facetsP, patternsP, beforeP, read(next, (o) => identity().listSavedViews(project, "logs", o))]);
+  const patternsBefore = earlier === null || earlier === 404 ? null : { counts: new Map((earlier.patterns ?? []).map((p) => [p.pattern, p.count])), complete: (earlier.patterns ?? []).length < PATTERNS_BEFORE };
   const count = (t: typeof all) => (t === null || t === 404 ? null : (t.buckets ?? []).reduce((n, b) => n + b.total, 0));
   return (
     <AppShell context={context} project={project} view="logs">
-      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} pinned={pinned} timeline={timeline === null || timeline === 404 ? null : timeline} total={count(all)} fields={fields} attrKeys={keys} shownAttrs={attrs} views={views === null || views === 404 ? null : (views.views ?? [])} userId={context.user.id} alertHref={released(context, "incidents") ? newRuleHref(project, "log_errors") : null} patterns={patterns === undefined ? undefined : patterns === null || patterns === 404 ? null : patterns} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
+      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} pinned={pinned} timeline={timeline === null || timeline === 404 ? null : timeline} total={count(all)} fields={fields} attrKeys={keys} shownAttrs={attrs} views={views === null || views === 404 ? null : (views.views ?? [])} userId={context.user.id} alertHref={released(context, "incidents") ? newRuleHref(project, "log_errors") : null} patterns={patterns === undefined ? undefined : patterns === null || patterns === 404 ? null : patterns} patternsBefore={patternsBefore} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
     </AppShell>
   );
 }

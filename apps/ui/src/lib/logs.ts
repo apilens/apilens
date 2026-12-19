@@ -410,6 +410,46 @@ export function newestRate(t: LogTimeline | null): number {
   return full && t ? full.total / Math.max(1, t.bucket_seconds) : 0;
 }
 
+const LOG_RANGE_MS: Record<QueryRange, number> = { "1h": 3_600_000, "6h": 21_600_000, "24h": 86_400_000, "7d": 604_800_000 };
+const isoSecondOf = (ms: number) => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace(".000Z", "Z");
+
+/**
+ * The window just before `q`'s, as long as it, for the Patterns tab to compare against: the
+ * smallest range that still reaches its start (the API clamps a window to its range), or null
+ * when no range reaches that far back.
+ */
+export function previousWindow(q: Pick<LogsQuery, "range" | "from" | "to">, now: number): { range: QueryRange; from: string; to: string } | null {
+  const end = q.to ? Date.parse(q.to) : now;
+  const start = q.from ? Date.parse(q.from) : now - LOG_RANGE_MS[q.range];
+  if (!(end > start)) return null;
+  const from = start - (end - start);
+  const range = LOG_RANGES.find((r) => LOG_RANGE_MS[r] >= now - from);
+  return range ? { range, from: isoSecondOf(from), to: isoSecondOf(start) } : null;
+}
+
+/** How a pattern's count compares with the window before: new, several times more or fewer, or about the same. */
+export type PatternChange = { kind: "new" } | { kind: "more" | "fewer"; times: number } | { kind: "same" };
+
+/**
+ * A pattern's change against the window before. `before` is the earlier window's counts, null
+ * when there is none to compare with; `complete` says it lists every earlier pattern, so a pattern
+ * missing from it is new rather than only outside its largest. Null when it cannot be told.
+ */
+export function patternChange(count: number, before: ReadonlyMap<string, number> | null, pattern: string, complete: boolean): PatternChange | null {
+  if (before === null) return null;
+  const was = before.get(pattern);
+  if (was === undefined) return complete ? { kind: "new" } : null;
+  const ratio = count / Math.max(1, was);
+  if (ratio >= 1.5) return { kind: "more", times: Math.round(ratio * 10) / 10 };
+  if (ratio <= 1 / 1.5) return { kind: "fewer", times: Math.round((1 / ratio) * 10) / 10 };
+  return { kind: "same" };
+}
+
+/** The Patterns tab without one pattern's logs. */
+export function hidePatternHref(project: string, q: LogsQuery, pattern: string): string {
+  return logsHref(project, q, { filters: withFilter(q.filters, `pattern:neq:${pattern}`) });
+}
+
 /** The logs of one pattern: the condition the Patterns tab opens a pattern with. */
 export function patternHref(project: string, q: LogsQuery, pattern: string): string {
   return logsHref(project, q, { tab: "logs", filters: withFilter(q.filters, `pattern:eq:${pattern}`) });

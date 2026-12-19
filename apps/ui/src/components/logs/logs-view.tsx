@@ -8,7 +8,7 @@ import { LiveToggle } from "./live-toggle";
 import { LogDrawer } from "./log-drawer";
 import { LogFieldsPanel, type SidebarField } from "./log-fields";
 import { LogHistogram } from "./log-histogram";
-import { LogPatternsTable } from "./log-patterns";
+import { LogPatternsTable, type PatternsBefore } from "./log-patterns";
 import { LogTime } from "./log-time";
 import { ViewsMenu } from "./views-menu";
 import { WaitForLogs } from "./wait-for-logs";
@@ -34,6 +34,7 @@ export function LogsView({
   views,
   userId,
   patterns,
+  patternsBefore = null,
   environments,
   apps,
 }: {
@@ -55,6 +56,8 @@ export function LogsView({
   alertHref: string | null;
   /** The Patterns tab's groups; undefined on the Logs tab, null when they could not be read. */
   patterns?: LogPatterns | null;
+  /** The pattern counts of the window just before, to show what changed; null when there is none. */
+  patternsBefore?: PatternsBefore | null;
   environments: readonly string[];
   apps: readonly NamedApp[];
 }) {
@@ -93,7 +96,7 @@ export function LogsView({
       {timeline && !q.cursor && (timeline.buckets ?? []).some((b) => b.total > 0) ? <LogHistogram project={project} query={q} timeline={timeline} total={total} alertHref={alertHref} /> : null}
       {q.tab === "patterns" ? (
         patterns ? (
-          <LogPatternsTable project={project} query={q} patterns={patterns} />
+          <LogPatternsTable project={project} query={q} patterns={patterns} before={patternsBefore} />
         ) : (
           <div className="st-body">
             <ErrorState text="The patterns couldn’t be loaded just now." href={logsHref(project, q)} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LOG_RANGE, levelKey, logEndpoint, logsHref, logsParams, logsSearched, optInSnippets, parseLogsQuery } from "./logs";
+import { DEFAULT_LOG_RANGE, hidePatternHref, levelKey, logEndpoint, logsHref, logsParams, logsSearched, optInSnippets, parseLogsQuery, patternChange, previousWindow } from "./logs";
 
 describe("parseLogsQuery", () => {
   it("defaults to the last hour, every level", () => {
@@ -231,5 +231,36 @@ describe("optInSnippets", () => {
     expect(optInSnippets.find((s) => s.platform === "JavaScript")?.option).toBe('captureLogs: "info"');
     expect(optInSnippets.find((s) => s.platform === "Java")?.option).toBe("apilens.capture-logs=info");
     for (const s of optInSnippets) expect(s.env).toBe("APILENS_CAPTURE_LOGS=info");
+  });
+});
+
+describe("previousWindow", () => {
+  const now = Date.parse("2026-12-19T12:00:00Z");
+  it("is the hour before the last hour, read over 6 hours so the API does not clamp it", () => {
+    expect(previousWindow({ range: "1h", from: "", to: "" }, now)).toEqual({ range: "6h", from: "2026-12-19T10:00:00Z", to: "2026-12-19T11:00:00Z" });
+  });
+  it("is as long as a zoomed window and ends where it starts", () => {
+    expect(previousWindow({ range: "1h", from: "2026-12-19T11:40:00Z", to: "2026-12-19T11:50:00Z" }, now)).toEqual({ range: "1h", from: "2026-12-19T11:30:00Z", to: "2026-12-19T11:40:00Z" });
+  });
+  it("is none when no range reaches back that far", () => {
+    expect(previousWindow({ range: "7d", from: "", to: "" }, now)).toBeNull();
+  });
+});
+
+describe("patternChange", () => {
+  const before = new Map([["a", 10], ["b", 40]]);
+  it("compares a count with the window before", () => {
+    expect(patternChange(30, before, "a", true)).toEqual({ kind: "more", times: 3 });
+    expect(patternChange(10, before, "b", true)).toEqual({ kind: "fewer", times: 4 });
+    expect(patternChange(12, before, "a", true)).toEqual({ kind: "same" });
+  });
+  it("calls a missing pattern new only when the window before was listed whole", () => {
+    expect(patternChange(5, before, "c", true)).toEqual({ kind: "new" });
+    expect(patternChange(5, before, "c", false)).toBeNull();
+    expect(patternChange(5, null, "a", true)).toBeNull();
+  });
+  it("hides a pattern with a condition that keeps the tab", () => {
+    const href = hidePatternHref("shop", parseLogsQuery({ tab: "patterns" }), "GET /health <n>");
+    expect(new URL(href, "http://x").searchParams.getAll("filter")).toEqual(["pattern:neq:GET /health <n>"]);
   });
 });
