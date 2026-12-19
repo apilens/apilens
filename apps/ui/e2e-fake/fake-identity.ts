@@ -5137,7 +5137,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       if (incidentAction === "impact") return found ? send(res, 200, found.impact ?? { consumers: [], anonymous: { requests: 0, failures: 0, share: 0 }, endpoints: [], peak_failing_share: 0 }) : problem(res, 404, "not_found"), true;
       if (incidentAction === "evidence") {
         if (!found) return problem(res, 404, "not_found"), true;
-        return send(res, 200, found.evidence ?? { captured: false, version: 0, versions: [], samples: [], issues: [] }), true;
+        return send(res, 200, found.evidence ?? { captured: false, version: 0, versions: [], samples: [], curve: { resolution_s: 60, windows: null, alert_bands: null }, issues: [] }), true;
       }
       if (incidentAction === "breakdowns") {
         if (!found) return problem(res, 404, "not_found"), true;
