@@ -344,9 +344,8 @@ export function FailingRequests({ project, samples, apps, environment, tz, logsK
   // The live trace when the request log still has it (it may hold more spans than the frozen copy).
   const spans = detail && (detail.spans ?? []).length >= frozen.length ? (detail.spans ?? []) : frozen;
   const logs = detail?.logs ?? [];
-  const keptLogs = (sample.logs ?? []).map(evidenceTraceLog);
-  // The live logs when the log store still has them (they may hold more lines than the kept copy).
-  const timelineLogs = detail && logs.length >= keptLogs.length ? logs : keptLogs;
+  // The timeline shows the logs the Evidence froze; the live request only supplies the link to Logs.
+  const timelineLogs = (sample.logs ?? []).map(evidenceTraceLog);
   const around = windowAround(r.timestamp, 5) ?? {};
   const traceCond = r.trace_id ? makeCond("trace_id", "eq", r.trace_id) : null;
   // Explore opened from here keeps the incident's environment; the trace or field picked is added to it.
