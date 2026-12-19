@@ -3579,8 +3579,6 @@ export interface CapturePolicy {
 export interface LogDropRule {
   kind: "logger" | "message_exact" | "message_glob";
   pattern: string;
-  /** Limits the rule to lines at or below this level (TRACE to WARNING); absent applies it below ERROR. */
-  max_level?: string;
 }
 
 /** `GET|PUT /apps/{id}/log-policy`: the application log policy of an app. */

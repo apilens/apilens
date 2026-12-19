@@ -32,9 +32,8 @@ type LogPolicyService interface {
 // LogDropRule drops the lines it matches that are below ERROR. It never
 // matches an ERROR or CRITICAL line.
 type LogDropRule struct {
-	Kind     string `json:"kind" enum:"logger,message_exact,message_glob" doc:"logger drops the lines of the logger with that name or its children (urllib3 also drops urllib3.connectionpool); message_exact drops lines whose whole message equals the pattern; message_glob does the same where * matches any run of characters and every other character is literal. Matching is case-sensitive, and messages are matched as stored, after redaction."`
-	Pattern  string `json:"pattern" minLength:"1" maxLength:"256" doc:"The logger name or the message (glob) to match."`
-	MaxLevel string `json:"max_level,omitempty" enum:",TRACE,DEBUG,INFO,WARNING" doc:"Limits the rule to lines at or below this level; empty applies it to every level below ERROR. A rule scoped to ERROR or above answers invalid_request."`
+	Kind    string `json:"kind" enum:"logger,message_exact,message_glob" doc:"logger drops the lines of the logger with that name or its children (urllib3 also drops urllib3.connectionpool); message_exact drops lines whose whole message equals the pattern; message_glob does the same where * matches any run of characters and every other character is literal. Matching is case-sensitive, and messages are matched as stored, after redaction."`
+	Pattern string `json:"pattern" minLength:"1" maxLength:"256" doc:"The logger name or the message (glob) to match."`
 }
 
 // LogPolicy is the application log policy of an app: what ingest stores of

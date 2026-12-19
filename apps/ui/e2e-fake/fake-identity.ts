@@ -2945,8 +2945,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden");
       const body = await readBody(req);
       if (typeof body.min_level !== "string" || !["", "TRACE", "DEBUG", "INFO", "WARNING", "ERROR"].includes(body.min_level)) return problem(res, 400, "invalid_request");
-      const drops = Array.isArray(body.drops) ? (body.drops as { kind?: string; pattern?: string; max_level?: string }[]) : [];
-      if (drops.length > 50 || drops.some((r) => !["logger", "message_exact", "message_glob"].includes(r.kind ?? "") || !r.pattern?.trim() || ["ERROR", "CRITICAL"].includes(r.max_level ?? ""))) {
+      const drops = Array.isArray(body.drops) ? (body.drops as { kind?: string; pattern?: string }[]) : [];
+      if (drops.length > 50 || drops.some((r) => !["logger", "message_exact", "message_glob"].includes(r.kind ?? "") || !r.pattern?.trim())) {
         return problem(res, 400, "invalid_request");
       }
       logPolicies.set(app.id, { min_level: body.min_level, drops, updated_at: new Date().toISOString(), updated_by: user });

@@ -38,10 +38,9 @@ describe("drop rules", () => {
     expect(checkDropRule({ kind: "logger", pattern: "new" }, full)).toMatchObject({ ok: false });
   });
 
-  it("checks the rules of a policy and refuses one scoped to ERROR or above", () => {
+  it("checks the rules of a policy", () => {
     const drops = [{ kind: "logger", pattern: "urllib3" }, { kind: "message_glob", pattern: "health check *" }];
     expect(checkLogPolicy({ min_level: "", drops })).toEqual({ ok: true, policy: { min_level: "", drops } });
-    expect(checkLogPolicy({ min_level: "", drops: [{ kind: "logger", pattern: "x", max_level: "ERROR" }] })).toMatchObject({ ok: false });
     expect(checkLogPolicy({ min_level: "", drops: [{ kind: "logger", pattern: "" }] })).toMatchObject({ ok: false });
     expect(checkLogPolicy({ min_level: "", drops: "x" })).toMatchObject({ ok: false });
   });

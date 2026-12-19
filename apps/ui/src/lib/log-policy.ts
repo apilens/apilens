@@ -49,6 +49,10 @@ export function dropKindLabel(kind: string): string {
   return DROP_KINDS.find((k) => k.value === kind)?.label ?? kind;
 }
 
+export function dropKindHint(kind: string): string {
+  return DROP_KINDS.find((k) => k.value === kind)?.hint ?? "";
+}
+
 export type DropCheck = { ok: true; rule: LogDropRule } | { ok: false; error: string };
 
 /** Checks one rule before it is added to `existing`: a kind, a trimmed non-empty pattern, no repeat, room for it. Rules never apply to ERROR and above, so a rule has no level to pick. */
@@ -99,8 +103,8 @@ export function checkLogPolicy(input: unknown): LogPolicyCheck {
   if (body.drops === undefined) return { ok: true, policy: { min_level: level } };
   if (!Array.isArray(body.drops) || body.drops.length > MAX_DROP_RULES) return { ok: false, error: logPolicyError("invalid_request") };
   const drops: LogDropRule[] = [];
-  for (const raw of body.drops as { kind?: unknown; pattern?: unknown; max_level?: unknown }[]) {
-    if (!raw || typeof raw !== "object" || typeof raw.kind !== "string" || typeof raw.pattern !== "string" || raw.max_level !== undefined) return { ok: false, error: logPolicyError("invalid_request") };
+  for (const raw of body.drops as { kind?: unknown; pattern?: unknown }[]) {
+    if (!raw || typeof raw !== "object" || typeof raw.kind !== "string" || typeof raw.pattern !== "string") return { ok: false, error: logPolicyError("invalid_request") };
     const checked = checkDropRule({ kind: raw.kind, pattern: raw.pattern }, []);
     if (!checked.ok) return { ok: false, error: checked.error };
     drops.push(checked.rule);

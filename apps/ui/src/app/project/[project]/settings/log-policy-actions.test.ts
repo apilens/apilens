@@ -29,13 +29,13 @@ describe("saveLogPolicy", () => {
     expect(putLogPolicy).toHaveBeenCalledWith(APP, { min_level: "WARNING" }, { accessToken: "a" });
   });
 
-  it("puts the drop rules and refuses a rule scoped to ERROR", async () => {
+  it("puts the drop rules and refuses a bad one", async () => {
     const drops = [{ kind: "logger", pattern: "urllib3" }];
     putLogPolicy.mockResolvedValue({ app_id: APP, drops });
     await saveLogPolicy("shop", APP, { min_level: "", drops });
     expect(putLogPolicy).toHaveBeenCalledWith(APP, { min_level: "", drops }, { accessToken: "a" });
     putLogPolicy.mockClear();
-    await expect(saveLogPolicy("shop", APP, { min_level: "", drops: [{ kind: "logger", pattern: "x", max_level: "ERROR" }] })).resolves.toMatchObject({ ok: false, code: "invalid_request" });
+    await expect(saveLogPolicy("shop", APP, { min_level: "", drops: [{ kind: "logger", pattern: "" }] })).resolves.toMatchObject({ ok: false, code: "invalid_request" });
     expect(putLogPolicy).not.toHaveBeenCalled();
   });
 

@@ -13942,17 +13942,6 @@
             ],
             "type": "string"
           },
-          "max_level": {
-            "description": "Limits the rule to lines at or below this level; empty applies it to every level below ERROR. A rule scoped to ERROR or above answers invalid_request.",
-            "enum": [
-              "",
-              "TRACE",
-              "DEBUG",
-              "INFO",
-              "WARNING"
-            ],
-            "type": "string"
-          },
           "pattern": {
             "description": "The logger name or the message (glob) to match.",
             "maxLength": 256,
