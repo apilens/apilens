@@ -3,7 +3,7 @@
 // why, and how close today is to the bytes quota. The same counters as Ingest health, summed over
 // the project's apps. Pure; safe in Client and Server Components alike.
 import { formatBytes } from "./explore";
-import type { QuotaUsage, RejectedRecords, UsageDay } from "./identity";
+import type { DroppedLogs, QuotaUsage, RejectedRecords, UsageDay } from "./identity";
 import { formatCount, plural } from "./ingest-health";
 import { formatPercent } from "./format";
 
@@ -85,4 +85,13 @@ export function quotaMeter(q: QuotaUsage): { percent: number; label: string; ton
 /** One line on the records-per-minute limit. */
 export function recordsLimitLine(q: QuotaUsage): string {
   return q.records_per_minute > 0 ? `${plural(q.records_per_minute, "record", "records")} a minute` : "Unlimited";
+}
+
+/** Levels the log policy never drops; their dropped count is shown, as zero. */
+const KEPT_LEVELS: readonly string[] = ["ERROR", "CRITICAL"];
+
+/** The dropped log lines of every level, lowest first, a missing level as zero; ERROR and CRITICAL are marked as never dropped. */
+export function droppedLogLevels(rows: readonly DroppedLogs[] | null | undefined): { level: string; records: number; kept: boolean }[] {
+  const levels = ["TRACE", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"];
+  return levels.map((level) => ({ level, records: rows?.find((r) => r.level === level)?.records ?? 0, kept: KEPT_LEVELS.includes(level) }));
 }

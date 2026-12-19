@@ -152,6 +152,25 @@ func TestLogPolicyQuotaCountsWhatWasSent(t *testing.T) {
 	wantDropped(t, stats, map[string]int64{"INFO": 2, "WARNING": 1})
 }
 
+// Project usage counts the log lines stored, not the ones the policy
+// dropped, and the bytes of what was stored (message and payload).
+func TestLogUsageCountsStoredLines(t *testing.T) {
+	src := fakeLogPolicies{byApp: map[uuid.UUID]logpolicy.Policy{testApp: {MinLevel: "WARNING"}}}
+	sink, stats := &fakeSink{}, &memUsage{}
+	h := newLogPolicyEdge(t, src, sink, stats)
+	if rec := post(t, h, "/v1/logs", sdkLogs("info", "warning", "error"), nil); rec.Code != http.StatusOK {
+		t.Fatalf("code %d %s", rec.Code, rec.Body)
+	}
+	var wantBytes int64
+	for _, row := range sink.logs {
+		wantBytes += int64(len(row.Message) + len(row.Payload))
+	}
+	got := stats.logs[testProject]
+	if got.Logs != 2 || got.LogBytes != wantBytes || wantBytes == 0 {
+		t.Errorf("log usage = %+v, want 2 lines and %d bytes", got, wantBytes)
+	}
+}
+
 // ERROR and above are never dropped, whatever the stored minimum says, and a
 // policy that cannot be read stores everything.
 func TestLogPolicyNeverHidesErrorsAndFailsOpen(t *testing.T) {
