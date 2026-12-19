@@ -11435,6 +11435,10 @@
             ],
             "type": "string"
           },
+          "signal": {
+            "description": "What the Alert that opened it was about: failure, latency, or empty for neither (traffic, resources) and for Incidents opened before this was recorded.",
+            "type": "string"
+          },
           "started_at": {
             "format": "date-time",
             "type": "string"
@@ -11486,6 +11490,7 @@
           "impact",
           "last_alert_at",
           "reopen_count",
+          "signal",
           "assignee"
         ],
         "type": "object"
@@ -11657,6 +11662,10 @@
             ],
             "type": "string"
           },
+          "signal": {
+            "description": "What the Alert that opened it was about: failure, latency, or empty for neither (traffic, resources) and for Incidents opened before this was recorded.",
+            "type": "string"
+          },
           "started_at": {
             "format": "date-time",
             "type": "string"
@@ -11691,6 +11700,7 @@
           "impact",
           "last_alert_at",
           "reopen_count",
+          "signal",
           "assignee"
         ],
         "type": "object"

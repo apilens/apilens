@@ -37,7 +37,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${formatCount(n)} 
  */
 function Summary({ incident, facts, now }: { incident: IncidentDetail; facts: ReturnType<typeof incidentFacts>; now: number }) {
   const parts: ReactNode[] = [];
-  parts.push(facts.failures === null ? <>Requests are failing</> : <><b>{plural(facts.failures, "failed request")}</b></>);
+  const slow = incident.signal === "latency";
+  if (facts.failures === null) parts.push(slow ? <>Requests are slow</> : <>Requests are failing</>);
+  else parts.push(<b>{plural(facts.failures, slow ? "slow request" : "failed request")}</b>);
   if (facts.endpoints) parts.push(<> on <b>{plural(facts.endpoints, "endpoint")}</b></>);
   const app = appNames(incident);
   if (app) parts.push(<> of {app}</>);
