@@ -3558,6 +3558,14 @@ export interface CapturePolicy {
   updated_by: string | null;
 }
 
+/** A rule that drops matching lines below ERROR. It never matches ERROR and above. */
+export interface LogDropRule {
+  kind: "logger" | "message_exact" | "message_glob";
+  pattern: string;
+  /** Limits the rule to lines at or below this level (TRACE to WARNING); absent applies it below ERROR. */
+  max_level?: string;
+}
+
 /** `GET|PUT /apps/{id}/log-policy`: the application log policy of an app. */
 export interface LogPolicy {
   app_id: string;
@@ -3565,12 +3573,15 @@ export interface LogPolicy {
   project: string;
   /** The lowest level stored: TRACE to ERROR, or empty for every level. ERROR and above are always stored. */
   min_level: string;
+  /** The drop rules, at most 50. */
+  drops: LogDropRule[];
   /** Null when the policy was never saved (the app stores every line). */
   updated_at: string | null;
   updated_by: string | null;
 }
 
-export type PutLogPolicyRequest = Pick<LogPolicy, "min_level">;
+/** Replaces the whole policy: `drops` is the complete rule list (omitted removes every rule). */
+export type PutLogPolicyRequest = Pick<LogPolicy, "min_level"> & { drops?: LogDropRule[] };
 
 /** A collector of runtime resources a policy can switch off. */
 export type ResourceCollector =

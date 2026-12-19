@@ -39,8 +39,34 @@ test("an admin sets a minimum level and never sees one above ERROR", async ({ pa
   await expect(card(page)).toContainText("by you");
 });
 
+test("an admin lists, adds and removes drop rules", async ({ page }) => {
+  await signIn(page);
+  const form = card(page);
+  await expect(form).toContainText("No drop rules.");
+
+  await form.getByLabel("Rule kind").selectOption("logger");
+  await form.getByLabel("Rule pattern").fill("urllib3");
+  await form.getByRole("button", { name: "Add rule" }).click();
+  await form.getByLabel("Rule kind").selectOption("message_glob");
+  await form.getByLabel("Rule pattern").fill("health check *");
+  await form.getByRole("button", { name: "Add rule" }).click();
+  await form.getByRole("button", { name: "Add rule" }).click();
+  await expect(form.getByRole("alert")).toContainText("Enter what to drop.");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByRole("status")).toContainText("Saved.");
+
+  await page.reload();
+  await expect(form.getByRole("listitem")).toHaveText([/Logger\s*urllib3/, /Message glob\s*health check \*/]);
+  await form.getByRole("button", { name: "Remove Logger rule urllib3" }).click();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByRole("status")).toContainText("Saved.");
+  await page.reload();
+  await expect(form.getByRole("listitem")).toHaveCount(1);
+});
+
 test("a member without capture.manage sees the policy read-only", async ({ page }) => {
   await signIn(page, ["project.read"]);
   await expect(card(page).getByRole("combobox", { name: /Minimum level/ })).toBeDisabled();
   await expect(card(page).getByRole("button", { name: "Save" })).toHaveCount(0);
+  await expect(card(page).getByRole("button", { name: "Add rule" })).toHaveCount(0);
 });

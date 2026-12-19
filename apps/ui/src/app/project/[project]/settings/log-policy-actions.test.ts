@@ -23,10 +23,20 @@ beforeEach(() => {
 
 describe("saveLogPolicy", () => {
   it("puts the checked policy as the signed-in user", async () => {
-    const saved = { app_id: APP, app: "shop", project: "shop", min_level: "WARNING", updated_at: "2026-11-05T10:00:00Z", updated_by: "u1" };
+    const saved = { app_id: APP, app: "shop", project: "shop", min_level: "WARNING", drops: [], updated_at: "2026-11-05T10:00:00Z", updated_by: "u1" };
     putLogPolicy.mockResolvedValue(saved);
     await expect(saveLogPolicy("shop", APP, { min_level: "WARNING" })).resolves.toEqual({ ok: true, policy: saved });
     expect(putLogPolicy).toHaveBeenCalledWith(APP, { min_level: "WARNING" }, { accessToken: "a" });
+  });
+
+  it("puts the drop rules and refuses a rule scoped to ERROR", async () => {
+    const drops = [{ kind: "logger", pattern: "urllib3" }];
+    putLogPolicy.mockResolvedValue({ app_id: APP, drops });
+    await saveLogPolicy("shop", APP, { min_level: "", drops });
+    expect(putLogPolicy).toHaveBeenCalledWith(APP, { min_level: "", drops }, { accessToken: "a" });
+    putLogPolicy.mockClear();
+    await expect(saveLogPolicy("shop", APP, { min_level: "", drops: [{ kind: "logger", pattern: "x", max_level: "ERROR" }] })).resolves.toMatchObject({ ok: false, code: "invalid_request" });
+    expect(putLogPolicy).not.toHaveBeenCalled();
   });
 
   it("refuses CRITICAL and bad ids without calling the API", async () => {

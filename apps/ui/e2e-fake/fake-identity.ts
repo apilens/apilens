@@ -2939,13 +2939,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (!user) return problem(res, 401, "unauthenticated");
     const app = shopApps.find((a) => a.id === decodeURIComponent(logPolicyPath[1]));
     if (!app) return problem(res, 404, "not_found");
-    const policyOf = () => ({ app_id: app.id, app: app.slug, project: PROJECT, min_level: "", updated_at: null, updated_by: null, ...logPolicies.get(app.id) });
+    const policyOf = () => ({ app_id: app.id, app: app.slug, project: PROJECT, min_level: "", drops: [], updated_at: null, updated_by: null, ...logPolicies.get(app.id) });
     if (req.method === "GET") return send(res, 200, policyOf());
     if (req.method === "PUT") {
       if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden");
       const body = await readBody(req);
       if (typeof body.min_level !== "string" || !["", "TRACE", "DEBUG", "INFO", "WARNING", "ERROR"].includes(body.min_level)) return problem(res, 400, "invalid_request");
-      logPolicies.set(app.id, { min_level: body.min_level, updated_at: new Date().toISOString(), updated_by: user });
+      const drops = Array.isArray(body.drops) ? (body.drops as { kind?: string; pattern?: string; max_level?: string }[]) : [];
+      if (drops.length > 50 || drops.some((r) => !["logger", "message_exact", "message_glob"].includes(r.kind ?? "") || !r.pattern?.trim() || ["ERROR", "CRITICAL"].includes(r.max_level ?? ""))) {
+        return problem(res, 400, "invalid_request");
+      }
+      logPolicies.set(app.id, { min_level: body.min_level, drops, updated_at: new Date().toISOString(), updated_by: user });
       return send(res, 200, policyOf());
     }
     return problem(res, 404, "not_found");
