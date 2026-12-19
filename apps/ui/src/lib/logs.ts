@@ -395,6 +395,19 @@ export const LIVE_MAX_MS = 10 * 60_000;
 /** Above this many logs a second, Live stops: the list would scroll faster than it can be read. */
 export const LIVE_MAX_RATE = 100;
 
+/** The most lines the live console keeps; older ones drop off the top. */
+export const LIVE_CONSOLE_MAX = 1000;
+
+/**
+ * The live console's lines after a read: what it held, plus the logs of the read it did not have,
+ * oldest first so the newest is at the bottom, keeping the last `max`. `added` counts the new ones.
+ */
+export function mergeLive<T extends { id: string; timestamp: string }>(held: readonly T[], read: readonly T[], max = LIVE_CONSOLE_MAX): { lines: T[]; added: number } {
+  const seen = new Set(held.map((l) => l.id));
+  const fresh = read.filter((l) => !seen.has(l.id)).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  return { lines: [...held, ...fresh].slice(-max), added: fresh.length };
+}
+
 /** Why Live cannot run on `q`; empty when it can. */
 export function liveBlocked(q: LogsQuery): string {
   if (q.tab === "patterns") return "Live follows the list of logs: open the Logs tab to turn it on.";

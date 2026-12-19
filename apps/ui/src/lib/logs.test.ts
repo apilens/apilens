@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LOG_RANGE, hidePatternHref, levelKey, logEndpoint, logsHref, logsParams, logsSearched, optInSnippets, parseLogsQuery, patternChange, previousWindow } from "./logs";
+import { DEFAULT_LOG_RANGE, hidePatternHref, levelKey, logEndpoint, mergeLive, logsHref, logsParams, logsSearched, optInSnippets, parseLogsQuery, patternChange, previousWindow } from "./logs";
 
 describe("parseLogsQuery", () => {
   it("defaults to the last hour, every level", () => {
@@ -264,3 +264,20 @@ describe("patternChange", () => {
     expect(new URL(href, "http://x").searchParams.getAll("filter")).toEqual(["pattern:neq:GET /health <n>"]);
   });
 });
+
+describe("live console", () => {
+  const line = (id: string, timestamp: string) => ({ id, timestamp });
+
+  it("puts the newest at the bottom and adds only lines it did not hold", () => {
+    const held = [line("a", "2026-12-19T10:00:01Z"), line("b", "2026-12-19T10:00:02Z")];
+    const { lines, added } = mergeLive(held, [line("d", "2026-12-19T10:00:04Z"), line("c", "2026-12-19T10:00:03Z"), line("b", "2026-12-19T10:00:02Z")]);
+    expect(lines.map((l) => l.id)).toEqual(["a", "b", "c", "d"]);
+    expect(added).toBe(2);
+  });
+
+  it("drops the oldest past the cap", () => {
+    const { lines } = mergeLive([line("a", "1"), line("b", "2")], [line("c", "3")], 2);
+    expect(lines.map((l) => l.id)).toEqual(["b", "c"]);
+  });
+});
+

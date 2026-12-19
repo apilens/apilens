@@ -4,6 +4,7 @@ import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, t
 import { projectHref } from "@/lib/routes";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments, StreamTabs } from "../stream/stream";
+import { LiveConsole } from "./live-console";
 import { LiveToggle } from "./live-toggle";
 import { LogDrawer } from "./log-drawer";
 import { LogFieldsPanel, type SidebarField } from "./log-fields";
@@ -128,6 +129,8 @@ export function LogsView({
           <br />
           <WaitForLogs />
         </p>
+      ) : q.live && !liveBlocked(q) ? (
+        <LiveConsole project={project} query={q} rows={logs.logs ?? []} />
       ) : (
         <div className="st-wrap">
           <table className="st-table lg-table">
