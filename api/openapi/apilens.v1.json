@@ -9879,6 +9879,7 @@
         "additionalProperties": false,
         "properties": {
           "frames": {
+            "description": "The frames, innermost first.",
             "items": {
               "$ref": "#/components/schemas/Frame"
             },
@@ -9888,12 +9889,21 @@
             ]
           },
           "message": {
+            "description": "The exception message.",
             "type": "string"
           },
           "relation": {
+            "description": "How the exception relates to the raised one.",
+            "enum": [
+              "raised",
+              "cause",
+              "context",
+              "suppressed"
+            ],
             "type": "string"
           },
           "type": {
+            "description": "The exception type or class.",
             "type": "string"
           }
         },
@@ -10142,41 +10152,53 @@
         "additionalProperties": false,
         "properties": {
           "column": {
+            "description": "The 1-based column, where the runtime prints one.",
             "format": "int64",
             "type": "integer"
           },
           "debug_id": {
+            "description": "The Debug ID of the file, which finds its uploaded source map.",
             "type": "string"
           },
           "file": {
+            "description": "The file as the runtime printed it, or as its source map names it.",
             "type": "string"
           },
           "function": {
+            "description": "The function or method name.",
             "type": "string"
           },
           "in_app": {
+            "description": "The frame is the app's own code, not a library or the runtime.",
             "type": "boolean"
           },
           "line": {
+            "description": "The 1-based line.",
             "format": "int64",
             "type": "integer"
           },
           "module": {
+            "description": "The package or class, for JVM frames.",
             "type": "string"
           },
           "runtime_mapped": {
+            "description": "The runtime already mapped the frame through source maps.",
             "type": "boolean"
           },
           "source": {
+            "description": "The code line, where the runtime prints it (Python).",
             "type": "string"
           },
           "source_map_missing": {
+            "description": "The frame has a Debug ID but no uploaded source map, so it is still minified.",
             "type": "boolean"
           },
           "source_mapped": {
+            "description": "File, line, column and function were mapped from an uploaded source map.",
             "type": "boolean"
           },
           "url": {
+            "description": "A link to the file and line in the app's repository.",
             "type": "string"
           }
         },
@@ -14011,6 +14033,10 @@
           "request": {
             "$ref": "#/components/schemas/LogRequest",
             "description": "The request the log was written in; null when none is stored."
+          },
+          "stack": {
+            "$ref": "#/components/schemas/Stack",
+            "description": "An exception log's stack parsed into frames, innermost first, with uploaded source maps applied; absent otherwise."
           }
         },
         "required": [
@@ -21853,6 +21879,7 @@
         "additionalProperties": false,
         "properties": {
           "exceptions": {
+            "description": "The raised exception first, then its causes.",
             "items": {
               "$ref": "#/components/schemas/Exception"
             },
@@ -21862,9 +21889,11 @@
             ]
           },
           "runtime": {
+            "description": "The runtime the stack was parsed as.",
             "type": "string"
           },
           "truncated": {
+            "description": "Characters the SDK or ingest cut from the middle.",
             "format": "int64",
             "type": "integer"
           }
@@ -22548,6 +22577,10 @@
           "span_id": {
             "description": "Span the record was emitted in; empty when none.",
             "type": "string"
+          },
+          "stack": {
+            "$ref": "#/components/schemas/Stack",
+            "description": "An exception log's stack parsed into frames, innermost first, with uploaded source maps applied; absent for other logs and runtimes the parser does not read."
           },
           "timestamp": {
             "description": "When the log record was emitted.",

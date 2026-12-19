@@ -28,47 +28,47 @@ const (
 
 // Frame is one call of a stack.
 type Frame struct {
-	Function string `json:"function,omitempty"`
+	Function string `json:"function,omitempty" doc:"The function or method name."`
 	// Module is the package or class: set for JVM frames.
-	Module string `json:"module,omitempty"`
+	Module string `json:"module,omitempty" doc:"The package or class, for JVM frames."`
 	// File as the runtime printed it.
-	File   string `json:"file,omitempty"`
-	Line   int    `json:"line,omitempty"`
-	Column int    `json:"column,omitempty"`
-	InApp  bool   `json:"in_app"`
+	File   string `json:"file,omitempty" doc:"The file as the runtime printed it, or as its source map names it."`
+	Line   int    `json:"line,omitempty" doc:"The 1-based line."`
+	Column int    `json:"column,omitempty" doc:"The 1-based column, where the runtime prints one."`
+	InApp  bool   `json:"in_app" doc:"The frame is the app's own code, not a library or the runtime."`
 	// Source is the code line, only where the runtime prints it (Python).
-	Source string `json:"source,omitempty"`
+	Source string `json:"source,omitempty" doc:"The code line, where the runtime prints it (Python)."`
 	// RuntimeMapped marks a frame the runtime already mapped through source
 	// maps (Node's own support). Reads never map such a frame again.
-	RuntimeMapped bool `json:"runtime_mapped,omitempty"`
+	RuntimeMapped bool `json:"runtime_mapped,omitempty" doc:"The runtime already mapped the frame through source maps."`
 	// DebugID is the Debug ID of the file, sent by the SDK; it finds the
 	// file's uploaded source map.
-	DebugID string `json:"debug_id,omitempty"`
+	DebugID string `json:"debug_id,omitempty" doc:"The Debug ID of the file, which finds its uploaded source map."`
 	// SourceMapped marks a frame whose File, Line, Column and Function were
 	// mapped from an uploaded source map when the Issue was read. Never stored.
-	SourceMapped bool `json:"source_mapped,omitempty"`
+	SourceMapped bool `json:"source_mapped,omitempty" doc:"File, line, column and function were mapped from an uploaded source map."`
 	// URL links an in-app frame to its file and line in the app's repository
 	// (internal/sourcelinks). Built when the stack is read; never stored.
-	URL string `json:"url,omitempty"`
+	URL string `json:"url,omitempty" doc:"A link to the file and line in the app's repository."`
 	// SourceMapMissing marks a frame that has a Debug ID but no uploaded map,
 	// so it is still minified. Set when read, never stored.
-	SourceMapMissing bool `json:"source_map_missing,omitempty"`
+	SourceMapMissing bool `json:"source_map_missing,omitempty" doc:"The frame has a Debug ID but no uploaded source map, so it is still minified."`
 }
 
 // Exception is one exception of a chain with its frames, innermost first.
 type Exception struct {
-	Relation string  `json:"relation"`
-	Type     string  `json:"type"`
-	Message  string  `json:"message,omitempty"`
-	Frames   []Frame `json:"frames"`
+	Relation string  `json:"relation" enum:"raised,cause,context,suppressed" doc:"How the exception relates to the raised one."`
+	Type     string  `json:"type" doc:"The exception type or class."`
+	Message  string  `json:"message,omitempty" doc:"The exception message."`
+	Frames   []Frame `json:"frames" doc:"The frames, innermost first."`
 }
 
 // Stack is a parsed stack: the raised exception first, then its causes.
 type Stack struct {
-	Runtime    string      `json:"runtime"`
-	Exceptions []Exception `json:"exceptions"`
+	Runtime    string      `json:"runtime" doc:"The runtime the stack was parsed as."`
+	Exceptions []Exception `json:"exceptions" doc:"The raised exception first, then its causes."`
 	// Truncated is the characters the SDK or ingest cut from the middle.
-	Truncated int `json:"truncated,omitempty"`
+	Truncated int `json:"truncated,omitempty" doc:"Characters the SDK or ingest cut from the middle."`
 }
 
 var (
