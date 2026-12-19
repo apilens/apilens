@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { LogList, LogPatterns, LogRow, LogTimeline, NamedApp, SavedView } from "@/lib/identity";
-import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, liveBlocked, logEndpoint, logsHref, logsSearched, logsUrlParams, logsExportHref, matchPieces, newestRate, viewQuery, withoutFilter } from "@/lib/logs";
+import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, liveBlocked, logEndpoint, logsHref, logsSearched, logsUrlParams, logsExportHref, matchPieces, newestRate, optInSnippets, viewQuery, withoutFilter } from "@/lib/logs";
 import { projectHref } from "@/lib/routes";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments, StreamTabs } from "../stream/stream";
@@ -114,7 +114,14 @@ export function LogsView({
         </p>
       ) : rows.length === 0 ? (
         <p className="st-empty">
-          No logs in the last {LOG_RANGE_LABEL[q.range]}. The SDK sends error logs by default; set <code>capture_logs=&quot;info&quot;</code> (or <code>APILENS_CAPTURE_LOGS=info</code>) to send the app’s info and warning logs too. OpenTelemetry logs sent to <code>/otlp/v1/logs</code> are listed here as well.
+          No logs in the last {LOG_RANGE_LABEL[q.range]}. The SDKs send error logs by default. To send warning, info or debug logs too, set the level (<code>warning</code>, <code>info</code> or <code>debug</code>):{" "}
+          {optInSnippets.map((s, i) => (
+            <span key={s.platform}>
+              {i > 0 && "; "}
+              {s.platform} <code>{s.option}</code> or <code>{s.env}</code>
+            </span>
+          ))}
+          . OpenTelemetry (OTLP) logs sent to <code>/otlp/v1/logs</code> are listed here as well.
           <br />
           <WaitForLogs />
         </p>
