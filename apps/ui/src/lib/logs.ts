@@ -480,3 +480,10 @@ export function sidebarAttrs(q: LogsQuery, mostSeen: readonly string[]): string[
 export function toggleFacet(q: LogsQuery, shown: readonly string[], key: string): string[] {
   return shown.includes(key) ? shown.filter((k) => k !== key) : [...shown, key].slice(-MAX_SIDEBAR_ATTRS);
 }
+
+/** How to opt in to WARNING, INFO or DEBUG application logs on each SDK platform; the SDKs send errors only by default. */
+export const optInSnippets = [
+  { platform: "Python", option: 'capture_logs="info"', env: "APILENS_CAPTURE_LOGS=info" },
+  { platform: "JavaScript", option: 'captureLogs: "info"', env: "APILENS_CAPTURE_LOGS=info" },
+  { platform: "Java", option: "apilens.capture-logs=info", env: "APILENS_CAPTURE_LOGS=info" },
+] as const;
