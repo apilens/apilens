@@ -37,6 +37,11 @@ const capitalised = (v: unknown) => {
 };
 
 const linkLabel = (e: TimelineEntry) => String(e.payload.title || e.payload.url || "");
+const SEVERITY_ORDER = ["low", "medium", "high", "critical"];
+const severityVerb = (e: TimelineEntry) => {
+  if (e.payload.by === "user") return "set";
+  return SEVERITY_ORDER.indexOf(String(e.payload.to)) < SEVERITY_ORDER.indexOf(String(e.payload.from)) ? "lowered" : "raised";
+};
 
 /** What a Timeline entry says happened. */
 export function timelineText(e: TimelineEntry): string {
@@ -79,7 +84,7 @@ export function timelineText(e: TimelineEntry): string {
     case "cause_changed":
       return `Cause changed to ${String(e.payload.title ?? "")}`;
     case "severity_changed":
-      return `Severity ${e.payload.by === "user" ? "set" : "raised"} from ${capitalised(e.payload.from)} to ${capitalised(e.payload.to)}`;
+      return `Severity ${severityVerb(e)} from ${capitalised(e.payload.from)} to ${capitalised(e.payload.to)}`;
     case "link_added":
       return `Linked ${linkLabel(e)}`;
     case "link_removed":
