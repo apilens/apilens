@@ -148,6 +148,20 @@ func TestSuspectDeploy(t *testing.T) {
 		}
 	})
 
+	t.Run("full cutover that ran healthy before the Incident is ruled out", func(t *testing.T) {
+		f := newSuspectFixture(t)
+		f.deploy(t, "v4", -3*time.Hour)
+		f.deploy(t, "v5", -40*time.Minute)
+		f.traffic(t, "v4", -60*time.Minute, 100, 2)
+		f.traffic(t, "v5", -30*time.Minute, 100, 2)
+		f.traffic(t, "v5", during, 100, 40)
+		d := f.diagnosis(t)
+		wantSuspect(t, d, incidents.DiagnosisRuledOut, "before the Incident started")
+		if c := candidate(t, d, "v5"); c.Numbers["healthy_requests"] != 100 || c.Numbers["healthy_rate"] != 0.02 {
+			t.Fatalf("candidate = %+v, want the healthy minutes counted", c)
+		}
+	})
+
 	t.Run("too little traffic is not known", func(t *testing.T) {
 		f := newSuspectFixture(t)
 		f.deploy(t, "v4", -3*time.Hour)

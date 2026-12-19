@@ -240,7 +240,9 @@ func age(d time.Duration) string {
 	}
 }
 
-// judgeDeploy applies the verdict rules to one candidate.
+// judgeDeploy applies the verdict rules to one candidate. Compared by timing,
+// a Release that served the failing endpoints as well as before between its
+// Deploy and the Incident's start is ruled out: the failures came later.
 func (r *Reader) judgeDeploy(ctx context.Context, appID uuid.UUID, scope Scope, endpoints []endpointRef, d deployRow) (DeployCandidate, error) {
 	cand := DeployCandidate{ID: d.id, Release: d.release, Commit: d.commit, Previous: d.prevRel, DeployedAt: d.deployedAt, Numbers: map[string]float64{}}
 	newest, err := r.releaseCount(ctx, appID, scope, endpoints, &releaseRef{name: d.release, commit: d.commit}, scope.From, scope.To)
@@ -278,7 +280,18 @@ func (r *Reader) judgeDeploy(ctx context.Context, appID uuid.UUID, scope Scope, 
 		return cand, err
 	}
 	putCount(cand.Numbers, "before", before)
+	var healthy failureCount
+	if d.deployedAt.Before(scope.From) {
+		if healthy, err = r.releaseCount(ctx, appID, scope, endpoints, &releaseRef{name: d.release, commit: d.commit}, d.deployedAt, scope.From.Add(-time.Nanosecond)); err != nil {
+			return cand, err
+		}
+		putCount(cand.Numbers, "healthy", healthy)
+	}
 	switch {
+	case healthy.requests >= SuspectMinRequests && before.requests >= SuspectMinRequests && !elevated(map[string]float64{}, healthy, before):
+		cand.State = DiagnosisRuledOut
+		cand.Reason = fmt.Sprintf("%s served %d requests on the failing endpoints at %s for %s before the Incident started",
+			d.release, healthy.requests, pct(healthy.rate()), age(scope.From.Sub(d.deployedAt)))
 	case newest.requests < SuspectMinRequests || before.requests < SuspectMinRequests:
 		cand.State = DiagnosisNotKnown
 		cand.Reason = fmt.Sprintf("Too little traffic to tell: %s served %d requests on the failing endpoints and %d in the hour before the Deploy (need %d each)",
