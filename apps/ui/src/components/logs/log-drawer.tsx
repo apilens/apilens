@@ -7,6 +7,8 @@ import { windowAround } from "@/lib/explore-detail";
 import { exploreUrl } from "@/lib/explore-query";
 import type { LogDetail, LogRequest, LogRow, NamedApp } from "@/lib/identity";
 import { type AttrNode, LEVEL_LABEL, type LogsQuery, MAX_LOG_COLUMNS, attrTree, levelKey, logDetailPath, logEndpoint, logsHref, rangeReaching, timeContextHref, togglePin, traceContextHref, withFilter } from "@/lib/logs";
+import { canDropLikeThis, dropLikeThisHref } from "@/lib/log-policy";
+import { useCan } from "@/lib/permissions";
 import { projectHref } from "@/lib/routes";
 import { AppNamesProvider } from "../explore/app-names";
 import { CopyAction } from "../explore/copy-action";
@@ -129,7 +131,7 @@ export function LogDrawer({ project, query: q, apps }: { project: string; query:
               </button>
             </p>
           ) : null}
-          {d ? <LogTab project={project} query={q} detail={d} /> : null}
+          {d ? <LogTab project={project} query={q} detail={d} apps={apps} /> : null}
         </div>
         )}
       </section>
@@ -195,8 +197,9 @@ function RequestTab({ project, log: l, request: r, onBack }: { project: string; 
   );
 }
 
-function LogTab({ project, query: q, detail: d }: { project: string; query: LogsQuery; detail: LogDetail }) {
+function LogTab({ project, query: q, detail: d, apps }: { project: string; query: LogsQuery; detail: LogDetail; apps: readonly NamedApp[] }) {
   const l = d.log;
+  const dropHref = canDropLikeThis(l, useCan("capture.manage").allowed) ? dropLikeThisHref(project, apps, l) : null;
   const pinned = q.pins.includes(l.id);
   const endpoint = logEndpoint(l);
   const filterHref = (raw: string) => logsHref(project, q, { filters: withFilter(q.filters, raw) });
@@ -225,6 +228,7 @@ function LogTab({ project, query: q, detail: d }: { project: string; query: Logs
         <Link href={logsHref(project, q, { pins: togglePin(q.pins, l.id) })} scroll={false}>
           {pinned ? "Unpin" : "Pin to the top"}
         </Link>
+        {dropHref ? <Link href={dropHref}>Drop logs like this</Link> : null}
       </nav>
       <pre className="lg-d-msg">{l.message || "(empty message)"}</pre>
       {l.message_template && l.message_template !== l.message ? (

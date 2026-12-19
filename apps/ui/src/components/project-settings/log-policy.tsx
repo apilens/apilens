@@ -21,6 +21,8 @@ export interface LogPolicyLoad {
   /** The app on screen: `?app=`, else the project's first; null without apps. */
   app: NamedApp | null;
   policy: LogPolicy | null;
+  /** A rule proposed from a log row (`?drop=`): prefilled in the add-rule row, saved only once confirmed. */
+  proposed: LogDropRule | null;
 }
 
 type Status = { tone: "ok" | "err"; text: string } | null;
@@ -32,7 +34,7 @@ type Status = { tone: "ok" | "err"; text: string } | null;
  */
 export function LogPolicySettings({ project, projectName, userId, load }: { project: string; projectName: string; userId: string; load: LogPolicyLoad }) {
   const manage = useCan("capture.manage").allowed;
-  const { apps, app, policy } = load;
+  const { apps, app, policy, proposed } = load;
 
   return (
     <div className="page page--measure os cps">
@@ -71,7 +73,7 @@ export function LogPolicySettings({ project, projectName, userId, load }: { proj
               </div>
             </section>
           ) : (
-            <PolicyCard project={project} app={app} initial={policy} manage={manage} userId={userId} />
+            <PolicyCard project={project} app={app} initial={policy} manage={manage} userId={userId} proposed={manage ? proposed : null} />
           )}
         </>
       )}
@@ -105,13 +107,14 @@ function savedLine(policy: LogPolicy, userId: string, tz: string): string {
   return `Last changed ${formatExact(policy.updated_at, tz)} by ${who}. Every change is recorded in the audit log.`;
 }
 
-function PolicyCard({ project, app, initial, manage, userId }: { project: string; app: NamedApp; initial: LogPolicy; manage: boolean; userId: string }) {
+function PolicyCard({ project, app, initial, manage, userId, proposed }: { project: string; app: NamedApp; initial: LogPolicy; manage: boolean; userId: string; proposed: LogDropRule | null }) {
   const tz = useTimeZone();
   const [saved, setSaved] = useState(initial);
   const [minLevel, setMinLevel] = useState(initial.min_level);
   const [drops, setDrops] = useState<LogDropRule[]>(initial.drops);
-  const [kind, setKind] = useState<string>(DROP_KINDS[0].value);
-  const [pattern, setPattern] = useState("");
+  const [kind, setKind] = useState<string>(proposed?.kind ?? DROP_KINDS[0].value);
+  const [pattern, setPattern] = useState(proposed?.pattern ?? "");
+  const [proposing, setProposing] = useState(proposed !== null);
   const [ruleError, setRuleError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>(null);
   const [pending, start] = useTransition();
@@ -124,6 +127,7 @@ function PolicyCard({ project, app, initial, manage, userId }: { project: string
       return;
     }
     setDrops([...drops, checked.rule]);
+    setProposing(false);
     setPattern("");
     setRuleError(null);
     setStatus(null);
@@ -187,6 +191,14 @@ function PolicyCard({ project, app, initial, manage, userId }: { project: string
           <span className="ob-l" id="lp-drops-label">
             Drop rules<small>matching lines are not stored</small>
           </span>
+          {proposing ? (
+            <p className="os-note" role="status">
+              <ObIcon name="info" />
+              <span>
+                Proposed from a log: drop lines whose whole message is <code>{pattern}</code>. Nothing is dropped until you add the rule and save. The message is matched as stored, after redaction.
+              </span>
+            </p>
+          ) : null}
           <div className="ob-in">
             {drops.length === 0 ? (
               <p className="os-help">No drop rules.</p>
@@ -215,7 +227,10 @@ function PolicyCard({ project, app, initial, manage, userId }: { project: string
             )}
             {manage ? (
               <div>
-                <select aria-label="Rule kind" value={kind} disabled={pending} onChange={(e) => setKind(e.target.value)}>
+                <select aria-label="Rule kind" value={kind} disabled={pending} onChange={(e) => {
+                    setProposing(false);
+                    setKind(e.target.value);
+                  }}>
                   {DROP_KINDS.map((k) => (
                     <option key={k.value} value={k.value}>
                       {k.label}
@@ -227,6 +242,7 @@ function PolicyCard({ project, app, initial, manage, userId }: { project: string
                   value={pattern}
                   disabled={pending}
                   onChange={(e) => {
+                    setProposing(false);
                     setPattern(e.target.value);
                     setRuleError(null);
                   }}
