@@ -22,6 +22,10 @@ const (
 	// NewIssueWindow is how long an Issue counts as new, from its first
 	// occurrence; its Alert resolves when the window passes.
 	NewIssueWindow = time.Hour
+	// NewIssueRecent is how long a qualified new Issue's Alert stays breached
+	// after its last occurrence: an Issue that stopped occurring clears
+	// instead of holding its Incident open for the rest of NewIssueWindow.
+	NewIssueRecent = 5 * time.Minute
 
 	// EscalationHistoryHours is the hourly counts of the previous week that
 	// the limits are computed from.
@@ -39,6 +43,12 @@ const (
 // minutes.
 func NewIssueQualifies(occurrences uint64, minutes int) bool {
 	return occurrences >= NewIssueOccurrences || minutes >= NewIssueMinutes
+}
+
+// NewIssueBreached reports whether a new Issue's Alert is breached: it
+// qualified (NewIssueQualifies) and occurred in the last NewIssueRecent.
+func NewIssueBreached(occurrences uint64, minutes int, recent uint64) bool {
+	return NewIssueQualifies(occurrences, minutes) && recent > 0
 }
 
 // EscalationLimit is the hourly occurrence limit of an Issue, after Sentry's

@@ -28,6 +28,23 @@ func TestNewIssueQualifies(t *testing.T) {
 	}
 }
 
+func TestNewIssueBreached(t *testing.T) {
+	for _, tt := range []struct {
+		name                string
+		occurrences, recent uint64
+		minutes             int
+		want                bool
+	}{
+		{"qualified and still occurring", 20, 3, 4, true},
+		{"qualified, then quiet for the recent minutes", 20, 0, 4, false},
+		{"occurring but not yet qualified", 3, 3, 1, false},
+	} {
+		if got := NewIssueBreached(tt.occurrences, tt.minutes, tt.recent); got != tt.want {
+			t.Errorf("%s: NewIssueBreached(%d, %d, %d) = %v, want %v", tt.name, tt.occurrences, tt.minutes, tt.recent, got, tt.want)
+		}
+	}
+}
+
 func steady(n int, v uint64) []uint64 {
 	h := make([]uint64, n)
 	for i := range h {
