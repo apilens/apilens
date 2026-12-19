@@ -221,8 +221,9 @@ func (v originVerdict) share(i int) float64 {
 }
 
 // decideOrigin ranks the places failing traces start in. With no traces the
-// own app is the Origin. Otherwise the leader is the Origin when it holds at
-// least OriginShare of the traces and is not tied with the runner-up.
+// Origin is not known and the own app stands as the leading candidate.
+// Otherwise the leader is the Origin when it holds at least OriginShare of the
+// traces and is not tied with the runner-up.
 func decideOrigin(counts map[originRef]int, own originRef) originVerdict {
 	var v originVerdict
 	for ref, n := range counts {
@@ -230,7 +231,7 @@ func decideOrigin(counts map[originRef]int, own originRef) originVerdict {
 		v.Total += n
 	}
 	if v.Total == 0 {
-		v.Ranked, v.Found = []originCount{{Ref: own}}, true
+		v.Ranked = []originCount{{Ref: own}}
 		return v
 	}
 	slices.SortFunc(v.Ranked, func(a, b originCount) int {
@@ -265,6 +266,18 @@ func (c *Capturer) serverCaused(ctx context.Context, project uuid.UUID) (appFail
 	return out, rows.Err()
 }
 
+// OriginLookback is the least window the Origin walk reads: while an Incident
+// is younger, the walk also reads the failures before it started, the ones
+// that opened it, so the answer at open has traces to follow.
+const OriginLookback = 5 * time.Minute
+
+func originScope(s Scope) Scope {
+	if from := s.To.Add(-OriginLookback); from.Before(s.From) {
+		s.From = from
+	}
+	return s
+}
+
 // originWalk is the result of walking the Incident's failing traces.
 type originWalk struct {
 	Verdict originVerdict
@@ -281,6 +294,7 @@ func (w originWalk) Ref() originRef { return w.Verdict.Ranked[0].Ref }
 // project's apps. Failing requests with no trace have nothing to follow and
 // count for their own app.
 func (c *Capturer) walkOrigin(ctx context.Context, inc dueEvidence, scope Scope) (originWalk, error) {
+	scope = originScope(scope)
 	fails, err := c.serverCaused(ctx, inc.ProjectID)
 	if err != nil {
 		return originWalk{}, err

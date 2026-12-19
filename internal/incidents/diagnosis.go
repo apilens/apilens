@@ -324,7 +324,7 @@ func (c *Capturer) originAnswer(ctx context.Context, walk originWalk, failingReq
 	}
 	switch {
 	case v.Total == 0:
-		return DiagnosisAnswer{State: DiagnosisFound, Reason: "Failures start in " + name, Numbers: numbers}, detail, nil
+		return DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "No failing request to follow yet", Numbers: numbers}, detail, nil
 	case v.Found:
 		return DiagnosisAnswer{State: DiagnosisFound, Reason: fmt.Sprintf("Failures start in %s (%s of failing traces)", name, pct(detail.Share)), Numbers: numbers}, detail, nil
 	}

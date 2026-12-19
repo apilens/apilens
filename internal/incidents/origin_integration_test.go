@@ -229,11 +229,14 @@ func TestOriginAmongApps(t *testing.T) {
 		}
 	})
 
-	t.Run("an Incident with no failing requests gets its own app", func(t *testing.T) {
+	t.Run("an Incident with no failing requests has no Origin yet", func(t *testing.T) {
 		f := newOriginFixture(t)
 		d := f.diagnosis(t)
-		if d.Origin.State != incidents.DiagnosisFound || !strings.Contains(d.Origin.Reason, "Storefront") {
-			t.Fatalf("origin = %+v, want the Incident's own app", d.Origin)
+		if d.Origin.State != incidents.DiagnosisNotKnown || d.Origin.Reason != "No failing request to follow yet" {
+			t.Fatalf("origin = %+v, want Not known until a failing request is walked", d.Origin)
+		}
+		if lines := d.Lines(); len(lines) != 0 {
+			t.Errorf("notification lines = %q, want none before the Origin is known", lines)
 		}
 		if o := originOf(t, d); o.AppID != f.seed.AppID || o.FailingTraces != 0 {
 			t.Fatalf("origin detail = %+v", o)

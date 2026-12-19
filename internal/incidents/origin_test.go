@@ -2,6 +2,7 @@ package incidents
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -15,7 +16,7 @@ func TestDecideOrigin(t *testing.T) {
 		found  bool
 		lead   originRef
 	}{
-		{"no traces is the own app", nil, true, own},
+		{"no traces is not known, led by the own app", nil, false, own},
 		{"a majority", map[originRef]int{a: 5, b: 3, c: 2}, true, a},
 		{"exactly half and ahead", map[originRef]int{a: 2, b: 1, c: 1}, true, a},
 		{"an even split between two", map[originRef]int{a: 5, b: 5}, false, a},
@@ -88,5 +89,17 @@ func TestDependencyFailure(t *testing.T) {
 		if got := tc.span.dependencyFailed(); got != tc.want {
 			t.Errorf("%s: dependencyFailed = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestOriginScopeReadsTheFailuresThatOpenedAYoungIncident(t *testing.T) {
+	start := time.Date(2026, 12, 19, 13, 46, 0, 0, time.UTC)
+	young := originScope(Scope{From: start, To: start.Add(30 * time.Second)})
+	if want := start.Add(30*time.Second - OriginLookback); !young.From.Equal(want) {
+		t.Errorf("young Incident: walk from %v, want %v", young.From, want)
+	}
+	old := originScope(Scope{From: start, To: start.Add(time.Hour)})
+	if !old.From.Equal(start) {
+		t.Errorf("older Incident: walk from %v, want its start %v", old.From, start)
 	}
 }
