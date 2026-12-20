@@ -170,7 +170,7 @@ function PolicyCard({ project, app, initial, manage, userId, proposed }: { proje
           <label className="ob-l" htmlFor="lp-min-level">
             Minimum level<small>lines below it are not stored</small>
           </label>
-          <div className={`ob-in${manage ? "" : " ro"}`}>
+          <div className={`ob-in lp-level${manage ? "" : " ro"}`}>
             <select
               id="lp-min-level"
               value={minLevel}
@@ -207,11 +207,11 @@ function PolicyCard({ project, app, initial, manage, userId, proposed }: { proje
               </span>
             </p>
           ) : null}
-          <div className="ob-in">
+          <div className="lp-drops">
             {drops.length === 0 ? (
               <p className="os-help">No drop rules.</p>
             ) : (
-              <ul aria-labelledby="lp-drops-label">
+              <ul className="lp-drops__list" aria-labelledby="lp-drops-label">
                 {drops.map((r, i) => (
                   <li key={`${r.kind}:${r.pattern}`}>
                     <span>{dropKindLabel(r.kind)}</span> <code>{r.pattern}</code>
