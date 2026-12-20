@@ -326,6 +326,12 @@
 .inc-diagnosis__reason { min-width: 0; overflow-wrap: anywhere; }
 .inc-diagnosis__detail { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; color: var(--ink-muted); margin-left: calc(120px + var(--space-3)); }
 .inc-diagnosis__frames { grid-column: 2 / -1; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+/* On a phone the row stacks: label and state on one line, then the reason, details and frames at full width. */
+@media (max-width: 640px) {
+  .inc-diagnosis__row { grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--space-2); padding: var(--space-3); }
+  .inc-diagnosis__reason, .inc-diagnosis__frames, .inc-diagnosis__row > .inc-link { grid-column: 1 / -1; }
+  .inc-diagnosis__detail { margin-left: 0; }
+}
 .inc-frames { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow: auto; font: 400 12px/18px var(--font-mono); }
 .inc-frames__frame { overflow-wrap: anywhere; color: var(--ink-muted); }
 .inc-frames__frame[data-in-app="true"] { color: var(--ink); }
