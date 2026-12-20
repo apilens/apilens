@@ -42,3 +42,11 @@
 .cps-sdk-cap svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }
 .cps-sdk-cap b { font-weight: 500; color: var(--ink); }
 .cps-sdk-cap code { font: 400 12px/1 var(--font-mono); color: var(--ink); }
+
+/* Log policy → drop rules: the add row is kind, pattern and the button on one line, wrapping on a phone. */
+.lp-add { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-top: var(--space-3); }
+.lp-add .ob-in { padding: 0 10px; }
+.lp-add__kind { flex: 0 0 180px; }
+.lp-add__pattern { flex: 1 1 240px; min-width: 0; }
+.lp-add select, .lp-add input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+@media (max-width: 480px) { .lp-add__kind, .lp-add__pattern, .lp-add .ah-btn { flex: 1 1 100%; } }

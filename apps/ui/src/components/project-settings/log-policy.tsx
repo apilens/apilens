@@ -81,6 +81,8 @@ export function LogPolicySettings({ project, projectName, userId, load }: { proj
   );
 }
 
+const DROP_PLACEHOLDER: Record<string, string> = { logger: "urllib3", message_exact: "GET /healthz 200", message_glob: "Polling * for new jobs" };
+
 function AppPicker({ project, apps, current }: { project: string; apps: NamedApp[]; current: NamedApp }) {
   const router = useRouter();
   return (
@@ -232,32 +234,40 @@ function PolicyCard({ project, app, initial, manage, userId, proposed }: { proje
               </ul>
             )}
             {manage ? (
-              <div>
-                <select aria-label="Rule kind" value={kind} disabled={pending} onChange={(e) => edit(() => setKind(e.target.value))}>
-                  {DROP_KINDS.map((k) => (
-                    <option key={k.value} value={k.value}>
-                      {k.label}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  aria-label="Rule pattern"
-                  value={pattern}
-                  disabled={pending}
-                  onChange={(e) =>
-                    edit(() => {
-                      setPattern(e.target.value);
-                      setRuleError(null);
-                    })
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addRule();
+              <div className="lp-add">
+                <div className="ob-in lp-add__kind">
+                  <select aria-label="Rule kind" value={kind} disabled={pending} onChange={(e) => edit(() => setKind(e.target.value))}>
+                    {DROP_KINDS.map((k) => (
+                      <option key={k.value} value={k.value}>
+                        {k.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className={`ob-in lp-add__pattern${ruleError ? " bad" : ""}`}>
+                  <input
+                    aria-label="Rule pattern"
+                    placeholder={DROP_PLACEHOLDER[kind] ?? ""}
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-invalid={ruleError !== null}
+                    value={pattern}
+                    disabled={pending}
+                    onChange={(e) =>
+                      edit(() => {
+                        setPattern(e.target.value);
+                        setRuleError(null);
+                      })
                     }
-                  }}
-                />
-                <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" disabled={pending} onClick={addRule}>
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addRule();
+                      }
+                    }}
+                  />
+                </div>
+                <button type="button" className="ah-btn ah-btn--secondary" disabled={pending || pattern.trim() === ""} onClick={addRule}>
                   Add rule
                 </button>
               </div>
