@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LOG_RANGE, hidePatternHref, levelKey, logEndpoint, mergeLive, logsHref, logsParams, logsSearched, optInSnippets, parseLogsQuery, patternChange, previousWindow } from "./logs";
+import { DEFAULT_LOG_RANGE, hidePatternHref, levelKey, logEndpoint, mergeLive, logsHref, logsParams, logsSearched, optInSnippets, parseLogsQuery, patternChange, patternsBefore, previousWindow } from "./logs";
 
 describe("parseLogsQuery", () => {
   it("defaults to the last hour, every level", () => {
@@ -281,3 +281,17 @@ describe("live console", () => {
   });
 });
 
+
+describe("patternsBefore", () => {
+  const window = { from: "2026-12-19T12:00:00Z", to: "2026-12-19T13:00:00Z" };
+  const p = (pattern: string, count: number, first_seen: string) => ({ pattern, count, first_seen });
+  it("compares with a window logs covered from near its start", () => {
+    const b = patternsBefore([p("GET <*>", 40, "2026-12-19T12:03:00Z"), p("boot", 1, "2026-12-19T12:40:00Z")], window, 200);
+    expect(b?.counts.get("GET <*>")).toBe(40);
+    expect(b?.complete).toBe(true);
+  });
+  it("does not compare when logging began during it, or with an empty window", () => {
+    expect(patternsBefore([p("GET <*>", 3, "2026-12-19T12:52:00Z")], window, 200)).toBeNull();
+    expect(patternsBefore([], window, 200)).toBeNull();
+  });
+});

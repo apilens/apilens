@@ -440,6 +440,19 @@ export function previousWindow(q: Pick<LogsQuery, "range" | "from" | "to">, now:
   return range ? { range, from: isoSecondOf(from), to: isoSecondOf(start) } : null;
 }
 
+/**
+ * The earlier window's pattern counts to compare with, or null when it cannot stand for a whole
+ * window: it holds no logs, or its oldest log is more than a tenth of the way in, as when logging
+ * began during it. `limit` is how many patterns were asked for, so fewer means it lists them all.
+ */
+export function patternsBefore(patterns: readonly { pattern: string; count: number; first_seen: string }[], window: { from: string; to: string }, limit: number): { counts: ReadonlyMap<string, number>; complete: boolean } | null {
+  if (patterns.length === 0) return null;
+  const from = Date.parse(window.from);
+  const oldest = Math.min(...patterns.map((p) => Date.parse(p.first_seen)));
+  if (oldest - from > (Date.parse(window.to) - from) / 10) return null;
+  return { counts: new Map(patterns.map((p) => [p.pattern, p.count])), complete: patterns.length < limit };
+}
+
 /** How a pattern's count compares with the window before: new, several times more or fewer, or about the same. */
 export type PatternChange = { kind: "new" } | { kind: "more" | "fewer"; times: number } | { kind: "same" };
 

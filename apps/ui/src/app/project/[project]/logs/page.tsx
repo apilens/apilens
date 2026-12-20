@@ -7,7 +7,7 @@ import { getContext } from "@/lib/auth/server";
 import { newRuleHref } from "@/lib/alerts";
 import { identity } from "@/lib/identity";
 import type { SidebarField } from "@/components/logs/log-fields";
-import { SIDEBAR_FIELDS, SIDEBAR_KEYS, SIDEBAR_MORE_VALUES, SIDEBAR_VALUES, isSearchable, logsHref, logsParams, parseLogsQuery, previousWindow, sidebarAttrs, unfiltered } from "@/lib/logs";
+import { SIDEBAR_FIELDS, SIDEBAR_KEYS, SIDEBAR_MORE_VALUES, SIDEBAR_VALUES, isSearchable, logsHref, logsParams, parseLogsQuery, patternsBefore as patternsBeforeOf, previousWindow, sidebarAttrs, unfiltered } from "@/lib/logs";
 import type { SearchParams } from "@/lib/pagination";
 import { findProject, released } from "@/lib/scope";
 import { read } from "@/lib/server-read";
@@ -65,7 +65,7 @@ export default async function LogsPage({ params, searchParams }: { params: Promi
   ]);
   const pinned = pins.flatMap((p) => (p === null || p === 404 || !("log" in p) ? [] : [p.log]));
   const [fields, patterns, earlier, views] = await Promise.all([facetsP, patternsP, beforeP, read(next, (o) => identity().listSavedViews(project, "logs", o))]);
-  const patternsBefore = earlier === null || earlier === 404 ? null : { counts: new Map((earlier.patterns ?? []).map((p) => [p.pattern, p.count])), complete: (earlier.patterns ?? []).length < PATTERNS_BEFORE };
+  const patternsBefore = earlier === null || earlier === 404 || before === null ? null : patternsBeforeOf(earlier.patterns ?? [], before, PATTERNS_BEFORE);
   const count = (t: typeof all) => (t === null || t === 404 ? null : (t.buckets ?? []).reduce((n, b) => n + b.total, 0));
   return (
     <AppShell context={context} project={project} view="logs">
