@@ -4,8 +4,8 @@ import { formatSpan, incidentHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
-import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, LinkedIncident, NamedApp } from "@/lib/identity";
-import { DIMENSION_LABEL, STATE_LABEL, alertObserved, breakdownHref, suggestedOwner, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, incidentFacts, incidentTitle, splitDimensions } from "@/lib/incidents";
+import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentSummary, LinkedIncident, NamedApp } from "@/lib/identity";
+import { DIMENSION_LABEL, STATE_LABEL, alertObserved, autoResolveAt, breakdownHref, suggestedOwner, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, incidentFacts, incidentTitle, splitDimensions } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import "../traffic/traffic.css";
 import { ExternalLinks } from "../external-links";
@@ -18,9 +18,22 @@ import { SuggestedOwner } from "./suggested-owner";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
 
-/** The state as a small tag: Open, Acknowledged or Resolved. */
-function StateTag({ state }: { state: IncidentState }) {
-  return <span className={`inc-state inc-state--${state}`}>{STATE_LABEL[state]}</span>;
+/** The state as a small tag: Open, Acknowledged or Resolved, and Clearing once every Alert cleared. */
+function StateTag({ incident }: { incident: Pick<IncidentSummary, "state" | "clear_since"> }) {
+  if (autoResolveAt(incident) !== null) return <span className="inc-state inc-state--clearing">Clearing</span>;
+  return <span className={`inc-state inc-state--${incident.state}`}>{STATE_LABEL[incident.state]}</span>;
+}
+
+/** When the Incident will resolve on its own, said once its Alerts all cleared. */
+function Clearing({ incident, now, tz }: { incident: IncidentDetail; now: number; tz: string }) {
+  const at = autoResolveAt(incident);
+  if (at === null || !incident.clear_since) return null;
+  const when = new Date(at).toISOString();
+  return (
+    <p className="inc-clearing">
+      Every Alert cleared {formatAgo(incident.clear_since, now)}. It resolves on its own <span title={formatExact(when, tz)}>{at > now ? `in ${formatSpan(Math.ceil((at - now) / 1000))}` : "within a minute"}</span> unless one fires again.
+    </p>
+  );
 }
 
 const sourceHref = (project: string, a: IncidentAlert) => alertSourceHref(project, a.source);
@@ -269,7 +282,7 @@ export function IncidentView({
       <header className="inc-head">
         <p className="inc-head__ref">
           <span className="inc-ref">{incident.reference}</span>
-          <StateTag state={incident.state} />
+          <StateTag incident={incident} />
           {incident.muted ? <span className="inc-sev">Muted</span> : null}
           <span className="inc-actor" title={formatExact(incident.started_at, tz)}>
             started {formatAgo(incident.started_at, now)}
@@ -277,6 +290,7 @@ export function IncidentView({
         </p>
         <h1 className="inc-head__title">{incidentTitle(incident.title)}</h1>
         <Summary incident={incident} facts={facts} now={now} />
+        <Clearing incident={incident} now={now} tz={tz} />
         {curve?.points?.length ? <MinuteStrip points={curve.points} tz={tz} /> : null}
       </header>
 

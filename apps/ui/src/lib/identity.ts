@@ -2661,6 +2661,8 @@ export interface IncidentSummary {
   last_alert_at?: string;
   /** How many times the Incident reopened. */
   reopen_count?: number;
+  /** When the last of its firing Alerts cleared; null while one fires and once resolved. */
+  clear_since?: string | null;
   /** What the Alert that opened it was about; "" for neither (traffic, resources). */
   signal?: "failure" | "latency" | "";
   /** The one project member the Incident is assigned to. */

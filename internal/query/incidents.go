@@ -64,6 +64,7 @@ type IncidentSummary struct {
 	Impact               *ImpactSummary    `json:"impact" required:"true" doc:"The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."`
 	LastAlertAt          time.Time         `json:"last_alert_at" doc:"When an Alert last joined the Incident or changed in it."`
 	ReopenCount          int32             `json:"reopen_count" doc:"How many times the Incident reopened."`
+	ClearSince           *time.Time        `json:"clear_since" required:"true" nullable:"true" doc:"When the last of its firing Alerts cleared; null while one fires and once resolved. It resolves on its own 10 minutes after this unless an Alert fires again."`
 	Signal               string            `json:"signal" doc:"What the Alert that opened it was about: failure, latency, or empty for neither (traffic, resources) and for Incidents opened before this was recorded."`
 	Assignee             *IncidentAssignee `json:"assignee" required:"true" doc:"The one project member the Incident is assigned to."`
 }
@@ -446,7 +447,7 @@ func incidentSummary(r db.Incident, names map[uuid.UUID]string, assignees map[uu
 	return IncidentSummary{
 		ID: r.ID.String(), Ref: r.Ref, Reference: incidents.Reference(r.Ref), Title: r.Title, State: r.State,
 		Severity: r.Severity, Environment: r.Environment, Apps: apps, StartedAt: r.StartedAt.UTC(), ResolvedAt: utcPtr(r.ResolvedAt), Muted: r.Muted, Quiet: r.Quiet, ResolveOnDeploySince: utcPtr(r.ResolveOnDeploySince), Impact: impact,
-		LastAlertAt: r.LastAlertAt.UTC(), ReopenCount: r.ReopenCount, Signal: r.Signal, Assignee: assigneeOf(r.AssigneeID, assignees),
+		LastAlertAt: r.LastAlertAt.UTC(), ReopenCount: r.ReopenCount, Signal: r.Signal, ClearSince: utcPtr(r.ClearSince), Assignee: assigneeOf(r.AssigneeID, assignees),
 	}
 }
 

@@ -7,6 +7,8 @@
 .inc-state { display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 11px; font: 500 12px/16px var(--font-sans); background: var(--surface-2); color: var(--ink-muted); }
 .inc-state--open { background: var(--error-soft); color: var(--error); }
 .inc-state--acknowledged { background: var(--accent-soft); color: var(--accent-ink); }
+.inc-state--clearing { background: var(--warn-soft); color: var(--warn); }
+.inc-clearing { margin: 0; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); }
 .inc-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3) var(--space-4); margin: 0; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
 .inc-meta dt { font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
 .inc-meta dd { margin: 2px 0 0; font: 400 14px/22px var(--font-sans); color: var(--ink); }

@@ -165,6 +165,18 @@ export function incidentDuration(i: Pick<IncidentSummary, "started_at" | "resolv
   return Math.max(0, Math.round((end - Date.parse(i.started_at)) / 1000));
 }
 
+/** Minutes after its last Alert clears that an Incident resolves on its own (incidents.AutoResolveAfter). */
+export const AUTO_RESOLVE_MINUTES = 10;
+
+/**
+ * When an unresolved Incident whose Alerts have all cleared resolves on its own, unless one fires
+ * again; null while one fires or once it resolved.
+ */
+export function autoResolveAt(i: Pick<IncidentSummary, "state" | "clear_since">): number | null {
+  if (i.state === "resolved" || !i.clear_since) return null;
+  return Date.parse(i.clear_since) + AUTO_RESOLVE_MINUTES * 60_000;
+}
+
 /** Anonymous traffic is a high share of the failures from this share on. */
 const ANONYMOUS_NUDGE_FROM = 0.5;
 

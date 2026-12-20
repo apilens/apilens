@@ -10,7 +10,7 @@ import { formatCount } from "@/lib/consumers";
 import { formatAgo } from "@/lib/first-data";
 import { formatPercent } from "@/lib/format";
 import type { IncidentListItem, IncidentState } from "@/lib/identity";
-import { STATE_LABEL, incidentDuration, incidentTitle } from "@/lib/incidents";
+import { STATE_LABEL, autoResolveAt, incidentDuration, incidentTitle } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
 import { StreamSpark } from "../stream/stream";
@@ -330,7 +330,7 @@ function PreviewPane({
     <aside className="inq-preview" aria-label="Selected incident">
       <p className="inq-preview__ref">
         <span className="inc-ref">{i.reference}</span>
-        <span className={`inc-state inc-state--${i.state}`}>{STATE_LABEL[i.state]}</span>
+        {autoResolveAt(i) !== null ? <span className="inc-state inc-state--clearing">Clearing</span> : <span className={`inc-state inc-state--${i.state}`}>{STATE_LABEL[i.state]}</span>}
         <span className={`inc-sev inc-sev--${i.severity}`}>{cap(i.severity)}</span>
         <span className="inc-actor" title={formatExact(i.started_at, tz)}>
           began {formatAgo(i.started_at, now)}

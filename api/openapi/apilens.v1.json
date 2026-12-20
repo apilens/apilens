@@ -11327,6 +11327,14 @@
             "$ref": "#/components/schemas/IncidentCause",
             "description": "The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."
           },
+          "clear_since": {
+            "description": "When the last of its firing Alerts cleared; null while one fires and once resolved. It resolves on its own 10 minutes after this unless an Alert fires again.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "environment": {
             "type": "string"
           },
@@ -11490,6 +11498,7 @@
           "impact",
           "last_alert_at",
           "reopen_count",
+          "clear_since",
           "signal",
           "assignee"
         ],
@@ -11598,6 +11607,14 @@
             "$ref": "#/components/schemas/ListCause",
             "description": "The Issue behind the failures, with the share of them it is behind; null when the Incident has none."
           },
+          "clear_since": {
+            "description": "When the last of its firing Alerts cleared; null while one fires and once resolved. It resolves on its own 10 minutes after this unless an Alert fires again.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "environment": {
             "type": "string"
           },
@@ -11700,6 +11717,7 @@
           "impact",
           "last_alert_at",
           "reopen_count",
+          "clear_since",
           "signal",
           "assignee"
         ],

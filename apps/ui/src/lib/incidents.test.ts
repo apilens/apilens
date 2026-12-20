@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentSummary, TimelineEntry } from "./identity";
-import { actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownHref, breakdownServerCausedActions, curveShape, stripCells, suggestedOwner, BEFORE_LOGS_NOTE, evidenceLinks, evidenceTraceLog, logsKept, incidentDuration, incidentRef, timelineText } from "./incidents";
+import { actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownHref, breakdownServerCausedActions, curveShape, stripCells, suggestedOwner, BEFORE_LOGS_NOTE, evidenceLinks, evidenceTraceLog, logsKept, incidentDuration, autoResolveAt, incidentRef, timelineText } from "./incidents";
 
 const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
   id: 1,
@@ -223,5 +223,15 @@ describe("suggested owner", () => {
     expect(suggestedOwner(evidence([commit("Tomás Ruiz", "b2")], "pending"), members)).toBeNull();
     expect(suggestedOwner(evidence([commit("Someone Else", "c3")]), members)).toBeNull();
     expect(suggestedOwner(null, members)).toBeNull();
+  });
+});
+
+describe("autoResolveAt", () => {
+  it("is ten minutes after the last Alert cleared", () => {
+    expect(autoResolveAt({ state: "open", clear_since: "2026-12-19T13:58:00Z" })).toBe(Date.parse("2026-12-19T14:08:00Z"));
+  });
+  it("is null while an Alert fires and once resolved", () => {
+    expect(autoResolveAt({ state: "open", clear_since: null })).toBeNull();
+    expect(autoResolveAt({ state: "resolved", clear_since: "2026-12-19T13:58:00Z" })).toBeNull();
   });
 });
