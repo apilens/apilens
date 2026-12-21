@@ -33,6 +33,10 @@ What each app's SDKs capture and send, changed remotely without a deploy: whethe
 
 Fields masked at the ingest edge before anything is stored: query parameter, header and body field patterns, for the whole project or one app. Editors and admins can change it. See [Masking](/sdk-reference/masking).
 
+### Log policy
+
+Which of each app's application logs are stored: a minimum level and drop rules by logger or message, with `ERROR` and above always kept. Project admins can change it; a saved policy applies within about a minute. See [Log policy](/platform/log-policy).
+
 ### Retention
 
 How long each signal is kept: requests, logs, spans, per-minute and hourly metrics, and deploys, each with what it covers and whether the install can change it. The table is read-only: retention is set per install, not per project. Data older than its period is deleted automatically and can't be recovered. See [Retention](/getting-started/data-privacy#retention).
@@ -43,7 +47,7 @@ What reaches the ingest edge per app and what it rejects, truncates or masks, an
 
 ### Usage
 
-The records this project has sent: records accepted per day as a chart, bytes per day, accepted and rejected records by app and by environment, and records rejected by reason. **Quota** lists the ingest limits of this install; records over a limit are rejected at the edge. The counters need the Valkey store; an install without it says so.
+The records this project has sent: records accepted per day as a chart, bytes per day, accepted and rejected records by app and by environment, and records rejected by reason. **Application logs** shows the log lines stored per day with their bytes, and the lines the app's log policy dropped by level; ERROR and CRITICAL are listed and stay zero. It is information only, logs are not billed. **Quota** lists the ingest limits of this install; records over a limit are rejected at the edge. The counters need the Valkey store; an install without it says so.
 
 ## Alerting
 

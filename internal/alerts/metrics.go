@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/apilens/apilens/internal/incidents"
 )
 
 // Metric is alert_rules.metric: what a rule aggregates over its window.
@@ -307,4 +309,19 @@ func WindowAt(now time.Time, windowS int32) Window {
 		minutes = 1
 	}
 	return Window{Start: end.Add(-time.Duration(minutes) * time.Minute), End: end}
+}
+
+// Signal is what an Alert of the metric is about, for grouping it into
+// Incidents: response time is latency; errors, failing logs, OOM kills and
+// restarts are failures; traffic and resource use are neither, since they can
+// explain both.
+func (m Metric) Signal() incidents.Signal {
+	switch m {
+	case MetricP50, MetricP75, MetricP95, MetricApdex, MetricDependencyP95, MetricDBTimePerRequest, MetricEventLoopP99:
+		return incidents.SignalLatency
+	case MetricErrors, MetricErrorRate, MetricServerErrors, MetricServerErrorRate, MetricClientErrors, MetricClientErrorRate,
+		MetricDependencyErrorRate, MetricLogErrors, MetricLogWarnings, MetricOOMKills, MetricRestarts:
+		return incidents.SignalFailure
+	}
+	return incidents.SignalAny
 }

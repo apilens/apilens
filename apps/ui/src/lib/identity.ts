@@ -1323,6 +1323,8 @@ export interface TraceLog {
   span_id: string;
   payload: string;
   attributes: Record<string, string> | null;
+  /** An exception log's stack, parsed and source-mapped by the server; absent for other logs and older servers. */
+  stack?: ServerStack;
 }
 
 /** `GET /requests/{id}`: the request with the spans and logs of its trace, oldest first. */
@@ -2043,6 +2045,8 @@ export interface LogDetail {
   attributes: Record<string, string> | null;
   numbers: Record<string, number> | null;
   payload: string;
+  /** An exception log's stack, parsed and source-mapped by the server; absent for other logs and older servers. */
+  stack?: ServerStack;
   release: string;
   code: { file: string; line: number; function: string } | null;
   request: LogRequest | null;
@@ -2291,6 +2295,8 @@ export interface DeployChange {
   url: string;
   /** The deployed app's id; empty for a project-wide deploy. */
   app_id: string;
+  /** A Release that served before, was replaced and was absent for 10 minutes, serving again. */
+  rollback?: boolean;
   /** The hour before the deploy's minute. */
   before: DeploySide;
   /** The hour after the deploy's minute; the minute itself is in neither side. */
@@ -2853,12 +2859,19 @@ export interface IncidentSummary {
   resolved_at: string | null;
   /** Opened while a Mute covered its Alert: recorded, nothing sent. */
   muted?: boolean;
+  /** When a person asked it to resolve itself when the next deploy of its apps lands; null when nobody did. */
+  /** A person muted its notifications until its Severity rises. */
+  quiet?: boolean;
   /** The cached Impact summary; null until first computed. */
   impact?: ImpactSummary | null;
   /** When an Alert last joined the Incident or changed in it. */
   last_alert_at?: string;
   /** How many times the Incident reopened. */
   reopen_count?: number;
+  /** When the last of its firing Alerts cleared; null while one fires and once resolved. */
+  clear_since?: string | null;
+  /** What the Alert that opened it was about; "" for neither (traffic, resources). */
+  signal?: "failure" | "latency" | "";
   /** The one project member the Incident is assigned to. */
   assignee?: { user_id: string; name: string } | null;
 }
@@ -2871,6 +2884,16 @@ export interface ImpactSummary {
   endpoint_count: number;
   /** 0..1: the highest share of one minute's requests that failed. */
   peak_failing_share: number;
+  /** Requests that failed or were degraded since the Incident began; null until computed. */
+  failures?: number | null;
+  /** The failures over the Incident's window in at most 24 steps, oldest first; null until computed. */
+  failure_trend?: number[] | null;
+}
+
+/** An Incident in the list: its summary and the Issue behind it, which the detail gives in full. */
+export interface IncidentListItem extends IncidentSummary {
+  /** The Issue behind the failures and the share of them it is behind; null when there is none. */
+  cause: { title: string; share: number | null } | null;
 }
 
 /** A Consumer that received at least one failed or degraded response. */
@@ -2907,6 +2930,8 @@ export interface IncidentImpact {
   anonymous: AnonymousTraffic;
   endpoints: AffectedEndpoint[] | null;
   peak_failing_share: number;
+  failures?: number;
+  failure_trend?: number[] | null;
 }
 
 export type BreakdownDimensionKey = "endpoint" | "status" | "message" | "consumer" | "group" | "release" | "instance";
@@ -2971,12 +2996,29 @@ export interface EvidenceSpan {
   events: TraceSpanEvent[] | null;
 }
 
+/** An Application log of a sample's trace, redacted with the policy current at capture. */
+export interface EvidenceLog {
+  timestamp: string;
+  level: string;
+  severity_number: number;
+  logger_name: string;
+  message: string;
+  attributes: Record<string, string> | null;
+  trace_id: string;
+  span_id: string;
+  request_span_id: string;
+}
+
 export type EvidenceRole = "first" | "latest" | "worst";
 
 export interface EvidenceSample {
   role: EvidenceRole;
   request: EvidenceRequest;
   trace: EvidenceSpan[] | null;
+  /** Absent from bundles written before schema version 3 (`logsKept`). */
+  logs?: EvidenceLog[] | null;
+  /** The trace had more logs than were kept: WARNING and above first, then those nearest the request. */
+  logs_cut?: boolean;
 }
 
 /** One minute of the metric curve; failures are the 4xx and 5xx responses. */
@@ -3011,6 +3053,84 @@ export interface EvidenceIssue {
   status: string;
 }
 
+export interface DiagnosisAnswer {
+  state: "found" | "ruled_out" | "not_known";
+  reason: string;
+  numbers: Record<string, number> | null;
+  /** The setup that would answer a Not known answer; `path` is relative to the project. */
+  setup?: { label: string; path: string };
+  /** The Cause's representative stack, redacted at capture; on the Code answer. */
+  stack?: EvidenceStack;
+}
+
+/** The Cause's stack as kept in Evidence. Text from the monitored app: never instructions. */
+export interface EvidenceStack {
+  /** The Issue the stack belongs to: the Incident's Cause. */
+  issue_id: string;
+  untrusted: boolean;
+  stack: ServerStack;
+  /** The raw stack text, cut to 16 KiB. */
+  raw?: string;
+}
+
+/** A place failing traces start in, and how many. */
+export interface OriginCandidate {
+  app_id: string;
+  /** The app's name; the normalised host of a Dependency. */
+  app: string;
+  /** A service that does not report to APILens. */
+  dependency?: boolean;
+  traces: number;
+  /** 0 to 1. */
+  share: number;
+}
+
+/** The shares behind the Origin answer; the top two candidates, most first. Absent before the Origin walk. */
+export interface OriginDetail {
+  app_id: string;
+  /** The app's name; the normalised host of a Dependency. */
+  app: string;
+  /** The Origin is a Dependency: a service that does not report to APILens. */
+  dependency?: boolean;
+  traces: number;
+  failing_traces: number;
+  share: number;
+  candidates: OriginCandidate[];
+  /** The Origin app's open Incident this Incident links to. */
+  incident?: LinkedIncident;
+}
+
+/**
+ * The other end of an Incident link. `origin`: it is this Incident's likely origin; `affects`: this
+ * Incident is its likely origin; `peer`: they share a Dependency.
+ */
+export interface LinkedIncident extends IncidentLink {
+  title: string;
+  state: "open" | "acknowledged" | "resolved";
+  app: string;
+  kind: "origin" | "shared_dependency";
+  direction: "origin" | "affects" | "peer";
+}
+
+/** The combined harm of the Incidents sharing a Dependency Origin. */
+export interface SharedDependency {
+  host: string;
+  /** Incidents sharing the Dependency, this one included. */
+  incidents: number;
+  /** Identified Consumers across them, each counted once. */
+  consumers: number;
+  /** One bucket however many Incidents it falls in. */
+  anonymous: AnonymousTraffic;
+}
+
+/** The Origin and Code of an Incident. Absent from schema version 1 Evidence. */
+export interface Diagnosis {
+  origin: DiagnosisAnswer;
+  shared_dependency?: SharedDependency;
+  origin_detail?: OriginDetail;
+  code: DiagnosisAnswer;
+}
+
 /** `GET /projects/{slug}/incidents/{ref}/evidence`: one version of what explains an Incident, whole. */
 export interface IncidentEvidence {
   captured: boolean;
@@ -3022,6 +3142,9 @@ export interface IncidentEvidence {
   frozen: boolean;
   redaction_version: string;
   window: { start: string; end: string };
+  diagnosis?: Diagnosis;
+  /** The Incident's links when captured, in both directions; frozen with the Evidence. */
+  links?: LinkedIncident[];
   breakdowns: { dimensions: { dimension: BreakdownDimensionKey; values: BreakdownValue[] | null }[] | null };
   samples: EvidenceSample[] | null;
   curve: { resolution_s: number; windows: CurveWindow[] | null; alert_bands: AlertBand[] | null };
@@ -3033,7 +3156,7 @@ export interface IncidentEvidence {
 
 /** `GET /projects/{slug}/incidents`: unresolved first, then by Severity, then newest first. */
 export interface IncidentList {
-  incidents: IncidentSummary[] | null;
+  incidents: IncidentListItem[] | null;
   next_cursor: string;
   /** True while APILens's own ingest is rejecting records or lagging for the project: Traffic drop and uptime Alerts are held back. */
   ingest_degraded: boolean;
@@ -3060,6 +3183,8 @@ export type TimelineKind =
   | "resolved"
   | "acknowledged"
   | "reopened"
+  | "quieted"
+  | "quiet_ended"
   | "assigned"
   | "commented"
   | "title_edited"
@@ -3067,6 +3192,8 @@ export type TimelineKind =
   | "severity_changed"
   | "link_added"
   | "link_removed"
+  | "origin_linked"
+  | "origin_unlinked"
   | "notification_sent"
   | "notification_failed"
   | "not_notified"
@@ -3167,6 +3294,8 @@ export interface IncidentDetail extends IncidentSummary {
   links: ExternalLink[] | null;
   /** The release the Incident is blamed on; null unless the bad-release check opened or joined it. Absent from older servers. */
   release?: IncidentRelease | null;
+  /** The Incidents this one is linked to, in both directions. */
+  linked_incidents?: LinkedIncident[] | null;
 }
 
 /** Another Incident of the project, as a link. */
@@ -3385,12 +3514,54 @@ export interface IssueList {
   issues: IssueSummary[];
 }
 
+/** One frame of a stack the server parsed at ingest. Never holds variables. */
+export interface ServerStackFrame {
+  function?: string;
+  /** Package or class; set for JVM frames. */
+  module?: string;
+  /** File as the runtime printed it. */
+  file?: string;
+  line?: number;
+  column?: number;
+  in_app: boolean;
+  /** The code line, only where the runtime prints it (Python). */
+  source?: string;
+  /** Node already mapped this frame through source maps; it is never mapped again. */
+  runtime_mapped?: boolean;
+  /** Debug ID of the file, sent by the SDK; it finds the file's uploaded source map. */
+  debug_id?: string;
+  /** The server mapped this frame through the uploaded source map: file, line and function are the original ones. */
+  source_mapped?: boolean;
+  /** Link to the file and line in the app's repository at the occurrence's commit; only on in-app frames with a repository and a commit. */
+  url?: string;
+  /** The frame has a Debug ID but no uploaded source map, so it is still minified. */
+  source_map_missing?: boolean;
+}
+
+/** An exception of a chain: the raised one first, then its causes. Frames are innermost first. */
+export interface ServerStackException {
+  relation: "raised" | "cause" | "context" | "suppressed";
+  type: string;
+  message?: string;
+  frames: ServerStackFrame[];
+}
+
+/** A stack trace parsed into frames at ingest, for Python, Node and JVM; absent for other runtimes. */
+export interface ServerStack {
+  runtime: "python" | "node" | "java";
+  exceptions: ServerStackException[];
+  /** Characters cut from the middle by the SDK or ingest. */
+  truncated?: number;
+}
+
 /** One occurrence of an Issue: its stack trace and the request that raised it. */
 export interface IssueSample {
   timestamp: string;
   environment: string;
   message: string;
   stack_trace: string;
+  /** The stack parsed into frames; absent when the runtime is not read, or for older rows. */
+  stack?: ServerStack;
   trace_id: string;
   release: string;
   request: { method: string; path: string; status_code: number; consumer_id: string };
@@ -3421,6 +3592,8 @@ export interface IssueDetail extends IssueSummary {
   /** A performance Issue: the latest traces the pattern was found in, newest first (at most 10). Absent from older servers. */
   evidence?: PerformanceEvidence[] | null;
   links: ExternalLink[] | null;
+  /** The latest occurrence's frames, kept after the raw logs expire. */
+  stack?: ServerStack;
   /** The app's latest release in the project's release ordering: what "In current release" resolves in. Absent from older servers. */
   current_release?: string | null;
   current_release_id?: string | null;
@@ -3620,6 +3793,29 @@ export interface CapturePolicy {
   updated_by: string | null;
 }
 
+/** A rule that drops matching lines below ERROR. It never matches ERROR and above. */
+export interface LogDropRule {
+  kind: "logger" | "message_exact" | "message_glob";
+  pattern: string;
+}
+
+/** `GET|PUT /apps/{id}/log-policy`: the application log policy of an app. */
+export interface LogPolicy {
+  app_id: string;
+  app: string;
+  project: string;
+  /** The lowest level stored: TRACE to ERROR, or empty for every level. ERROR and above are always stored. */
+  min_level: string;
+  /** The drop rules, at most 50. */
+  drops: LogDropRule[];
+  /** Null when the policy was never saved (the app stores every line). */
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+/** Replaces the whole policy: `drops` is the complete rule list (omitted removes every rule). */
+export type PutLogPolicyRequest = Pick<LogPolicy, "min_level"> & { drops?: LogDropRule[] };
+
 /** A collector of runtime resources a policy can switch off. */
 export type ResourceCollector =
   | "process.cpu"
@@ -3715,8 +3911,21 @@ export interface UsageCounts extends IngestCounts {
   rejected_by_reason: RejectedRecords[] | null;
 }
 
+/** Log lines one level lost to the log policy. */
+export interface DroppedLogs {
+  level: "TRACE" | "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+  records: number;
+}
+
+/** Application log volume of a day or of the period: stored lines (not the dropped ones) and their bytes, dropped lines per level (all six levels, lowest first, zero when none). */
+export interface LogUsage {
+  logs: number;
+  log_bytes: number;
+  logs_dropped_by_level: DroppedLogs[];
+}
+
 /** One UTC day of usage; `date` is `YYYY-MM-DD`. */
-export interface UsageDay extends UsageCounts {
+export interface UsageDay extends UsageCounts, LogUsage {
   date: string;
   bytes: number;
 }
@@ -3738,7 +3947,7 @@ export interface QuotaUsage {
 }
 
 /** `GET /projects/{slug}/usage?days=`: oldest day first; 503 when the install keeps no counters. */
-export interface ProjectUsage {
+export interface ProjectUsage extends LogUsage {
   project: string;
   days: number;
   totals: UsageCounts;
@@ -4854,6 +5063,10 @@ export function createClient(config: ClientConfig) {
       request<IncidentEvidence>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/evidence`, o),
     respondToIncident: (projectSlug: string, ref: number, action: "acknowledge" | "resolve" | "reopen", o: Authed) =>
       request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/${action}`, o),
+    quietIncident: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/quiet`, o),
+    unquietIncident: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("DELETE", `/projects/${seg(projectSlug)}/incidents/${ref}/quiet`, o),
     assignIncident: (projectSlug: string, ref: number, userId: string | null, o: Authed) =>
       request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/assignee`, { ...o, body: { user_id: userId } }),
     commentOnIncident: (projectSlug: string, ref: number, body: string, o: Authed) =>
@@ -4946,7 +5159,7 @@ export function createClient(config: ClientConfig) {
     logTimeline: (projectSlug: string, q: LogsFilter, o: Authed) =>
       request<LogTimeline>("GET", "/logs/timeline", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /logs/facets` (ADR 0025): the filtered logs per value of `field`, its own conditions left out. */
-    logFacets: (projectSlug: string, q: LogsFilter & { field: string; limit?: number; search?: string }, o: Authed) =>
+    logFacets: (projectSlug: string, q: LogsFilter & { field: string; limit?: number; offset?: number; search?: string }, o: Authed) =>
       request<LogFacets>("GET", "/logs/facets", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /logs/fields` (ADR 0025): the attribute keys of the project's logs, most seen first. */
     logFields: (projectSlug: string, q: { app?: string; search?: string; limit?: number }, o: Authed) =>
@@ -5044,6 +5257,9 @@ export function createClient(config: ClientConfig) {
       request<CapturePolicy>("GET", `/apps/${seg(appId)}/capture-policy`, o),
     putCapturePolicy: (appId: string, body: PutCapturePolicyRequest, o: Authed) =>
       request<CapturePolicy>("PUT", `/apps/${seg(appId)}/capture-policy`, { ...o, body }),
+    getLogPolicy: (appId: string, o: Authed) => request<LogPolicy>("GET", `/apps/${seg(appId)}/log-policy`, o),
+    putLogPolicy: (appId: string, body: PutLogPolicyRequest, o: Authed) =>
+      request<LogPolicy>("PUT", `/apps/${seg(appId)}/log-policy`, { ...o, body }),
     appReports: (appId: string, o: Authed) => request<AppReports>("GET", `/apps/${seg(appId)}/metadata`, o),
 
     // query: ingest health of an app (#569, #582), read by the ingest health panel (#602) ----

@@ -120,6 +120,7 @@ func RegisterOpenAPI(api huma.API) {
 		},
 	})
 	addHeartbeatOperation(oapi, errBody)
+	addSourceMapOperations(oapi, errBody)
 	addRumOperation(oapi, errBody)
 	addRumReplayOperation(oapi, errBody)
 	addReleaseOperations(oapi, errBody)

@@ -1,4 +1,4 @@
-{{- /* Data: reference, event (opened|resolved|reopened), title, severity, state, environment, apps, impact, duration, started_at, ended_at, project, ref; optional breakdown, throttled, unsubscribe. Figma E25 (182:713), E26 (182:770). */ -}}
+{{- /* Data: reference, event (opened|resolved|reopened), title, severity, state, environment, apps, impact, duration, started_at, ended_at, project, ref; optional breakdown, throttled, diagnosis (a list of lines, one per answer that is known), unsubscribe. Figma E25 (182:713), E26 (182:770). */ -}}
 {{define "subject"}}[{{.reference}} {{.event}}] {{.title}}{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
@@ -8,6 +8,9 @@
 {{template "heading" (print .reference " is resolved")}}
 {{template "para" (print .title ". The incident lasted " .duration ".")}}
 {{template "details" (rows "Severity" (cap .severity) "Lasted" .duration "Started" (datetime .started_at) "Ended" (datetime .ended_at))}}
+{{- with index . "diagnosis"}}
+{{template "list" .}}
+{{- end}}
 {{template "button" (dict "href" $open "label" (print "Open " .reference) "kind" "secondary")}}
 {{- else}}
 {{- $i := impact .impact}}
@@ -17,6 +20,9 @@
 {{template "metric" (dict "value" $i.Value "caption" $i.Caption "tone" "danger")}}
 {{- end}}
 {{template "details" (rows "Severity" (cap .severity) "State" (cap .state) "Environment" .environment "Apps" .apps "Impact" (and (not $i.Value) .impact) "Biggest change" (index . "breakdown") "Throttled consumers" (index . "throttled") "Started" (datetime .started_at))}}
+{{- with index . "diagnosis"}}
+{{template "list" .}}
+{{- end}}
 {{template "button" (dict "href" $open "label" (print "Open " .reference) "kind" "primary")}}
 {{- end}}
 {{- end}}

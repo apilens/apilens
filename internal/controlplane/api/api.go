@@ -16,13 +16,14 @@ import (
 // Deps are what the control-plane operations run on. Zero values are enough
 // when only the OpenAPI document is read.
 type Deps struct {
-	Orgs     OrgService
-	Members  MemberService
-	Projects ProjectService
-	APIKeys  APIKeyService
-	Privacy  PrivacyService
-	Capture  CaptureService
-	Context  ContextService
+	Orgs      OrgService
+	Members   MemberService
+	Projects  ProjectService
+	APIKeys   APIKeyService
+	Privacy   PrivacyService
+	Capture   CaptureService
+	LogPolicy LogPolicyService
+	Context   ContextService
 	// Apps manages a project's apps; AppRejections (nil without Valkey)
 	// reads the records ingest refused because of their app.
 	Apps          AppService
@@ -73,6 +74,7 @@ func Register(api huma.API, d Deps) {
 	NewAPIKeys(d.APIKeys, guard, d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)
 	NewPrivacy(d.Privacy, guard, d.Logger).Register(api)
 	NewCapturePolicies(d.Capture, d.Guard, d.Logger).Register(api)
+	NewLogPolicies(d.LogPolicy, d.Guard, d.Logger).Register(api)
 	NewApps(d.Apps, d.AppRejections, guard, d.Logger).Register(api)
 	NewAccess(d.Access, guard, d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)
 	NewAuditEvents(d.Audit, guard, d.Guard, d.Logger).WithRetention(d.AuditRetentionDays).Register(api)

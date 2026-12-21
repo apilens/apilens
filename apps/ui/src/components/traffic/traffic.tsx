@@ -2,6 +2,7 @@ import { formatCount, formatPerMinute } from "@/lib/consumers";
 import { bucketHrefs, exploreHrefFor } from "@/lib/explore";
 import { endpointTracesHref } from "@/lib/traces";
 import { formatPercent, ratio } from "@/lib/format";
+import { type LogCounts, countOf, endpointCountKey, warningLogsHref } from "@/lib/log-counts";
 import type { ReactNode } from "react";
 import type { EndpointTraffic, NamedApp, TrafficPoint, TrafficSummary } from "@/lib/identity";
 import { formatSpan } from "@/lib/alerts";
@@ -32,6 +33,7 @@ import {
 } from "@/lib/traffic";
 import { type SearchParams, hrefWithoutPage, parsePage, slicePage } from "@/lib/pagination";
 import { ObIcon } from "../onboarding/ob";
+import { WarningCount } from "../logs/warning-count";
 import { Pagination } from "../pagination/pagination";
 import { TrafficTimeline } from "./timeline";
 import type { LinkedMarker } from "../releases/release-charts";
@@ -70,6 +72,7 @@ export function TrafficView({
   statuses = null,
   methods = null,
   appCounts = null,
+  logCounts,
   audience = null,
   params = {},
   markers = [],
@@ -89,6 +92,8 @@ export function TrafficView({
   /** Requests per method and per app under the page's scope (request facets), for the mix. */
   methods?: FacetValue[] | null;
   appCounts?: FacetValue[] | null;
+  /** WARNING-and-above Application logs per endpoint (keyed by `endpointCountKey`): undefined while the Logs section is off, null when unread. */
+  logCounts?: LogCounts | null;
   /** Unique consumers of the range and environment (new vs returning) and their requests; null when unread. */
   audience?: Audience | null;
   /** The page's search params as read, for the endpoints table's `?page=&per=` and `?chart=`. */
@@ -165,7 +170,7 @@ export function TrafficView({
                     {metrics.length ? <>No endpoints in {scope} where {metrics.map(metricText).join(" and ")}.</> : <>No endpoints with requests in {scope}.</>}
                   </p>
                 ) : (
-                  <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} />
+                  <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} logCounts={logCounts} />
                 )}
                 {declared.length > 0 ? <DeclaredRoutes project={project} q={q} routes={declared} apps={appColumn} scope={scope} open={false} /> : null}
                 {endpoints.length >= ENDPOINTS_LIMIT ? <p className="tr-cap">The {formatCount(ENDPOINTS_LIMIT)} busiest endpoints are listed.</p> : null}
@@ -293,6 +298,7 @@ function EndpointsTable({
   sort,
   sortHref,
   total,
+  logCounts,
 }: {
   project: string;
   q: TrafficState;
@@ -304,6 +310,8 @@ function EndpointsTable({
   /** The table's order (#1001) and the link each header sorts by. */
   sort: EndpointSort;
   sortHref: (key: EndpointSortKey) => string;
+  /** WARNING-and-above Application logs per endpoint; undefined leaves the column out. */
+  logCounts?: LogCounts | null;
 }) {
   const header = (key: EndpointSortKey, label: string, num = true) => (
     <SortHeader sort={sort} col={key} href={sortHref(key)} num={num}>
@@ -325,6 +333,11 @@ function EndpointsTable({
           <th scope="col" className="tr-num" data-col="spent">
             Time spent
           </th>
+          {logCounts !== undefined ? (
+            <th scope="col" className="tr-num" title="Application logs at WARNING and above in the range and environment">
+              Warnings
+            </th>
+          ) : null}
         </tr>
       </thead>
       <tbody>
@@ -381,6 +394,14 @@ function EndpointsTable({
               <td className="tr-num" data-label="Time spent" data-col="spent" title="Requests × average response time: where the API spends its time">
                 {ep.total_time_ms !== undefined ? spentText(ep.total_time_ms) : <span className="tr-muted">–</span>}
               </td>
+              {logCounts !== undefined ? (
+                <td className="tr-num" data-label="Warnings" data-col="warnings">
+                  <WarningCount
+                    n={countOf(logCounts, endpointCountKey(ep.app_id, ep.method, ep.path))}
+                    href={warningLogsHref(project, { range: q.range, env: q.env, from: q.from, to: q.to }, [`endpoint:eq:${ep.method.toUpperCase()} ${ep.path}`, `app:eq:${ep.app_id}`])}
+                  />
+                </td>
+              ) : null}
             </tr>
           );
         })}

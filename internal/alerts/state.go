@@ -175,7 +175,7 @@ func openIncident(ctx context.Context, s TxStore, ruleID uuid.UUID, ev *db.Alert
 		return 0, fmt.Errorf("alerts: incident scope: %w", err)
 	}
 	inc, placed, err := incidents.Place(ctx, s, incidents.Alert{
-		ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceRule, ID: ruleID, Name: scope.RuleName},
+		ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceRule, ID: ruleID, Name: scope.RuleName}, Signal: Metric(scope.Metric).Signal(),
 		ProjectID: scope.ProjectID, AppID: scope.AppID, AppName: scope.AppName,
 		Environment: scope.Environment, StartedAt: ev.StartedAt, At: at,
 	})

@@ -46,27 +46,53 @@ func Normalize(s string) string {
 	return s
 }
 
+// Runtime is the language a stack trace was printed by.
+type Runtime string
+
+// The runtimes whose stacks the Fingerprint and the stack parser read.
+const (
+	Python Runtime = "python"
+	Node   Runtime = "node"
+	Java   Runtime = "java"
+)
+
+// InApp reports whether a frame is the app's own code, the one rule the
+// Fingerprint and the stack parser share: false for the frames of libraries,
+// the runtime and the SDK itself. name is the file for Python and Node and the
+// qualified method (com.shop.Orders.load) for Java.
+func InApp(runtime Runtime, name string) bool {
+	switch runtime {
+	case Python:
+		return !pythonLib.MatchString(name)
+	case Node:
+		return !nodeLib.MatchString(name)
+	case Java:
+		return !javaLib.MatchString(name)
+	}
+	return false
+}
+
 // Frame is the normalised top in-app frame of a stack trace, empty when it has
 // none. Python tracebacks list the innermost frame last, Java and V8 stacks
 // first; frames of libraries and the runtime are skipped.
 func Frame(payload string) string {
 	var frame string
-	if frames := inApp(pythonFrame.FindAllStringSubmatch(payload, -1), 1, pythonLib); len(frames) > 0 {
+	if frames := inApp(pythonFrame.FindAllStringSubmatch(payload, -1), 1, Python); len(frames) > 0 {
 		last := frames[len(frames)-1]
 		frame = last[1] + ":" + last[2]
-	} else if frames := inApp(javaFrame.FindAllStringSubmatch(payload, -1), 1, javaLib); len(frames) > 0 {
+	} else if frames := inApp(javaFrame.FindAllStringSubmatch(payload, -1), 1, Java); len(frames) > 0 {
 		frame = frames[0][1]
-	} else if frames := inApp(nodeFrame.FindAllStringSubmatch(payload, -1), 2, nodeLib); len(frames) > 0 {
+	} else if frames := inApp(nodeFrame.FindAllStringSubmatch(payload, -1), 2, Node); len(frames) > 0 {
 		frame = frames[0][2] + ":" + frames[0][1]
 	}
 	return Normalize(frame)
 }
 
-// inApp keeps the matches whose group at index lib does not match the library pattern.
-func inApp(matches [][]string, lib int, library *regexp.Regexp) [][]string {
+// inApp keeps the matches whose group at index name is in-app code (see InApp).
+func inApp(matches [][]string, name int, runtime Runtime) [][]string {
 	var out [][]string
 	for _, m := range matches {
-		if !library.MatchString(m[lib]) {
+		if InApp(runtime, m[name]) {
 			out = append(out, m)
 		}
 	}

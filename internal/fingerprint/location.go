@@ -32,11 +32,11 @@ var (
 // a path plus the source file name (com/acme/inventory/Reserve.java), which
 // is how it sits under src/main/java in a repository.
 func TopLocation(payload string) (Location, bool) {
-	if frames := inApp(pythonLocation.FindAllStringSubmatch(payload, -1), 1, pythonLib); len(frames) > 0 {
+	if frames := inApp(pythonLocation.FindAllStringSubmatch(payload, -1), 1, Python); len(frames) > 0 {
 		m := frames[len(frames)-1]
 		return location(m[1], m[2], m[3])
 	}
-	if frames := inApp(javaLocation.FindAllStringSubmatch(payload, -1), 1, javaLib); len(frames) > 0 {
+	if frames := inApp(javaLocation.FindAllStringSubmatch(payload, -1), 1, Java); len(frames) > 0 {
 		m := frames[0]
 		qualified, file := m[1], m[2]
 		function := qualified
@@ -51,7 +51,7 @@ func TopLocation(payload string) (Location, bool) {
 		}
 		return location(pkg+file, m[3], function)
 	}
-	if frames := inApp(nodeLocation.FindAllStringSubmatch(payload, -1), 2, nodeLib); len(frames) > 0 {
+	if frames := inApp(nodeLocation.FindAllStringSubmatch(payload, -1), 2, Node); len(frames) > 0 {
 		m := frames[0]
 		return location(m[2], m[3], m[1])
 	}

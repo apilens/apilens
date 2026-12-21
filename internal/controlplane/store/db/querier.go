@@ -159,19 +159,23 @@ type Querier interface {
 	// Mute's app and endpoint, a rule's covers the rule's.
 	FindActiveMuteForIncident(ctx context.Context, arg FindActiveMuteForIncidentParams) (Mute, error)
 	// The unresolved Incident of this project, environment and app that an Alert
-	// joins: it started or had an Alert trigger since @since, or has the same
-	// cause, or an Alert's Fingerprint (when it has one) is the Incident's Cause
-	// or one of its Related issues, however long ago and on whatever endpoint.
+	// joins: it started or had an Alert trigger since @since and is about the
+	// same signal (either '' matches any), or has held an Alert of the same cause
+	// (its own cause_key or any of alert_keys), or an Alert's
+	// Fingerprint (when it has one) is the Incident's Cause or one of its Related
+	// issues, however long ago and on whatever endpoint.
 	// The same cause first, then the same Fingerprint, then the latest. Returns
 	// pgx.ErrNoRows when there is none.
 	FindJoinableIncident(ctx context.Context, arg FindJoinableIncidentParams) (Incident, error)
-	// The latest resolved Incident with this cause, or whose Cause is the Alert's
+	// The latest resolved Incident of this project, environment and app with this
+	// cause or that held an Alert of it, or whose Cause is the Alert's
 	// Fingerprint: what a new Incident is a Recurrence of. Returns pgx.ErrNoRows
 	// when there is none.
 	FindRecurrenceOrigin(ctx context.Context, arg FindRecurrenceOriginParams) (Incident, error)
-	// The latest Incident with this cause (or, for an Alert with a Fingerprint,
-	// whose Cause is that Fingerprint) that resolved at or after @since.
-	// Returns pgx.ErrNoRows when there is none.
+	// The latest Incident of this project, environment and app with this cause or
+	// that held an Alert of it (or, for an Alert with a Fingerprint, whose Cause is
+	// that Fingerprint) that resolved at or after @since. Returns pgx.ErrNoRows
+	// when there is none.
 	FindReopenableIncident(ctx context.Context, arg FindReopenableIncidentParams) (Incident, error)
 	FinishProjectPurge(ctx context.Context, projectID uuid.UUID) error
 	// Resolves an ingest key to its project. Revoked and expired keys never
@@ -233,6 +237,7 @@ type Querier interface {
 	// an Alert is a health check's, an uptime monitor's or a Detector's (they have no rule).
 	// Returns pgx.ErrNoRows when the Incident is gone.
 	GetIncidentNotification(ctx context.Context, id uuid.UUID) (GetIncidentNotificationRow, error)
+	GetIncidentQuiet(ctx context.Context, id uuid.UUID) (bool, error)
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (Invitation, error)
 	// As GetInvitationByTokenHash, by id.
 	GetInvitationByID(ctx context.Context, id uuid.UUID) (GetInvitationByIDRow, error)
@@ -256,6 +261,8 @@ type Querier interface {
 	GetLatestFaultyReleaseHealthCheck(ctx context.Context, arg GetLatestFaultyReleaseHealthCheckParams) (GetLatestFaultyReleaseHealthCheckRow, error)
 	// The latest check of a release environment; pgx.ErrNoRows before the first.
 	GetLatestReleaseHealthCheck(ctx context.Context, arg GetLatestReleaseHealthCheckParams) (GetLatestReleaseHealthCheckRow, error)
+	// The log policy row of an active app; no row means store every line.
+	GetLogPolicy(ctx context.Context, appID uuid.UUID) (GetLogPolicyRow, error)
 	// An active organization by slug together with the user's role in it; no
 	// row when the organization does not exist or the user is not a member.
 	GetMemberOrganization(ctx context.Context, arg GetMemberOrganizationParams) (GetMemberOrganizationRow, error)
@@ -341,7 +348,8 @@ type Querier interface {
 	// Whether an Incident's environment is production; one the project does not
 	// list counts as production.
 	IsIncidentEnvironmentProduction(ctx context.Context, id uuid.UUID) (bool, error)
-	// An Alert joins the Incident: it fires, so the Incident is no longer clear.
+	// An Alert joins the Incident: it fires, so the Incident is no longer clear,
+	// and the Incident now holds an Alert of the Alert's cause.
 	JoinIncident(ctx context.Context, arg JoinIncidentParams) (Incident, error)
 	// The release environments the adoption job stages: releases of an app seen
 	// in the environment since @since.
@@ -408,6 +416,9 @@ type Querier interface {
 	// An Incident's Alerts, oldest first, with the app of the rule, health
 	// check or Detector that raised each (NULL once the rule is deleted).
 	ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentAlertsRow, error)
+	// The title of the Issue that is each Incident's Cause, for the Incidents
+	// that have one.
+	ListIncidentCauseTitles(ctx context.Context, ids []uuid.UUID) ([]ListIncidentCauseTitlesRow, error)
 	// The Incidents that are Recurrences of this one, oldest first.
 	ListIncidentRecurrences(ctx context.Context, id *uuid.UUID) ([]ListIncidentRecurrencesRow, error)
 	// The Issues related to an Incident, the largest share first.
@@ -515,6 +526,8 @@ type Querier interface {
 	// The hashes of the project's keys that are not revoked, so a pause,
 	// resume, delete or restore can drop them from every verifier cache.
 	ListProjectKeyHashes(ctx context.Context, projectID uuid.UUID) ([]string, error)
+	// The log policy of every active app of a project that has one.
+	ListProjectLogPolicies(ctx context.Context, projectID uuid.UUID) ([]ListProjectLogPoliciesRow, error)
 	// The direct grants of a project, to rebuild its relationships on restore.
 	ListProjectMemberRoles(ctx context.Context, projectID uuid.UUID) ([]ListProjectMemberRolesRow, error)
 	// Direct grants of a project with their users; deleted accounts are hidden.
@@ -793,9 +806,11 @@ type Querier interface {
 	// Run in the same transaction as DeleteNotificationChannel.
 	RemoveChannelFromAlertRules(ctx context.Context, arg RemoveChannelFromAlertRulesParams) (int64, error)
 	RenameApp(ctx context.Context, arg RenameAppParams) error
-	// Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
+	// Reopens a resolved Incident by hand, which ends its quiet: a person
+	// reopening it makes it news. Returns pgx.ErrNoRows when it is not resolved.
 	ReopenIncident(ctx context.Context, id uuid.UUID) (Incident, error)
-	// The same cause fires again after the Incident resolved.
+	// The same cause fires again after the Incident resolved. A quiet Incident
+	// stays quiet: it is flapping, which is what a person quieted it for.
 	ReopenIncidentForAlert(ctx context.Context, arg ReopenIncidentForAlertParams) (Incident, error)
 	RepointAppAliases(ctx context.Context, arg RepointAppAliasesParams) error
 	// Apps merged into the source follow it to the target.
@@ -866,6 +881,9 @@ type Querier interface {
 	// Caches an Incident's Impact summary. A final summary is never replaced.
 	SetIncidentImpact(ctx context.Context, arg SetIncidentImpactParams) error
 	SetIncidentMuted(ctx context.Context, arg SetIncidentMutedParams) error
+	// Quiets an unresolved Incident's notifications until it gets worse, or ends
+	// that. Returns pgx.ErrNoRows when it is resolved or already is as asked.
+	SetIncidentQuiet(ctx context.Context, arg SetIncidentQuietParams) (Incident, error)
 	SetIncidentSeverity(ctx context.Context, arg SetIncidentSeverityParams) error
 	// A person's title: generated titles never replace it afterwards.
 	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
@@ -981,6 +999,8 @@ type Querier interface {
 	UpsertEmailUnsubscribe(ctx context.Context, arg UpsertEmailUnsubscribeParams) (UpsertEmailUnsubscribeRow, error)
 	UpsertEndpointSettings(ctx context.Context, arg UpsertEndpointSettingsParams) (EndpointSetting, error)
 	UpsertEnvironment(ctx context.Context, arg UpsertEnvironmentParams) (UpsertEnvironmentRow, error)
+	// Replaces the minimum level and the drop rules (a JSON array).
+	UpsertLogPolicy(ctx context.Context, arg UpsertLogPolicyParams) (UpsertLogPolicyRow, error)
 	// Creates or replaces an organization's OIDC connection. created_at and
 	// last_login_at survive a replace.
 	UpsertOrgSSOConnection(ctx context.Context, arg UpsertOrgSSOConnectionParams) (OrgSsoConnection, error)

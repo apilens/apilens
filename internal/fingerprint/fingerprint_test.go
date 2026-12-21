@@ -81,3 +81,28 @@ func TestNormalizeReplacesIds(t *testing.T) {
 		t.Fatalf("Normalize = %q, want %q", got, want)
 	}
 }
+
+func TestInAppIsFalseForLibraryAndRuntimeFrames(t *testing.T) {
+	for name, tc := range map[string]struct {
+		runtime Runtime
+		frame   string
+		want    bool
+	}{
+		"python app file":          {Python, "/app/orders.py", true},
+		"python site-packages":     {Python, "/usr/lib/python3.12/site-packages/lib.py", false},
+		"python frozen":            {Python, "<frozen importlib._bootstrap>", false},
+		"node app file":            {Node, "/app/src/orders.js", true},
+		"node node_modules":        {Node, "/app/node_modules/express/lib/router.js", false},
+		"node internal":            {Node, "node:internal/process", false},
+		"java app method":          {Java, "com.shop.orders.OrderService.load", true},
+		"java runtime":             {Java, "java.util.Objects.requireNonNull", false},
+		"java spring":              {Java, "org.springframework.web.Servlet.service", false},
+		"unknown runtime is never": {"cobol", "ORDERS", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := InApp(tc.runtime, tc.frame); got != tc.want {
+				t.Fatalf("InApp(%s, %q) = %v, want %v", tc.runtime, tc.frame, got, tc.want)
+			}
+		})
+	}
+}

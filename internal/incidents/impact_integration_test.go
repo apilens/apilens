@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -109,6 +110,8 @@ type cachedImpact struct {
 	Anonymous *float64
 	Endpoints *int32
 	Peak      *float64
+	Failures  *int64
+	Trend     []int64
 	At        *time.Time
 	Final     bool
 }
@@ -116,8 +119,8 @@ type cachedImpact struct {
 func (f *impactFixture) cached(t *testing.T, id uuid.UUID) cachedImpact {
 	t.Helper()
 	var c cachedImpact
-	if err := f.pool.QueryRow(f.ctx, `SELECT affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final
-		FROM incidents WHERE id = $1`, id).Scan(&c.Consumers, &c.Anonymous, &c.Endpoints, &c.Peak, &c.At, &c.Final); err != nil {
+	if err := f.pool.QueryRow(f.ctx, `SELECT affected_consumers, anonymous_share, endpoint_count, peak_failing_share, failures, failure_trend, impact_at, impact_final
+		FROM incidents WHERE id = $1`, id).Scan(&c.Consumers, &c.Anonymous, &c.Endpoints, &c.Peak, &c.Failures, &c.Trend, &c.At, &c.Final); err != nil {
 		t.Fatal(err)
 	}
 	return c
@@ -169,6 +172,15 @@ func TestImpactAffectedConsumers(t *testing.T) {
 	}
 	if got.PeakFailingShare != 1 {
 		t.Errorf("peak failing share = %v, want 1 (minute 1 failed entirely)", got.PeakFailingShare)
+	}
+	if got.Failures != 8 {
+		t.Errorf("failures = %d, want 8 (6 identified plus 2 anonymous)", got.Failures)
+	}
+	// The two hours fold into 24 steps of 5 minutes.
+	wantTrend := make([]int64, 24)
+	wantTrend[0], wantTrend[1], wantTrend[2], wantTrend[4], wantTrend[6] = 2, 2, 1, 1, 2
+	if !slices.Equal(got.Trend, wantTrend) {
+		t.Errorf("trend = %v, want %v", got.Trend, wantTrend)
 	}
 }
 
@@ -224,6 +236,9 @@ func TestImpactSummaryRefresh(t *testing.T) {
 	run()
 	if c := f.cached(t, inc.ID); consumers() != 1 || c.Final || *c.Endpoints != 1 {
 		t.Fatalf("after the first run: %+v (a 404 is not a failure of a server-errors rule)", c)
+	}
+	if c := f.cached(t, inc.ID); c.Failures == nil || *c.Failures != 1 || len(c.Trend) != 24 || c.Trend[0] != 1 {
+		t.Fatalf("after the first run the cached failures are %v with trend %v, want 1 failure in the first of 24 steps", c.Failures, c.Trend)
 	}
 
 	failFor(2, "c2")

@@ -39,6 +39,12 @@ export async function respondToIncident(project: unknown, ref: unknown, action: 
   return run(project, ref, (s, p, r) => s.call((o) => identity().respondToIncident(p, r, action, o)));
 }
 
+/** Mutes the Incident's notifications until its Severity rises, or unmutes it. */
+export async function muteUntilWorse(project: unknown, ref: unknown, on: unknown): Promise<RespondResult> {
+  if (typeof on !== "boolean") return { ok: false, error: failure("invalid_request") };
+  return run(project, ref, (s, p, r) => s.call((o) => (on ? identity().quietIncident(p, r, o) : identity().unquietIncident(p, r, o))));
+}
+
 /** Assigns the Incident to a member, or to nobody when `userId` is null. */
 export async function assignIncident(project: unknown, ref: unknown, userId: unknown): Promise<RespondResult> {
   if (userId !== null && !isUserId(userId)) return { ok: false, error: failure("invalid_request") };

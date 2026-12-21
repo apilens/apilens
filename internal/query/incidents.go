@@ -60,9 +60,12 @@ type IncidentSummary struct {
 	StartedAt   time.Time         `json:"started_at"`
 	ResolvedAt  *time.Time        `json:"resolved_at" required:"true" nullable:"true"`
 	Muted       bool              `json:"muted" doc:"Opened while a Mute covered its Alert: recorded, but nothing was sent about it."`
+	Quiet       bool              `json:"quiet" doc:"A person quieted its notifications until it gets worse: they are held back, also while it resolves and reopens on its own, until its Severity rises, a person unmutes it or a person reopens it."`
 	Impact      *ImpactSummary    `json:"impact" required:"true" doc:"The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."`
 	LastAlertAt time.Time         `json:"last_alert_at" doc:"When an Alert last joined the Incident or changed in it."`
 	ReopenCount int32             `json:"reopen_count" doc:"How many times the Incident reopened."`
+	ClearSince  *time.Time        `json:"clear_since" required:"true" nullable:"true" doc:"When the last of its firing Alerts cleared; null while one fires and once resolved. It resolves on its own 10 minutes after this unless an Alert fires again."`
+	Signal      string            `json:"signal" doc:"What the Alert that opened it was about: failure, latency, or empty for neither (traffic, resources) and for Incidents opened before this was recorded."`
 	Assignee    *IncidentAssignee `json:"assignee" required:"true" doc:"The one project member the Incident is assigned to."`
 }
 
@@ -72,6 +75,21 @@ type ImpactSummary struct {
 	AnonymousShare    float64 `json:"anonymous_share" minimum:"0" maximum:"1" doc:"The share of the failures that came from Anonymous traffic."`
 	EndpointCount     int     `json:"endpoint_count" doc:"Endpoints that failed."`
 	PeakFailingShare  float64 `json:"peak_failing_share" minimum:"0" maximum:"1" doc:"The highest share of one minute's requests that failed."`
+	Failures          *int64  `json:"failures" required:"true" nullable:"true" doc:"Requests that failed or were degraded since the Incident started. Null until computed, which an Incident open since before this was cached stays until its next refresh."`
+	FailureTrend      []int64 `json:"failure_trend" required:"true" nullable:"true" doc:"The failures over the Incident's window in at most 24 equal steps, oldest first; one step per minute when the window is under 24 minutes. Null until computed."`
+}
+
+// IncidentListItem is an Incident in the list: its summary and what its Cause
+// is, which the detail gives in full as cause.
+type IncidentListItem struct {
+	IncidentSummary
+	Cause *ListCause `json:"cause" required:"true" doc:"The Issue behind the failures, with the share of them it is behind; null when the Incident has none."`
+}
+
+// ListCause is the Cause of an Incident in the list.
+type ListCause struct {
+	Title string   `json:"title" doc:"The title of the Cause Issue."`
+	Share *float64 `json:"share" required:"true" nullable:"true" minimum:"0" maximum:"1" doc:"The share of the Incident's failures the Issue is behind when last looked at; null for a Cause a person chose."`
 }
 
 // AlertSource is what raised an Alert.
@@ -112,7 +130,7 @@ type TimelineActor struct {
 type TimelineEntry struct {
 	ID      int64          `json:"id"`
 	At      time.Time      `json:"at"`
-	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error), not_notified (payload reason non_production and notification) mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at), release_faulty (the bad-release check judged the release it is blamed on faulty; payload release_id, version, previous_version, requests and reasons) or release_recovered (a later check no longer judged it faulty; payload release_id, version and verdict)."`
+	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), quieted and quiet_ended (a person quieted the Incident's notifications until it gets worse, or ended it; a Severity rise ends it with the system as actor and payload severity), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production or quiet, and notification) mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at), release_faulty (the bad-release check judged the release it is blamed on faulty; payload release_id, version, previous_version, requests and reasons) or release_recovered (a later check no longer judged it faulty; payload release_id, version and verdict)."`
 	Actor   TimelineActor  `json:"actor"`
 	Payload map[string]any `json:"payload" doc:"What the entry says; its shape depends on kind."`
 }
@@ -166,15 +184,16 @@ type IncidentRelease struct {
 // IncidentDetail is one Incident with its Alerts and Timeline.
 type IncidentDetail struct {
 	IncidentSummary
-	Cause         *IncidentCause   `json:"cause" required:"true" doc:"The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."`
-	Release       *IncidentRelease `json:"release" required:"true" doc:"The release the Incident is blamed on: set when the bad-release check judged a release faulty and its Alert opened or joined the Incident. Null otherwise."`
-	RelatedIssues []IncidentIssue  `json:"related_issues" doc:"The Issues behind 10 to 50% of the failures, the largest share first."`
-	Suspect       *Suspect         `json:"suspect" required:"true" doc:"The suspect commit of the Cause Issue (see get-issue); null without a Cause or a suspect."`
-	RecurrenceOf  *IncidentLink    `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
-	Recurrences   []IncidentLink   `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
-	Alerts        []IncidentAlert  `json:"alerts" doc:"Oldest first."`
-	Timeline      []TimelineEntry  `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
-	Links         []ExternalLink   `json:"links" doc:"URLs people linked to the Incident, oldest first."`
+	Cause           *IncidentCause             `json:"cause" required:"true" doc:"The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."`
+	Release         *IncidentRelease           `json:"release" required:"true" doc:"The release the Incident is blamed on: set when the bad-release check judged a release faulty and its Alert opened or joined the Incident. Null otherwise."`
+	RelatedIssues   []IncidentIssue            `json:"related_issues" doc:"The Issues behind 10 to 50% of the failures, the largest share first."`
+	Suspect         *Suspect                   `json:"suspect" required:"true" doc:"The suspect commit of the Cause Issue (see get-issue); null without a Cause or a suspect."`
+	RecurrenceOf    *IncidentLink              `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
+	Recurrences     []IncidentLink             `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
+	Alerts          []IncidentAlert            `json:"alerts" doc:"Oldest first."`
+	Timeline        []TimelineEntry            `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
+	Links           []ExternalLink             `json:"links" doc:"URLs people linked to the Incident, oldest first."`
+	LinkedIncidents []incidents.LinkedIncident `json:"linked_incidents" doc:"The Incidents this one is linked to, in both directions, oldest link first. direction origin: the linked Incident is this one's likely origin; affects: this Incident is the linked one's likely origin."`
 }
 
 type listIncidentsInput struct {
@@ -209,9 +228,9 @@ func (s *Service) WithIngestHealth(r IngestHealthReader) *Service {
 
 type incidentsOutput struct {
 	Body struct {
-		Incidents      []IncidentSummary `json:"incidents" doc:"Unresolved first, then by Severity, then newest first."`
-		NextCursor     string            `json:"next_cursor" doc:"Pass as cursor for the next page; empty on the last page."`
-		IngestDegraded bool              `json:"ingest_degraded" doc:"True while APILens's own ingest is rejecting records or lagging for the project (the last few minutes). Traffic drop and uptime Alerts are held back then, and the Incidents page shows an \"APILens ingest degraded\" notice."`
+		Incidents      []IncidentListItem `json:"incidents" doc:"Unresolved first, then by Severity, then newest first."`
+		NextCursor     string             `json:"next_cursor" doc:"Pass as cursor for the next page; empty on the last page."`
+		IngestDegraded bool               `json:"ingest_degraded" doc:"True while APILens's own ingest is rejecting records or lagging for the project (the last few minutes). Traffic drop and uptime Alerts are held back then, and the Incidents page shows an \"APILens ingest degraded\" notice."`
 	}
 }
 
@@ -367,9 +386,13 @@ func (s *Service) listIncidents(ctx context.Context, in *listIncidentsInput) (*i
 	if err != nil {
 		return nil, err
 	}
-	out.Body.Incidents = make([]IncidentSummary, 0, len(rows))
+	causes, err := causeTitles(ctx, q, rows)
+	if err != nil {
+		return nil, err
+	}
+	out.Body.Incidents = make([]IncidentListItem, 0, len(rows))
 	for _, r := range rows {
-		out.Body.Incidents = append(out.Body.Incidents, incidentSummary(r, names, assignees))
+		out.Body.Incidents = append(out.Body.Incidents, IncidentListItem{IncidentSummary: incidentSummary(r, names, assignees), Cause: listCause(r, causes)})
 	}
 	return out, nil
 }
@@ -394,12 +417,43 @@ func appNames(ctx context.Context, q *db.Queries, project uuid.UUID, rows []db.I
 	return names, nil
 }
 
+// causeTitles reads the titles of the Cause Issues of the Incidents in one query.
+func causeTitles(ctx context.Context, q *db.Queries, rows []db.Incident) (map[uuid.UUID]string, error) {
+	var ids []uuid.UUID
+	for _, r := range rows {
+		if r.CauseFingerprint != nil {
+			ids = append(ids, r.ID)
+		}
+	}
+	titles := map[uuid.UUID]string{}
+	if len(ids) == 0 {
+		return titles, nil
+	}
+	found, err := q.ListIncidentCauseTitles(ctx, ids)
+	if err != nil {
+		return nil, internalError("list incident causes", err)
+	}
+	for _, c := range found {
+		titles[c.IncidentID] = c.Title
+	}
+	return titles, nil
+}
+
+func listCause(r db.Incident, titles map[uuid.UUID]string) *ListCause {
+	title, ok := titles[r.ID]
+	if !ok {
+		return nil
+	}
+	return &ListCause{Title: title, Share: r.CauseShare}
+}
+
 func incidentSummary(r db.Incident, names map[uuid.UUID]string, assignees map[uuid.UUID]string) IncidentSummary {
 	var impact *ImpactSummary
 	if r.AffectedConsumers != nil && r.AnonymousShare != nil && r.EndpointCount != nil && r.PeakFailingShare != nil {
 		impact = &ImpactSummary{
 			AffectedConsumers: int(*r.AffectedConsumers), AnonymousShare: *r.AnonymousShare,
 			EndpointCount: int(*r.EndpointCount), PeakFailingShare: *r.PeakFailingShare,
+			Failures: r.Failures, FailureTrend: r.FailureTrend,
 		}
 	}
 	apps := make([]IncidentApp, 0, len(r.AppIds))
@@ -410,8 +464,8 @@ func incidentSummary(r db.Incident, names map[uuid.UUID]string, assignees map[uu
 	}
 	return IncidentSummary{
 		ID: r.ID.String(), Ref: r.Ref, Reference: incidents.Reference(r.Ref), Title: r.Title, State: r.State,
-		Severity: r.Severity, Environment: r.Environment, Apps: apps, StartedAt: r.StartedAt.UTC(), ResolvedAt: utcPtr(r.ResolvedAt), Muted: r.Muted, Impact: impact,
-		LastAlertAt: r.LastAlertAt.UTC(), ReopenCount: r.ReopenCount, Assignee: assigneeOf(r.AssigneeID, assignees),
+		Severity: r.Severity, Environment: r.Environment, Apps: apps, StartedAt: r.StartedAt.UTC(), ResolvedAt: utcPtr(r.ResolvedAt), Muted: r.Muted, Quiet: r.Quiet, Impact: impact,
+		LastAlertAt: r.LastAlertAt.UTC(), ReopenCount: r.ReopenCount, Signal: r.Signal, ClearSince: utcPtr(r.ClearSince), Assignee: assigneeOf(r.AssigneeID, assignees),
 	}
 }
 
@@ -643,6 +697,9 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 		out.Body.Recurrences = append(out.Body.Recurrences, IncidentLink{ID: l.ID.String(), Ref: l.Ref, Reference: incidents.Reference(l.Ref)})
 	}
 	out.Body.Links = links
+	if out.Body.LinkedIncidents, err = incidents.LoadLinks(ctx, pool, inc.ID); err != nil {
+		return nil, internalError("list linked incidents", err)
+	}
 	if out.Body.Cause, out.Body.RelatedIssues, err = incidentCauses(ctx, q, inc); err != nil {
 		return nil, err
 	}

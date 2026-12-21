@@ -395,6 +395,19 @@ export const LIVE_MAX_MS = 10 * 60_000;
 /** Above this many logs a second, Live stops: the list would scroll faster than it can be read. */
 export const LIVE_MAX_RATE = 100;
 
+/** The most lines the live console keeps; older ones drop off the top. */
+export const LIVE_CONSOLE_MAX = 1000;
+
+/**
+ * The live console's lines after a read: what it held, plus the logs of the read it did not have,
+ * oldest first so the newest is at the bottom, keeping the last `max`. `added` counts the new ones.
+ */
+export function mergeLive<T extends { id: string; timestamp: string }>(held: readonly T[], read: readonly T[], max = LIVE_CONSOLE_MAX): { lines: T[]; added: number } {
+  const seen = new Set(held.map((l) => l.id));
+  const fresh = read.filter((l) => !seen.has(l.id)).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  return { lines: [...held, ...fresh].slice(-max), added: fresh.length };
+}
+
 /** Why Live cannot run on `q`; empty when it can. */
 export function liveBlocked(q: LogsQuery): string {
   if (q.tab === "patterns") return "Live follows the list of logs: open the Logs tab to turn it on.";
@@ -408,6 +421,59 @@ export function newestRate(t: LogTimeline | null): number {
   const b = t?.buckets ?? [];
   const full = b.length > 1 ? b[b.length - 2] : b[0];
   return full && t ? full.total / Math.max(1, t.bucket_seconds) : 0;
+}
+
+const LOG_RANGE_MS: Record<QueryRange, number> = { "1h": 3_600_000, "6h": 21_600_000, "24h": 86_400_000, "7d": 604_800_000 };
+const isoSecondOf = (ms: number) => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace(".000Z", "Z");
+
+/**
+ * The window just before `q`'s, as long as it, for the Patterns tab to compare against: the
+ * smallest range that still reaches its start (the API clamps a window to its range), or null
+ * when no range reaches that far back.
+ */
+export function previousWindow(q: Pick<LogsQuery, "range" | "from" | "to">, now: number): { range: QueryRange; from: string; to: string } | null {
+  const end = q.to ? Date.parse(q.to) : now;
+  const start = q.from ? Date.parse(q.from) : now - LOG_RANGE_MS[q.range];
+  if (!(end > start)) return null;
+  const from = start - (end - start);
+  const range = LOG_RANGES.find((r) => LOG_RANGE_MS[r] >= now - from);
+  return range ? { range, from: isoSecondOf(from), to: isoSecondOf(start) } : null;
+}
+
+/**
+ * The earlier window's pattern counts to compare with, or null when it cannot stand for a whole
+ * window: it holds no logs, or its oldest log is more than a tenth of the way in, as when logging
+ * began during it. `limit` is how many patterns were asked for, so fewer means it lists them all.
+ */
+export function patternsBefore(patterns: readonly { pattern: string; count: number; first_seen: string }[], window: { from: string; to: string }, limit: number): { counts: ReadonlyMap<string, number>; complete: boolean } | null {
+  if (patterns.length === 0) return null;
+  const from = Date.parse(window.from);
+  const oldest = Math.min(...patterns.map((p) => Date.parse(p.first_seen)));
+  if (oldest - from > (Date.parse(window.to) - from) / 10) return null;
+  return { counts: new Map(patterns.map((p) => [p.pattern, p.count])), complete: patterns.length < limit };
+}
+
+/** How a pattern's count compares with the window before: new, several times more or fewer, or about the same. */
+export type PatternChange = { kind: "new" } | { kind: "more" | "fewer"; times: number } | { kind: "same" };
+
+/**
+ * A pattern's change against the window before. `before` is the earlier window's counts, null
+ * when there is none to compare with; `complete` says it lists every earlier pattern, so a pattern
+ * missing from it is new rather than only outside its largest. Null when it cannot be told.
+ */
+export function patternChange(count: number, before: ReadonlyMap<string, number> | null, pattern: string, complete: boolean): PatternChange | null {
+  if (before === null) return null;
+  const was = before.get(pattern);
+  if (was === undefined) return complete ? { kind: "new" } : null;
+  const ratio = count / Math.max(1, was);
+  if (ratio >= 1.5) return { kind: "more", times: Math.round(ratio * 10) / 10 };
+  if (ratio <= 1 / 1.5) return { kind: "fewer", times: Math.round((1 / ratio) * 10) / 10 };
+  return { kind: "same" };
+}
+
+/** The Patterns tab without one pattern's logs. */
+export function hidePatternHref(project: string, q: LogsQuery, pattern: string): string {
+  return logsHref(project, q, { filters: withFilter(q.filters, `pattern:neq:${pattern}`) });
 }
 
 /** The logs of one pattern: the condition the Patterns tab opens a pattern with. */
@@ -488,3 +554,10 @@ export function sidebarAttrs(q: LogsQuery, mostSeen: readonly string[]): string[
 export function toggleFacet(q: LogsQuery, shown: readonly string[], key: string): string[] {
   return shown.includes(key) ? shown.filter((k) => k !== key) : [...shown, key].slice(-MAX_SIDEBAR_ATTRS);
 }
+
+/** How to opt in to WARNING, INFO or DEBUG application logs on each SDK platform; the SDKs send errors only by default. */
+export const optInSnippets = [
+  { platform: "Python", option: 'capture_logs="info"', env: "APILENS_CAPTURE_LOGS=info" },
+  { platform: "JavaScript", option: 'captureLogs: "info"', env: "APILENS_CAPTURE_LOGS=info" },
+  { platform: "Java", option: "apilens.capture-logs=info", env: "APILENS_CAPTURE_LOGS=info" },
+] as const;

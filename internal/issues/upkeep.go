@@ -6,6 +6,9 @@ package issues
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -19,6 +22,8 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/apilens/apilens/internal/fingerprint"
+	"github.com/apilens/apilens/internal/sourcemaps"
+	"github.com/apilens/apilens/internal/stacktrace"
 )
 
 // Interval is how often the upkeep job runs.
@@ -200,6 +205,7 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 	groups = append(groups, perf...)
 
 	ids := map[identity]uuid.UUID{}
+	exceptions := map[identity]uuid.UUID{}
 	latest := map[uuid.UUID]time.Time{} // an Issue's latest occurrence this window
 	for _, g := range groups {
 		key := identity{g.app, g.fingerprint, g.version}
@@ -217,6 +223,14 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 			latest[id] = g.lastSeen.UTC()
 		}
 		if err := addOccurrences(ctx, tx, id, g.environment, g.occurrences, g.firstSeen, g.lastSeen); err != nil {
+			return err
+		}
+		if g.source == SourceException {
+			exceptions[key] = id
+		}
+	}
+	for key, id := range exceptions {
+		if err := u.keepRepresentativeStack(ctx, tx, project, key, id, from, upTo); err != nil {
 			return err
 		}
 	}
@@ -243,6 +257,46 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// keepRepresentativeStack stores the frames of the Issue's latest occurrence
+// in [from, upTo) on the Issue, so its stack outlives the raw logs. An Issue
+// whose occurrences carry no frames keeps the stack it has. The frames are
+// stored source-mapped with the maps uploaded by then; the raw log keeps them
+// as they arrived.
+func (u *Upkeep) keepRepresentativeStack(ctx context.Context, q dbtx, project uuid.UUID, key identity, id uuid.UUID, from, upTo time.Time) error {
+	var frames string
+	err := u.ch.QueryRow(ctx, `
+		SELECT frames FROM api_logs
+		WHERE project_id = ? AND app_id = ? AND fingerprint = ? AND fingerprint_version = ? AND frames != '' AND timestamp >= ? AND timestamp < ?
+		ORDER BY timestamp DESC LIMIT 1`, project, key.app, key.fingerprint, key.version, from, upTo).Scan(&frames)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return fmt.Errorf("read representative stack: %w", err)
+	}
+	var stack stacktrace.Stack
+	var culprit string
+	if json.Unmarshal([]byte(frames), &stack) == nil {
+		sourcemaps.Apply(ctx, sourcemaps.NewStore(u.ch), project, &stack)
+		frames = stack.JSON()
+		culprit = mappedCulprit(&stack)
+	}
+	_, err = q.Exec(ctx, `UPDATE issues SET stack_frames = $2::jsonb, culprit = COALESCE(NULLIF($3, ''), culprit) WHERE id = $1`,
+		id, frames, culprit)
+	return err
+}
+
+// mappedCulprit is the culprit of a source-mapped stack: its top in-app frame
+// as "file:function", the way the Fingerprint names it; empty when that frame
+// was not mapped, so the culprit taken from the raw stack stands.
+func mappedCulprit(stack *stacktrace.Stack) string {
+	top := stack.TopInApp()
+	if top == nil || !top.SourceMapped {
+		return ""
+	}
+	return fingerprint.Normalize(top.File + ":" + top.Function)
 }
 
 // addOccurrences counts occurrences of an Issue in an environment between
@@ -449,7 +503,7 @@ func (u *Upkeep) responseIssueFor(ctx context.Context, tx pgx.Tx, project uuid.U
 		ORDER BY timestamp DESC LIMIT 1`, project, g.app, g.fingerprint, g.version, from, upTo).Scan(&body, &method, &path); err != nil {
 		body, method, path = "", "", "" // the raw row aged out: the status is all that is left
 	}
-	message := fingerprint.ResponseMessage(body)
+	message := fingerprint.ResponseLabel(body)
 	serverCaused := ""
 	if g.status < 500 {
 		if !fingerprint.ServerCaused(message) {

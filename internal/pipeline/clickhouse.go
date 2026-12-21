@@ -36,7 +36,7 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 					r.EndpointMethod, r.EndpointPath, r.StatusCode, r.ConsumerID, r.ConsumerName, r.ConsumerGroup,
 					r.TraceID, r.SpanID, r.Payload, nonNilMap(r.Attributes), r.Release, r.Commit,
 					r.Fingerprint, r.FingerprintVersion, r.LogID, r.SeverityNumber, r.MessageTemplate, r.Origin,
-					r.RequestSpanID, nonNilMap(r.AttrNumber), r.CodeFile, r.CodeLine, r.CodeFunction)
+					r.RequestSpanID, nonNilMap(r.AttrNumber), r.CodeFile, r.CodeLine, r.CodeFunction, r.Frames)
 			})
 		},
 		Spans: func(ctx context.Context, rows []SpanRow) error {
@@ -100,7 +100,7 @@ const (
 	insertLogs = `INSERT INTO api_logs (project_id, app_id, environment, timestamp, level, message, logger_name,
 		endpoint_method, endpoint_path, status_code, consumer_id, consumer_name, consumer_group, trace_id, span_id,
 		payload, attributes, release, commit, fingerprint, fingerprint_version, log_id, severity_number,
-		message_template, origin, request_span_id, attr_number, code_file, code_line, code_function)`
+		message_template, origin, request_span_id, attr_number, code_file, code_line, code_function, frames)`
 	insertSpans = `INSERT INTO api_spans (project_id, app_id, environment, timestamp, trace_id, span_id,
 		parent_span_id, name, kind, service_name, duration_ms, status, status_code, attributes, release, commit,
 		status_message, events.time, events.name, events.attributes, links,

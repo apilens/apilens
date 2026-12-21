@@ -351,7 +351,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	// Server spans' requests fill Traffic, Endpoints and Performance (see
 	// otlp_requests.go); like exception logs they are not counted as records.
 	if len(reqRows) > 0 {
-		stampResponseFingerprints(reqRows)
+		StampResponseFingerprints(reqRows)
 		if err := e.sink.SubmitRequests(r.Context(), reqRows); err != nil {
 			e.otlpFail(w, c, signal, e.submitError(err))
 			return
@@ -360,7 +360,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	// Exception logs make OTLP exceptions show in Errors like the SDKs' own.
 	// They derive from accepted spans and are not counted as records.
 	if len(excLogs) > 0 {
-		stampFingerprints(excLogs)
+		StampFingerprints(excLogs)
 		if err := e.sink.SubmitLogs(r.Context(), excLogs); err != nil {
 			e.otlpFail(w, c, signal, e.submitError(err))
 			return
@@ -672,8 +672,9 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	rows = e.dropByLogPolicy(r.Context(), p.ProjectID, rows, t)
 	if len(rows) > 0 {
-		stampFingerprints(rows)
+		StampFingerprints(rows)
 		if err := e.sink.SubmitLogs(r.Context(), rows); err != nil {
 			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 			for _, row := range rows {
@@ -683,6 +684,7 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	t.storeLogs(rows)
 	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
 	}

@@ -133,7 +133,7 @@ func (e *Edge) flushStats(ctx context.Context, t tally) {
 	call := t[uuid.Nil]
 	e.flushHealth(ctx, call, t)
 	usage, _ := e.stats.(UsageStore)
-	writeUsage := usage != nil && (len(breakdowns) > 0 || (call != nil && call.bytes > 0))
+	writeUsage := usage != nil && (len(breakdowns) > 0 || (call != nil && (call.volume.Bytes > 0 || call.volume.Logs > 0)))
 	if len(deltas) == 0 && !writeUsage {
 		return
 	}
@@ -145,11 +145,11 @@ func (e *Edge) flushStats(ctx context.Context, t tally) {
 	}
 	if err == nil && writeUsage {
 		var project uuid.UUID
-		var bytes int64
+		var volume ProjectVolume
 		if call != nil {
-			project, bytes = call.project, call.bytes
+			project, volume = call.project, call.volume
 		}
-		err = usage.AddUsage(ctx, e.now(), project, bytes, breakdowns)
+		err = usage.AddUsage(ctx, e.now(), project, volume, breakdowns)
 	}
 	if err != nil {
 		now := e.now().UnixNano()

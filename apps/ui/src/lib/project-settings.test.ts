@@ -10,6 +10,7 @@ describe("PROJECT_SECTIONS", () => {
       "Project: Releases",
       "Data: Capture",
       "Data: Privacy",
+      "Data: Log policy",
       "Data: Retention",
       "Data: Ingest health",
       "Data: Usage",

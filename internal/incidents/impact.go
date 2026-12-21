@@ -288,6 +288,11 @@ type Impact struct {
 	// PeakFailingShare is the highest fraction, 0 to 1, of a minute's
 	// requests that failed.
 	PeakFailingShare float64 `json:"peak_failing_share"`
+	// Failures is how many requests failed or were degraded in the scope.
+	Failures int64 `json:"failures"`
+	// Trend is Failures over the scope's window in at most TrendBuckets
+	// equal steps, oldest first (see FailureTrend).
+	Trend []int64 `json:"failure_trend"`
 }
 
 // ImpactSummary is what an Incident caches of its Impact.
@@ -296,6 +301,8 @@ type ImpactSummary struct {
 	AnonymousShare    float64
 	EndpointCount     int
 	PeakFailingShare  float64
+	Failures          int64
+	Trend             []int64
 }
 
 // Summary reduces the Impact to what is cached on the Incident.
@@ -303,7 +310,47 @@ func (i Impact) Summary() ImpactSummary {
 	return ImpactSummary{
 		AffectedConsumers: len(i.Consumers), AnonymousShare: i.Anonymous.Share,
 		EndpointCount: len(i.Endpoints), PeakFailingShare: i.PeakFailingShare,
+		Failures: i.Failures, Trend: i.Trend,
 	}
+}
+
+// TrendBuckets is the most steps a failure trend has.
+const TrendBuckets = 24
+
+// MinuteTraffic is the requests of one minute and how many of them failed.
+type MinuteTraffic struct {
+	Minute   time.Time
+	Failures int64
+	Requests int64
+}
+
+// FailureTrend sums the failures of the minutes into at most TrendBuckets
+// equal-width steps spanning from to to, oldest first. A window under
+// TrendBuckets minutes has one step per minute.
+func FailureTrend(minutes []MinuteTraffic, from, to time.Time) []int64 {
+	start := from.Truncate(time.Minute)
+	steps := int((to.Sub(start) + time.Minute - 1) / time.Minute)
+	origin, width := start, time.Minute
+	if steps > TrendBuckets {
+		steps, origin, width = TrendBuckets, from, to.Sub(from)/TrendBuckets
+	}
+	trend := make([]int64, max(steps, 1))
+	for _, m := range minutes {
+		step := min(max(int(m.Minute.Sub(origin)/width), 0), len(trend)-1)
+		trend[step] += m.Failures
+	}
+	return trend
+}
+
+// peakFailingShare is the highest fraction of a minute's requests that failed.
+func peakFailingShare(minutes []MinuteTraffic) float64 {
+	var peak float64
+	for _, m := range minutes {
+		if m.Requests > 0 {
+			peak = max(peak, float64(m.Failures)/float64(m.Requests))
+		}
+	}
+	return peak
 }
 
 // Line is the one line a notification shows, for example
@@ -427,11 +474,29 @@ func (r *Reader) Compute(ctx context.Context, s Scope) (Impact, error) {
 		return Impact{}, fmt.Errorf("incidents: endpoint impact: %w", err)
 	}
 
-	if err := r.conn.QueryRow(ctx, `
-		SELECT coalesce(max(share), 0) FROM (
-			SELECT countIf(`+failed+`) / count() AS share FROM api_requests WHERE `+where+`
-			GROUP BY toStartOfMinute(timestamp))`, args...).Scan(&out.PeakFailingShare); err != nil {
-		return Impact{}, fmt.Errorf("incidents: peak failing share: %w", err)
+	rows, err = r.conn.Query(ctx, `
+		SELECT toStartOfMinute(timestamp) AS minute, countIf(`+failed+`), count()
+		FROM api_requests WHERE `+where+`
+		GROUP BY minute ORDER BY minute`, args...)
+	if err != nil {
+		return Impact{}, fmt.Errorf("incidents: minute traffic: %w", err)
 	}
+	var minutes []MinuteTraffic
+	for rows.Next() {
+		var m MinuteTraffic
+		var failures, requests uint64
+		if err := rows.Scan(&m.Minute, &failures, &requests); err != nil {
+			_ = rows.Close()
+			return Impact{}, fmt.Errorf("incidents: scan minute traffic: %w", err)
+		}
+		m.Minute, m.Failures, m.Requests = m.Minute.UTC(), int64(failures), int64(requests)
+		minutes = append(minutes, m)
+	}
+	if err := rows.Err(); err != nil {
+		return Impact{}, fmt.Errorf("incidents: minute traffic: %w", err)
+	}
+	out.PeakFailingShare = peakFailingShare(minutes)
+	out.Failures = totalFailures
+	out.Trend = FailureTrend(minutes, s.From, s.To)
 	return out, nil
 }

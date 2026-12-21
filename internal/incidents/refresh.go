@@ -30,17 +30,23 @@ type RefreshOptions struct {
 	// made it; at most one is called per Incident every SeverityNotifyEvery.
 	// Nil announces nothing.
 	OnSeverityRaised func(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) error
+	// OnResolved announces an Incident that resolved on a deploy, in the
+	// transaction that resolved it. Nil announces nothing.
+	OnResolved func(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) error
 }
 
 // Refresher keeps the cached Impact summary of every Incident: refreshed every
 // ImpactEvery while the Incident is open, and computed one last time, final,
-// once it has resolved.
+// once it has resolved. It also resolves the Incidents that asked to resolve
+// when a deploy lands.
 type Refresher struct {
 	pool   *pgxpool.Pool
 	reader *Reader
 	logger *slog.Logger
 	now    func() time.Time
 	raised func(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) error
+	// resolved announces an Incident resolved on a deploy.
+	resolved func(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) error
 }
 
 // NewRefresher returns a Refresher over the Postgres pool and the Impact
@@ -49,19 +55,19 @@ func NewRefresher(pool *pgxpool.Pool, reader *Reader, logger *slog.Logger, opts 
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Refresher{pool: pool, reader: reader, logger: logger, now: opts.Now, raised: opts.OnSeverityRaised}
+	return &Refresher{pool: pool, reader: reader, logger: logger, now: opts.Now, raised: opts.OnSeverityRaised, resolved: opts.OnResolved}
 }
 
-// Run refreshes the Incidents that are due. One Incident failing does not
-// stop the others; the first error is returned after all were tried.
+// Run refreshes the Incidents that are due. One Incident failing does not stop the others; the first
+// error is returned after all were tried.
 func (r *Refresher) Run(ctx context.Context) error {
 	now := r.now().UTC()
 	q := db.New(r.pool)
+	var first error
 	due, err := q.ListIncidentsDueImpact(ctx, now.Add(-ImpactEvery))
 	if err != nil {
 		return fmt.Errorf("incidents: list due impact: %w", err)
 	}
-	var first error
 	for _, inc := range due {
 		if err := r.refresh(ctx, q, inc, now); err != nil {
 			r.logger.Error("incidents: refresh impact", "incident", inc.ID, "error", err)
@@ -158,7 +164,7 @@ func (r *Refresher) refresh(ctx context.Context, q *db.Queries, inc db.ListIncid
 		}
 		return tq.SetIncidentImpact(ctx, db.SetIncidentImpactParams{
 			ID: inc.ID, AffectedConsumers: &consumers, AnonymousShare: &s.AnonymousShare, EndpointCount: &endpoints,
-			PeakFailingShare: &s.PeakFailingShare, ImpactAt: now, Final: inc.ResolvedAt != nil,
+			PeakFailingShare: &s.PeakFailingShare, Failures: &s.Failures, FailureTrend: s.Trend, ImpactAt: now, Final: inc.ResolvedAt != nil,
 		})
 	})
 }

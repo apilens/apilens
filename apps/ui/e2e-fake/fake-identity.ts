@@ -218,6 +218,7 @@
 //   GET  /api/v1/project?project=shop              shop's apps (#598): one app `shop` unless seeded
 //   GET|PUT /api/v1/apps/{id}/capture-policy       the app's capture policy (#598): everything captured
 //                                                  until saved; PUT answers 403 without capture.manage
+//   GET|PUT /api/v1/apps/{id}/log-policy           the app's log policy: no minimum until saved; PUT answers 403 without capture.manage
 //   GET  /api/v1/apps/{id}/metadata                what the app's SDKs reported, per environment (#598)
 //   GET|POST /api/v1/projects/shop/alerts/rules    shop's alert rules (#610): list (by name) and create; an app
 //   GET|PUT|DELETE /api/v1/projects/shop/alerts/rules/{id}  that is not shop's answers 422
@@ -233,6 +234,8 @@
 //   GET  /api/v1/projects/{slug}/incidents/{ref}   the Incident with its Alerts and Timeline; 404 for another number
 //   POST .../incidents/{ref}/(acknowledge|resolve|reopen|comments), PUT .../(assignee|title|severity)   respond actions (ticket 09):
 //                                                  403 without incidents.respond, 409 for a state that does not allow it
+//   POST|DELETE .../incidents/{ref}/quiet          mutes the Incident's notifications until it gets worse, or unmutes; /__fake/alerts
+//                                                  {raise_severity: {rule, severity}} raises it: a quiet Incident is unmuted
 //   GET  .../incidents/{ref}/impact                 the Impact /__fake/alerts {impact: {rule, value}} seeded (empty when unseeded)
 //   GET  .../incidents/{ref}/breakdowns             the Breakdowns /__fake/alerts {breakdowns: {rule, value}} seeded (not computed when unseeded)
 //   GET  .../incidents/{ref}/evidence               the Evidence /__fake/alerts {evidence: {rule, value}} seeded (not captured when unseeded)
@@ -1058,7 +1061,7 @@ interface FakeApp {
   name: string;
   managed?: Record<string, unknown>;
 }
-let shopApps: FakeApp[] = [DEFAULT_APP];
+let shopApps: FakeApp[] = [{ ...DEFAULT_APP }];
 /** shop's environments as the context lists them, set by `/__fake/requests` {environments} (#975). */
 let shopEnvironments: string[] = ["production"];
 /** Records the ingest edge rejected for app names (`GET /projects/shop/app-rejections`), seeded by `/__fake/apps`. */
@@ -1086,11 +1089,15 @@ function managedApp(app: FakeApp, i: number): Record<string, unknown> {
     is_default: !anyDefault && i === 0,
     merged_into: null,
     merged_into_slug: null,
+    repository_url: null,
+    path_from: "",
+    path_to: "",
     ...app.managed,
   };
 }
 const isActive = (app: FakeApp) => (app.managed?.state ?? "active") === "active";
 const capturePolicies = new Map<string, Record<string, unknown>>();
+const logPolicies = new Map<string, Record<string, unknown>>();
 const appReports = new Map<string, Record<string, unknown>[]>();
 /** Ingest health (#602): seeded edge counters per day, newest last ("off": 503), and SDK counters. */
 const appIngest = new Map<string, Record<string, unknown>[] | "off">();
@@ -2904,6 +2911,27 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (url.searchParams.get("project") !== PROJECT) return problem(res, 404, "not_found");
     return send(res, 200, { org: { id: "org_acme", slug: "acme", name: "Acme" }, project: { id: "prj_shop", slug: PROJECT, name: "Shop" }, apps: shopApps.filter(isActive).map(({ id, slug, name }) => ({ id, slug, name })), environments: ["production"] });
   }
+  const logPolicyPath = path.match(/^\/api\/v1\/apps\/([^/]+)\/log-policy$/);
+  if (logPolicyPath) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const app = shopApps.find((a) => a.id === decodeURIComponent(logPolicyPath[1]));
+    if (!app) return problem(res, 404, "not_found");
+    const policyOf = () => ({ app_id: app.id, app: app.slug, project: PROJECT, min_level: "", drops: [], updated_at: null, updated_by: null, ...logPolicies.get(app.id) });
+    if (req.method === "GET") return send(res, 200, policyOf());
+    if (req.method === "PUT") {
+      if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden");
+      const body = await readBody(req);
+      if (typeof body.min_level !== "string" || !["", "TRACE", "DEBUG", "INFO", "WARNING", "ERROR"].includes(body.min_level)) return problem(res, 400, "invalid_request");
+      const drops = Array.isArray(body.drops) ? (body.drops as { kind?: string; pattern?: string }[]) : [];
+      if (drops.length > 50 || drops.some((r) => !["logger", "message_exact", "message_glob"].includes(r.kind ?? "") || !r.pattern?.trim())) {
+        return problem(res, 400, "invalid_request");
+      }
+      logPolicies.set(app.id, { min_level: body.min_level, drops, updated_at: new Date().toISOString(), updated_by: user });
+      return send(res, 200, policyOf());
+    }
+    return problem(res, 404, "not_found");
+  }
   const appPath = path.match(/^\/api\/v1\/apps\/([^/]+)\/(capture-policy|metadata)$/);
   if (appPath) {
     const user = signedInUser(req);
@@ -2947,7 +2975,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return problem(res, 404, "not_found");
   }
   // Project usage (#819): the same seeded edge counters as ingest-stats, summed over shop's apps.
-  // A seeded day may carry `rejected_by` ({reason: n}), `environments` ({env: n}) and `bytes`.
+  // A seeded day may carry `rejected_by` ({reason: n}), `environments` ({env: n}), `bytes`, and `logs`, `log_bytes`, `logs_dropped` ({level: n}).
   if (req.method === "GET" && path === `/api/v1/projects/${PROJECT}/usage`) {
     if (!signedInUser(req)) return problem(res, 401, "unauthenticated");
     if (shopApps.some((a) => appIngest.get(a.id) === "off")) return problem(res, 503, "unavailable");
@@ -2978,6 +3006,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     });
     const daily = Array.from({ length: days }, zero);
     const bytes = Array.from({ length: days }, () => 0);
+    const logs = Array.from({ length: days }, () => ({ stored: 0, bytes: 0, dropped: {} as Record<string, number> }));
     const total = zero();
     const envs: Record<string, number> = {};
     let rejectedToday = 0;
@@ -2990,6 +3019,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         addDay(sum, d);
         addDay(total, d);
         bytes[i] += Number(d.bytes ?? 0);
+        logs[i].stored += Number(d.logs ?? 0);
+        logs[i].bytes += Number(d.log_bytes ?? 0);
+        for (const [level, n] of Object.entries((d.logs_dropped ?? {}) as Record<string, number>)) logs[i].dropped[level] = (logs[i].dropped[level] ?? 0) + n;
         for (const [env, n] of Object.entries((d.environments ?? {}) as Record<string, number>)) envs[env] = (envs[env] ?? 0) + n;
         if (i === days - 1) {
           const by = (d.rejected_by ?? {}) as Record<string, number>;
@@ -3000,15 +3032,25 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     });
     apps.sort((a, b) => b.accepted - a.accepted);
     const bytesToday = bytes[days - 1];
+    const logLevels = ["TRACE", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"];
+    const droppedLevels = (m: Record<string, number>) => logLevels.map((level) => ({ level, records: m[level] ?? 0 }));
+    const droppedTotal: Record<string, number> = {};
+    for (const l of logs) for (const [level, n] of Object.entries(l.dropped)) droppedTotal[level] = (droppedTotal[level] ?? 0) + n;
     return send(res, 200, {
       project: PROJECT,
       days,
       totals: counts(total),
       bytes: bytes.reduce((n, b) => n + b, 0),
+      logs: logs.reduce((n, l) => n + l.stored, 0),
+      log_bytes: logs.reduce((n, l) => n + l.bytes, 0),
+      logs_dropped_by_level: droppedLevels(droppedTotal),
       daily: daily.map((d, i) => ({
         date: new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10),
         ...counts(d),
         bytes: bytes[i],
+        logs: logs[i].stored,
+        log_bytes: logs[i].bytes,
+        logs_dropped_by_level: droppedLevels(logs[i].dropped),
       })),
       apps,
       environments: Object.entries(envs)
@@ -3105,6 +3147,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     usageQuota = { records_per_minute: Number(q.records_per_minute ?? 0), bytes_per_day: Number(q.bytes_per_day ?? 0) };
     usageError = usage === "error";
     capturePolicies.clear();
+    logPolicies.clear();
     appReports.clear();
     appIngest.clear();
     appSdkStats.clear();
@@ -3114,7 +3157,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     appResourceSeeds.clear();
     shopApps = list.length
       ? list.map((a) => ({ id: String(a.id ?? randomUUID()), slug: String(a.slug), name: String(a.name ?? a.slug), managed: typeof a.managed === "object" && a.managed !== null ? (a.managed as Record<string, unknown>) : undefined }))
-      : [DEFAULT_APP];
+      : [{ ...DEFAULT_APP }];
     list.forEach((a, i) => {
       const id = shopApps[i].id;
       if (typeof a.policy === "object" && a.policy !== null) capturePolicies.set(id, a.policy as Record<string, unknown>);
@@ -3750,12 +3793,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     });
     const responseIssue = {
       ...issue("0a1b2c3d-0000-4000-8000-000000000003", "412 Insufficient disk space", "POST /uploads", [0, 0, 1, 3, 2, 0], [["production", 6]]),
-      source: "response", fingerprint: "aaaaaaaaaaaaaaaa", status_code: 412, example: "Insufficient disk space", server_caused: responseServerCaused,
+      source: "response", first_seen_release: undefined, fingerprint: "aaaaaaaaaaaaaaaa", status_code: 412, example: "Insufficient disk space", server_caused: responseServerCaused,
       status: responseServerCaused === "rejected" ? "ignored" : "unresolved",
     };
     const wantedSource = url.searchParams.get("source") ?? "";
     const issues = [
       ...(wantedSource === "response" || issueMatch[1] ? [responseIssue] : []),
+      // Only openable by id: a minified error whose source map was never uploaded.
+      ...(issueMatch[1] ? [issue("0a1b2c3d-0000-4000-8000-000000000004", "Error: bad qty", "/app/dist/orders.min.js:u", [1, 0, 0, 0, 0, 0], [["production", 1]], true)] : []),
       ...(wantedSource === "response" ? [] : [issue("0a1b2c3d-0000-4000-8000-000000000001", "KeyError: order not found", "/app/orders.py:load", [0, 2, 5, 1, 0, 4], [["production", 9], ["staging", 3]]),
       issue("0a1b2c3d-0000-4000-8000-000000000002", "ValueError: bad qty", "/app/cart.py:add", [1, 0, 0, 0, 0, 0], [["production", 1]], true)]),
     ].map((i) => triaged(i));
@@ -3766,12 +3811,38 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     const found = issues.find((i) => i.id === issueMatch[1]);
     if (!found) return problem(res, 404, "not_found");
-    const sample = (message: string, environment: string) => ({
+    // The server's frames: a raised exception with a library frame under its in-app one, and its cause. The second sample has none (an unread runtime), so it shows raw text.
+    const mappedNodeStack = {
+      runtime: "node",
+      exceptions: [{ relation: "raised", type: "Error", message: "bad qty", frames: [
+        { function: "loadOrder", file: "src/orders.ts", line: 3, column: 11, in_app: true, debug_id: "85314830-023f-4cf1-a267-535f4e37bb17", source_mapped: true },
+        { function: "handler", file: "src/orders.ts", line: 9, column: 3, in_app: true, debug_id: "85314830-023f-4cf1-a267-535f4e37bb17", source_mapped: true },
+      ] }],
+    };
+    // A minified Node stack whose Debug ID has no uploaded map.
+    const unmappedNodeStack = {
+      runtime: "node",
+      exceptions: [{ relation: "raised", type: "Error", message: "bad qty", frames: [
+        { function: "u", file: "/app/dist/orders.min.js", line: 1, column: 509, in_app: true, debug_id: "85314830-023f-4cf1-a267-535f4e37bb17", source_map_missing: true },
+      ] }],
+    };
+    const stack = found.id.endsWith("0002") ? mappedNodeStack : found.id.endsWith("0004") ? unmappedNodeStack : {
+      runtime: "python",
+      exceptions: [
+        { relation: "raised", type: "KeyError", message: "'x'", frames: [
+          { function: "load", file: "/app/orders.py", line: 42, in_app: true, source: "raise KeyError(order_id)" },
+          { function: "fetch", file: "/usr/lib/python3.12/site-packages/db.py", line: 7, in_app: false },
+        ] },
+        { relation: "cause", type: "LookupError", message: "77", frames: [{ function: "query", file: "/app/db_client.py", line: 9, in_app: true }] },
+      ],
+    };
+    const sample = (message: string, environment: string, withStack: boolean) => ({
       timestamp: "2026-11-05T15:00:00Z", environment, message, trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", release: "1.4.0",
-      stack_trace: 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)',
+      stack_trace: withStack ? 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)' : "goroutine 1 [running]:\nmain.load(0x1)",
+      ...(withStack ? { stack } : {}),
       request: { method: "GET", path: "/orders/{id}", status_code: 500, consumer_id: "alice" },
     });
-    return send(res, 200, { ...found, current_release: "v2.41.1", current_release_id: FAKE_RELEASES["v2.41.1"], release_ordering: "time", links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
+    return send(res, 200, { ...found, current_release: "v2.41.1", current_release_id: FAKE_RELEASES["v2.41.1"], release_ordering: "time", links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production", true), sample("KeyError: order 9 not found", "staging", false)] });
   }
   const issueLinksMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/links(?:\/([^/]+))?$/.exec(path);
   if (issueLinksMatch) {
@@ -4606,11 +4677,13 @@ type FakeEvent = {
   ended_at: string | null;
   notified_at: string | null;
   /** The Impact `/__fake/alerts {impact}` seeded, as the API reads it from raw requests. */
-  impact?: { consumers: unknown[]; anonymous: unknown; endpoints: unknown[]; peak_failing_share: number };
+  impact?: { consumers: unknown[]; anonymous: unknown; endpoints: unknown[]; peak_failing_share: number; failures?: number; failure_trend?: number[] };
   /** The Breakdowns `/__fake/alerts {breakdowns}` seeded, as the refresh job caches them (ticket 21). */
   breakdowns?: { dimensions: { dimension: string; values: Record<string, unknown>[] }[] };
   /** The Evidence `/__fake/alerts {evidence}` seeded, as the capture job stores it (ticket 22). */
   evidence?: Record<string, unknown>;
+  /** The Incident links `/__fake/alerts {linked}` seeded, in both directions (incidents v2). */
+  linked?: Record<string, unknown>[];
   /** The release `/__fake/alerts {release}` seeded, as the bad-release check blames it (ADR 0026). */
   release?: Record<string, unknown>;
   /** The suspect commit `/__fake/alerts {suspect}` seeded for the Cause Issue (ADR 0026). */
@@ -4618,7 +4691,7 @@ type FakeEvent = {
   /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
   /** The Cause `/__fake/alerts {cause: rule}` seeded and what people chose (ticket 15): the 412 response Issue at 70% and the KeyError exception Issue at 30%. */
   cause?: { issue: string; edited: boolean };
-  response?: { state?: "open" | "acknowledged" | "resolved"; resolved_at?: string | null; title?: string; severity?: string; assignee?: { user_id: string; name: string } | null; entries: Record<string, unknown>[] };
+  response?: { state?: "open" | "acknowledged" | "resolved"; resolved_at?: string | null; quiet?: boolean; title?: string; severity?: string; assignee?: { user_id: string; name: string } | null; entries: Record<string, unknown>[] };
 };
 const SEVERITY_RANK = ["critical", "high", "medium", "low"];
 /** The Issues an Incident's Cause can be: id, how the Issue reads, and the share of the failures it is behind when seeded. */
@@ -4672,6 +4745,19 @@ function eventOut(e: FakeEvent) {
   return { ...e, rule_name: r?.name ?? "", app_id: r?.app_id ?? "", environment: r?.environment ?? "", metric: r?.metric ?? "" };
 }
 
+/** The Impact summary an Incident caches: its failures are the seeded total, or the Consumers' and the anonymous traffic's. */
+function cachedImpact(i: NonNullable<FakeEvent["impact"]>) {
+  const counted = [...i.consumers, i.anonymous].reduce<number>((n, c) => n + Number((c as { failures?: number }).failures ?? 0), 0);
+  return {
+    affected_consumers: i.consumers.length,
+    anonymous_share: (i.anonymous as { share: number }).share,
+    endpoint_count: i.endpoints.length,
+    peak_failing_share: i.peak_failing_share,
+    failures: i.failures ?? counted,
+    failure_trend: i.failure_trend ?? null,
+  };
+}
+
 /** An Alert as an Incident's summary: its Incident, one per Alert. */
 function incidentOut(e: FakeEvent) {
   const r = alertRules.find((x) => x.id === e.rule_id);
@@ -4689,7 +4775,9 @@ function incidentOut(e: FakeEvent) {
     apps: app ? [{ id: app.id, name: app.name }] : [],
     started_at: e.started_at,
     resolved_at: state === "resolved" ? (e.response?.resolved_at ?? e.ended_at) : null,
-    impact: e.impact ? { affected_consumers: e.impact.consumers.length, anonymous_share: (e.impact.anonymous as { share: number }).share, endpoint_count: e.impact.endpoints.length, peak_failing_share: e.impact.peak_failing_share } : null,
+    quiet: e.response?.quiet ?? false,
+    impact: e.impact ? cachedImpact(e.impact) : null,
+    cause: e.cause ? { title: CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.title, share: e.cause.edited ? null : CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.share } : null,
   };
 }
 
@@ -4718,6 +4806,7 @@ function incidentDetailOut(e: FakeEvent) {
     cause: e.cause ? { ...causeIssue(CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!, e.cause.edited ? null : CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.share), edited: e.cause.edited } : null,
     related_issues: e.cause ? CAUSE_ISSUES.filter((c) => c.id !== e.cause!.issue).map((c) => causeIssue(c, c.share)) : [],
     links: externalLinks.get(`incident:${e.ref}`) ?? [],
+    linked_incidents: e.linked ?? [],
     release: e.release ?? null,
     suspect: e.suspect ?? null,
     alerts: [
@@ -4794,7 +4883,16 @@ function respondToFakeIncident(e: FakeEvent, action: string, user: string, body:
   } else if (action === "reopen") {
     if (state !== "resolved") return "conflict";
     response.state = "open";
+    response.quiet = false;
     add("reopened");
+  } else if (action === "quiet") {
+    if (state === "resolved" || response.quiet) return "conflict";
+    response.quiet = true;
+    add("quieted");
+  } else if (action === "unquiet") {
+    if (state === "resolved" || !response.quiet) return "conflict";
+    response.quiet = false;
+    add("quiet_ended");
   } else if (action === "assignee") {
     const member = body.user_id === null ? null : INCIDENT_MEMBERS.find((m) => m.user_id === body.user_id);
     if (member === undefined) return "invalid";
@@ -4872,6 +4970,22 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       if (!latest) return problem(res, 404, "not_found"), true;
       latest.cause = { issue: CAUSE_ISSUES[0].id, edited: false };
     }
+    const raised = b.raise_severity as { rule?: string; severity?: string } | undefined;
+    if (raised) {
+      const r = alertRules.find((x) => x.name === raised.rule);
+      const rising = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!rising || !raised.severity) return problem(res, 404, "not_found"), true;
+      const response = (rising.response ??= { entries: [] });
+      const at = new Date().toISOString();
+      const system = { kind: "system", user_id: null, label: "" };
+      const entry = (kind: string, payload: Record<string, unknown>) => response.entries.push({ id: rising.ref * 10 + 10 + response.entries.length, at, kind, actor: system, payload });
+      entry("severity_changed", { from: response.severity ?? "medium", to: raised.severity, by: "system" });
+      response.severity = raised.severity;
+      if (response.quiet) {
+        response.quiet = false;
+        entry("quiet_ended", { severity: raised.severity });
+      }
+    }
     const seededBreakdowns = b.breakdowns as { rule?: string; value?: FakeEvent["breakdowns"] } | undefined;
     if (seededBreakdowns) {
       const r = alertRules.find((x) => x.name === seededBreakdowns.rule);
@@ -4885,6 +4999,13 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       const latest = alertEvents.find((e) => e.rule_id === r?.id);
       if (!latest) return problem(res, 404, "not_found"), true;
       latest.evidence = seededEvidence.value;
+    }
+    const seededLinks = b.linked as { rule?: string; value?: FakeEvent["linked"] } | undefined;
+    if (seededLinks) {
+      const r = alertRules.find((x) => x.name === seededLinks.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.linked = seededLinks.value;
     }
     const seededRelease = b.release as { rule?: string; value?: FakeEvent["release"] } | undefined;
     if (seededRelease) {
@@ -5031,7 +5152,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     });
     return true;
   }
-  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|assignee|comments|title|severity|cause|impact|breakdowns|evidence))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
+  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|quiet|assignee|comments|title|severity|cause|impact|breakdowns|evidence))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
   if (!m) return false;
   const user = signedInUser(req);
   if (!user) return problem(res, 401, "unauthenticated"), true;
@@ -5054,11 +5175,12 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     return send(res, 200, { members: INCIDENT_MEMBERS }), true;
   }
   if (incidentAction && incidentAction !== "impact" && incidentAction !== "breakdowns" && incidentAction !== "evidence") {
-    if (req.method !== (incidentAction === "assignee" || incidentAction === "title" || incidentAction === "severity" || incidentAction === "cause" ? "PUT" : "POST")) return problem(res, 405, "method_not_allowed"), true;
+    const toggles = incidentAction === "quiet";
+    if (req.method !== (incidentAction === "assignee" || incidentAction === "title" || incidentAction === "severity" || incidentAction === "cause" ? "PUT" : toggles && req.method === "DELETE" ? "DELETE" : "POST")) return problem(res, 405, "method_not_allowed"), true;
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
     const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
     if (!found) return problem(res, 404, "not_found"), true;
-    const out = respondToFakeIncident(found, incidentAction, user, await readBody(req));
+    const out = respondToFakeIncident(found, toggles && req.method === "DELETE" ? (incidentAction === "quiet" ? "unquiet" : `cancel-${incidentAction}`) : incidentAction, user, await readBody(req));
     return out === "conflict" || out === "invalid" ? problem(res, out === "conflict" ? 409 : 422, out === "conflict" ? "conflict" : "invalid_request") : send(res, 200, incidentDetailOut(found)), true;
   }
   if (what === "incidents" || what === "incidents/open-count" || incidentRefPath) {
@@ -5764,6 +5886,7 @@ async function projectSettings(req: IncomingMessage, res: ServerResponse, path: 
         const checked = fakeRepositoryUrl(String(b.repository_url));
         if (!checked.ok) return invalid(checked.reason), true;
         next.repository = checked.url || null;
+        if (next.repository !== shopRepository && !allowed("capture.manage")) return problem(res, 403, "forbidden"), true;
       }
       if (next.name !== p.name || next.description !== p.description || next.repository !== shopRepository) {
         Object.assign(p, { name: next.name, description: next.description, updated_at: new Date().toISOString() });

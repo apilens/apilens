@@ -30,6 +30,7 @@ export const PROJECT_SECTIONS: readonly ProjectSection[] = [
   { slug: "releases", label: "Releases", group: "Project", summary: "How releases are ordered and where their commits come from." },
   { slug: "capture", label: "Capture", group: "Data", summary: "What each app's SDKs capture and send." },
   { slug: "privacy", label: "Privacy", group: "Data", summary: "Fields masked at the ingest edge before anything is stored." },
+  { slug: "log-policy", label: "Log policy", group: "Data", summary: "Which of each app's log lines are stored." },
   { slug: "retention", label: "Retention", group: "Data", summary: "How long each signal is kept." },
   { slug: "ingest", label: "Ingest health", group: "Data", summary: "What reaches the ingest edge and what it rejects." },
   { slug: "usage", label: "Usage", group: "Data", summary: "Events this project has sent." },

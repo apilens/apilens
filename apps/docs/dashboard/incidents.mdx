@@ -1,0 +1,24 @@
+---
+title: "Incidents"
+description: "What an Incident keeps as Evidence: three failing requests, their traces and the application logs written while serving them."
+---
+
+An **Incident** groups the failures that belong together and keeps **Evidence** for them. This page covers the Evidence's logs; notifications are set up in [Project settings](/platform/project-settings).
+
+## Evidence
+
+When an Incident opens, APILens freezes three sample requests: the first failing request, the latest and the worst. For each sample it keeps the request's headers and payloads, its trace, and the **Application logs** written while serving it. Raw telemetry expires after 90 days; Evidence is kept for **400 days**, so months later the Incident still shows what failed and why.
+
+Open a sample's **Trace** tab to see its spans and logs in time order, as in the request drawer.
+
+### Logs in a sample
+
+- A sample keeps at most **200** logs of its trace. When the trace wrote more, `WARNING` and above are kept first, then the lines nearest the request, and the tab says the list was cut.
+- When a whole bundle is too big to keep, it is cut in this order: spans first, then logs below `ERROR` (the lowest level first), then Affected consumers, then request and response payloads, and last the `ERROR` and above logs.
+- Messages and attributes are redacted at capture with the project and app [privacy policies](/platform/project-settings#privacy) current at that moment, so a frozen log is never less redacted than the live one.
+- Evidence keeps logs even when your install hides the Logs section.
+- Refreshing the Evidence of an open Incident picks up logs that arrived late.
+- While the raw logs still exist, **Open in Logs** takes you to the trace's logs on the [Logs page](/dashboard/logs) to widen the search.
+- An Incident captured before Application logs were kept says so: *Captured before Application logs were kept*. It does not mean the request wrote nothing.
+
+Which lines reach Evidence depends on what was stored, which is set by the SDK level you opted in to and the app's [log policy](/platform/log-policy).

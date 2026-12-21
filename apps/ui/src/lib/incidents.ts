@@ -8,7 +8,7 @@ import { NO_FILTERS } from "./explore-filters";
 import { isoSecond } from "./explore-timeline";
 import { formatPercent } from "./format";
 import { healthChecksPath } from "./health-checks";
-import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, CurvePoint, CurveWindow, EvidenceRole, IncidentAlert, IncidentBreakdowns, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp, TimelineEntry } from "./identity";
+import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, CurvePoint, CurveWindow, EvidenceLog, EvidenceRole, IncidentAlert, IncidentBreakdowns, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp, TimelineEntry, TraceLog } from "./identity";
 import { serverCausedActions } from "./issues";
 import { projectHref } from "./routes";
 import { endpointHref } from "./traffic";
@@ -37,6 +37,11 @@ const capitalised = (v: unknown) => {
 };
 
 const linkLabel = (e: TimelineEntry) => String(e.payload.title || e.payload.url || "");
+const SEVERITY_ORDER = ["low", "medium", "high", "critical"];
+const severityVerb = (e: TimelineEntry) => {
+  if (e.payload.by === "user") return "set";
+  return SEVERITY_ORDER.indexOf(String(e.payload.to)) < SEVERITY_ORDER.indexOf(String(e.payload.from)) ? "lowered" : "raised";
+};
 
 /** `Release check compared v2.41.1 with v2.41.0 over the same 1,200 requests: faulty`. */
 function releaseFaultyText(e: TimelineEntry): string {
@@ -59,12 +64,19 @@ export function timelineText(e: TimelineEntry): string {
       return `Alert resolved${named}`;
     case "resolved": {
       const firing = Array.isArray(e.payload.firing_alerts) ? e.payload.firing_alerts.length : 0;
-      return firing > 0 ? `Incident resolved with ${firing} ${firing === 1 ? "alert" : "alerts"} still firing` : "Incident resolved";
+      const still = firing > 0 ? ` with ${firing} ${firing === 1 ? "alert" : "alerts"} still firing` : "";
+      const release = e.payload.release;
+      if (typeof release !== "string") return `Incident resolved${still}`;
+      return `Resolved: ${release ? `${release} deployed` : "a deploy landed"}${still}`;
     }
     case "acknowledged":
       return "Incident acknowledged";
     case "reopened":
       return "Incident reopened";
+    case "quieted":
+      return "Muted until it gets worse";
+    case "quiet_ended":
+      return typeof e.payload.severity === "string" ? `Unmuted: severity rose to ${capitalised(e.payload.severity)}` : "Unmuted";
     case "assigned": {
       const to = (e.payload.assignee as { label?: unknown } | null | undefined)?.label;
       return typeof to === "string" && to ? `Assigned to ${to}` : "Unassigned";
@@ -76,17 +88,23 @@ export function timelineText(e: TimelineEntry): string {
     case "cause_changed":
       return `Cause changed to ${String(e.payload.title ?? "")}`;
     case "severity_changed":
-      return `Severity ${e.payload.by === "user" ? "set" : "raised"} from ${capitalised(e.payload.from)} to ${capitalised(e.payload.to)}`;
+      return `Severity ${severityVerb(e)} from ${capitalised(e.payload.from)} to ${capitalised(e.payload.to)}`;
     case "link_added":
       return `Linked ${linkLabel(e)}`;
     case "link_removed":
       return `Removed link ${linkLabel(e)}`;
+    case "origin_linked":
+      return e.payload.direction === "affects"
+        ? `${linkedName(e)} is affected by this Incident`
+        : `Linked to ${linkedName(e)} as its likely origin`;
+    case "origin_unlinked":
+      return e.payload.direction === "affects" ? `${linkedName(e)} is no longer affected by this Incident` : `No longer linked to ${linkedName(e)} as its likely origin`;
     case "notification_sent":
       return `Notified ${channelName(e)}`;
     case "notification_failed":
       return `Notification to ${channelName(e)} failed`;
     case "not_notified":
-      return "Not notified: non-production";
+      return e.payload.reason === "quiet" ? "Not notified: muted until it gets worse" : "Not notified: non-production";
     case "mute_active":
       return "Mute active: not notified";
     case "release_faulty":
@@ -94,6 +112,11 @@ export function timelineText(e: TimelineEntry): string {
     case "release_recovered":
       return `Release check: ${String(e.payload.version ?? "the release")} no longer faulty`;
   }
+}
+
+function linkedName(e: TimelineEntry): string {
+  const app = typeof e.payload.app === "string" && e.payload.app ? ` (${e.payload.app})` : "";
+  return `${String(e.payload.reference ?? "An Incident")}${app}`;
 }
 
 const SOURCE_LABEL: Record<IncidentAlert["source"]["kind"], string> = {
@@ -150,6 +173,18 @@ export function incidentDuration(i: Pick<IncidentSummary, "started_at" | "resolv
   return Math.max(0, Math.round((end - Date.parse(i.started_at)) / 1000));
 }
 
+/** Minutes after its last Alert clears that an Incident resolves on its own (incidents.AutoResolveAfter). */
+export const AUTO_RESOLVE_MINUTES = 10;
+
+/**
+ * When an unresolved Incident whose Alerts have all cleared resolves on its own, unless one fires
+ * again; null while one fires or once it resolved.
+ */
+export function autoResolveAt(i: Pick<IncidentSummary, "state" | "clear_since">): number | null {
+  if (i.state === "resolved" || !i.clear_since) return null;
+  return Date.parse(i.clear_since) + AUTO_RESOLVE_MINUTES * 60_000;
+}
+
 /** Anonymous traffic is a high share of the failures from this share on. */
 const ANONYMOUS_NUDGE_FROM = 0.5;
 
@@ -176,6 +211,17 @@ export function breakdownServerCausedActions(v: BreakdownValue): { label: string
 }
 
 export const SAMPLE_LABEL: Record<EvidenceRole, string> = { first: "First failing request", latest: "Latest failing request", worst: "Worst failing request" };
+
+/** The Evidence schema version that began keeping each sample's Application logs. */
+const LOGS_KEPT_FROM = 3;
+
+/** Whether a bundle of this schema version kept its samples' Application logs. */
+export const logsKept = (schemaVersion: number): boolean => schemaVersion >= LOGS_KEPT_FROM;
+
+export const BEFORE_LOGS_NOTE = "Captured before Application logs were kept";
+
+/** A kept log as the request drawer's Timeline reads a trace log (no payload: exceptions are the Diagnosis's). */
+export const evidenceTraceLog = (l: EvidenceLog): TraceLog => ({ timestamp: l.timestamp, level: l.level, message: l.message, logger_name: l.logger_name, span_id: l.span_id, payload: "", attributes: l.attributes });
 
 export interface EvidenceLink {
   label: string;
@@ -213,6 +259,65 @@ export function evidenceLinks(
   return links;
 }
 
+/**
+ * The requests that had one breakdown value, in Explore over the Incident's window: an endpoint
+ * (`POST /orders`), a status code, a Consumer or a Consumer group. Null for a dimension Explore
+ * cannot filter on (response message, release, app instance).
+ */
+export function breakdownHref(
+  project: string,
+  incident: Pick<IncidentSummary, "environment" | "started_at" | "resolved_at" | "apps">,
+  dimension: BreakdownDimensionKey,
+  value: string,
+  now: number,
+): string | null {
+  const narrow: Partial<typeof NO_FILTERS> | null =
+    dimension === "endpoint" && / /.test(value)
+      ? { method: value.slice(0, value.indexOf(" ")), path: value.slice(value.indexOf(" ") + 1) }
+      : dimension === "status" && /^\d{3}$/.test(value)
+        ? { status: value }
+        : dimension === "consumer"
+          ? { consumer_id: value }
+          : dimension === "group"
+            ? { consumer_group: value }
+            : null;
+  if (!narrow) return null;
+  const start = Date.parse(incident.started_at);
+  const end = incident.resolved_at ? Date.parse(incident.resolved_at) : now;
+  const app = incident.apps?.length === 1 ? incident.apps[0].id : "";
+  return exploreHref(project, {
+    range: rangeCovering(start, now),
+    from: isoSecond(start),
+    to: isoSecond(Math.ceil(end / 1000) * 1000),
+    filters: { ...NO_FILTERS, env: incident.environment, app, ...narrow },
+  });
+}
+
+/** How much of a minute's traffic failed, as the minute strip shades it. */
+export type StripLevel = "none" | "ok" | "low" | "mid" | "high";
+
+/** The most cells the minute strip draws; a longer curve is summed into wider cells. */
+export const STRIP_MAX_CELLS = 90;
+
+const stripLevel = (failures: number, requests: number): StripLevel => {
+  if (requests === 0) return "none";
+  const rate = failures / requests;
+  return rate < 0.01 ? "ok" : rate < 0.05 ? "low" : rate < 0.2 ? "mid" : "high";
+};
+
+/** The minute strip's cells: each a minute (or a run of minutes past STRIP_MAX_CELLS), its counts, failure rate and shade. */
+export function stripCells(points: readonly CurvePoint[]): { t: string; requests: number; failures: number; rate: number; level: StripLevel }[] {
+  const size = Math.max(1, Math.ceil(points.length / STRIP_MAX_CELLS));
+  const cells = [];
+  for (let i = 0; i < points.length; i += size) {
+    const run = points.slice(i, i + size);
+    const requests = run.reduce((n, p) => n + p.requests, 0);
+    const failures = run.reduce((n, p) => n + p.failures, 0);
+    cells.push({ t: run[0].t, requests, failures, rate: requests ? failures / requests : 0, level: stripLevel(failures, requests) });
+  }
+  return cells;
+}
+
 /** The metric curve of one window as chart geometry: x from the window's ends, y from 0 to its highest request count. */
 export interface CurveShape {
   requests: string;
@@ -239,40 +344,6 @@ export function curveShape(w: Pick<CurveWindow, "from" | "to" | "points">, bands
       .filter((b) => b.end >= from && b.start <= to)
       .map((b) => ({ x: x(b.start), width: Math.max(2, x(b.end) - x(b.start)), alertId: b.alertId, name: b.name })),
   };
-}
-
-const HOUR = 3_600_000;
-/** The spans the incident timeline snaps to, so its axis reads in round numbers. */
-const TIMELINE_SPANS = [HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, 24 * HOUR, 3 * 24 * HOUR, 7 * 24 * HOUR, 30 * 24 * HOUR];
-
-/**
- * The shared time axis of the incident list: ending now, starting far enough back to hold the
- * oldest start (up to 30 days; older ones run off the left edge). `ticks` are the axis labels,
- * oldest first, as ms before now.
- */
-export function incidentTimeline(starts: readonly string[], now: number): { from: number; span: number; ticks: number[] } {
-  const oldest = starts.reduce((m, s) => Math.min(m, Date.parse(s)), now);
-  const need = (now - oldest) * 1.05;
-  const span = TIMELINE_SPANS.find((s) => s >= need) ?? TIMELINE_SPANS[TIMELINE_SPANS.length - 1];
-  return { from: now - span, span, ticks: [span, (span * 2) / 3, span / 3, 0] };
-}
-
-/** Where one Incident sits on the axis, as percentages; `clipped` when it began before the axis does. */
-export function timelineBar(i: Pick<IncidentSummary, "started_at" | "resolved_at">, axis: { from: number; span: number }, now: number): { left: number; width: number; clipped: boolean } {
-  const start = Date.parse(i.started_at);
-  const end = i.resolved_at ? Date.parse(i.resolved_at) : now;
-  const pct = (t: number) => Math.min(100, Math.max(0, ((t - axis.from) / axis.span) * 100));
-  const left = pct(start);
-  return { left, width: Math.max(0.8, pct(end) - left), clipped: start < axis.from };
-}
-
-/** An axis label: `now`, or how long before now, in the largest whole unit (`6h`, `3d`). */
-export function timelineTick(msBefore: number): string {
-  if (msBefore <= 0) return "now";
-  const h = msBefore / HOUR;
-  if (h < 1) return `${Math.round(msBefore / 60_000)}m`;
-  if (h < 48) return `${Math.round(h)}h`;
-  return `${Math.round(h / 24)}d`;
 }
 
 /**

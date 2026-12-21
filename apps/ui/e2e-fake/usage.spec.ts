@@ -34,7 +34,7 @@ const TRAFFIC = {
       name: "Shop",
       ingest: [
         { accepted: 1000, rejected: 0, truncated: 0, masked: 10, environments: { production: 800, staging: 200 }, bytes: 2_000_000 },
-        { accepted: 900, rejected: 100, truncated: 9, masked: 90, rejected_by: { records_per_minute: 60, invalid: 30 }, environments: { production: 900 }, bytes: 3_000_000 },
+        { accepted: 900, rejected: 100, truncated: 9, masked: 90, rejected_by: { records_per_minute: 60, invalid: 30 }, environments: { production: 900 }, bytes: 3_000_000, logs: 400, log_bytes: 80_000, logs_dropped: { INFO: 250, DEBUG: 40 } },
       ],
     },
     { id: WORKER, slug: "worker", name: "Worker", ingest: [{ accepted: 50, rejected: 0, truncated: 0, masked: 0, bytes: 100_000 }] },
@@ -44,6 +44,23 @@ const TRAFFIC = {
 
 test.beforeEach(async () => {
   await seed({ apps: [] });
+});
+
+test("shows stored logs and the lines the log policy dropped, ERROR and CRITICAL as zero", async ({ page }) => {
+  await seed(TRAFFIC);
+  await signIn(page);
+  const logs = card(page, "Application logs");
+  await expect(logs).toContainText("400 log lines stored (80 KB) in the last 30 days.");
+  const dropped = logs.getByRole("table", { name: "Log lines dropped by the log policy, by level" });
+  await expect(dropped.getByRole("rowheader")).toHaveText(["TRACE", "DEBUG", "INFO", "WARNING", "ERRORnever dropped", "CRITICALnever dropped"]);
+  await expect(dropped.getByRole("cell")).toHaveText(["0", "40", "250", "0", "0", "0"]);
+});
+
+test("shows zero dropped lines, not a gap, when nothing was dropped", async ({ page }) => {
+  await seed({ apps: [{ id: SHOP, slug: "shop", name: "Shop", ingest: [{ accepted: 10, rejected: 0, truncated: 0, masked: 0 }] }] });
+  await signIn(page);
+  const dropped = card(page, "Application logs").getByRole("table", { name: "Log lines dropped by the log policy, by level" });
+  await expect(dropped.getByRole("cell")).toHaveText(["0", "0", "0", "0", "0", "0"]);
 });
 
 test("shows records per day, by app and environment, rejections by reason and the quota", async ({ page }) => {
@@ -59,9 +76,9 @@ test("shows records per day, by app and environment, rejections by reason and th
   });
   await chart.focus();
   const tip = chart.locator(".ct-tip");
-  await expect(tip.locator("dd")).toHaveText(["950", "100", "3.1 MB"]);
+  await expect(tip.locator("dd")).toHaveText(["950", "100", "3.1 MB", "400", "80 KB", "290"]);
   await chart.press("ArrowLeft");
-  await expect(tip.locator("dd")).toHaveText(["1,000", "0", "2.0 MB"]);
+  await expect(tip.locator("dd")).toHaveText(["1,000", "0", "2.0 MB", "0", "0 B", "0"]);
 
   const apps = card(page, "By app").getByRole("table");
   await expect(apps.getByRole("rowheader")).toHaveText(["shop", "worker"]);

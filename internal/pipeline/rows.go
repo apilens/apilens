@@ -117,6 +117,9 @@ type LogRow struct {
 	CodeFile     string
 	CodeLine     uint32
 	CodeFunction string
+	// Frames is the JSON of the parsed stack (internal/stacktrace), set at
+	// ingest on exception logs of Python, Node and JVM; empty otherwise.
+	Frames string
 }
 
 // SpanRow is one span (table api_spans).

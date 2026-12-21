@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { formatCount } from "@/lib/consumers";
+import { incidentHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
-import type { IncidentEvidence, NamedApp } from "@/lib/identity";
-import { type EvidenceLink, curveShape } from "@/lib/incidents";
+import type { DiagnosisAnswer, EvidenceStack, IncidentEvidence, LinkedIncident, NamedApp, OriginDetail, ServerStackFrame, SharedDependency } from "@/lib/identity";
+import { type EvidenceLink, curveShape, logsKept } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { FailingRequests } from "./failing-requests";
 
@@ -56,6 +57,120 @@ export function IncidentChart({ evidence, tz }: { evidence: IncidentEvidence | n
   );
 }
 
+const DIAGNOSIS_ROWS = [
+  { key: "origin", label: "Origin" },
+  { key: "code", label: "Code" },
+] as const;
+const DIAGNOSIS_STATE: Record<DiagnosisAnswer["state"], string> = { found: "Found", ruled_out: "Ruled out", not_known: "Not known" };
+
+/** The places failing traces start in with their shares, under an Origin that is not the only candidate. */
+function OriginIncident({ project, incident }: { project: string; incident: LinkedIncident }) {
+  return (
+    <Link className="inc-link" href={incidentHref(project, incident.ref)}>
+      Likely origin: {incident.app} {incident.reference}
+    </Link>
+  );
+}
+
+/** The other Incidents failing on the same Dependency, and the Consumers hurt across all of them. */
+function AlsoAffected({ project, shared, peers }: { project: string; shared: SharedDependency; peers: LinkedIncident[] }) {
+  const consumers = `${shared.consumers} ${shared.consumers === 1 ? "consumer" : "consumers"}`;
+  return (
+    <span className="inc-diagnosis__detail" aria-label="Also affected">
+      Also affected:{" "}
+      {peers.map((l, i) => (
+        <span key={l.id}>
+          {i > 0 && ", "}
+          <Link className="inc-link" href={incidentHref(project, l.ref)} title={l.title}>
+            {l.app} ({l.reference})
+          </Link>
+        </span>
+      ))}
+      {` · ${consumers} across ${shared.incidents} Incidents${shared.anonymous.failures > 0 ? ", plus anonymous traffic" : ""}`}
+    </span>
+  );
+}
+
+function OriginCandidates({ detail }: { detail: OriginDetail }) {
+  if (detail.candidates.length < 2) return null;
+  return (
+    <span className="inc-diagnosis__detail" aria-label="Origin candidates">
+      {detail.candidates.map((c) => `${c.app} ${Math.round(c.share * 100)}%`).join(" · ")} of {detail.failing_traces} failing traces
+    </span>
+  );
+}
+
+const frameLocation = (f: ServerStackFrame) => `${f.file ?? ""}${f.line ? `:${f.line}` : ""}`;
+const frameName = (f: ServerStackFrame) => [f.module, f.function].filter(Boolean).join(".");
+
+/**
+ * The Cause's frames under the Code row, in-app first with the top in-app frame emphasized, and a
+ * link to the Cause in the side column instead of repeating its title. The text comes from the
+ * monitored app, so it is only ever rendered as text.
+ */
+function CodeFrames({ stack }: { stack: EvidenceStack }) {
+  const exception = stack.stack.exceptions.find((e) => e.frames.some((f) => f.in_app)) ?? stack.stack.exceptions[0];
+  const frames = (exception?.frames ?? []).filter((f) => f.in_app);
+  const rest = (exception?.frames ?? []).filter((f) => !f.in_app);
+  return (
+    <div className="inc-diagnosis__frames">
+      <a className="inc-link" href="#cause">
+        See the Cause
+      </a>
+      <ol aria-label="Frames" className="inc-frames" data-untrusted={stack.untrusted}>
+        {[...frames, ...rest].map((f, i) => (
+          <li key={i} className="inc-frames__frame" data-in-app={f.in_app} data-top={i === 0 && f.in_app}>
+            <code>{frameLocation(f)}</code>{" "}
+            <span>{frameName(f)}</span>
+            {f.source ? <code className="inc-frames__source">{f.source.trim()}</code> : null}
+            {f.source_map_missing ? <span className="inc-note"> Source map not uploaded</span> : null}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+const peersOf = (evidence: IncidentEvidence) => (evidence.links ?? []).filter((l) => l.direction === "peer");
+
+/**
+ * The Incident's Diagnosis: where the failures start and which code
+ * fails, each with its state and reason and a link to the setup that would answer it. Nothing
+ * renders for Evidence without a Diagnosis (schema version 1).
+ */
+export function DiagnosisSection({ project, evidence }: { project: string; evidence: IncidentEvidence | null }) {
+  if (!evidence?.diagnosis) return null;
+  const diagnosis = evidence.diagnosis;
+  return (
+    <section className="inc-section" aria-labelledby="inc-diagnosis-h">
+      <h2 id="inc-diagnosis-h">Diagnosis</h2>
+      <ul className="inc-diagnosis">
+        {DIAGNOSIS_ROWS.map(({ key, label }) => {
+          const answer = diagnosis[key];
+          return (
+            <li key={key} className="inc-diagnosis__row" data-state={answer.state}>
+              <span className="inc-diagnosis__label">{label}</span>
+              <span className="inc-diagnosis__state">{DIAGNOSIS_STATE[answer.state]}</span>
+              <span className="inc-diagnosis__reason">{answer.reason}</span>
+              {key === "origin" && diagnosis.origin_detail ? <OriginCandidates detail={diagnosis.origin_detail} /> : null}
+              {key === "origin" && diagnosis.shared_dependency && peersOf(evidence).length > 0 ? (
+                <AlsoAffected project={project} shared={diagnosis.shared_dependency} peers={peersOf(evidence)} />
+              ) : null}
+              {key === "origin" && diagnosis.origin_detail?.incident ? <OriginIncident project={project} incident={diagnosis.origin_detail.incident} /> : null}
+              {answer.setup ? (
+                <Link className="inc-link" href={`/project/${project}${answer.setup.path}`}>
+                  {answer.setup.label}
+                </Link>
+              ) : null}
+              {answer.stack ? <CodeFrames stack={answer.stack} /> : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /**
  * What explains the Incident, frozen at resolve: the worst, first and latest failing request with
  * their payloads and traces, and links to the pages it came from. It is what the API returns in
@@ -96,7 +211,7 @@ export function EvidenceSection({
       ) : !evidence.captured ? (
         <p className="inc-note">Evidence is captured when the incident opens and refreshes every 5 minutes while it is open.</p>
       ) : (
-        <FailingRequests project={project} samples={evidence.samples ?? []} apps={apps} environment={environment} tz={tz} logs={logs} />
+        <FailingRequests project={project} samples={evidence.samples ?? []} apps={apps} environment={environment} tz={tz} logs={logs} logsKept={logsKept(evidence.schema_version)} />
       )}
       <EvidenceLinks links={links} />
     </section>

@@ -50,8 +50,8 @@ var Signals = []Signal{
 		// A dependency summary estimated from spans belongs to its request row.
 		Also:  []string{"api_request_deps_estimated"},
 		Label: "Requests", Covers: "Individual requests: the request log, request detail with headers and bodies, each request's database and outbound time, consumers and exports."},
-	{Key: "logs", Table: "api_logs", TimeExpr: "toDateTime(timestamp)", Configurable: true,
-		Label: "Logs", Covers: "Application log records sent by the SDK, shown with a request's trace."},
+	{Key: "logs", Table: "api_logs", Also: []string{"api_source_maps"}, TimeExpr: "toDateTime(timestamp)", Configurable: true,
+		Label: "Logs", Covers: "Application log records sent by the SDK, shown with a request's trace, and the source maps uploaded to read their stacks."},
 	{Key: "spans", Table: "api_spans", TimeExpr: "toDateTime(timestamp)", Configurable: true,
 		// The trace index, the attribution found later for a span and the
 		// performance findings that point at spans live as long as the span

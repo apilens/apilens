@@ -247,7 +247,7 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 			Deps:             deps,
 		})
 	}
-	stampResponseFingerprints(rows)
+	StampResponseFingerprints(rows)
 	if err := e.sink.SubmitRequests(r.Context(), rows); err != nil {
 		e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 		for _, row := range rows {
@@ -368,8 +368,9 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 			CodeFunction:    short(code.Function),
 		})
 	}
+	rows = e.dropByLogPolicy(r.Context(), p.ProjectID, rows, t)
 	if len(rows) > 0 {
-		stampFingerprints(rows)
+		StampFingerprints(rows)
 		if err := e.sink.SubmitLogs(r.Context(), rows); err != nil {
 			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 			for _, row := range rows {
@@ -379,6 +380,7 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	t.storeLogs(rows)
 	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
 	}

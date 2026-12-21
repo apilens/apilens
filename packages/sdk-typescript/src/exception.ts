@@ -4,6 +4,7 @@
  * capped at 64 KiB keeping the head and the tail.
  */
 
+import { debugIdsForStack } from "./debug-ids.js";
 import { shared } from "./shared.js";
 
 /** Exception payload cap in characters (the same 64 KiB as ingest). */
@@ -96,7 +97,7 @@ export type ExceptionContent = {
   message: string;
   /** The rendered exception, causes and members included, capped at 64 KiB. */
   payload: string;
-  /** `exception.type`, `exception.message`, `exception.chain_depth`. */
+  /** `exception.type`, `exception.message`, `exception.chain_depth`, `exception.source_maps` when Node maps stacks, `exception.debug_ids` (JSON, file to Debug ID) when the stack's files have Debug IDs. */
   attributes: Record<string, string>;
 };
 
@@ -112,15 +113,36 @@ export function exceptionContent(error: unknown): ExceptionContent {
   renderValue(error, lines, seen, 0);
   const type = typeName(error);
   const message = error instanceof Error ? String(error.message ?? "") : String(error);
+  const attributes: Record<string, string> = {
+    "exception.type": type,
+    "exception.message": message.slice(0, MAX_ATTRIBUTE_MESSAGE_CHARS),
+    "exception.chain_depth": String(chainDepth(error)),
+  };
+  if (runtimeMapsSources()) {
+    attributes["exception.source_maps"] = "enabled";
+  }
+  const debugIds = debugIdsForStack(lines.join("\n"));
+  if (Object.keys(debugIds).length > 0) {
+    attributes["exception.debug_ids"] = JSON.stringify(debugIds);
+  }
   return {
     message: error instanceof Error ? header(error) : `Error: ${String(error)}`,
     payload: truncateHeadTail(lines.join("\n")),
-    attributes: {
-      "exception.type": type,
-      "exception.message": message.slice(0, MAX_ATTRIBUTE_MESSAGE_CHARS),
-      "exception.chain_depth": String(chainDepth(error)),
-    },
+    attributes,
   };
+}
+
+/**
+ * Whether Node maps stack frames itself (`--enable-source-maps` or
+ * `process.setSourceMapsEnabled`), so the stack text is already readable and
+ * APILens must not map it again.
+ */
+function runtimeMapsSources(): boolean {
+  try {
+    return (process as { sourceMapsEnabled?: boolean }).sourceMapsEnabled === true;
+  } catch {
+    return false;
+  }
 }
 
 function renderValue(value: unknown, lines: string[], seen: Set<object>, depth: number): void {

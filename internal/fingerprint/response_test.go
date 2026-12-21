@@ -94,3 +94,23 @@ func TestServerCaused(t *testing.T) {
 		}
 	}
 }
+
+func TestResponseLabel(t *testing.T) {
+	express := "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n" +
+		"<pre>TypeError: Cannot read properties of undefined (reading &#39;map&#39;)<br> &nbsp; &nbsp;at fanOut (/app/src/push.js:13:20)</pre>\n</body>\n</html>\n"
+	for _, c := range []struct{ name, body, want string }{
+		{"json keeps its message", `{"error":{"message":"nested"}}`, "nested"},
+		{"plain text keeps its first line", "boom\nmore", "boom"},
+		{"an express error page gives its pre", express, "TypeError: Cannot read properties of undefined (reading 'map')"},
+		{"a heading comes before the title", `<html><head><title>502</title></head><body><h1>Bad <b>Gateway</b></h1></body></html>`, "Bad Gateway"},
+		{"the title when nothing else", `<!doctype html><html><head><title>Service Unavailable</title></head><body></body></html>`, "Service Unavailable"},
+		{"an empty page", `<!DOCTYPE html><html><body><div></div></body></html>`, "HTML error page"},
+	} {
+		if got := ResponseLabel(c.body); got != c.want {
+			t.Errorf("%s: ResponseLabel = %q, want %q", c.name, got, c.want)
+		}
+	}
+	if Response(500, express) != Response(500, "<!DOCTYPE html>") {
+		t.Error("the label must not change the Fingerprint")
+	}
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LOG_RANGE, levelKey, logEndpoint, logsHref, logsParams, logsSearched, parseLogsQuery } from "./logs";
+import { DEFAULT_LOG_RANGE, hidePatternHref, levelKey, logEndpoint, mergeLive, logsHref, logsParams, logsSearched, optInSnippets, parseLogsQuery, patternChange, patternsBefore, previousWindow } from "./logs";
 
 describe("parseLogsQuery", () => {
   it("defaults to the last hour, every level", () => {
@@ -229,5 +229,77 @@ describe("sidebar with many values", () => {
     expect(toggleFacet(q, sidebarAttrs(q, seen), "attr.a")).toEqual(["attr.b", "attr.c", "attr.d", "attr.e"]);
     expect(toggleFacet(q, sidebarAttrs(q, seen), "attr.f")).toEqual([...seen]);
     expect(sidebarAttrs(parseLogsQuery({ facet: "attr.f" }), seen)).toEqual(["attr.f"]);
+  });
+});
+
+describe("optInSnippets", () => {
+  it("names the opt-in of each SDK platform", () => {
+    expect(optInSnippets.map((s) => s.platform)).toEqual(["Python", "JavaScript", "Java"]);
+    expect(optInSnippets.find((s) => s.platform === "Python")?.option).toBe('capture_logs="info"');
+    expect(optInSnippets.find((s) => s.platform === "JavaScript")?.option).toBe('captureLogs: "info"');
+    expect(optInSnippets.find((s) => s.platform === "Java")?.option).toBe("apilens.capture-logs=info");
+    for (const s of optInSnippets) expect(s.env).toBe("APILENS_CAPTURE_LOGS=info");
+  });
+});
+
+describe("previousWindow", () => {
+  const now = Date.parse("2026-12-19T12:00:00Z");
+  it("is the hour before the last hour, read over 6 hours so the API does not clamp it", () => {
+    expect(previousWindow({ range: "1h", from: "", to: "" }, now)).toEqual({ range: "6h", from: "2026-12-19T10:00:00Z", to: "2026-12-19T11:00:00Z" });
+  });
+  it("is as long as a zoomed window and ends where it starts", () => {
+    expect(previousWindow({ range: "1h", from: "2026-12-19T11:40:00Z", to: "2026-12-19T11:50:00Z" }, now)).toEqual({ range: "1h", from: "2026-12-19T11:30:00Z", to: "2026-12-19T11:40:00Z" });
+  });
+  it("is none when no range reaches back that far", () => {
+    expect(previousWindow({ range: "7d", from: "", to: "" }, now)).toBeNull();
+  });
+});
+
+describe("patternChange", () => {
+  const before = new Map([["a", 10], ["b", 40]]);
+  it("compares a count with the window before", () => {
+    expect(patternChange(30, before, "a", true)).toEqual({ kind: "more", times: 3 });
+    expect(patternChange(10, before, "b", true)).toEqual({ kind: "fewer", times: 4 });
+    expect(patternChange(12, before, "a", true)).toEqual({ kind: "same" });
+  });
+  it("calls a missing pattern new only when the window before was listed whole", () => {
+    expect(patternChange(5, before, "c", true)).toEqual({ kind: "new" });
+    expect(patternChange(5, before, "c", false)).toBeNull();
+    expect(patternChange(5, null, "a", true)).toBeNull();
+  });
+  it("hides a pattern with a condition that keeps the tab", () => {
+    const href = hidePatternHref("shop", parseLogsQuery({ tab: "patterns" }), "GET /health <n>");
+    expect(new URL(href, "http://x").searchParams.getAll("filter")).toEqual(["pattern:neq:GET /health <n>"]);
+  });
+});
+
+describe("live console", () => {
+  const line = (id: string, timestamp: string) => ({ id, timestamp });
+
+  it("puts the newest at the bottom and adds only lines it did not hold", () => {
+    const held = [line("a", "2026-12-19T10:00:01Z"), line("b", "2026-12-19T10:00:02Z")];
+    const { lines, added } = mergeLive(held, [line("d", "2026-12-19T10:00:04Z"), line("c", "2026-12-19T10:00:03Z"), line("b", "2026-12-19T10:00:02Z")]);
+    expect(lines.map((l) => l.id)).toEqual(["a", "b", "c", "d"]);
+    expect(added).toBe(2);
+  });
+
+  it("drops the oldest past the cap", () => {
+    const { lines } = mergeLive([line("a", "1"), line("b", "2")], [line("c", "3")], 2);
+    expect(lines.map((l) => l.id)).toEqual(["b", "c"]);
+  });
+});
+
+
+describe("patternsBefore", () => {
+  const window = { from: "2026-12-19T12:00:00Z", to: "2026-12-19T13:00:00Z" };
+  const p = (pattern: string, count: number, first_seen: string) => ({ pattern, count, first_seen });
+  it("compares with a window logs covered from near its start", () => {
+    const b = patternsBefore([p("GET <*>", 40, "2026-12-19T12:03:00Z"), p("boot", 1, "2026-12-19T12:40:00Z")], window, 200);
+    expect(b?.counts.get("GET <*>")).toBe(40);
+    expect(b?.complete).toBe(true);
+  });
+  it("does not compare when logging began during it, or with an empty window", () => {
+    expect(patternsBefore([p("GET <*>", 3, "2026-12-19T12:52:00Z")], window, 200)).toBeNull();
+    expect(patternsBefore([], window, 200)).toBeNull();
   });
 });

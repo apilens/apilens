@@ -12,9 +12,9 @@ RETURNING last_ref;
 
 -- name: CreateIncident :one
 INSERT INTO incidents (id, project_id, ref, environment, app_ids, title, severity, cause_key,
-                       started_at, last_alert_at, recurrence_of, cause_release_id)
+                       started_at, last_alert_at, recurrence_of, signal, alert_keys, cause_release_id)
 VALUES (@id, @project_id, @ref, @environment, @app_ids, @title, 'medium', @cause_key,
-        @started_at, @started_at, sqlc.narg(recurrence_of), sqlc.narg(cause_release_id)::uuid)
+        @started_at, @started_at, sqlc.narg(recurrence_of), @signal, ARRAY[@cause_key::text], sqlc.narg(cause_release_id)::uuid)
 RETURNING *;
 
 -- name: LockIncidentGrouping :exec
@@ -24,18 +24,22 @@ SELECT pg_advisory_xact_lock(hashtextextended(@key::text, 0));
 
 -- name: FindJoinableIncident :one
 -- The unresolved Incident of this project, environment and app that an Alert
--- joins: it started or had an Alert trigger since @since, or has the same
--- cause, or an Alert's Fingerprint (when it has one) is the Incident's Cause
--- or one of its Related issues, however long ago and on whatever endpoint.
+-- joins: it started or had an Alert trigger since @since and is about the
+-- same signal (either '' matches any), or has held an Alert of the same cause
+-- (its own cause_key or any of alert_keys), or an Alert's
+-- Fingerprint (when it has one) is the Incident's Cause or one of its Related
+-- issues, however long ago and on whatever endpoint.
 -- The same cause first, then the same Fingerprint, then the latest. Returns
 -- pgx.ErrNoRows when there is none.
 SELECT * FROM incidents
 WHERE project_id = @project_id AND environment = @environment
   AND app_ids = ARRAY[@app_id::uuid] AND state <> 'resolved'
-  AND (started_at >= @since::timestamptz OR last_alert_at >= @since::timestamptz OR cause_key = @cause_key::text
+  AND (((started_at >= @since::timestamptz OR last_alert_at >= @since::timestamptz)
+         AND (@signal::text = '' OR signal = '' OR signal = @signal::text))
+       OR cause_key = @cause_key::text OR @cause_key::text = ANY(alert_keys)
        OR (@fingerprint::text <> '' AND (cause_fingerprint = @fingerprint::text OR EXISTS (
              SELECT 1 FROM incident_related_issues r WHERE r.incident_id = incidents.id AND r.fingerprint = @fingerprint::text))))
-ORDER BY (cause_key = @cause_key::text) DESC,
+ORDER BY (cause_key = @cause_key::text OR @cause_key::text = ANY(alert_keys)) DESC,
          (@fingerprint::text <> '' AND (cause_fingerprint = @fingerprint::text OR EXISTS (
              SELECT 1 FROM incident_related_issues r WHERE r.incident_id = incidents.id AND r.fingerprint = @fingerprint::text))) DESC,
          last_alert_at DESC, id
@@ -43,39 +47,47 @@ LIMIT 1
 FOR UPDATE;
 
 -- name: FindReopenableIncident :one
--- The latest Incident with this cause (or, for an Alert with a Fingerprint,
--- whose Cause is that Fingerprint) that resolved at or after @since.
--- Returns pgx.ErrNoRows when there is none.
+-- The latest Incident of this project, environment and app with this cause or
+-- that held an Alert of it (or, for an Alert with a Fingerprint, whose Cause is
+-- that Fingerprint) that resolved at or after @since. Returns pgx.ErrNoRows
+-- when there is none.
 SELECT * FROM incidents
-WHERE project_id = @project_id AND state = 'resolved'
-  AND (cause_key = @cause_key OR (@fingerprint::text <> '' AND cause_fingerprint = @fingerprint::text))
+WHERE project_id = @project_id AND environment = @environment
+  AND app_ids = ARRAY[@app_id::uuid] AND state = 'resolved'
+  AND (cause_key = @cause_key OR @cause_key::text = ANY(alert_keys) OR (@fingerprint::text <> '' AND cause_fingerprint = @fingerprint::text))
   AND resolved_at >= @since::timestamptz
 ORDER BY resolved_at DESC, id
 LIMIT 1
 FOR UPDATE;
 
 -- name: FindRecurrenceOrigin :one
--- The latest resolved Incident with this cause, or whose Cause is the Alert's
+-- The latest resolved Incident of this project, environment and app with this
+-- cause or that held an Alert of it, or whose Cause is the Alert's
 -- Fingerprint: what a new Incident is a Recurrence of. Returns pgx.ErrNoRows
 -- when there is none.
 SELECT * FROM incidents
-WHERE project_id = @project_id AND state = 'resolved'
-  AND (cause_key = @cause_key OR (@fingerprint::text <> '' AND cause_fingerprint = @fingerprint::text))
+WHERE project_id = @project_id AND environment = @environment
+  AND app_ids = ARRAY[@app_id::uuid] AND state = 'resolved'
+  AND (cause_key = @cause_key OR @cause_key::text = ANY(alert_keys) OR (@fingerprint::text <> '' AND cause_fingerprint = @fingerprint::text))
 ORDER BY resolved_at DESC, id
 LIMIT 1;
 
 -- name: JoinIncident :one
--- An Alert joins the Incident: it fires, so the Incident is no longer clear.
+-- An Alert joins the Incident: it fires, so the Incident is no longer clear,
+-- and the Incident now holds an Alert of the Alert's cause.
 UPDATE incidents
-SET last_alert_at = greatest(last_alert_at, @at::timestamptz), clear_since = NULL, updated_at = now()
+SET last_alert_at = greatest(last_alert_at, @at::timestamptz), clear_since = NULL, updated_at = now(),
+    alert_keys = CASE WHEN @alert_key::text = ANY(alert_keys) THEN alert_keys ELSE array_append(alert_keys, @alert_key::text) END
 WHERE id = @id
 RETURNING *;
 
 -- name: ReopenIncidentForAlert :one
--- The same cause fires again after the Incident resolved.
+-- The same cause fires again after the Incident resolved. A quiet Incident
+-- stays quiet: it is flapping, which is what a person quieted it for.
 UPDATE incidents
 SET state = 'open', resolved_at = NULL, clear_since = NULL, reopen_count = reopen_count + 1,
-    last_alert_at = greatest(last_alert_at, @at::timestamptz), updated_at = now()
+    last_alert_at = greatest(last_alert_at, @at::timestamptz), updated_at = now(),
+    alert_keys = CASE WHEN @alert_key::text = ANY(alert_keys) THEN alert_keys ELSE array_append(alert_keys, @alert_key::text) END
 WHERE id = @id AND state = 'resolved'
 RETURNING *;
 
@@ -126,11 +138,23 @@ WHERE id = @id AND state = 'open'
 RETURNING *;
 
 -- name: ReopenIncident :one
--- Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
+-- Reopens a resolved Incident by hand, which ends its quiet: a person
+-- reopening it makes it news. Returns pgx.ErrNoRows when it is not resolved.
 UPDATE incidents
-SET state = 'open', resolved_at = NULL, clear_since = NULL, reopen_count = reopen_count + 1, updated_at = now()
+SET state = 'open', resolved_at = NULL, clear_since = NULL, quiet = false, reopen_count = reopen_count + 1, updated_at = now()
 WHERE id = @id AND state = 'resolved'
 RETURNING *;
+
+-- name: SetIncidentQuiet :one
+-- Quiets an unresolved Incident's notifications until it gets worse, or ends
+-- that. Returns pgx.ErrNoRows when it is resolved or already is as asked.
+UPDATE incidents
+SET quiet = @quiet, updated_at = now()
+WHERE id = @id AND state <> 'resolved' AND quiet <> @quiet
+RETURNING *;
+
+-- name: GetIncidentQuiet :one
+SELECT quiet FROM incidents WHERE id = @id;
 
 -- name: SetIncidentAssignee :one
 -- Assigns the Incident to a user, or to nobody when assignee_id is NULL.
@@ -166,7 +190,7 @@ WHERE incident_id = @incident_id AND state = 'triggered';
 -- name: GetRuleIncidentScope :one
 -- What an Incident opened by a rule's Alert is scoped to and named after.
 -- Returns pgx.ErrNoRows when the rule was deleted.
-SELECT r.project_id, r.app_id, r.environment, r.name AS rule_name, a.name AS app_name
+SELECT r.project_id, r.app_id, r.environment, r.name AS rule_name, a.name AS app_name, r.metric
 FROM alert_rules r
 JOIN apps a ON a.id = r.app_id
 WHERE r.id = @rule_id;
@@ -310,6 +334,8 @@ SET affected_consumers = @affected_consumers,
     anonymous_share    = @anonymous_share,
     endpoint_count     = @endpoint_count,
     peak_failing_share = @peak_failing_share,
+    failures           = @failures,
+    failure_trend      = @failure_trend::bigint[],
     impact_at          = @impact_at::timestamptz,
     impact_final       = @final
 WHERE id = @id AND NOT impact_final;
@@ -317,7 +343,7 @@ WHERE id = @id AND NOT impact_final;
 -- name: LockIncidentSeverity :one
 -- An Incident's Severity state, locked until the transaction ends so two
 -- evaluations or a person's change cannot interleave.
-SELECT severity, severity_overridden, severity_notified_at, state, impact_at
+SELECT severity, severity_overridden, severity_notified_at, state, impact_at, quiet
 FROM incidents
 WHERE id = @id
 FOR UPDATE;
@@ -392,6 +418,19 @@ JOIN issues i ON i.project_id = inc.project_id AND i.fingerprint = inc.cause_fin
 WHERE inc.id = @id
 ORDER BY i.last_seen DESC, i.id
 LIMIT 1;
+
+-- name: ListIncidentCauseTitles :many
+-- The title of the Issue that is each Incident's Cause, for the Incidents
+-- that have one.
+SELECT inc.id AS incident_id, i.title
+FROM incidents inc
+JOIN LATERAL (
+    SELECT iss.title FROM issues iss
+    WHERE iss.project_id = inc.project_id AND iss.fingerprint = inc.cause_fingerprint AND iss.app_id = ANY(inc.app_ids)
+    ORDER BY iss.last_seen DESC, iss.id
+    LIMIT 1
+) i ON true
+WHERE inc.id = ANY(@ids::uuid[]);
 
 -- name: ListIncidentRelatedIssues :many
 -- The Issues related to an Incident, the largest share first.

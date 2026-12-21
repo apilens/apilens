@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, useId, useState, useTransition } from "react";
-import { assignIncident, commentOnIncident, editIncidentTitle, respondToIncident, setIncidentSeverity, type RespondResult } from "@/app/project/[project]/incidents/[ref]/actions";
+import { assignIncident, commentOnIncident, editIncidentTitle, muteUntilWorse, respondToIncident, setIncidentSeverity, type RespondResult } from "@/app/project/[project]/incidents/[ref]/actions";
 import type { IncidentSeverity, IncidentState } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
 import "../org-settings/org-settings.css";
@@ -33,9 +33,9 @@ function useRespond() {
 }
 
 /**
- * The Incident's action bar, one row under the header: resolve or reopen, acknowledge, edit the
- * title, and on the right the Severity (it then stops changing on its own) and the assignee as
- * compact pickers. People without `incidents.respond` see the Severity and assignee as plain
+ * The Incident's action bar, one row under the header: acknowledge first while it is open (the one
+ * thing someone should do next), then resolve or reopen, edit the title, and on the right the
+ * Severity (it then stops changing on its own) and the assignee as compact pickers. People without `incidents.respond` see the Severity and assignee as plain
  * values. The API checks every request; this only hides what the user can't do. `assignees` is
  * null when the project's members could not be loaded.
  */
@@ -45,6 +45,7 @@ export function IncidentRespond({
   state,
   title,
   severity,
+  quiet,
   assignee,
   assignees,
 }: {
@@ -53,6 +54,8 @@ export function IncidentRespond({
   state: IncidentState;
   title: string;
   severity: IncidentSeverity;
+  /** Its notifications are muted until its Severity rises. */
+  quiet: boolean;
   assignee: Assignee | null;
   assignees: Assignee[] | null;
 }) {
@@ -65,6 +68,7 @@ export function IncidentRespond({
   if (!allowed) {
     return (
       <div className="inc-bar">
+        {quiet ? <span className="inc-chip inc-chip--note">Muted until it gets worse</span> : null}
         <span className="inc-bar__spacer" />
         <span className="inc-chip">
           <span className="inc-chip__label">Severity</span>
@@ -89,20 +93,34 @@ export function IncidentRespond({
   return (
     <section className="inc-respond" aria-label="Respond">
       <div className="inc-bar">
+        {state === "open" ? (
+          <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={() => respond("acknowledge")} disabled={pending}>
+            Acknowledge
+          </button>
+        ) : null}
         {state === "resolved" ? (
           <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={() => respond("reopen")} disabled={pending}>
             Reopen
           </button>
         ) : (
-          <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={() => respond("resolve")} disabled={pending}>
+          <button type="button" className={`ah-btn ${state === "open" ? "ah-btn--secondary" : "ah-btn--primary"} ah-btn--sm`} onClick={() => respond("resolve")} disabled={pending}>
             Resolve
           </button>
         )}
-        {state === "open" ? (
-          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => respond("acknowledge")} disabled={pending}>
-            Acknowledge
+        {state === "resolved" ? (
+          quiet ? <span className="inc-chip inc-chip--note">Muted until it gets worse</span> : null
+        ) : quiet ? (
+          <span className="inc-chip inc-chip--note">
+            Muted until it gets worse
+            <button type="button" className="inc-chip__act" onClick={() => run(() => muteUntilWorse(project, incidentRef, false))} disabled={pending}>
+              Unmute
+            </button>
+          </span>
+        ) : (
+          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => run(() => muteUntilWorse(project, incidentRef, true))} disabled={pending} title="Hold back this incident’s notifications until its severity rises">
+            Mute until it gets worse
           </button>
-        ) : null}
+        )}
         <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => (setDraftTitle(title), setEditing(!editing))} disabled={pending} aria-expanded={editing}>
           Edit title
         </button>

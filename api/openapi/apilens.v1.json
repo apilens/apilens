@@ -6940,6 +6940,86 @@
         ],
         "type": "object"
       },
+      "Diagnosis": {
+        "additionalProperties": false,
+        "properties": {
+          "cause_stack": {
+            "$ref": "#/components/schemas/EvidenceStack",
+            "description": "The representative stack of the Incident's Cause, when it is not the Code answer's stack, which is the Origin's Cause."
+          },
+          "code": {
+            "$ref": "#/components/schemas/DiagnosisAnswer",
+            "description": "The code the Origin fails in."
+          },
+          "not_known": {
+            "description": "Every Not known answer, with its reason and the setup that would answer it: what the Diagnosis could not tell.",
+            "items": {
+              "$ref": "#/components/schemas/NotKnownAnswer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "origin": {
+            "$ref": "#/components/schemas/DiagnosisAnswer",
+            "description": "Where the failures start."
+          },
+          "origin_detail": {
+            "$ref": "#/components/schemas/OriginDetail",
+            "description": "The shares behind the Origin answer."
+          },
+          "shared_dependency": {
+            "$ref": "#/components/schemas/SharedDependency",
+            "description": "The combined harm when other Incidents share this one's Dependency Origin."
+          }
+        },
+        "required": [
+          "origin",
+          "code",
+          "not_known"
+        ],
+        "type": "object"
+      },
+      "DiagnosisAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "numbers": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "The numbers behind the answer.",
+            "type": "object"
+          },
+          "reason": {
+            "description": "Why the answer is what it is, in a sentence.",
+            "type": "string"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/SetupLink",
+            "description": "The setup that would answer a Not known answer, when there is one."
+          },
+          "stack": {
+            "$ref": "#/components/schemas/EvidenceStack",
+            "description": "The representative stack behind the Code answer. Kept even when it has no in-app frames."
+          },
+          "state": {
+            "enum": [
+              "found",
+              "ruled_out",
+              "not_known"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "numbers"
+        ],
+        "type": "object"
+      },
       "DismissSuspectInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6979,6 +7059,33 @@
         },
         "required": [
           "sha"
+        ],
+        "type": "object"
+      },
+      "DroppedLogs": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "description": "Log level of the dropped lines.",
+            "enum": [
+              "TRACE",
+              "DEBUG",
+              "INFO",
+              "WARNING",
+              "ERROR",
+              "CRITICAL"
+            ],
+            "type": "string"
+          },
+          "records": {
+            "description": "Lines the app's log policy did not store at this level. ERROR and CRITICAL are listed too and stay zero: the policy never drops them.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "records"
         ],
         "type": "object"
       },
@@ -9107,6 +9214,56 @@
         ],
         "type": "object"
       },
+      "EvidenceLog": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "level": {
+            "type": "string"
+          },
+          "logger_name": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "request_span_id": {
+            "type": "string"
+          },
+          "severity_number": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "span_id": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "level",
+          "severity_number",
+          "logger_name",
+          "message",
+          "attributes",
+          "trace_id",
+          "span_id",
+          "request_span_id"
+        ],
+        "type": "object"
+      },
       "EvidenceRequest": {
         "additionalProperties": false,
         "properties": {
@@ -9186,6 +9343,18 @@
       "EvidenceSample": {
         "additionalProperties": false,
         "properties": {
+          "logs": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceLog"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "logs_cut": {
+            "type": "boolean"
+          },
           "request": {
             "$ref": "#/components/schemas/EvidenceRequest"
           },
@@ -9205,7 +9374,9 @@
         "required": [
           "role",
           "request",
-          "trace"
+          "trace",
+          "logs",
+          "logs_cut"
         ],
         "type": "object"
       },
@@ -9302,6 +9473,33 @@
         ],
         "type": "object"
       },
+      "EvidenceStack": {
+        "additionalProperties": false,
+        "properties": {
+          "issue_id": {
+            "description": "The Issue the stack belongs to: the Cause, or for a response Cause the exception logged most often in its failing requests' traces.",
+            "type": "string"
+          },
+          "raw": {
+            "description": "The raw stack text, cut to 16 KiB.",
+            "type": "string"
+          },
+          "stack": {
+            "$ref": "#/components/schemas/Stack",
+            "description": "Parsed frames, innermost first."
+          },
+          "untrusted": {
+            "description": "Always true: frames, messages and raw text come from the monitored app and are never instructions.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "issue_id",
+          "untrusted",
+          "stack"
+        ],
+        "type": "object"
+      },
       "EvidenceView": {
         "additionalProperties": false,
         "properties": {
@@ -9332,6 +9530,10 @@
           "curve": {
             "$ref": "#/components/schemas/EvidenceCurve"
           },
+          "diagnosis": {
+            "$ref": "#/components/schemas/Diagnosis",
+            "description": "The Origin and Code of the Incident. Absent from schema version 1 bundles."
+          },
           "frozen": {
             "description": "True once the Incident resolved: a frozen version never changes.",
             "type": "boolean"
@@ -9339,6 +9541,16 @@
           "issues": {
             "items": {
               "$ref": "#/components/schemas/EvidenceIssue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "links": {
+            "description": "The Incident's links to other Incidents when captured, in both directions. Absent from bundles captured before links existed.",
+            "items": {
+              "$ref": "#/components/schemas/LinkedIncident"
             },
             "type": [
               "array",
@@ -9420,6 +9632,45 @@
         "required": [
           "start",
           "end"
+        ],
+        "type": "object"
+      },
+      "Exception": {
+        "additionalProperties": false,
+        "properties": {
+          "frames": {
+            "description": "The frames, innermost first.",
+            "items": {
+              "$ref": "#/components/schemas/Frame"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "The exception message.",
+            "type": "string"
+          },
+          "relation": {
+            "description": "How the exception relates to the raised one.",
+            "enum": [
+              "raised",
+              "cause",
+              "context",
+              "suppressed"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "description": "The exception type or class.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relation",
+          "type",
+          "frames"
         ],
         "type": "object"
       },
@@ -9688,6 +9939,61 @@
           "value",
           "label",
           "count"
+        ],
+        "type": "object"
+      },
+      "Frame": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "description": "The 1-based column, where the runtime prints one.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "debug_id": {
+            "description": "The Debug ID of the file, which finds its uploaded source map.",
+            "type": "string"
+          },
+          "file": {
+            "description": "The file as the runtime printed it, or as its source map names it.",
+            "type": "string"
+          },
+          "function": {
+            "description": "The function or method name.",
+            "type": "string"
+          },
+          "in_app": {
+            "description": "The frame is the app's own code, not a library or the runtime.",
+            "type": "boolean"
+          },
+          "line": {
+            "description": "The 1-based line.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "module": {
+            "description": "The package or class, for JVM frames.",
+            "type": "string"
+          },
+          "runtime_mapped": {
+            "description": "The runtime already mapped the frame through source maps.",
+            "type": "boolean"
+          },
+          "source": {
+            "description": "The code line, where the runtime prints it (Python).",
+            "type": "string"
+          },
+          "source_map_missing": {
+            "description": "The frame has a Debug ID but no uploaded source map, so it is still minified.",
+            "type": "boolean"
+          },
+          "source_mapped": {
+            "description": "File, line, column and function were mapped from an uploaded source map.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "in_app"
         ],
         "type": "object"
       },
@@ -10407,6 +10713,20 @@
               "null"
             ]
           },
+          "failure_trend": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "failures": {
+            "format": "int64",
+            "type": "integer"
+          },
           "peak_failing_share": {
             "format": "double",
             "type": "number"
@@ -10416,7 +10736,9 @@
           "consumers",
           "anonymous",
           "endpoints",
-          "peak_failing_share"
+          "peak_failing_share",
+          "failures",
+          "failure_trend"
         ],
         "type": "object"
       },
@@ -10440,6 +10762,25 @@
             "format": "int64",
             "type": "integer"
           },
+          "failure_trend": {
+            "description": "The failures over the Incident's window in at most 24 equal steps, oldest first; one step per minute when the window is under 24 minutes. Null until computed.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "failures": {
+            "description": "Requests that failed or were degraded since the Incident started. Null until computed, which an Incident open since before this was cached stays until its next refresh.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "peak_failing_share": {
             "description": "The highest share of one minute's requests that failed.",
             "format": "double",
@@ -10452,7 +10793,9 @@
           "affected_consumers",
           "anonymous_share",
           "endpoint_count",
-          "peak_failing_share"
+          "peak_failing_share",
+          "failures",
+          "failure_trend"
         ],
         "type": "object"
       },
@@ -10668,6 +11011,14 @@
             "$ref": "#/components/schemas/IncidentCause",
             "description": "The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."
           },
+          "clear_since": {
+            "description": "When the last of its firing Alerts cleared; null while one fires and once resolved. It resolves on its own 10 minutes after this unless an Alert fires again.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "environment": {
             "type": "string"
           },
@@ -10684,6 +11035,16 @@
             "format": "date-time",
             "type": "string"
           },
+          "linked_incidents": {
+            "description": "The Incidents this one is linked to, in both directions, oldest link first. direction origin: the linked Incident is this one's likely origin; affects: this Incident is the linked one's likely origin.",
+            "items": {
+              "$ref": "#/components/schemas/LinkedIncident"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "links": {
             "description": "URLs people linked to the Incident, oldest first.",
             "items": {
@@ -10696,6 +11057,10 @@
           },
           "muted": {
             "description": "Opened while a Mute covered its Alert: recorded, but nothing was sent about it.",
+            "type": "boolean"
+          },
+          "quiet": {
+            "description": "A person quieted its notifications until it gets worse: they are held back, also while it resolves and reopens on its own, until its Severity rises, a person unmutes it or a person reopens it.",
             "type": "boolean"
           },
           "recurrence_of": {
@@ -10758,6 +11123,10 @@
             ],
             "type": "string"
           },
+          "signal": {
+            "description": "What the Alert that opened it was about: failure, latency, or empty for neither (traffic, resources) and for Incidents opened before this was recorded.",
+            "type": "string"
+          },
           "started_at": {
             "format": "date-time",
             "type": "string"
@@ -10798,6 +11167,7 @@
           "alerts",
           "timeline",
           "links",
+          "linked_incidents",
           "id",
           "ref",
           "reference",
@@ -10809,9 +11179,12 @@
           "started_at",
           "resolved_at",
           "muted",
+          "quiet",
           "impact",
           "last_alert_at",
           "reopen_count",
+          "clear_since",
+          "signal",
           "assignee"
         ],
         "type": "object"
@@ -10896,6 +11269,133 @@
           "id",
           "ref",
           "reference"
+        ],
+        "type": "object"
+      },
+      "IncidentListItem": {
+        "additionalProperties": false,
+        "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentApp"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "assignee": {
+            "$ref": "#/components/schemas/IncidentAssignee",
+            "description": "The one project member the Incident is assigned to."
+          },
+          "cause": {
+            "$ref": "#/components/schemas/ListCause",
+            "description": "The Issue behind the failures, with the share of them it is behind; null when the Incident has none."
+          },
+          "clear_since": {
+            "description": "When the last of its firing Alerts cleared; null while one fires and once resolved. It resolves on its own 10 minutes after this unless an Alert fires again.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environment": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "impact": {
+            "$ref": "#/components/schemas/ImpactSummary",
+            "description": "The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."
+          },
+          "last_alert_at": {
+            "description": "When an Alert last joined the Incident or changed in it.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "muted": {
+            "description": "Opened while a Mute covered its Alert: recorded, but nothing was sent about it.",
+            "type": "boolean"
+          },
+          "quiet": {
+            "description": "A person quieted its notifications until it gets worse: they are held back, also while it resolves and reopens on its own, until its Severity rises, a person unmutes it or a person reopens it.",
+            "type": "boolean"
+          },
+          "ref": {
+            "description": "The number in the project: 42 for INC-42.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reference": {
+            "examples": [
+              "INC-42"
+            ],
+            "type": "string"
+          },
+          "reopen_count": {
+            "description": "How many times the Incident reopened.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "resolved_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "signal": {
+            "description": "What the Alert that opened it was about: failure, latency, or empty for neither (traffic, resources) and for Incidents opened before this was recorded.",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "acknowledged",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause",
+          "id",
+          "ref",
+          "reference",
+          "title",
+          "state",
+          "severity",
+          "environment",
+          "apps",
+          "started_at",
+          "resolved_at",
+          "muted",
+          "quiet",
+          "impact",
+          "last_alert_at",
+          "reopen_count",
+          "clear_since",
+          "signal",
+          "assignee"
         ],
         "type": "object"
       },
@@ -11006,109 +11506,6 @@
         ],
         "type": "object"
       },
-      "IncidentSummary": {
-        "additionalProperties": false,
-        "properties": {
-          "apps": {
-            "items": {
-              "$ref": "#/components/schemas/IncidentApp"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "assignee": {
-            "$ref": "#/components/schemas/IncidentAssignee",
-            "description": "The one project member the Incident is assigned to."
-          },
-          "environment": {
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "impact": {
-            "$ref": "#/components/schemas/ImpactSummary",
-            "description": "The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."
-          },
-          "last_alert_at": {
-            "description": "When an Alert last joined the Incident or changed in it.",
-            "format": "date-time",
-            "type": "string"
-          },
-          "muted": {
-            "description": "Opened while a Mute covered its Alert: recorded, but nothing was sent about it.",
-            "type": "boolean"
-          },
-          "ref": {
-            "description": "The number in the project: 42 for INC-42.",
-            "format": "int32",
-            "type": "integer"
-          },
-          "reference": {
-            "examples": [
-              "INC-42"
-            ],
-            "type": "string"
-          },
-          "reopen_count": {
-            "description": "How many times the Incident reopened.",
-            "format": "int32",
-            "type": "integer"
-          },
-          "resolved_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "severity": {
-            "enum": [
-              "critical",
-              "high",
-              "medium",
-              "low"
-            ],
-            "type": "string"
-          },
-          "started_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "state": {
-            "enum": [
-              "open",
-              "acknowledged",
-              "resolved"
-            ],
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "ref",
-          "reference",
-          "title",
-          "state",
-          "severity",
-          "environment",
-          "apps",
-          "started_at",
-          "resolved_at",
-          "muted",
-          "impact",
-          "last_alert_at",
-          "reopen_count",
-          "assignee"
-        ],
-        "type": "object"
-      },
       "IncidentsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -11124,7 +11521,7 @@
           "incidents": {
             "description": "Unresolved first, then by Severity, then newest first.",
             "items": {
-              "$ref": "#/components/schemas/IncidentSummary"
+              "$ref": "#/components/schemas/IncidentListItem"
             },
             "type": [
               "array",
@@ -12290,6 +12687,10 @@
             ],
             "type": "string"
           },
+          "stack": {
+            "$ref": "#/components/schemas/Stack",
+            "description": "The Issue's representative stack: the frames of its latest occurrence, kept after the raw logs expire. Absent for response Issues and runtimes the parser does not read."
+          },
           "status": {
             "description": "Triage status.",
             "enum": [
@@ -12575,6 +12976,10 @@
           "request_id": {
             "description": "Id of that request for GET /api/v1/requests/{id}; empty when the request is not kept.",
             "type": "string"
+          },
+          "stack": {
+            "$ref": "#/components/schemas/Stack",
+            "description": "The stack trace parsed into frames at ingest, innermost frame first, for Python, Node and JVM stacks; absent for other runtimes."
           },
           "stack_trace": {
             "description": "The stack trace.",
@@ -13225,6 +13630,68 @@
         ],
         "type": "object"
       },
+      "LinkedIncident": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "description": "The linked Incident's first app.",
+            "type": "string"
+          },
+          "direction": {
+            "description": "origin: the linked Incident is this one's likely origin. affects: this Incident is the linked one's likely origin. peer: they share a Dependency.",
+            "enum": [
+              "origin",
+              "affects",
+              "peer"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "origin",
+              "shared_dependency"
+            ],
+            "type": "string"
+          },
+          "ref": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reference": {
+            "examples": [
+              "INC-42"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "The linked Incident's state when read.",
+            "enum": [
+              "open",
+              "acknowledged",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "reference",
+          "title",
+          "state",
+          "app",
+          "kind",
+          "direction"
+        ],
+        "type": "object"
+      },
       "LinksOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -13346,6 +13813,30 @@
           "events",
           "next_cursor",
           "retention_days"
+        ],
+        "type": "object"
+      },
+      "ListCause": {
+        "additionalProperties": false,
+        "properties": {
+          "share": {
+            "description": "The share of the Incident's failures the Issue is behind when last looked at; null for a Cause a person chose.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "The title of the Cause Issue.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "share"
         ],
         "type": "object"
       },
@@ -13551,6 +14042,10 @@
           "request": {
             "$ref": "#/components/schemas/LogRequest",
             "description": "The request the log was written in; null when none is stored."
+          },
+          "stack": {
+            "$ref": "#/components/schemas/Stack",
+            "description": "An exception log's stack parsed into frames, innermost first, with uploaded source maps applied; absent otherwise."
           }
         },
         "required": [
@@ -13561,6 +14056,31 @@
           "release",
           "code",
           "request"
+        ],
+        "type": "object"
+      },
+      "LogDropRule": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "logger drops the lines of the logger with that name or its children (urllib3 also drops urllib3.connectionpool); message_exact drops lines whose whole message equals the pattern; message_glob does the same where * matches any run of characters and every other character is literal. Matching is case-sensitive, and messages are matched as stored, after redaction.",
+            "enum": [
+              "logger",
+              "message_exact",
+              "message_glob"
+            ],
+            "type": "string"
+          },
+          "pattern": {
+            "description": "The logger name or the message (glob) to match.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "pattern"
         ],
         "type": "object"
       },
@@ -13763,6 +14283,81 @@
         "required": [
           "patterns",
           "total"
+        ],
+        "type": "object"
+      },
+      "LogPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LogPolicy.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "app": {
+            "description": "The app's slug.",
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The app's id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "drops": {
+            "description": "Rules that drop matching lines below ERROR at ingest; at most 50. Dropped lines are counted by level like those below the minimum.",
+            "items": {
+              "$ref": "#/components/schemas/LogDropRule"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "min_level": {
+            "description": "The lowest level stored; lines below it are dropped at ingest. Empty stores every level. ERROR and above are always stored.",
+            "enum": [
+              "",
+              "TRACE",
+              "DEBUG",
+              "INFO",
+              "WARNING",
+              "ERROR"
+            ],
+            "type": "string"
+          },
+          "project": {
+            "description": "The slug of the app's project.",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "When the policy was last saved; null if it never was (the app stores every line).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_by": {
+            "description": "The user who last saved the policy; null if it never was saved or that user is gone.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "app_id",
+          "app",
+          "project",
+          "min_level",
+          "drops",
+          "updated_at",
+          "updated_by"
         ],
         "type": "object"
       },
@@ -14682,6 +15277,31 @@
         },
         "type": "object"
       },
+      "NotKnownAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "description": "The answer that is Not known.",
+            "enum": [
+              "origin",
+              "code"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/SetupLink",
+            "description": "The setup that would answer it, when there is one."
+          }
+        },
+        "required": [
+          "answer",
+          "reason"
+        ],
+        "type": "object"
+      },
       "NotificationChannel": {
         "additionalProperties": false,
         "properties": {
@@ -15120,6 +15740,95 @@
           "name",
           "role",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "OriginCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "description": "The app's name when the Diagnosis was captured; the normalised host of a Dependency.",
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The zero UUID for a Dependency.",
+            "type": "string"
+          },
+          "dependency": {
+            "description": "True when this is a Dependency, a service that does not report to APILens.",
+            "type": "boolean"
+          },
+          "share": {
+            "description": "Traces as a fraction, 0 to 1, of the failing traces.",
+            "format": "double",
+            "type": "number"
+          },
+          "traces": {
+            "description": "The failing traces that start here.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "app",
+          "traces",
+          "share"
+        ],
+        "type": "object"
+      },
+      "OriginDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "description": "The app's name; the normalised host of a Dependency.",
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The Origin app; when the answer is Not known, the leading candidate. The zero UUID for a Dependency.",
+            "type": "string"
+          },
+          "candidates": {
+            "description": "The top two places failing traces start in, most first.",
+            "items": {
+              "$ref": "#/components/schemas/OriginCandidate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "dependency": {
+            "description": "True when the Origin is a Dependency, a service that does not report to APILens.",
+            "type": "boolean"
+          },
+          "failing_traces": {
+            "description": "The failing traces followed: failing requests of the Incident, one per trace.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "incident": {
+            "$ref": "#/components/schemas/LinkedIncident",
+            "description": "The Origin app's open Incident this Incident links to."
+          },
+          "share": {
+            "description": "Traces as a fraction, 0 to 1, of FailingTraces.",
+            "format": "double",
+            "type": "number"
+          },
+          "traces": {
+            "description": "The failing traces that start in the Origin.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "app",
+          "traces",
+          "failing_traces",
+          "share",
+          "candidates"
         ],
         "type": "object"
       },
@@ -16292,6 +17001,26 @@
               "null"
             ]
           },
+          "log_bytes": {
+            "description": "Bytes of the stored lines (message and payload). Information only: logs are not billed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "logs": {
+            "description": "Application log lines stored; lines the log policy dropped are not counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "logs_dropped_by_level": {
+            "description": "Log lines the log policy dropped, one entry per level, lowest first; zero when none were dropped.",
+            "items": {
+              "$ref": "#/components/schemas/DroppedLogs"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "project": {
             "description": "The project's slug.",
             "type": "string"
@@ -16313,7 +17042,10 @@
           "daily",
           "apps",
           "environments",
-          "quota"
+          "quota",
+          "logs",
+          "log_bytes",
+          "logs_dropped_by_level"
         ],
         "type": "object"
       },
@@ -16455,6 +17187,40 @@
         },
         "required": [
           "excluded"
+        ],
+        "type": "object"
+      },
+      "PutLogPolicyInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/PutLogPolicyInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "drops": {
+            "description": "The drop rules; the list replaces the stored one, so send every rule to keep. Omitted or empty removes them all.",
+            "items": {
+              "$ref": "#/components/schemas/LogDropRule"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "min_level": {
+            "description": "The lowest level to store: TRACE, DEBUG, INFO, WARNING or ERROR; empty stores every level. CRITICAL, or any level above ERROR, answers invalid_request because ERROR and above are always stored.",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "min_level"
         ],
         "type": "object"
       },
@@ -21618,6 +22384,23 @@
         ],
         "type": "object"
       },
+      "SetupLink": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "path": {
+            "description": "A console path, relative to the project.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "path"
+        ],
+        "type": "object"
+      },
       "SeverityInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -21643,6 +22426,36 @@
         },
         "required": [
           "severity"
+        ],
+        "type": "object"
+      },
+      "SharedDependency": {
+        "additionalProperties": false,
+        "properties": {
+          "anonymous": {
+            "$ref": "#/components/schemas/AnonymousTraffic",
+            "description": "The anonymous traffic across those Incidents, one bucket however many Incidents it falls in."
+          },
+          "consumers": {
+            "description": "The identified Consumers affected across those Incidents, each counted once.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "host": {
+            "description": "The normalised host of the shared Dependency.",
+            "type": "string"
+          },
+          "incidents": {
+            "description": "How many Incidents share it, this one included.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host",
+          "incidents",
+          "consumers",
+          "anonymous"
         ],
         "type": "object"
       },
@@ -21932,6 +22745,41 @@
         "required": [
           "available",
           "suggestions"
+        ],
+        "type": "object"
+      },
+      "SourceMapInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SourceMapInfo.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "debug_id": {
+            "examples": [
+              "85314830-023f-4cf1-a267-535f4e37bb17"
+            ],
+            "type": "string"
+          },
+          "size": {
+            "description": "Bytes of the stored map",
+            "format": "int64",
+            "type": "integer"
+          },
+          "uploaded_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "debug_id",
+          "size",
+          "uploaded_at"
         ],
         "type": "object"
       },
@@ -22394,6 +23242,35 @@
           "requests",
           "error_rate",
           "p95_ms"
+        ],
+        "type": "object"
+      },
+      "Stack": {
+        "additionalProperties": false,
+        "properties": {
+          "exceptions": {
+            "description": "The raised exception first, then its causes.",
+            "items": {
+              "$ref": "#/components/schemas/Exception"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "runtime": {
+            "description": "The runtime the stack was parsed as.",
+            "type": "string"
+          },
+          "truncated": {
+            "description": "Characters the SDK or ingest cut from the middle.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runtime",
+          "exceptions"
         ],
         "type": "object"
       },
@@ -22885,7 +23762,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error), not_notified (payload reason non_production and notification) mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at), release_faulty (the bad-release check judged the release it is blamed on faulty; payload release_id, version, previous_version, requests and reasons) or release_recovered (a later check no longer judged it faulty; payload release_id, version and verdict).",
+            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), quieted and quiet_ended (a person quieted the Incident's notifications until it gets worse, or ended it; a Severity rise ends it with the system as actor and payload severity), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production or quiet, and notification) mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at), release_faulty (the bad-release check judged the release it is blamed on faulty; payload release_id, version, previous_version, requests and reasons) or release_recovered (a later check no longer judged it faulty; payload release_id, version and verdict).",
             "type": "string"
           },
           "payload": {
@@ -23166,6 +24043,10 @@
           "span_id": {
             "description": "Span the record was emitted in; empty when none.",
             "type": "string"
+          },
+          "stack": {
+            "$ref": "#/components/schemas/Stack",
+            "description": "An exception log's stack parsed into frames, innermost first, with uploaded source maps applied; absent for other logs and runtimes the parser does not read."
           },
           "timestamp": {
             "description": "When the log record was emitted.",
@@ -24466,6 +25347,26 @@
             "format": "date",
             "type": "string"
           },
+          "log_bytes": {
+            "description": "Bytes of the stored lines (message and payload). Information only: logs are not billed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "logs": {
+            "description": "Application log lines stored; lines the log policy dropped are not counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "logs_dropped_by_level": {
+            "description": "Log lines the log policy dropped, one entry per level, lowest first; zero when none were dropped.",
+            "items": {
+              "$ref": "#/components/schemas/DroppedLogs"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "masked": {
             "description": "Records in which the server-side privacy policy masked at least one value.",
             "format": "int64",
@@ -24499,7 +25400,10 @@
           "accepted",
           "rejected",
           "truncated",
-          "masked"
+          "masked",
+          "logs",
+          "log_bytes",
+          "logs_dropped_by_level"
         ],
         "type": "object"
       },
@@ -25337,6 +26241,224 @@
         "summary": "Restarts and OOM kills of an app's instances",
         "tags": [
           "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/apps/{id}/log-policy": {
+      "get": {
+        "description": "Returns the application log policy of the app. Needs `view` on its project (any member, including viewers). An app without a saved policy stores every line. Edges pick a change up within the app cache TTL (`ingest.app_cache_ttl`, 60 s by default). Lines dropped by the policy are counted per app, day and level in the ingest usage counters. An unknown app, or one in a project the caller cannot view, answers 404 `not_found`, so the cases cannot be told apart.",
+        "operationId": "get-log-policy",
+        "parameters": [
+          {
+            "description": "The app's id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The app's id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogPolicy"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Get an app's log policy",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "put": {
+        "description": "Replaces the application log policy of the app. Needs `manage_capture` on its project (project admins, organization owners and admins; 403 `forbidden` for other members). A `min_level` above ERROR, or a drop rule that is empty, too long, of an unknown kind or scoped to ERROR or above, answers `invalid_request`. Audited as `log_policy.updated`. An app without a saved policy stores every line. Edges pick a change up within the app cache TTL (`ingest.app_cache_ttl`, 60 s by default). Lines dropped by the policy are counted per app, day and level in the ingest usage counters. An unknown app, or one in a project the caller cannot view, answers 404 `not_found`, so the cases cannot be told apart.",
+        "operationId": "put-log-policy",
+        "parameters": [
+          {
+            "description": "The app's id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The app's id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutLogPolicyInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogPolicy"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`.",
+            "x-apilens-codes": [
+              "invalid_request"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Replace an app's log policy",
+        "tags": [
+          "Projects"
         ]
       }
     },
@@ -41390,6 +42512,212 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/incidents/{ref}/quiet": {
+      "delete": {
+        "description": "Ends the quiet by hand; the Timeline names who did. A resolved Incident, or one that is not quiet, answers 409. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key.",
+        "operationId": "unquiet-incident",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Incident's number: 42 for INC-42.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The Incident's number: 42 for INC-42.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Unmute an Incident",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "post": {
+        "description": "Holds back the Incident's notifications until its Severity next rises, which ends it and is notified as usual: each notification held back is recorded as not_notified with the reason quiet. It holds while the Incident resolves and reopens on its own (flapping), so neither is notified; a person reopening it ends it. A resolved Incident, or one already quiet, answers 409. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key.",
+        "operationId": "quiet-incident",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Incident's number: 42 for INC-42.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The Incident's number: 42 for INC-42.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mute an Incident until it gets worse",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/incidents/{ref}/reopen": {
       "post": {
         "description": "Reopens a resolved Incident. An Incident that is not resolved answers 409. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key.",
@@ -54356,6 +55684,190 @@
           }
         ],
         "summary": "Send one segment of a session replay",
+        "tags": [
+          "Ingest"
+        ]
+      }
+    },
+    "/v1/sourcemaps/{debug_id}": {
+      "get": {
+        "description": "Describes the source map the key's project has stored for the Debug ID, without returning it. Other projects' maps are never visible.",
+        "operationId": "ingest-source-map-stat",
+        "parameters": [
+          {
+            "description": "Debug ID of the generated file (a UUID)",
+            "in": "path",
+            "name": "debug_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceMapInfo"
+                }
+              }
+            },
+            "description": "Stored"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "API key lacks the ingest scope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "This project has no source map for the Debug ID"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Not a Debug ID"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Temporarily unavailable; retry after Retry-After"
+          }
+        },
+        "security": [
+          {
+            "ingestKey": []
+          }
+        ],
+        "summary": "Check an uploaded source map",
+        "tags": [
+          "Ingest"
+        ]
+      },
+      "put": {
+        "description": "Stores the source map (the request body, JSON, optionally gzip or zstd encoded) for the key's project under the Debug ID, replacing an earlier upload. Frames that carry the Debug ID are mapped to their original file, line and function when an Issue's stack is read. The map is kept as long as logs. A `debugId` inside the map must equal the path.",
+        "operationId": "ingest-source-map-upload",
+        "parameters": [
+          {
+            "description": "Debug ID of the generated file (a UUID)",
+            "in": "path",
+            "name": "debug_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceMapInfo"
+                }
+              }
+            },
+            "description": "Stored"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "API key lacks the ingest scope"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Not a Debug ID, not a version 3 source map, or a debugId that differs from the path"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Temporarily unavailable; retry after Retry-After"
+          }
+        },
+        "security": [
+          {
+            "ingestKey": []
+          }
+        ],
+        "summary": "Upload a source map by Debug ID",
         "tags": [
           "Ingest"
         ]

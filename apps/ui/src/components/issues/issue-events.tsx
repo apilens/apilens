@@ -7,12 +7,12 @@ import { windowAround } from "@/lib/explore-detail";
 import { exploreUrl, makeCond } from "@/lib/explore-query";
 import { formatAgo } from "@/lib/first-data";
 import { statusText } from "@/lib/http-status";
-import type { IssueSample, NamedApp } from "@/lib/identity";
+import type { IssueSample, NamedApp, ServerStack } from "@/lib/identity";
 import { releasedTraceLogsHref } from "@/lib/logs";
 import { formatExact } from "@/lib/passkey-settings";
 import { AppNamesProvider } from "../explore/app-names";
 import { RequestDrawer, RequestPanel } from "../explore/request-panel";
-import { Half, StackTraceView, Trace, TraceLogs, useLiveDetail } from "../incidents/failing-requests";
+import { Half, ServerStackView, Trace, TraceLogs, useLiveDetail } from "../incidents/failing-requests";
 import "./issue-detail.css";
 
 /**
@@ -22,13 +22,24 @@ import "./issue-detail.css";
  * "Open request" opens the full request drawer in place. `logs` says this install has released
  * Logs: until then no link leads there.
  */
-export function IssueEvents({ project, samples, apps, now, tz, logs }: { project: string; samples: IssueSample[]; apps: NamedApp[]; now: number; tz: string; logs: boolean }) {
+export function IssueEvents({ project, samples, stack, apps, now, tz, logs }: { project: string; samples: IssueSample[]; stack?: ServerStack; apps: NamedApp[]; now: number; tz: string; logs: boolean }) {
   const router = useRouter();
   const [at, setAt] = useState(0);
   const [drawer, setDrawer] = useState<string | null>(null);
   const sample = samples[Math.min(at, samples.length - 1)] ?? null;
   const live = useLiveDetail(project, sample?.request_id || null);
-  if (!sample) return <p className="inc-note">No events in this range.</p>;
+  if (!sample)
+    return (
+      <>
+        <p className="inc-note">No events in this range.</p>
+        {stack ? (
+          <div id="isd-latest-stack" className="inc-block">
+            <h4>Latest stack</h4>
+            <ServerStackView stack={stack} project={project} />
+          </div>
+        ) : null}
+      </>
+    );
   const detail = live.kind === "detail" ? live.data : null;
   const last = samples.length - 1;
   const around = windowAround(sample.timestamp, 5) ?? {};
@@ -136,7 +147,7 @@ export function IssueEvents({ project, samples, apps, now, tz, logs }: { project
 
         <div id="isd-exception" className="inc-block">
           <h4>Exception</h4>
-          {sample.stack_trace ? <StackTraceView text={sample.stack_trace} /> : <pre className="inc-code inc-code--stack">{sample.message}</pre>}
+          {sample.stack ? <ServerStackView stack={sample.stack} project={project} /> : <pre className="inc-code inc-code--stack">{sample.stack_trace || sample.message}</pre>}
         </div>
 
         {live.kind === "loading" ? (

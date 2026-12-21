@@ -3,6 +3,7 @@
 package query_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -156,10 +157,13 @@ func TestIncidentEvidence(t *testing.T) {
 	if err := json.Unmarshal(body, &parts); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"breakdowns", "samples", "curve", "affected_consumers", "issues", "window", "redaction_version", "versions"} {
+	for _, part := range []string{"breakdowns", "samples", "curve", "affected_consumers", "issues", "window", "diagnosis", "redaction_version", "versions"} {
 		if _, ok := parts[part]; !ok {
 			t.Errorf("bundle has no %s: %s", part, body)
 		}
+	}
+	if view.SchemaVersion != incidents.EvidenceSchemaVersion || view.Diagnosis == nil || view.Diagnosis.Origin.State != incidents.DiagnosisFound {
+		t.Fatalf("bundle = %s, want the current schema version with a Diagnosis", body)
 	}
 	if len(view.Samples) != 3 || len(view.Samples[0].Trace) != 1 || view.AffectedConsumers.Count != 3 {
 		t.Fatalf("bundle = %s, want 3 samples with traces and 3 Affected consumers", body)
@@ -197,5 +201,57 @@ func TestIncidentEvidence(t *testing.T) {
 	}
 	if _, got := get(evidencePath); string(got) != string(frozen) {
 		t.Fatalf("evidence changed after the raw data was deleted:\n%s\n%s", frozen, got)
+	}
+
+	if _, err := pool.Exec(ctx, `INSERT INTO incident_evidence (incident_id, version, schema_version, captured_at, frozen, redaction_version, window_start, window_end, bundle, bundle_bytes)
+		VALUES ($1, 2, 1, $2, true, 'p1-x', $2, $2, '{"truncated":false}', 19)`, inc.ID, started); err != nil {
+		t.Fatal(err)
+	}
+	code, body = get(evidencePath + "?version=2")
+	if code != http.StatusOK || bytes.Contains(body, []byte(`"diagnosis"`)) {
+		t.Fatalf("version 1 bundle: status %d, %s; want 200 without a diagnosis", code, body)
+	}
+
+	// Incidents linked to each other: each answers its links in
+	// both directions.
+	payments := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO apps (id, project_id, slug, name) VALUES ($1, $2, 'payments', 'Payments')`, payments, seed.ProjectID); err != nil {
+		t.Fatal(err)
+	}
+	var origin db.Incident
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		alert := uuid.New()
+		if _, err := tx.Exec(ctx, `INSERT INTO alert_events (id, rule_id, state, value, started_at) VALUES ($1, NULL, 'triggered', 1, $2)`, alert, started); err != nil {
+			return err
+		}
+		var err error
+		origin, err = incidents.Open(ctx, db.New(tx), incidents.Alert{
+			ID: alert, Source: incidents.Source{Kind: incidents.SourceRule, ID: uuid.New(), Name: "Charge errors"},
+			ProjectID: seed.ProjectID, AppID: payments, AppName: "Payments", Environment: "production", StartedAt: started,
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO incident_links (kind, incident_id, related_incident_id) VALUES ('origin', $1, $2)`, inc.ID, origin.ID); err != nil {
+		t.Fatal(err)
+	}
+	linked := func(ref int) []incidents.LinkedIncident {
+		t.Helper()
+		code, body := get(fmt.Sprintf("/api/v1/projects/shop/incidents/%d", ref))
+		var d struct {
+			Linked []incidents.LinkedIncident `json:"linked_incidents"`
+		}
+		if err := json.Unmarshal(body, &d); code != http.StatusOK || err != nil {
+			t.Fatalf("incident %d: status %d, %s", ref, code, body)
+		}
+		return d.Linked
+	}
+	if l := linked(1); len(l) != 1 || l[0].ID != origin.ID || l[0].Reference != "INC-2" || l[0].Direction != incidents.LinkToOrigin || l[0].Kind != incidents.LinkOrigin || l[0].App != "Payments" {
+		t.Fatalf("the caller's linked incidents = %+v, want Payments' INC-2 as its origin", l)
+	}
+	if l := linked(2); len(l) != 1 || l[0].ID != inc.ID || l[0].Reference != "INC-1" || l[0].Direction != incidents.LinkAffects {
+		t.Fatalf("the Origin's linked incidents = %+v, want INC-1 in its affects", l)
 	}
 }

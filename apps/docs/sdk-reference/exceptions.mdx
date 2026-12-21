@@ -29,6 +29,8 @@ Each exception is sent as a log record with logger name `apilens.exception`, the
 | `exception.type` | The qualified type: `module.QualName` (Python), the error's `name` (TypeScript), the fully qualified class (Java). |
 | `exception.message` | The exception's own message. |
 | `exception.chain_depth` | How many exceptions the chain holds; `1` when there is no cause. |
+| `exception.source_maps` | TypeScript only: `enabled` when Node maps stacks itself (see [TypeScript: readable stacks from compiled code](#typescript-readable-stacks-from-compiled-code)). Absent otherwise. |
+| `exception.debug_ids` | TypeScript only: JSON object of file to Debug ID for the files in the stack that have one (see [TypeScript: source maps without shipping them](#typescript-source-maps-without-shipping-them)). Absent when none do. |
 | `exception.mechanism` | TypeScript only: how it was caught, `captureException`, `uncaughtException` or `unhandledRejection`. |
 
 The payload is each runtime's own rendering, with every cause included:
@@ -36,6 +38,38 @@ The payload is each runtime's own rendering, with every cause included:
 - **Python**: `traceback.format_exception` output. Every `__cause__` ("The above exception was the direct cause of…") and `__context__` ("During handling of the above exception…") is printed, root cause first and the raised exception last, and every sub-exception of an `ExceptionGroup` (the standard library's limit of 15 sub-exceptions and depth 10 is lifted).
 - **TypeScript**: `name: message` and the stack, then a `Caused by:` block for each `error.cause` (up to 10 deep, cycles detected) and every member of an `AggregateError`. A thrown value that is not an `Error` is sent as `String(value)` plus a JSON preview. Node keeps only 10 frames per stack by default, so the SDK raises `Error.stackTraceLimit` to `stackTraceLimit` (default **50**) at startup, never lowering a limit your app set higher.
 - **Java**: the `printStackTrace` rendering of the handler's exception, with servlet wrappers (`ServletException`, `NestedServletException`) unwrapped, every `Caused by:` (`getCause()`) and every `Suppressed:` (`getSuppressed()`).
+
+### TypeScript: readable stacks from compiled code
+
+Server code that is compiled or bundled prints stacks that point at the output, not your source. Turn on Node's own source-map support and the stack is already mapped when the SDK reads it:
+
+- the runtime flag: `node --enable-source-maps dist/server.js` (or `NODE_OPTIONS=--enable-source-maps`), or
+- the module API: `process.setSourceMapsEnabled(true)` as early as possible at startup.
+
+Build with source maps emitted (`sourceMap: true` in `tsconfig.json`, or `--sourcemap` in your bundler) and keep the `.map` files next to the output.
+
+When source maps are enabled, the SDK sends `exception.source_maps: enabled` with each exception. APILens then marks its frames as mapped by the runtime and never maps them a second time, so nothing is shifted or double-resolved.
+
+Node reads and applies the map when `error.stack` is first read, which costs time on that first read, more for large bundles and for errors thrown at a high rate. If latency on throwing paths matters, measure before turning it on in production.
+
+### TypeScript: source maps without shipping them
+
+If you do not ship source maps to production, upload them to APILens and keep the compiled output as is. The build gives each generated file a Debug ID (a UUID in a `//# debugId=` comment and in the map's `debugId`), and registers it in the `_sentryDebugIds` or `_debugIds` global. The SDK reads both and sends the Debug ID of every file in an exception's stack as `exception.debug_ids`.
+
+In CI, upload a build's maps in one step with the CLI shipped in the SDK package. It uploads every `.map` file under the directory that has a Debug ID, skips (with a warning) those without one, and leaves maps APILens already has alone:
+
+```bash
+APILENS_API_KEY=... npx apilens sourcemaps upload ./dist
+```
+
+Or upload each map yourself with an API key that has the `ingest` scope. The map is stored for the key's project and is never visible to another project:
+
+```bash
+curl -X PUT "$APILENS_URL/v1/sourcemaps/85314830-023f-4cf1-a267-535f4e37bb17" \
+  -H "X-API-Key: $APILENS_API_KEY" --data-binary @dist/orders.js.map
+```
+
+`GET /v1/sourcemaps/{debug_id}` tells you whether the project already has a map. APILens maps the frames of an Issue's stack when the Issue is read and when an Incident's Evidence is captured, to the original file, line and function; stored events are never rewritten, so a map uploaded after an error applies to it from then on. A frame whose map was never uploaded is marked "Source map not uploaded", with a link to this setup. Frames Node already mapped (`exception.source_maps: enabled`) are left alone. Maps are kept as long as logs. Indexed maps (`sections`) are not supported.
 
 ### Size caps
 
@@ -90,24 +124,22 @@ Local variables hold whatever your code held when it failed: request payloads, d
 
 ## Logging integrations
 
-Handled exceptions are often logged and never raised. The logging integrations ship them to the trace of the request that logged them.
+Handled exceptions are often logged and never raised. The logging integrations ship them to the trace of the request that logged them. The same switch also decides which lower-level lines reach the [Logs page](/dashboard/logs): `capture_logs` names the lowest level shipped, and the default stays errors only.
 
-| | Python | Java (Spring Boot) |
-|---|---|---|
-| Option | `capture_logs` (env and Django `APILENS_CAPTURE_LOGS`) | `apilens.capture-logs` |
-| Values | `"errors"` (default) or `"off"` | `errors` (default) or `off` |
-| What is installed | `apilens.logging.ApiLensHandler` on the root logger at level `ERROR`, when the middleware starts | A Logback appender on the root logger, or a Log4j2 appender when Log4j2 is the logging system |
-| A record with an exception (`logger.exception(...)`, `exc_info=True`, `log.error("…", ex)`) | An `apilens.exception` log with the full payload above; the logger name and the logged text go in the `log.logger` and `log.message` attributes | An `apilens.exception` log with the full payload above |
-| An `ERROR` record without an exception | A plain `ERROR` log under the record's logger name | Ignored |
-| Outside a request (a worker, a scheduled job) | Sent without a trace id | Sent without a trace id |
+| | Python | TypeScript | Java (Spring Boot) |
+|---|---|---|---|
+| Option | `capture_logs` (env and Django `APILENS_CAPTURE_LOGS`) | `captureLogs` (env `APILENS_CAPTURE_LOGS`) | `apilens.capture-logs` (env `APILENS_CAPTURE_LOGS`) |
+| Values | `"errors"` (default), `"warning"`, `"info"`, `"debug"` or `"off"` | `"errors"` (default), `"warning"`, `"info"`, `"debug"` or `"off"` | `errors` (default), `warning`, `info`, `debug` or `off` |
+| What is installed | `apilens.logging.ApiLensHandler` on the root logger, when the middleware starts | The SDK's `logger` and `logStream()` for pino, bunyan and winston; `console` too with `captureConsole` | A Logback appender on the root logger, or a Log4j2 appender when Log4j2 is the logging system |
+| A record with an exception (`logger.exception(...)`, `exc_info=True`, `log.error("…", ex)`) | An `apilens.exception` log with the full payload above; the logger name and the logged text go in the `log.logger` and `log.message` attributes | An `apilens.exception` log with the full payload above | An `apilens.exception` log with the full payload above |
+| An `ERROR` record without an exception | A plain `ERROR` log under the record's logger name | A plain `ERROR` log | A plain `ERROR` log |
+| Outside a request (a worker, a scheduled job) | Sent without a trace id | Sent without a trace id | Sent without a trace id |
 
-The SDK's own `apilens` loggers are never shipped, so a delivery problem cannot loop back into the queue. In a Java app without Spring Boot, attach the appender yourself:
+A record must still pass its own logger's level: the SDKs never change your logging configuration. The SDK's own loggers are never shipped, so a delivery problem cannot loop back into the queue. For levels below `ERROR`, the request link and each platform's setup, see [Python](/sdk-reference/logs-python), [JavaScript](/sdk-reference/logs-javascript) and [Java](/sdk-reference/logs-java). In a Java app without Spring Boot, attach the appender yourself:
 
 ```java
 ApiLensLogbackAppender appender = ApiLensLogbackAppender.attach(client); // or ApiLensLog4j2Appender.attach(client)
 ```
-
-The TypeScript SDK has no logging integration; use [`captureException`](#typescript-process-level-and-manual-capture).
 
 ## TypeScript: process-level and manual capture
 
@@ -140,14 +172,14 @@ An exception is only useful if it arrives. Between the SDK and ClickHouse:
 
 ## Retention
 
-Exception logs (`api_logs`) and spans (`api_spans`) are kept **90 days**, the same as the requests they belong to, so a request's trace and exception are available for as long as the request itself. Self-hosted installs change this with `retention.logs` and `retention.spans`; see [Retention](/getting-started/data-privacy#retention).
+Exception logs and other Application logs (`api_logs`) and spans (`api_spans`) are kept **90 days**, the same as the requests they belong to, so a request's trace and exception are available for as long as the request itself. An Incident's [Evidence](/dashboard/incidents#evidence) keeps its sample logs for 400 days. Self-hosted installs change this with `retention.logs` and `retention.spans`; see [Retention](/getting-started/data-privacy#retention).
 
 ## Options at a glance
 
 | Python | TypeScript | Java (Spring property) | Default | Section |
 |---|---|---|---|---|
 | `capture_locals` | not available | not available | `False` | [Local variables](#local-variables-python) |
-| `capture_logs` | not available | `apilens.capture-logs` | `"errors"` | [Logging integrations](#logging-integrations) |
+| `capture_logs` | `captureLogs` | `apilens.capture-logs` | `"errors"` | [Logging integrations](#logging-integrations) |
 | not applicable | `captureUnhandled` | not applicable | `true` | [Process-level capture](#typescript-process-level-and-manual-capture) |
 | not applicable | `stackTraceLimit` | not applicable | `50` | [What an exception contains](#what-an-exception-contains) |
 | `max_retry_seconds` | `maxRetrySeconds` | `maxRetryDuration` (`apilens.max-retry-duration`) | 300 s | [Delivery](/sdk-reference/delivery#retries) |

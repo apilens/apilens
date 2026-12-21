@@ -33,7 +33,7 @@ The two lines use the same built-in lists, so a pattern you add on the server ca
 | Custom request attributes | **No**, only what you set (sent on the record and span; keep secrets out of them) | `set_request_attribute(key, value)` | Not available | Not available |
 | Trace spans (timing and endpoint/URL names, no payloads) | Yes | `capture_spans=False` | `captureSpans: false` | `capture-spans=false` |
 | Exception log (message and full stack trace on an exception or 5xx; [never sampled](/sdk-reference/exceptions#errors-are-never-sampled), sent even with spans off) | Yes | [`mask_log_record`](#masking-error-trace-logs); `enabled=False` | `enabled: false` | `enabled=false` |
-| Logged exceptions (`ERROR` log records, with their stack) | Yes | `capture_logs="off"` | Not captured | `capture-logs=off` |
+| Application logs (`ERROR` log records, with their stack, by default; lower levels only when you opt in) | Yes, errors only | `capture_logs="off"` | `captureLogs: "off"` | `capture-logs=off` |
 | Frame local variables in stack traces | **No** | `capture_locals=True` opts in ([details](/sdk-reference/exceptions#local-variables-python)); forced off by the `metadata` and `redacted` profiles | Not available | Not available |
 
 Every option also has an `APILENS_*` environment variable with the same name in all three SDKs (`APILENS_CAPTURE_HEADERS`, `APILENS_REDACT_BODY_FIELDS`, `APILENS_SAMPLE_RATE`, …). Django reads the same names as settings. See [deploy-time kill switches](#deploy-time-kill-switches).

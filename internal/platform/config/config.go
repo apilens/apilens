@@ -62,7 +62,7 @@ type Config struct {
 // SectionsConfig releases the sections of the incidents work
 // (docs/specs/incidents.md) one at a time, so each can ship before the
 // whole feature is ready. A section that is off shows "Coming soon"; every
-// switch is off by default.
+// switch is off by default except Logs.
 type SectionsConfig struct {
 	// Incidents shows the Incidents pages and the open-incident badge.
 	Incidents bool `koanf:"incidents"`
@@ -598,7 +598,7 @@ func Defaults() map[string]any {
 		"sections.notification_channels": false,
 		"sections.detectors":             false,
 		"sections.rum":                   false,
-		"sections.logs":                  false,
+		"sections.logs":                  true,
 
 		"identity.rate_limits.trusted_proxies":                   []string{},
 		"identity.rate_limits.email_start_per_email.limit":       5,

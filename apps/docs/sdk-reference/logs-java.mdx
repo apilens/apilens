@@ -1,0 +1,44 @@
+---
+title: "Java logs"
+description: "Send your Logback or Log4j2 logs to APILens at the level you choose, linked to the request that wrote them."
+---
+
+In Spring Boot the SDK attaches an appender to the root logger: `ApiLensLogbackAppender` when Logback is the logging system, `ApiLensLog4j2Appender` when Log4j2 is. By default it ships `ERROR` and above only. Opt in to more with `apilens.capture-logs`.
+
+## Opt in to a level
+
+`apilens.capture-logs` sets the lowest level shipped: `errors` (the default), `warning`, `info` or `debug`. `off` attaches no appender. `APILENS_CAPTURE_LOGS` sets it when the property is not set.
+
+```properties
+apilens.capture-logs=info
+```
+
+An event must still pass its logger's level: the SDK never changes your logging configuration.
+
+## Without Spring Boot
+
+Attach the appender once at startup, with the level:
+
+```java
+ApiLensLogbackAppender.attach(client, CaptureLogs.INFO);
+// or, with Log4j2
+ApiLensLog4j2Appender.attach(client, CaptureLogs.INFO);
+```
+
+`attach(client)` ships `ERROR` and above.
+
+## What is sent
+
+- An event with a throwable becomes an `apilens.exception` log with the full exception (qualified type, every `Caused by` and `Suppressed`). See [Exceptions](/sdk-reference/exceptions#logging-integrations).
+- Any other event becomes a plain log of its level. A message logged with arguments (`log.info("order {} paid", orderId)`) keeps its pattern as the **message template**, so the Logs page groups it under one [pattern](/dashboard/logs#patterns), and the arguments as `message.parameter.<n>`.
+- SLF4J key-value pairs (`log.atInfo().addKeyValue("amount", 19.5)`) and Log4j2 `MapMessage` entries become attributes. Numbers stay numbers.
+- The source file, line and method are sent when the logging system has them.
+- The SDK's own `ai.apilens.*` loggers are ignored.
+
+## The request link
+
+Inside a request, each log carries the request's trace id and its `request_span_id`, the span id of the request row, so the Logs page shows the request and its payload next to the log. Outside a request, logs are shipped without a trace id.
+
+## What gets stored
+
+The app's [log policy](/platform/log-policy) decides what is stored: a minimum level and drop rules. `ERROR` and above are always stored.

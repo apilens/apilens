@@ -1,14 +1,15 @@
 import Link from "next/link";
 import type { LogList, LogPatterns, LogRow, LogTimeline, NamedApp, SavedView } from "@/lib/identity";
-import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, liveBlocked, logEndpoint, logsHref, logsSearched, logsUrlParams, logsExportHref, matchPieces, newestRate, viewQuery, withoutFilter } from "@/lib/logs";
+import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, liveBlocked, logEndpoint, logsHref, logsSearched, logsUrlParams, logsExportHref, matchPieces, newestRate, optInSnippets, viewQuery, withoutFilter } from "@/lib/logs";
 import { projectHref } from "@/lib/routes";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments, StreamTabs } from "../stream/stream";
+import { LiveConsole } from "./live-console";
 import { LiveToggle } from "./live-toggle";
 import { LogDrawer } from "./log-drawer";
 import { LogFieldsPanel, type SidebarField } from "./log-fields";
 import { LogHistogram } from "./log-histogram";
-import { LogPatternsTable } from "./log-patterns";
+import { LogPatternsTable, type PatternsBefore } from "./log-patterns";
 import { LogTime } from "./log-time";
 import { ViewsMenu } from "./views-menu";
 import { WaitForLogs } from "./wait-for-logs";
@@ -34,6 +35,7 @@ export function LogsView({
   views,
   userId,
   patterns,
+  patternsBefore = null,
   environments,
   apps,
 }: {
@@ -55,6 +57,8 @@ export function LogsView({
   alertHref: string | null;
   /** The Patterns tab's groups; undefined on the Logs tab, null when they could not be read. */
   patterns?: LogPatterns | null;
+  /** The pattern counts of the window just before, to show what changed; null when there is none. */
+  patternsBefore?: PatternsBefore | null;
   environments: readonly string[];
   apps: readonly NamedApp[];
 }) {
@@ -76,7 +80,14 @@ export function LogsView({
       </p>
     ) : (
       <p className="st-empty">
-        No logs in the last {LOG_RANGE_LABEL[q.range]}. The SDK sends error logs by default; set <code>capture_logs=&quot;info&quot;</code> (or <code>APILENS_CAPTURE_LOGS=info</code>) to send the app’s info and warning logs too. OpenTelemetry logs sent to <code>/otlp/v1/logs</code> are listed here as well.
+        No logs in the last {LOG_RANGE_LABEL[q.range]}. The SDKs send error logs by default. To send warning, info or debug logs too, set the level (<code>warning</code>, <code>info</code> or <code>debug</code>):{" "}
+        {optInSnippets.map((s, i) => (
+          <span key={s.platform}>
+            {i > 0 && "; "}
+            {s.platform} <code>{s.option}</code> or <code>{s.env}</code>
+          </span>
+        ))}
+        . OpenTelemetry (OTLP) logs sent to <code>/otlp/v1/logs</code> are listed here as well.
         <br />
         <WaitForLogs />
       </p>
@@ -111,7 +122,7 @@ export function LogsView({
       {timeline && !q.cursor && (timeline.buckets ?? []).some((b) => b.total > 0) ? <LogHistogram project={project} query={q} timeline={timeline} total={total} alertHref={alertHref} /> : null}
       {q.tab === "patterns" ? (
         patterns ? (
-          <LogPatternsTable project={project} query={q} patterns={patterns} />
+          <LogPatternsTable project={project} query={q} patterns={patterns} before={patternsBefore} />
         ) : (
           <div className="st-body">
             <ErrorState text="The patterns couldn’t be loaded just now." href={logsHref(project, q)} />
@@ -123,6 +134,8 @@ export function LogsView({
         </div>
       ) : empty && pinned.length === 0 ? (
         empty
+      ) : q.live && !liveBlocked(q) ? (
+        <LiveConsole project={project} query={q} rows={logs.logs ?? []} />
       ) : (
         <div className="st-wrap">
           <table className="st-table lg-table">

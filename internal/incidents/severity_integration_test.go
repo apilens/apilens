@@ -283,3 +283,107 @@ func TestSeverityByAPerson(t *testing.T) {
 		t.Fatalf("Timeline severity changes = %v", got)
 	}
 }
+
+// TestQuietEndsOnSeverityRise: a quiet Incident stays quiet while its Severity
+// holds, a rise ends the quiet (the Timeline says to which Severity) and is
+// announced as usual, and reopening by hand an Incident that resolved quiet
+// clears it.
+func TestQuietEndsOnSeverityRise(t *testing.T) {
+	r := newSeverityRun(t, "production", "server_errors", 1)
+	ada := incidents.Actor{UserID: uuid.New(), Label: "Ada"}
+	if _, err := r.f.pool.Exec(r.f.ctx, `INSERT INTO users (id, email) VALUES ($1, 'ada@example.com')`, ada.UserID); err != nil {
+		t.Fatal(err)
+	}
+	q := db.New(r.f.pool)
+	quiet := func() bool {
+		t.Helper()
+		var quiet bool
+		if err := r.f.pool.QueryRow(r.f.ctx, `SELECT quiet FROM incidents WHERE id = $1`, r.inc.ID).Scan(&quiet); err != nil {
+			t.Fatal(err)
+		}
+		return quiet
+	}
+	kinds := func() []string {
+		t.Helper()
+		rows, err := q.ListIncidentTimeline(r.f.ctx, r.inc.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, row := range rows {
+			out = append(out, row.Kind)
+		}
+		return out
+	}
+
+	r.minuteOf(t, 10)
+	if got := r.evaluate(t, 0); got != "medium" {
+		t.Fatalf("at 10%% failing: %s, want medium", got)
+	}
+	if _, err := incidents.Quiet(r.f.ctx, q, r.inc.ID, ada); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := incidents.Quiet(r.f.ctx, q, r.inc.ID, ada); err == nil {
+		t.Fatal("quieting a quiet Incident succeeded, want ErrState")
+	}
+
+	r.minuteOf(t, 12)
+	r.evaluate(t, 5*time.Minute)
+	if !quiet() || len(r.raised) != 0 {
+		t.Fatalf("with the Severity unchanged: quiet = %v, raised = %v, want quiet and nothing announced", quiet(), r.raised)
+	}
+
+	r.minuteOf(t, 30)
+	if got := r.evaluate(t, 5*time.Minute); got != "high" {
+		t.Fatalf("at 30%% failing: %s, want high", got)
+	}
+	if quiet() || len(r.raised) != 1 {
+		t.Fatalf("after the rise: quiet = %v, raised = %v, want not quiet and the rise announced", quiet(), r.raised)
+	}
+	rows, err := q.ListIncidentTimeline(r.f.ctx, r.inc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := rows[len(rows)-1]
+	if ended.Kind != "quiet_ended" || ended.ActorKind != "system" || string(ended.Payload) != `{"severity": "high"}` {
+		t.Fatalf("last entry = %+v (%s), want the system's quiet_ended with severity high", ended, ended.Payload)
+	}
+	if got := kinds(); got[len(got)-3] != "quieted" || got[len(got)-2] != "severity_changed" {
+		t.Fatalf("timeline = %v, want quieted, then severity_changed, then quiet_ended", got)
+	}
+
+	// Quiet again, resolved quiet, then reopened by hand: reopening clears it.
+	if _, err := incidents.Quiet(r.f.ctx, q, r.inc.ID, ada); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := incidents.Resolve(r.f.ctx, q, r.inc.ID, ada); err != nil {
+		t.Fatal(err)
+	}
+	if !quiet() {
+		t.Fatal("resolving ended the quiet, want it left as it was")
+	}
+	if _, err := incidents.Reopen(r.f.ctx, q, r.inc.ID, ada); err != nil {
+		t.Fatal(err)
+	}
+	if quiet() {
+		t.Fatal("reopening left the Incident quiet")
+	}
+
+	// An unmute by hand names the person.
+	if _, err := incidents.Quiet(r.f.ctx, q, r.inc.ID, ada); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := incidents.Unquiet(r.f.ctx, q, r.inc.ID, ada); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = q.ListIncidentTimeline(r.f.ctx, r.inc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := rows[len(rows)-1]; quiet() || e.Kind != "quiet_ended" || e.ActorKind != "user" || e.ActorLabel != "Ada" {
+		t.Fatalf("after unmuting: quiet = %v, last entry %+v, want quiet_ended naming Ada", quiet(), e)
+	}
+	if _, err := incidents.Unquiet(r.f.ctx, q, r.inc.ID, ada); err == nil {
+		t.Fatal("unmuting an Incident that is not quiet succeeded, want ErrState")
+	}
+}

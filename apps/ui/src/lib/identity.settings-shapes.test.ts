@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import type {
+  DroppedLogs,
   AppUsageTotals,
   DeletedProject,
   Environment,
@@ -79,7 +80,12 @@ const envUpdate: Required<UpdateEnvironmentRequest> = { is_production: false, co
 const signal: Required<RetentionSignal> = { key: "requests", label: "Requests", period_days: 90, covers: "Individual requests", configurable: true };
 const retention: Required<Retention> = { signals: [signal] };
 const counts: Required<UsageCounts> = { accepted: 1, rejected: 0, truncated: 0, masked: 0, rejected_by_reason: [] };
-const day: Required<UsageDay> = { ...counts, date: "2026-11-13", bytes: 10 };
+const logUsage = {
+  logs: 3,
+  log_bytes: 300,
+  logs_dropped_by_level: ["TRACE", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"].map((level) => ({ level, records: 0 })) as DroppedLogs[],
+};
+const day: Required<UsageDay> = { ...counts, ...logUsage, date: "2026-11-13", bytes: 10 };
 const app: Required<AppUsageTotals> = { ...counts, app_id: ID, app: "shop" };
 const quota: Required<QuotaUsage> = { records_per_minute: 0, bytes_per_day: 0, bytes_today: 10, bytes_today_ratio: null, rejected_today: 0 };
 const usage: Required<ProjectUsage> = {
@@ -87,6 +93,7 @@ const usage: Required<ProjectUsage> = {
   days: 30,
   totals: counts,
   bytes: 10,
+  ...logUsage,
   daily: [day],
   apps: [app],
   environments: [{ environment: "production", accepted: 1 }],
@@ -105,6 +112,7 @@ const cases: [string, object][] = [
   ["Retention", retention],
   ["UsageCounts", counts],
   ["UsageDay", day],
+  ["DroppedLogs", logUsage.logs_dropped_by_level[0]],
   ["AppUsageTotals", app],
   ["QuotaUsage", quota],
   ["ProjectUsage", usage],

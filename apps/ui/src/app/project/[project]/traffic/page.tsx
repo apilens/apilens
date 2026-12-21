@@ -21,8 +21,9 @@ import {
   isApiError,
 } from "@/lib/identity";
 import { LATER_PARAM, LATER_VALUE } from "@/lib/install";
+import { endpointCountsOf, whenLogsOn } from "@/lib/log-counts";
 import { releaseHref, releaseMarkers } from "@/lib/releases";
-import { findProject } from "@/lib/scope";
+import { findProject, released as sectionReleased } from "@/lib/scope";
 import { withScopeDefaults } from "@/lib/scope-defaults";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 import { DEFAULT_RANGE, ENDPOINTS_LIMIT, TRAFFIC_RANGES, parseTrafficQuery, trafficHref } from "@/lib/traffic";
@@ -107,6 +108,19 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
     // The sidebar's Level and Status sections: requests per status code under the other filters.
     facet("status", 30),
   ]);
+  // WARNING-and-above Application logs per endpoint (the table's Warnings column); no read, and
+  // no column, while the Logs section is off. Null when the logs could not be read.
+  const logCounts = await whenLogsOn(sectionReleased(context, "logs"), () =>
+    endpointCountsOf(endpoints?.endpoints ?? [], (app, offset) =>
+        read(next, (o) =>
+          identity().logFacets(
+            project,
+            { range: q.range, ...(q.env && q.env !== "all" ? { env: q.env } : {}), ...(q.from && q.to ? { from: q.from, to: q.to } : {}), app, filter: ["level:gte:warning"], field: "endpoint", limit: 50, offset },
+            o,
+          ),
+        ),
+    ),
+  );
   const facetValues = (f: RequestFacets | null) => (f === null ? null : (f.values ?? []));
   // Release markers (ADR 0026): where each release arrived in the environment, inside the chart's span.
   const releaseEnvName = q.env && q.env !== "all" ? q.env : "";
@@ -149,6 +163,7 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
         methods={methods === null ? null : (methods.values ?? [])}
         consumers={facetValues(consumerCounts)}
         statuses={facetValues(statusCounts)}
+        logCounts={logCounts}
         audience={consumers === null ? null : { ...consumers.summary, requests: consumers.totals.requests }}
 
         // Links and forms keep the URL form of the scope (`env=all` stays all environments).

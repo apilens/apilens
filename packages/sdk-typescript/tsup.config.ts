@@ -8,6 +8,7 @@ export default defineConfig({
     "src/nestjs.ts",
     "src/koa.ts",
     "src/hono.ts",
+    "src/cli.ts",
   ],
   format: ["esm", "cjs"],
   dts: true,

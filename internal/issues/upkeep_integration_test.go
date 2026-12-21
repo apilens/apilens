@@ -4,7 +4,10 @@ package issues_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +21,8 @@ import (
 	"github.com/apilens/apilens/internal/migrations"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/ch"
+	"github.com/apilens/apilens/internal/sourcemaps"
+	"github.com/apilens/apilens/internal/stacktrace"
 	"github.com/apilens/apilens/internal/testutil"
 )
 
@@ -64,6 +69,7 @@ func (f *fixture) exception(env, message, payload string, at time.Time, consumer
 		Message: message, LoggerName: "apilens.exception", EndpointMethod: "GET", EndpointPath: "/orders/{id}", StatusCode: 500,
 		ConsumerID: consumer, Payload: payload,
 		Fingerprint: fingerprint.OfLog(message, payload, ""), FingerprintVersion: fingerprint.Version,
+		Frames: stacktrace.Parse(payload).JSON(),
 	}
 }
 
@@ -387,5 +393,100 @@ func TestAnIssueIdleFor14DaysIsResolvedBySystem(t *testing.T) {
 	}
 	if got := f.triage(t, id); got.Status != "ignored" {
 		t.Errorf("ignored issue after 15 idle days: %+v, want still ignored", got)
+	}
+}
+
+func withRelease(r pipeline.LogRow, release string) pipeline.LogRow {
+	r.Release = release
+	return r
+}
+
+func (f *fixture) releases(t *testing.T, id uuid.UUID) (first, regressedIn *string) {
+	t.Helper()
+	if err := f.pool.QueryRow(f.ctx, `SELECT first_seen_release, regressed_in_release FROM issues WHERE id = $1`, id).Scan(&first, &regressedIn); err != nil {
+		t.Fatal(err)
+	}
+	return first, regressedIn
+}
+
+func eq(p *string, want string) bool { return p != nil && *p == want }
+
+// storedStack is the representative stack kept on the Issue.
+func (f *fixture) storedStack(t *testing.T, issue uuid.UUID) stacktrace.Stack {
+	t.Helper()
+	var raw []byte
+	if err := f.pool.QueryRow(f.ctx, `SELECT stack_frames FROM issues WHERE id = $1`, issue).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var s stacktrace.Stack
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatalf("stack_frames %q: %v", raw, err)
+	}
+	return s
+}
+
+func TestIssueKeepsTheLatestOccurrencesFramesAfterItsLogsExpire(t *testing.T) {
+	f := newFixture(t)
+	older := "Traceback (most recent call last):\n  File \"/app/orders.py\", line 40, in load\n    raise KeyError(order_id)\nKeyError: 'x'"
+	newer := "Traceback (most recent call last):\n  File \"/app/orders.py\", line 99, in load\n    raise KeyError(order_id)\nKeyError: 'x'"
+	f.insert(t,
+		f.exception("production", "KeyError: 1", older, f.now.Add(-20*time.Minute), "alice"),
+		f.exception("production", "KeyError: 2", newer, f.now.Add(-10*time.Minute), "alice"),
+	)
+	f.run(t)
+	is := f.issues(t)[0]
+	if s := f.storedStack(t, is.ID); s.TopInApp() == nil || s.TopInApp().Line != 99 {
+		t.Fatalf("representative stack = %+v, want the latest occurrence's (line 99)", s)
+	}
+
+	for _, q := range []string{"TRUNCATE TABLE api_logs", "TRUNCATE TABLE api_errors_1m", "TRUNCATE TABLE api_errors_1h"} {
+		if err := f.conn.Exec(f.ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.now = f.now.Add(time.Hour)
+	f.run(t)
+	if s := f.storedStack(t, is.ID); s.TopInApp() == nil || s.TopInApp().Line != 99 {
+		t.Fatalf("stack after the logs expired = %+v", s)
+	}
+
+	later := "Traceback (most recent call last):\n  File \"/app/orders.py\", line 120, in load\n    raise KeyError(order_id)\nKeyError: 'x'"
+	f.insert(t, f.exception("production", "KeyError: 3", later, f.now, "alice"))
+	f.now = f.now.Add(5 * time.Minute)
+	f.run(t)
+	if s := f.storedStack(t, is.ID); s.TopInApp() == nil || s.TopInApp().Line != 120 {
+		t.Fatalf("stack after a newer occurrence = %+v, want line 120", s)
+	}
+}
+
+// TestRepresentativeStackIsSourceMappedWhenWritten: a minified occurrence
+// whose map was uploaded is stored on the Issue at its original frames, while
+// its raw log keeps the minified ones.
+func TestRepresentativeStackIsSourceMappedWhenWritten(t *testing.T) {
+	f := newFixture(t)
+	const debugID = "85314830-023f-4cf1-a267-535f4e37bb17"
+	const file = "/app/dist/orders.min.js"
+	raw, err := os.ReadFile("../sourcemaps/testdata/orders.min.js.map")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sourcemaps.NewStore(f.conn).Put(f.ctx, f.seed.ProjectID, debugID, raw, f.now); err != nil {
+		t.Fatal(err)
+	}
+	minified := "Error: order not found\n    at u (" + file + ":1:509)\n    at h (" + file + ":1:561)"
+	row := f.exception("production", "Error: order not found", minified, f.now.Add(-10*time.Minute), "alice")
+	stack := stacktrace.Parse(minified)
+	stack.AttachDebugIDs(map[string]string{file: debugID})
+	row.Frames = stack.JSON()
+	f.insert(t, row)
+	f.run(t)
+
+	top := f.storedStack(t, f.issues(t)[0].ID).Exceptions[0].Frames[0]
+	if top.File != "../orders.ts" || top.Line != 3 || top.Function != "loadOrder" || !top.SourceMapped {
+		t.Fatalf("stored frame = %+v, want the original frame", top)
+	}
+	var frames string
+	if err := f.conn.QueryRow(f.ctx, `SELECT frames FROM api_logs WHERE project_id = ?`, f.seed.ProjectID).Scan(&frames); err != nil || !strings.Contains(frames, file) {
+		t.Fatalf("raw frames %q (%v), want the log row untouched", frames, err)
 	}
 }

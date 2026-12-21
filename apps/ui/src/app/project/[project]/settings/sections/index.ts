@@ -10,6 +10,7 @@ import * as general from "./general";
 import * as healthChecks from "./health-checks";
 import * as ingest from "./ingest";
 import * as integrations from "./integrations";
+import * as logPolicy from "./log-policy";
 import * as privacy from "./privacy";
 import * as releases from "./releases";
 import * as retention from "./retention";
@@ -24,6 +25,7 @@ export const SECTION_CONTENT: Readonly<Record<string, Section>> = {
   releases: section(releases),
   capture: section(capture),
   privacy: section(privacy),
+  "log-policy": section(logPolicy),
   retention: section(retention),
   ingest: section(ingest),
   usage: section(usage),

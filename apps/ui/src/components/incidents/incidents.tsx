@@ -4,8 +4,8 @@ import { formatSpan, incidentHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
-import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp } from "@/lib/identity";
-import { DIMENSION_LABEL, STATE_LABEL, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, incidentFacts, incidentTitle, splitDimensions } from "@/lib/incidents";
+import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentSummary, LinkedIncident, NamedApp } from "@/lib/identity";
+import { DIMENSION_LABEL, STATE_LABEL, alertObserved, autoResolveAt, breakdownHref, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, incidentFacts, incidentTitle, splitDimensions } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import "../traffic/traffic.css";
 import { ExternalLinks } from "../external-links";
@@ -13,13 +13,27 @@ import { BreakdownServerCaused } from "./breakdown-actions";
 import { IncidentCauseSection } from "./cause";
 import { IncidentActivity } from "./activity";
 import { ReleaseCauseBlock } from "./release-cause";
-import { EvidenceSection, IncidentChart } from "./evidence";
+import { DiagnosisSection, EvidenceSection, IncidentChart } from "./evidence";
+import { MinuteStrip } from "./minute-strip";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
 
-/** The state as a small tag: Open, Acknowledged or Resolved. */
-function StateTag({ state }: { state: IncidentState }) {
-  return <span className={`inc-state inc-state--${state}`}>{STATE_LABEL[state]}</span>;
+/** The state as a small tag: Open, Acknowledged or Resolved, and Clearing once every Alert cleared. */
+function StateTag({ incident }: { incident: Pick<IncidentSummary, "state" | "clear_since"> }) {
+  if (autoResolveAt(incident) !== null) return <span className="inc-state inc-state--clearing">Clearing</span>;
+  return <span className={`inc-state inc-state--${incident.state}`}>{STATE_LABEL[incident.state]}</span>;
+}
+
+/** When the Incident will resolve on its own, said once its Alerts all cleared. */
+function Clearing({ incident, now, tz }: { incident: IncidentDetail; now: number; tz: string }) {
+  const at = autoResolveAt(incident);
+  if (at === null || !incident.clear_since) return null;
+  const when = new Date(at).toISOString();
+  return (
+    <p className="inc-clearing">
+      Every Alert cleared {formatAgo(incident.clear_since, now)}. It resolves on its own <span title={formatExact(when, tz)}>{at > now ? `in ${formatSpan(Math.ceil((at - now) / 1000))}` : "within a minute"}</span> unless one fires again.
+    </p>
+  );
 }
 
 const sourceHref = (project: string, a: IncidentAlert) => alertSourceHref(project, a.source);
@@ -36,7 +50,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${formatCount(n)} 
  */
 function Summary({ incident, facts, now }: { incident: IncidentDetail; facts: ReturnType<typeof incidentFacts>; now: number }) {
   const parts: ReactNode[] = [];
-  parts.push(facts.failures === null ? <>Requests are failing</> : <><b>{plural(facts.failures, "failed request")}</b></>);
+  const slow = incident.signal === "latency";
+  if (facts.failures === null) parts.push(slow ? <>Requests are slow</> : <>Requests are failing</>);
+  else parts.push(<b>{plural(facts.failures, slow ? "slow request" : "failed request")}</b>);
   if (facts.endpoints) parts.push(<> on <b>{plural(facts.endpoints, "endpoint")}</b></>);
   const app = appNames(incident);
   if (app) parts.push(<> of {app}</>);
@@ -54,7 +70,7 @@ function Summary({ incident, facts, now }: { incident: IncidentDetail; facts: Re
  * dimension where they spread shows its top values with their share, flagged when a value fails
  * far more than its share of normal traffic. Replaces separate impact and breakdown tables.
  */
-function SharedTraits({ project, breakdowns, impact, now }: { project: string; breakdowns: IncidentBreakdowns | null; impact: IncidentImpact | null; now: number }) {
+function SharedTraits({ project, incident, breakdowns, impact, now }: { project: string; incident: IncidentDetail; breakdowns: IncidentBreakdowns | null; impact: IncidentImpact | null; now: number }) {
   if (breakdowns === null) return <p className="inc-note">We couldn’t load what the failures have in common just now.</p>;
   if (!breakdowns.computed) return <p className="inc-note">This fills in a few minutes after the incident opens.</p>;
   const { common, split } = splitDimensions(breakdowns.dimensions);
@@ -93,9 +109,7 @@ function SharedTraits({ project, breakdowns, impact, now }: { project: string; b
             {values.map((v) => (
               <tr key={v.value}>
                 <th scope="row">
-                  <span className="inc-split__label" title={v.label}>
-                    {v.label}
-                  </span>
+                  <SplitLabel href={breakdownHref(project, incident, dimension, v.value, now)} label={v.label} dimension={DIMENSION_LABEL[dimension].toLowerCase()} />
                   {flag && v.highlighted && v.lift >= 1.5 ? <span className="inc-split__hot" title={`${pct(v.failure_share)} of failures, ${pct(v.traffic_share)} of normal traffic`}>{v.lift >= 10 ? "10×+" : `${v.lift.toFixed(1)}×`} usual</span> : null}
                   {dimension === "message" ? <BreakdownServerCaused project={project} value={v} /> : null}
                 </th>
@@ -143,9 +157,39 @@ function SharedTraits({ project, breakdowns, impact, now }: { project: string; b
   );
 }
 
+/** A breakdown value, as a link to its requests in Explore when Explore can filter on it. */
+function SplitLabel({ href, label, dimension }: { href: string | null; label: string; dimension: string }) {
+  if (!href) {
+    return (
+      <span className="inc-split__label" title={label}>
+        {label}
+      </span>
+    );
+  }
+  return (
+    <Link className="inc-split__label inc-split__link" href={href} title={`See the requests with ${dimension} ${label}`}>
+      {label}
+    </Link>
+  );
+}
+
 type AlertGroup = { key: string; alert: IncidentAlert; count: number; firing: number; endpoints: string[] };
 
 /** Alerts of the same source in one row, with how many fired and how many still fire. */
+const linkedIncidents = (incident: IncidentDetail, direction: LinkedIncident["direction"]) => (incident.linked_incidents ?? []).filter((l) => l.direction === direction);
+
+function linkedIncidentLink(project: string, l: LinkedIncident, i: number) {
+  return (
+    <span key={l.id}>
+      {i > 0 && ", "}
+      <Link className="inc-link" href={incidentHref(project, l.ref)} title={l.title}>
+        {l.reference}
+      </Link>{" "}
+      <span className="inc-note">{l.app}</span>
+    </span>
+  );
+}
+
 function groupAlerts(alerts: readonly IncidentAlert[]): AlertGroup[] {
   const groups = new Map<string, AlertGroup>();
   for (const a of alerts) {
@@ -240,7 +284,7 @@ export function IncidentView({
       <header className="inc-head">
         <p className="inc-head__ref">
           <span className="inc-ref">{incident.reference}</span>
-          <StateTag state={incident.state} />
+          <StateTag incident={incident} />
           {incident.muted ? <span className="inc-sev">Muted</span> : null}
           <span className="inc-actor" title={formatExact(incident.started_at, tz)}>
             started {formatAgo(incident.started_at, now)}
@@ -248,13 +292,16 @@ export function IncidentView({
         </p>
         <h1 className="inc-head__title">{incidentTitle(incident.title)}</h1>
         <Summary incident={incident} facts={facts} now={now} />
+        <Clearing incident={incident} now={now} tz={tz} />
+        {curve?.points?.length ? <MinuteStrip points={curve.points} tz={tz} /> : null}
       </header>
 
-      <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} severity={incident.severity} assignee={incident.assignee} assignees={assignees} />
+      <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} severity={incident.severity} quiet={Boolean(incident.quiet)} assignee={incident.assignee} assignees={assignees} />
 
       <div className="inc-layout">
         <div className="inc-main">
           {incident.release ? <ReleaseCauseBlock project={project} release={incident.release} apps={apps} tz={tz} suspect={incident.suspect} /> : null}
+          <DiagnosisSection project={project} evidence={evidence ?? null} />
 
           <section className="inc-section" aria-labelledby="inc-chart-h">
             <h2 id="inc-chart-h">Failures over time</h2>
@@ -263,7 +310,7 @@ export function IncidentView({
 
           <section className="inc-section" aria-labelledby="inc-traits-h">
             <h2 id="inc-traits-h">What the failures have in common</h2>
-            <SharedTraits project={project} breakdowns={breakdowns} impact={impact} now={now} />
+            <SharedTraits project={project} incident={incident} breakdowns={breakdowns} impact={impact} now={now} />
           </section>
 
           <EvidenceSection project={project} evidence={evidence} links={evidenceLinks(project, incident, evidence ?? { samples: [] }, apps, now)} apps={apps} environment={incident.environment} now={now} tz={tz} logs={logs} />
@@ -302,6 +349,24 @@ export function IncidentView({
                       {incident.recurrence_of.reference}
                     </Link>
                   </dd>
+                </div>
+              )}
+              {linkedIncidents(incident, "origin").length > 0 && (
+                <div>
+                  <dt>Likely origin</dt>
+                  <dd>{linkedIncidents(incident, "origin").map((l, i) => linkedIncidentLink(project, l, i))}</dd>
+                </div>
+              )}
+              {linkedIncidents(incident, "affects").length > 0 && (
+                <div>
+                  <dt>Affects</dt>
+                  <dd aria-label="Affects">{linkedIncidents(incident, "affects").map((l, i) => linkedIncidentLink(project, l, i))}</dd>
+                </div>
+              )}
+              {linkedIncidents(incident, "peer").length > 0 && (
+                <div>
+                  <dt>Also affected</dt>
+                  <dd aria-label="Shares a Dependency with">{linkedIncidents(incident, "peer").map((l, i) => linkedIncidentLink(project, l, i))}</dd>
                 </div>
               )}
               {(incident.recurrences ?? []).length > 0 && (

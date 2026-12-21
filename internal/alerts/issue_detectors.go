@@ -65,7 +65,8 @@ WHERE `+detectableIssue+` AND status <> 'ignored' AND fingerprint = ANY($1)`, fi
 
 // newIssueFindings judges every Issue first seen within detect.NewIssueWindow
 // per environment: it breaches once its Fingerprint occurred 5 times or in 2
-// separate minutes. The minute still being written is left out. An Issue the
+// separate minutes, while it still occurred in the last detect.NewIssueRecent.
+// The minute still being written is left out. An Issue the
 // upkeep job has not created yet is picked up on a later run.
 func (e *Evaluator) newIssueFindings(ctx context.Context, now time.Time, appNames map[uuid.UUID]db.ListDetectorAppsRow) (map[detectorScope]burnFinding, error) {
 	end := now.UTC().Truncate(time.Minute)
@@ -93,10 +94,10 @@ func (e *Evaluator) newIssueFindings(ctx context.Context, now time.Time, appName
 	}
 
 	counts, err := e.ch.Query(ctx, `
-SELECT project_id, app_id, environment, fingerprint_version, fingerprint, sum(occurrences), uniqExact(bucket)
+SELECT project_id, app_id, environment, fingerprint_version, fingerprint, sum(occurrences), uniqExact(bucket), sumIf(occurrences, bucket >= ?)
 FROM api_errors_1m
 WHERE source IN ('exception', 'response') AND bucket >= ? AND bucket < ? AND fingerprint IN ?
-GROUP BY project_id, app_id, environment, fingerprint_version, fingerprint`, since, end, fingerprints)
+GROUP BY project_id, app_id, environment, fingerprint_version, fingerprint`, end.Add(-detect.NewIssueRecent), since, end, fingerprints)
 	if err != nil {
 		return nil, fmt.Errorf("alerts: new issue query: %w", err)
 	}
@@ -108,8 +109,9 @@ GROUP BY project_id, app_id, environment, fingerprint_version, fingerprint`, sin
 			env         string
 			occurrences uint64
 			minutes     uint64
+			recent      uint64
 		)
-		if err := counts.Scan(&k.project, &k.app, &env, &k.version, &k.fingerprint, &occurrences, &minutes); err != nil {
+		if err := counts.Scan(&k.project, &k.app, &env, &k.version, &k.fingerprint, &occurrences, &minutes, &recent); err != nil {
 			return nil, fmt.Errorf("alerts: scan new issue: %w", err)
 		}
 		issue, ok := issues[k]
@@ -117,7 +119,7 @@ GROUP BY project_id, app_id, environment, fingerprint_version, fingerprint`, sin
 			continue
 		}
 		out[detectorScope{project: k.project, app: k.app, env: env, fingerprint: k.fingerprint}] = burnFinding{
-			breached: detect.NewIssueQualifies(occurrences, int(minutes)), observed: float64(occurrences),
+			breached: detect.NewIssueBreached(occurrences, int(minutes), recent), observed: float64(occurrences),
 			baseline: detect.NewIssueOccurrences, hasData: true, issueTitle: issue.title,
 		}
 	}

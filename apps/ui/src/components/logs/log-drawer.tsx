@@ -7,13 +7,17 @@ import { windowAround } from "@/lib/explore-detail";
 import { exploreUrl } from "@/lib/explore-query";
 import type { LogDetail, LogRequest, LogRow, NamedApp } from "@/lib/identity";
 import { type AttrNode, LEVEL_LABEL, type LogsQuery, MAX_LOG_COLUMNS, attrTree, levelKey, logDetailPath, logEndpoint, logsHref, rangeReaching, timeContextHref, togglePin, traceContextHref, withFilter } from "@/lib/logs";
+import { canDropLikeThis, dropLikeThisHref } from "@/lib/log-policy";
+import { useCan } from "@/lib/permissions";
 import { projectHref } from "@/lib/routes";
 import { AppNamesProvider } from "../explore/app-names";
 import { CopyAction } from "../explore/copy-action";
 import type { FilterApi } from "../explore/field-actions";
 import { RequestPanel } from "../explore/request-panel";
+import { ServerStackView } from "../incidents/failing-requests";
 import { LogTime } from "./log-time";
 import "../explore/explore.css";
+import "../incidents/incidents.css";
 
 type Load = { kind: "loading" } | { kind: "detail"; data: LogDetail } | { kind: "not_found" } | { kind: "error" };
 type Tab = "log" | "request" | "trace";
@@ -129,7 +133,7 @@ export function LogDrawer({ project, query: q, apps }: { project: string; query:
               </button>
             </p>
           ) : null}
-          {d ? <LogTab project={project} query={q} detail={d} /> : null}
+          {d ? <LogTab project={project} query={q} detail={d} apps={apps} /> : null}
         </div>
         )}
       </section>
@@ -196,8 +200,9 @@ function RequestTab({ project, log: l, request: r, onBack }: { project: string; 
   );
 }
 
-function LogTab({ project, query: q, detail: d }: { project: string; query: LogsQuery; detail: LogDetail }) {
+function LogTab({ project, query: q, detail: d, apps }: { project: string; query: LogsQuery; detail: LogDetail; apps: readonly NamedApp[] }) {
   const l = d.log;
+  const dropHref = canDropLikeThis(l, useCan("capture.manage").allowed) ? dropLikeThisHref(project, apps, l) : null;
   const pinned = q.pins.includes(l.id);
   const endpoint = logEndpoint(l);
   const filterHref = (raw: string) => logsHref(project, q, { filters: withFilter(q.filters, raw) });
@@ -226,6 +231,7 @@ function LogTab({ project, query: q, detail: d }: { project: string; query: Logs
         <Link href={logsHref(project, q, { pins: togglePin(q.pins, l.id) })} scroll={false}>
           {pinned ? "Unpin" : "Pin to the top"}
         </Link>
+        {dropHref ? <Link href={dropHref}>Drop logs like this</Link> : null}
       </nav>
       <pre className="lg-d-msg">{l.message || "(empty message)"}</pre>
       {l.message_template && l.message_template !== l.message ? (
@@ -246,7 +252,18 @@ function LogTab({ project, query: q, detail: d }: { project: string; query: Logs
       </dl>
       <h3 className="lg-d-h">Attributes</h3>
       {tree.length === 0 ? <p className="lg-d-note">This log has no attributes.</p> : <AttrList nodes={tree} project={project} query={q} depth={0} />}
-      {d.payload ? (
+      {d.stack?.exceptions.length ? (
+        <>
+          <h3 className="lg-d-h">Stack</h3>
+          <ServerStackView stack={d.stack} project={project} />
+          {d.payload ? (
+            <details className="lg-d-raw">
+              <summary>Raw payload</summary>
+              <pre className="lg-d-payload">{d.payload}</pre>
+            </details>
+          ) : null}
+        </>
+      ) : d.payload ? (
         <>
           <h3 className="lg-d-h">Payload</h3>
           <pre className="lg-d-payload">{d.payload}</pre>

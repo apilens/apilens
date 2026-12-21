@@ -17,17 +17,35 @@ type memUsage struct {
 	memStats
 	reasons map[uuid.UUID]map[string]int64
 	envs    map[uuid.UUID]map[string]int64
+	dropped map[uuid.UUID]map[string]int64
 	bytes   map[uuid.UUID]int64
+	logs    map[uuid.UUID]ProjectVolume
 }
 
-func (m *memUsage) AddUsage(_ context.Context, _ time.Time, projectID uuid.UUID, bytes int64, deltas map[uuid.UUID]Breakdown) error {
+func (m *memUsage) AddUsage(_ context.Context, _ time.Time, projectID uuid.UUID, vol ProjectVolume, deltas map[uuid.UUID]Breakdown) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.reasons == nil {
 		m.reasons, m.envs, m.bytes = map[uuid.UUID]map[string]int64{}, map[uuid.UUID]map[string]int64{}, map[uuid.UUID]int64{}
 	}
-	m.bytes[projectID] += bytes
+	m.bytes[projectID] += vol.Bytes
+	if m.logs == nil {
+		m.logs = map[uuid.UUID]ProjectVolume{}
+	}
+	l := m.logs[projectID]
+	l.Logs += vol.Logs
+	l.LogBytes += vol.LogBytes
+	m.logs[projectID] = l
 	for id, b := range deltas {
+		for level, n := range b.DroppedBy {
+			if m.dropped == nil {
+				m.dropped = map[uuid.UUID]map[string]int64{}
+			}
+			if m.dropped[id] == nil {
+				m.dropped[id] = map[string]int64{}
+			}
+			m.dropped[id][level] += n
+		}
 		for r, n := range b.RejectedBy {
 			if m.reasons[id] == nil {
 				m.reasons[id] = map[string]int64{}

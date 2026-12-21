@@ -7,8 +7,9 @@ import { getContext } from "@/lib/auth/server";
 import { pickConsumerSdks } from "@/lib/consumer-setup";
 import { CONSUMER_RANGES, type ConsumersQuery, DEFAULT_RANGE, consumersHref, parseConsumersQuery } from "@/lib/consumers";
 import { type ConsumersList, identity } from "@/lib/identity";
+import { consumerCountsOf, whenLogsOn } from "@/lib/log-counts";
 import { type PageState, type SearchParams, parsePage } from "@/lib/pagination";
-import { findProject } from "@/lib/scope";
+import { findProject, released } from "@/lib/scope";
 import { withScopeDefaults } from "@/lib/scope-defaults";
 import { read, readPage } from "@/lib/server-read";
 
@@ -17,7 +18,7 @@ export const metadata: Metadata = { title: "Consumers" };
 /** The largest offset the lists take. */
 const MAX_LIST_OFFSET = 100_000;
 
-async function load(project: string, q: ConsumersQuery, page: PageState, next: string): Promise<ConsumersData> {
+async function load(project: string, q: ConsumersQuery, page: PageState, next: string, logs: boolean): Promise<ConsumersData> {
   const api = identity();
   // A picked window replaces the range on every read (the chart selection, the date picker).
   const env = { ...(q.env ? { env: q.env } : {}), ...(q.from && q.to ? { from: q.from, to: q.to } : {}) };
@@ -62,6 +63,13 @@ async function load(project: string, q: ConsumersQuery, page: PageState, next: s
     facet("status", 30),
     q.consumer ? read(next, (o) => api.getConsumer(project, q.consumer as string, { range: q.range, ...env, limit: DRAWER_ROWS }, o)) : Promise.resolve(null),
   ]);
+  // WARNING-and-above Application logs per listed consumer; none are read while the Logs section is off.
+  const listed = (list === null || list === 404 ? [] : (list.consumers ?? [])).map((c) => c.consumer_id);
+  const logCounts = await whenLogsOn(logs, () =>
+    consumerCountsOf(listed, (filter) =>
+        read(next, (o) => api.logFacets(project, { range: q.range, ...env, filter: ["level:gte:warning", ...filter], field: "consumer", limit: 50 }, o)).then((f) => (f === 404 ? null : f)),
+    ),
+  );
   const ok = <T,>(v: T | null | 404): T | null => (v === null || v === 404 ? null : v);
   const l = ok(list);
   const filtered = Boolean(q.q || q.group || q.app || q.method || q.path || q.pathLike || q.groupLike || q.status);
@@ -77,6 +85,7 @@ async function load(project: string, q: ConsumersQuery, page: PageState, next: s
     paths: values(ok(paths)),
     statuses: values(ok(statuses)).filter((v) => /^\d{3}$/.test(v.value)),
     detail: !q.consumer ? undefined : detail === 404 ? { kind: "missing" } : detail === null ? { kind: "error" } : { kind: "ok", consumer: detail },
+    logCounts,
     sdks: nobody ? await loadSdks(project, next) : null,
   };
 }
@@ -122,7 +131,7 @@ export default async function ConsumersPage({ params, searchParams }: { params: 
   const q = parseConsumersQuery(sp);
   const page = parsePage(sp);
 
-  const data = await load(project, q, page, next);
+  const data = await load(project, q, page, next, released(context, "logs"));
 
   return (
     <AppShell

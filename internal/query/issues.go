@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -19,6 +20,8 @@ import (
 	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
+	"github.com/apilens/apilens/internal/sourcemaps"
+	"github.com/apilens/apilens/internal/stacktrace"
 )
 
 // The Errors page: Issues. An Issue's identity, status and first and last seen
@@ -139,14 +142,16 @@ type IssueRequest struct {
 
 // IssueSample is one occurrence of an Issue.
 type IssueSample struct {
-	Timestamp   time.Time    `json:"timestamp" doc:"When it was raised."`
-	Environment string       `json:"environment" doc:"Environment name."`
-	Message     string       `json:"message" doc:"The exception message."`
-	StackTrace  string       `json:"stack_trace" doc:"The stack trace."`
-	TraceID     string       `json:"trace_id" doc:"Trace of the request that raised it; empty when unknown."`
-	Release     string       `json:"release" doc:"Release of the app."`
-	Request     IssueRequest `json:"request" doc:"The request that raised it."`
-	RequestID   string       `json:"request_id" doc:"Id of that request for GET /api/v1/requests/{id}; empty when the request is not kept."`
+	Timestamp   time.Time         `json:"timestamp" doc:"When it was raised."`
+	Environment string            `json:"environment" doc:"Environment name."`
+	Message     string            `json:"message" doc:"The exception message."`
+	StackTrace  string            `json:"stack_trace" doc:"The stack trace."`
+	Stack       *stacktrace.Stack `json:"stack,omitempty" doc:"The stack trace parsed into frames at ingest, innermost frame first, for Python, Node and JVM stacks; absent for other runtimes."`
+	TraceID     string            `json:"trace_id" doc:"Trace of the request that raised it; empty when unknown."`
+	Release     string            `json:"release" doc:"Release of the app."`
+	Request     IssueRequest      `json:"request" doc:"The request that raised it."`
+	RequestID   string            `json:"request_id" doc:"Id of that request for GET /api/v1/requests/{id}; empty when the request is not kept."`
+	commit      string
 }
 
 type issueDetailOutput struct {
@@ -163,6 +168,7 @@ type issueDetailOutput struct {
 		CurrentRelease   *string               `json:"current_release" required:"true" nullable:"true" doc:"The app's latest release in the project's release ordering, what \"resolve in current release\" resolves in; null when the app has none."`
 		CurrentReleaseID *string               `json:"current_release_id" required:"true" nullable:"true" format:"uuid" doc:"Its release id."`
 		ReleaseOrdering  string                `json:"release_ordering" enum:"time,semver" doc:"The project's release ordering, which decides the next release and what is later."`
+		Stack            *stacktrace.Stack     `json:"stack,omitempty" doc:"The Issue's representative stack: the frames of its latest occurrence, kept after the raw logs expire. Absent for response Issues and runtimes the parser does not read."`
 		Suspect          *Suspect              `json:"suspect" required:"true" doc:"The commit most likely to have introduced an exception Issue: the newest commit of its first release (or the release it regressed in, or one of the two before) that changed the file of its top in-app frame, or with a GitHub connection the commit blame names for the frame's line. Null when none is known or the last one was dismissed."`
 	}
 }
@@ -268,7 +274,8 @@ type issueKey struct {
 
 type issueRow struct {
 	IssueSummary
-	key issueKey
+	key   issueKey
+	stack []byte
 }
 
 func (s *Service) issuePool() (db.DBTX, error) {
@@ -288,7 +295,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 	rows, err := pool.Query(ctx, `
 		SELECT i.id, i.app_id, a.slug, a.name, i.source, i.title, i.culprit, i.fingerprint, i.fingerprint_version, i.status, i.first_seen, i.last_seen,
 			i.regressed, i.regressed_at, i.resolved_at, i.resolved_by_system, COALESCE(NULLIF(ru.name, ''), ru.email::text, ''),
-			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, ''), i.status_code, COALESCE(i.server_caused, ''), i.example, i.detector,
+			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, ''), i.status_code, COALESCE(i.server_caused, ''), i.example, i.detector, i.stack_frames,
 			i.first_release, i.last_release, i.resolution, i.resolved_in_release, i.resolved_in_commit, i.regressed_in_release
 		FROM issues i JOIN apps a ON a.id = i.app_id
 		LEFT JOIN users ru ON ru.id = i.resolved_by LEFT JOIN users iu ON iu.id = i.ignored_by
@@ -307,7 +314,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 		var bySystem bool
 		var statusCode *int32
 		if err := rows.Scan(&issueID, &appID, &r.App, &r.AppName, &r.Source, &r.Title, &r.Culprit, &r.Fingerprint, &version, &r.Status, &r.FirstSeen, &r.LastSeen,
-			&r.Regressed, &r.RegressedAt, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example, &r.Detector,
+			&r.Regressed, &r.RegressedAt, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example, &r.Detector, &r.stack,
 			&r.FirstRelease, &r.LastRelease, &r.Resolution, &r.ResolvedInRelease, &r.ResolvedInCommit, &r.RegressedInRelease); err != nil {
 			return nil, internalError("issues", err)
 		}
@@ -596,6 +603,8 @@ func (s *Service) getIssue(ctx context.Context, in *issueInput) (*issueDetailOut
 	out.Body.From, out.Body.To = w.from, w.to
 	out.Body.BucketSeconds, out.Body.Buckets = int(w.bucket/time.Second), w.buckets()
 	out.Body.Samples = samples
+	out.Body.Stack = decodeStack(rows[0].stack)
+	s.mapSourceMaps(ctx, p.ProjectID, out.Body.Stack, samples)
 	if out.Body.Evidence, err = s.performanceEvidence(ctx, p.ProjectID, w, in.Env, rows[0]); err != nil {
 		return nil, err
 	}
@@ -655,7 +664,7 @@ func (s *Service) exceptionSamples(ctx context.Context, project uuid.UUID, w iss
 	args = append(args, r.key.app, r.key.fingerprint, r.key.version, w.from, w.to)
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
-	cur, err := s.ch.Query(qctx, `SELECT timestamp, environment, message, payload, trace_id, release, endpoint_method, endpoint_path, status_code, consumer_id
+	cur, err := s.ch.Query(qctx, `SELECT timestamp, environment, message, payload, frames, trace_id, release, commit, endpoint_method, endpoint_path, status_code, consumer_id
 		FROM api_logs WHERE `+where+` ORDER BY timestamp DESC LIMIT ?`, append(args, issueSamples)...)
 	if err != nil {
 		return nil, internalError("issue samples", err)
@@ -664,16 +673,54 @@ func (s *Service) exceptionSamples(ctx context.Context, project uuid.UUID, w iss
 	out := []IssueSample{}
 	for cur.Next() {
 		var e IssueSample
-		if err := cur.Scan(&e.Timestamp, &e.Environment, &e.Message, &e.StackTrace, &e.TraceID, &e.Release,
+		var frames string
+		if err := cur.Scan(&e.Timestamp, &e.Environment, &e.Message, &e.StackTrace, &frames, &e.TraceID, &e.Release, &e.commit,
 			&e.Request.Method, &e.Request.Path, &e.Request.StatusCode, &e.Request.ConsumerID); err != nil {
 			return nil, internalError("issue samples", err)
 		}
+		e.Stack = decodeStack([]byte(frames))
 		out = append(out, e)
 	}
 	if err := cur.Err(); err != nil {
 		return nil, internalError("issue samples", err)
 	}
 	return out, s.sampleRequestIDs(ctx, project, w, r, out)
+}
+
+// mapSourceMaps maps the minified frames of the Issue's stack and of its samples
+// through the project's uploaded source maps. Only the response is
+// changed; stored frames are not.
+func (s *Service) mapSourceMaps(ctx context.Context, project uuid.UUID, stack *stacktrace.Stack, samples []IssueSample) {
+	if s.ch == nil {
+		return
+	}
+	loader := sourcemaps.NewStore(s.ch)
+	sourcemaps.Apply(ctx, loader, project, stack)
+	for i := range samples {
+		sourcemaps.Apply(ctx, loader, project, samples[i].Stack)
+	}
+}
+
+// mappedStack reads a log's stored frames and maps them through the project's
+// uploaded source maps; nil when the log has none.
+func (s *Service) mappedStack(ctx context.Context, project uuid.UUID, frames string) *stacktrace.Stack {
+	stack := decodeStack([]byte(frames))
+	if stack != nil && s.ch != nil {
+		sourcemaps.Apply(ctx, sourcemaps.NewStore(s.ch), project, stack)
+	}
+	return stack
+}
+
+// decodeStack reads stored frames; nil when there are none or they cannot be read.
+func decodeStack(raw []byte) *stacktrace.Stack {
+	if len(raw) == 0 {
+		return nil
+	}
+	var s stacktrace.Stack
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil
+	}
+	return &s
 }
 
 // sampleRequestIDs fills the request id of each sample from the app's request in the sample's

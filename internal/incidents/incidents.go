@@ -132,10 +132,24 @@ type Source struct {
 	Name string
 }
 
+// Signal is what an Alert is about. An Alert joins an open Incident on
+// recency alone only when their Signals match or either is SignalAny, so a
+// slowdown does not join an unrelated outage that happens to be open.
+type Signal string
+
+// The Signals: failures (errors, failed checks, missing heartbeats), latency,
+// or neither (traffic and runtime resources, which can explain both).
+const (
+	SignalAny     Signal = ""
+	SignalFailure Signal = "failure"
+	SignalLatency Signal = "latency"
+)
+
 // Alert describes an Alert that has just triggered.
 type Alert struct {
 	ID          uuid.UUID
 	Source      Source
+	Signal      Signal
 	ProjectID   uuid.UUID
 	AppID       uuid.UUID
 	AppName     string
@@ -295,7 +309,7 @@ func open(ctx context.Context, s Store, a Alert, recurrenceOf *uuid.UUID) (db.In
 	inc, err := s.CreateIncident(ctx, db.CreateIncidentParams{
 		ID: uuid.New(), ProjectID: a.ProjectID, Ref: ref, Environment: a.Environment,
 		AppIds: []uuid.UUID{a.AppID}, Title: title(a),
-		CauseKey: causeKey(a), StartedAt: a.StartedAt, RecurrenceOf: recurrenceOf, CauseReleaseID: releaseID(a),
+		CauseKey: causeKey(a), StartedAt: a.StartedAt, RecurrenceOf: recurrenceOf, Signal: string(a.Signal), CauseReleaseID: releaseID(a),
 	})
 	if err != nil {
 		return db.Incident{}, fmt.Errorf("incidents: create: %w", err)
@@ -324,11 +338,13 @@ func open(ctx context.Context, s Store, a Alert, recurrenceOf *uuid.UUID) (db.In
 // Place puts a triggered Alert in an Incident, in the Alert's transaction.
 //
 // It joins the unresolved Incident of the same project, environment and app
-// that started or had an Alert trigger within JoinWindow, or has the same
+// that started or had an Alert trigger within JoinWindow and is about a
+// matching Signal, or has the same
 // cause, or whose Cause or Related issue is the Alert's Fingerprint (however
-// long ago it started). Failing that, it reopens the Incident of the same cause that
-// resolved within ReopenWindow. Failing that, it opens a new Incident, which
-// is a Recurrence of the latest resolved Incident of the same cause, if any.
+// long ago it started). Failing that, it reopens the Incident of the same
+// project, environment, app and cause that resolved within ReopenWindow.
+// Failing that, it opens a new Incident, which is a Recurrence of the latest
+// resolved Incident of the same project, environment, app and cause, if any.
 func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error) {
 	if a.At.IsZero() {
 		a.At = a.StartedAt
@@ -339,10 +355,11 @@ func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error
 	}
 	inc, err := s.FindJoinableIncident(ctx, db.FindJoinableIncidentParams{
 		ProjectID: a.ProjectID, Environment: a.Environment, AppID: a.AppID, CauseKey: key, Fingerprint: a.Fingerprint, Since: a.At.Add(-JoinWindow),
+		Signal: string(a.Signal),
 	})
 	switch {
 	case err == nil:
-		if inc, err = s.JoinIncident(ctx, db.JoinIncidentParams{ID: inc.ID, At: a.At}); err != nil {
+		if inc, err = s.JoinIncident(ctx, db.JoinIncidentParams{ID: inc.ID, At: a.At, AlertKey: key}); err != nil {
 			return db.Incident{}, 0, fmt.Errorf("incidents: join: %w", err)
 		}
 		if err := blameRelease(ctx, s, &inc, a); err != nil {
@@ -353,11 +370,11 @@ func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error
 		return db.Incident{}, 0, fmt.Errorf("incidents: find open: %w", err)
 	}
 	inc, err = s.FindReopenableIncident(ctx, db.FindReopenableIncidentParams{
-		ProjectID: a.ProjectID, CauseKey: key, Fingerprint: a.Fingerprint, Since: a.At.Add(-ReopenWindow),
+		ProjectID: a.ProjectID, Environment: a.Environment, AppID: a.AppID, CauseKey: key, Fingerprint: a.Fingerprint, Since: a.At.Add(-ReopenWindow),
 	})
 	switch {
 	case err == nil:
-		if inc, err = s.ReopenIncidentForAlert(ctx, db.ReopenIncidentForAlertParams{ID: inc.ID, At: a.At}); err != nil {
+		if inc, err = s.ReopenIncidentForAlert(ctx, db.ReopenIncidentForAlertParams{ID: inc.ID, At: a.At, AlertKey: key}); err != nil {
 			return db.Incident{}, 0, fmt.Errorf("incidents: reopen: %w", err)
 		}
 		if err := entry(ctx, s, inc.ID, a, TimelineReopened, []byte(`{}`)); err != nil {
@@ -371,7 +388,9 @@ func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error
 		return db.Incident{}, 0, fmt.Errorf("incidents: find resolved: %w", err)
 	}
 	var origin *uuid.UUID
-	prev, err := s.FindRecurrenceOrigin(ctx, db.FindRecurrenceOriginParams{ProjectID: a.ProjectID, CauseKey: key, Fingerprint: a.Fingerprint})
+	prev, err := s.FindRecurrenceOrigin(ctx, db.FindRecurrenceOriginParams{
+		ProjectID: a.ProjectID, Environment: a.Environment, AppID: a.AppID, CauseKey: key, Fingerprint: a.Fingerprint,
+	})
 	switch {
 	case err == nil:
 		origin = &prev.ID

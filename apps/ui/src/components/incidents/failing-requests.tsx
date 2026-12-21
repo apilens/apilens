@@ -6,14 +6,15 @@ import { useEffect, useMemo, useState } from "react";
 import { exploreUrl, makeCond } from "@/lib/explore-query";
 import { windowAround } from "@/lib/explore-detail";
 import { statusText } from "@/lib/http-status";
-import type { EvidenceRequest, EvidenceRole, EvidenceSample, EvidenceSpan, NamedApp, RequestDetailRead, TraceLog, TraceSpan } from "@/lib/identity";
-import { SAMPLE_LABEL } from "@/lib/incidents";
+import type { EvidenceRequest, EvidenceRole, EvidenceSample, EvidenceSpan, NamedApp, RequestDetailRead, ServerStack, TraceLog, TraceSpan } from "@/lib/identity";
+import { BEFORE_LOGS_NOTE, evidenceTraceLog, SAMPLE_LABEL } from "@/lib/incidents";
+import { traceLogsHref } from "@/lib/logs";
 import { formatExact } from "@/lib/passkey-settings";
 import { detailRead, parseHeaders, requestDetailPath, spanFailed, waterfall } from "@/lib/request-detail";
 import { EXCEPTION_LOGGER, type ExceptionBlock, exceptionLogs, frameLocation, parseException } from "@/lib/stack-trace";
 import { formatLatency } from "@/lib/traffic";
 import { AppNamesProvider } from "../explore/app-names";
-import { RequestDrawer, RequestPanel } from "../explore/request-panel";
+import { RequestDrawer, RequestPanel, Timeline } from "../explore/request-panel";
 import "../explore/explore.css";
 import "./incidents.css";
 
@@ -158,7 +159,7 @@ export function useLiveDetail(project: string, id: string | null): Live {
 /** Frames of a block shown before "Show all frames": the app's own frames, else the last few. */
 const SHOWN_FRAMES = 6;
 
-export function ExceptionBlockView({ block, outerFirst }: { block: ExceptionBlock; outerFirst: boolean }) {
+export function ExceptionBlockView({ block, outerFirst, setupHref }: { block: ExceptionBlock; outerFirst: boolean; setupHref?: string }) {
   const [all, setAll] = useState(false);
   const inApp = block.frames.filter((f) => f.inApp && !f.note);
   // Innermost frame first, the way the error reads from where it was raised; Python prints the outermost first.
@@ -183,6 +184,19 @@ export function ExceptionBlockView({ block, outerFirst }: { block: ExceptionBloc
                   <span className="inc-frames__loc">{frameLocation(f)}</span>
                   {f.inApp ? <span className="inc-frames__tag">In app</span> : null}
                   {f.code ? <code className="inc-frames__code">{f.code}</code> : null}
+                  {f.sourceMapMissing ? (
+                    <span className="inc-note">
+                      Source map not uploaded
+                      {setupHref ? (
+                        <>
+                          {" "}
+                          <Link className="inc-link" href={setupHref}>
+                            Set up source maps
+                          </Link>
+                        </>
+                      ) : null}
+                    </span>
+                  ) : null}
                 </>
               )}
             </li>
@@ -205,6 +219,7 @@ export function Exceptions({ logs }: { logs: TraceLog[] }) {
   return (
     <>
       {errors.map((l, i) => {
+        if (l.stack?.exceptions.length) return <ServerStackView key={`${l.timestamp}-${i}`} stack={l.stack} />;
         const parsed = parseException(l.payload || l.message);
         return (
           <div key={`${l.timestamp}-${i}`} className="inc-exc-group">
@@ -216,15 +231,34 @@ export function Exceptions({ logs }: { logs: TraceLog[] }) {
   );
 }
 
-/** One stack trace as stored (Python, Node or Java text): its blocks with their frames, or the text as is when it does not parse. */
-export function StackTraceView({ text }: { text: string }) {
-  const parsed = parseException(text);
-  if (parsed.blocks.length === 0) return <pre className="inc-code inc-code--stack">{text}</pre>;
+const RELATION_LABEL = { raised: "Raised", cause: "Caused by", context: "While handling", suppressed: "Suppressed" } as const;
+
+/** The frames the server parsed at ingest (innermost first), one block per exception of the chain, the app's own frames highlighted. */
+export function ServerStackView({ stack, project }: { stack: ServerStack; project?: string }) {
   return (
     <div className="inc-exc-group">
-      {parsed.blocks.map((b, j) => (
-        <ExceptionBlockView key={j} block={b} outerFirst={parsed.format === "python"} />
+      {stack.exceptions.map((e, j) => (
+        <ExceptionBlockView
+          key={j}
+          outerFirst={false}
+          setupHref={project ? `/project/${project}/settings/sdk` : undefined}
+          block={{
+            relation: e.relation,
+            label: RELATION_LABEL[e.relation],
+            type: e.type,
+            message: e.message ?? "",
+            frames: e.frames.map((f) => ({
+              fn: f.module ? `${f.module}.${f.function ?? ""}` : (f.function ?? ""),
+              file: f.file ?? "",
+              line: f.line ?? null,
+              code: f.source ?? "",
+              inApp: f.in_app,
+              sourceMapMissing: f.source_map_missing,
+            })),
+          }}
+        />
       ))}
+      {stack.truncated ? <p className="inc-note">{stack.truncated} characters of the stack were cut.</p> : null}
     </div>
   );
 }
@@ -286,7 +320,7 @@ export function Trace({ role, spans }: { role: EvidenceRole; spans: TraceSpan[] 
  * the trace it ran. "Open request" opens the full request drawer of Explore on this page, with
  * logs and services, while the raw request is still kept; Evidence stays after it expires.
  */
-export function FailingRequests({ project, samples, apps, environment, tz, logs: logsReleased }: { project: string; samples: EvidenceSample[]; apps: NamedApp[]; environment: string; tz: string; logs: boolean }) {
+export function FailingRequests({ project, samples, apps, environment, tz, logs: logsReleased, logsKept = true }: { project: string; samples: EvidenceSample[]; apps: NamedApp[]; environment: string; tz: string; logs: boolean; logsKept?: boolean }) {
   const router = useRouter();
   const list = ROLES.map((r) => samples.find((s) => s.role === r)).filter((s): s is EvidenceSample => Boolean(s));
   const [role, setRole] = useState<EvidenceRole>(list[0]?.role ?? "worst");
@@ -303,6 +337,8 @@ export function FailingRequests({ project, samples, apps, environment, tz, logs:
   // The live trace when the request log still has it (it may hold more spans than the frozen copy).
   const spans = detail && (detail.spans ?? []).length >= frozen.length ? (detail.spans ?? []) : frozen;
   const logs = detail?.logs ?? [];
+  // The timeline shows the logs the Evidence froze; the live request only supplies the link to Logs.
+  const timelineLogs = (sample.logs ?? []).map(evidenceTraceLog);
   const around = windowAround(r.timestamp, 5) ?? {};
   const traceCond = r.trace_id ? makeCond("trace_id", "eq", r.trace_id) : null;
   // Explore opened from here keeps the incident's environment; the trace or field picked is added to it.
@@ -317,7 +353,7 @@ export function FailingRequests({ project, samples, apps, environment, tz, logs:
     { key: "exception", text: "Exception", count: detail ? errors.length : undefined },
     { key: "request", text: "Request" },
     { key: "response", text: "Response" },
-    { key: "trace", text: "Trace", count: spans.length },
+    { key: "trace", text: "Trace", count: spans.length + timelineLogs.length },
     ...(detail ? [{ key: "logs" as Part, text: "Logs", count: logs.filter((l) => l.logger_name !== EXCEPTION_LOGGER).length }] : []),
   ];
   const facts = [formatExact(r.timestamp, tz), formatLatency(r.response_time_ms), r.consumer_id || "Anonymous", r.release ? `release ${r.release}` : ""].filter(Boolean);
@@ -383,7 +419,18 @@ export function FailingRequests({ project, samples, apps, environment, tz, logs:
           ) : shown === "response" ? (
             <Half title="Response" headers={r.response_headers} body={r.response_payload} empty="No headers or body were captured for the response." />
           ) : shown === "trace" ? (
-            <Trace key={sample.role} role={sample.role} spans={spans} />
+            <>
+              {logsKept ? null : <p className="inc-note">{BEFORE_LOGS_NOTE}</p>}
+              {logsKept && sample.logs_cut ? <p className="inc-note">This trace wrote more logs than were kept: WARNING and above first, then the lines nearest the request.</p> : null}
+              {detail && r.trace_id ? (
+                <p className="inc-note">
+                  <Link className="inc-link" href={traceLogsHref(project, r.trace_id)}>
+                    Open in Logs
+                  </Link>
+                </p>
+              ) : null}
+              <Timeline key={sample.role} spans={spans} logs={timelineLogs} at={r.timestamp} requestSpanId={r.span_id} traced={Boolean(r.trace_id)} />
+            </>
           ) : (
             <TraceLogs logs={logs} tz={tz} />
           )}

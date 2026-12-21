@@ -219,7 +219,7 @@ func openUptimeIncident(ctx context.Context, s UptimeTxStore, target UptimeTarge
 		return 0, fmt.Errorf("alerts: uptime app: %w", errors.Join(err, pgx.ErrNoRows))
 	}
 	inc, placed, err := incidents.Place(ctx, s, incidents.Alert{
-		ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceUptime, ID: target.AppID, Name: incidents.UptimeSourceName},
+		ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceUptime, ID: target.AppID, Name: incidents.UptimeSourceName}, Signal: incidents.SignalFailure,
 		ProjectID: target.ProjectID, AppID: target.AppID, AppName: apps[0].Name, Environment: target.Environment, StartedAt: ev.StartedAt, At: at,
 	})
 	if err != nil {

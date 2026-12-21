@@ -86,8 +86,12 @@ func TestModifyTTLsAlso(t *testing.T) {
 			logs = s
 		}
 	}
-	if got := logs.ModifyTTLs(14); !slices.Equal(got, []string{"ALTER TABLE api_logs MODIFY TTL toDateTime(timestamp) + INTERVAL 14 DAY"}) {
-		t.Errorf("a one-table signal: %q", got)
+	// Source maps are kept as long as the logs whose stacks they read.
+	if got := logs.ModifyTTLs(14); !slices.Equal(got, []string{
+		"ALTER TABLE api_source_maps MODIFY TTL toDateTime(timestamp) + INTERVAL 14 DAY",
+		"ALTER TABLE api_logs MODIFY TTL toDateTime(timestamp) + INTERVAL 14 DAY",
+	}) {
+		t.Errorf("logs: %q", got)
 	}
 }
 

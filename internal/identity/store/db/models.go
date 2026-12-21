@@ -404,6 +404,11 @@ type Incident struct {
 	CauseAt            *time.Time
 	Muted              bool
 	CauseReleaseID     *uuid.UUID
+	Failures           *int64
+	FailureTrend       []int64
+	Quiet              bool
+	Signal             string
+	AlertKeys          []string
 }
 
 type IncidentEvidence struct {
@@ -417,6 +422,14 @@ type IncidentEvidence struct {
 	WindowEnd        time.Time
 	Bundle           []byte
 	BundleBytes      int32
+}
+
+type IncidentLink struct {
+	ID                int64
+	Kind              string
+	IncidentID        uuid.UUID
+	RelatedIncidentID uuid.UUID
+	CreatedAt         time.Time
 }
 
 type IncidentRef struct {
@@ -492,6 +505,13 @@ type Issue struct {
 	ServerCaused       *string
 	Example            string
 	Detector           string
+	FirstRelease       *string
+	LastRelease        *string
+	Resolution         string
+	ResolvedInRelease  *string
+	ResolvedInCommit   *string
+	RegressedInRelease *string
+	StackFrames        []byte
 }
 
 type IssueEnvironmentCount struct {
@@ -509,9 +529,45 @@ type IssueEscalationLimit struct {
 	ComputedAt  time.Time
 }
 
+type IssueSuspect struct {
+	IssueID        uuid.UUID
+	ProjectID      uuid.UUID
+	ReleaseID      *uuid.UUID
+	ReleaseVersion string
+	BasisRelease   string
+	Sha            *string
+	Repository     string
+	AuthorName     string
+	AuthorEmail    string
+	Message        string
+	CommittedAt    *time.Time
+	FilesChanged   int32
+	Path           string
+	Line           int32
+	Function       string
+	CommitPath     string
+	Source         *string
+	ComputedAt     time.Time
+}
+
+type IssueSuspectDismissal struct {
+	IssueID     uuid.UUID
+	Sha         string
+	DismissedBy *uuid.UUID
+	DismissedAt time.Time
+}
+
 type IssueUpkeepState struct {
 	ProjectID     uuid.UUID
 	SyncedThrough time.Time
+}
+
+type LogPolicy struct {
+	AppID     uuid.UUID
+	MinLevel  string
+	Drops     []byte
+	UpdatedAt time.Time
+	UpdatedBy *uuid.UUID
 }
 
 type Membership struct {
@@ -750,6 +806,15 @@ type ReleaseCommit struct {
 	Files       []byte
 }
 
+type ReleaseCommitFetch struct {
+	ReleaseID     uuid.UUID
+	Attempts      int32
+	Done          bool
+	NextAttemptAt time.Time
+	LastError     string
+	UpdatedAt     time.Time
+}
+
 type ReleaseEnvironment struct {
 	ReleaseID     uuid.UUID
 	Environment   string
@@ -778,6 +843,16 @@ type ReleaseHealthCheck struct {
 	Verdict           string
 	Reasons           []byte
 	Evidence          []byte
+}
+
+type RepositoryConnection struct {
+	ProjectID      uuid.UUID
+	Provider       string
+	InstallationID int64
+	Owner          string
+	Repo           string
+	ConnectedBy    *uuid.UUID
+	CreatedAt      time.Time
 }
 
 type RequestExport struct {

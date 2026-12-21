@@ -26,6 +26,12 @@ const (
 	TimelineTitleEdited  TimelineKind = "title_edited"
 	TimelineLinkAdded    TimelineKind = "link_added"
 	TimelineLinkRemoved  TimelineKind = "link_removed"
+
+	// TimelineQuieted records that a person quieted the Incident's
+	// notifications until it gets worse; TimelineQuietEnded that it ended: by
+	// a person (naming them) or by a Severity rise (payload severity).
+	TimelineQuieted    TimelineKind = "quieted"
+	TimelineQuietEnded TimelineKind = "quiet_ended"
 )
 
 // ActorUser is a person working an Incident.
@@ -53,6 +59,7 @@ type ResponseStore interface {
 	AcknowledgeIncident(ctx context.Context, id uuid.UUID) (db.Incident, error)
 	ResolveIncident(ctx context.Context, arg db.ResolveIncidentParams) (db.Incident, error)
 	ReopenIncident(ctx context.Context, id uuid.UUID) (db.Incident, error)
+	SetIncidentQuiet(ctx context.Context, arg db.SetIncidentQuietParams) (db.Incident, error)
 	SetIncidentAssignee(ctx context.Context, arg db.SetIncidentAssigneeParams) (db.Incident, error)
 	SetIncidentTitle(ctx context.Context, arg db.SetIncidentTitleParams) (db.Incident, error)
 	SetGeneratedIncidentTitle(ctx context.Context, arg db.SetGeneratedIncidentTitleParams) (db.Incident, error)
@@ -97,18 +104,27 @@ type firingAlert struct {
 	Name    string    `json:"name"`
 }
 
-// Resolve resolves an Incident by hand. Alerts still firing do not stop it:
-// the Incident stays resolved and the Timeline entry names them.
-func Resolve(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.Incident, error) {
+// firingAlerts lists the Alerts of the Incident that are still triggered.
+func firingAlerts(ctx context.Context, s ResponseStore, id uuid.UUID) ([]firingAlert, error) {
 	alerts, err := s.ListIncidentAlerts(ctx, &id)
 	if err != nil {
-		return db.Incident{}, fmt.Errorf("incidents: list alerts: %w", err)
+		return nil, fmt.Errorf("incidents: list alerts: %w", err)
 	}
 	firing := []firingAlert{}
 	for _, a := range alerts {
 		if a.State == "triggered" {
 			firing = append(firing, firingAlert{AlertID: a.ID, Name: a.SourceName})
 		}
+	}
+	return firing, nil
+}
+
+// Resolve resolves an Incident by hand. Alerts still firing do not stop it:
+// the Incident stays resolved and the Timeline entry names them.
+func Resolve(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.Incident, error) {
+	firing, err := firingAlerts(ctx, s, id)
+	if err != nil {
+		return db.Incident{}, err
 	}
 	inc, err := s.ResolveIncident(ctx, db.ResolveIncidentParams{ID: id, ResolvedAt: time.Now().UTC()})
 	if err != nil {
@@ -124,6 +140,28 @@ func Reopen(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.In
 		return db.Incident{}, stateError(err, "reopen")
 	}
 	return inc, record(ctx, s, id, by, TimelineReopened, struct{}{})
+}
+
+// Quiet quiets an unresolved Incident's notifications until its Severity
+// rises. It returns ErrState when the Incident is resolved or already quiet.
+// It holds while the Incident resolves and reopens on its own (flapping), so
+// neither is notified; reopening it by hand ends it.
+func Quiet(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.Incident, error) {
+	inc, err := s.SetIncidentQuiet(ctx, db.SetIncidentQuietParams{ID: id, Quiet: true})
+	if err != nil {
+		return db.Incident{}, stateError(err, "quiet")
+	}
+	return inc, record(ctx, s, id, by, TimelineQuieted, struct{}{})
+}
+
+// Unquiet ends the quiet by hand. It returns ErrState when the Incident is
+// resolved or not quiet.
+func Unquiet(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor) (db.Incident, error) {
+	inc, err := s.SetIncidentQuiet(ctx, db.SetIncidentQuietParams{ID: id, Quiet: false})
+	if err != nil {
+		return db.Incident{}, stateError(err, "unquiet")
+	}
+	return inc, record(ctx, s, id, by, TimelineQuietEnded, struct{}{})
 }
 
 type assignedPayload struct {

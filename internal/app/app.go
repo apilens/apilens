@@ -33,6 +33,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/auditlog"
 	"github.com/apilens/apilens/internal/controlplane/capture"
 	"github.com/apilens/apilens/internal/controlplane/catalog"
+	"github.com/apilens/apilens/internal/controlplane/logpolicy"
 	"github.com/apilens/apilens/internal/controlplane/notify"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
@@ -76,6 +77,7 @@ import (
 	"github.com/apilens/apilens/internal/releases"
 	"github.com/apilens/apilens/internal/replayscrub"
 	"github.com/apilens/apilens/internal/replaystore"
+	"github.com/apilens/apilens/internal/sourcemaps"
 	"github.com/apilens/apilens/internal/spanattr"
 )
 
@@ -431,7 +433,8 @@ func (a *App) initAlerts(context.Context) (modules.Service, error) {
 	}
 	notifier := alerts.NewNotifier(a.pool, a.jobs, alerts.NotifierOptions{
 		PublicUIURL: a.cfg.Identity.PublicUIURL, Sealer: sealer,
-		Poster: alerts.NewPoster(alerts.PosterOptions{AllowPrivateNetworks: a.cfg.Alerts.WebhooksAllowPrivate}),
+		Poster:   alerts.NewPoster(alerts.PosterOptions{AllowPrivateNetworks: a.cfg.Alerts.WebhooksAllowPrivate}),
+		Evidence: incidents.NewCapturer(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.CaptureOptions{}),
 	}, a.logger, a.registry)
 	jobs.Register(a.workers, alerts.NewNotifyWorker(notifier))
 	jobs.Register(a.workers, alerts.NewDeliverWorker(notifier))
@@ -536,7 +539,7 @@ func (a *App) initIssues(context.Context) (modules.Service, error) {
 // initIncidentImpact registers the minute job that keeps the Impact summary of
 // every Incident fresh from the raw requests.
 func (a *App) initIncidentImpact(context.Context) (modules.Service, error) {
-	refresher := incidents.NewRefresher(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.RefreshOptions{OnSeverityRaised: alerts.NotifySeverityRaisedIn(a.jobs)})
+	refresher := incidents.NewRefresher(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.RefreshOptions{OnSeverityRaised: alerts.NotifySeverityRaisedIn(a.jobs), OnResolved: alerts.NotifyResolvedIn(a.jobs)})
 	jobs.Register(a.workers, incidents.NewImpactWorker(refresher))
 	a.workers.Periodic(incidents.RefreshInterval, incidents.ImpactArgs{})
 	return nil, nil
@@ -612,6 +615,7 @@ func (a *App) initEdge(ctx context.Context) (modules.Service, error) {
 	// Releases come from the data too (ADR 0026): the first record naming
 	// a version creates it, off the request path; CI adds commits through
 	// POST /v1/releases.
+	edge.WithSourceMaps(sourcemaps.NewStore(a.chConn))
 	edge.WithReleases(releases.NewRegistry(a.queries, a.logger, a.registry), releases.NewStore(a.pool))
 	// Without Valkey the per-app health counters are not kept; Prometheus
 	// still has the totals.
@@ -720,6 +724,7 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 		APIKeys:       apikeys.NewService(a.pool, audit.New(a.pool), a.invalidateAPIKey, a.logger).WithMaxKeys(a.cfg.Ingest.MaxKeysPerProject).WithNotifier(notify.New(a.jobs)),
 		Privacy:       privacy.NewService(a.pool).WithAudit(audit.New(a.pool)),
 		Capture:       capture.NewService(a.pool, audit.New(a.pool)).WithLimit(int(a.cfg.Ingest.MaxPayloadBytesLimit)),
+		LogPolicy:     logpolicy.NewService(a.pool, audit.New(a.pool)),
 		Context:       usercontext.New(a.pool, a.checker()),
 		Guard:         a.guard(),
 		Roles:         a.checker(),

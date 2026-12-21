@@ -42,3 +42,20 @@
 .cps-sdk-cap svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }
 .cps-sdk-cap b { font-weight: 500; color: var(--ink); }
 .cps-sdk-cap code { font: 400 12px/1 var(--font-mono); color: var(--ink); }
+
+/* Log policy → drop rules: the rules as a list, then the add row (kind, pattern, button) on one line, wrapping on a phone. */
+.lp-level { max-width: 360px; padding: 0 10px; }
+.lp-level select { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+.lp-drops { display: flex; flex-direction: column; gap: var(--space-3); }
+.lp-drops > .os-help { margin: 0; }
+.lp-drops__list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; }
+.lp-drops__list li { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 4px 6px 4px 14px; font-size: 14px; }
+.lp-drops__list li + li { border-top: 1px solid var(--border); }
+.lp-drops__list li span { color: var(--ink-muted); }
+.lp-drops__list li code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lp-add { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.lp-add .ob-in { padding: 0 10px; }
+.lp-add__kind { flex: 0 0 180px; }
+.lp-add__pattern { flex: 1 1 240px; min-width: 0; }
+.lp-add select, .lp-add input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+@media (max-width: 480px) { .lp-add__kind, .lp-add__pattern, .lp-add .ah-btn { flex: 1 1 100%; } }
