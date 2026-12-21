@@ -25,7 +25,7 @@ export function projectHref(slug: string, view?: string, sub?: string): string {
 }
 
 /** The organization pages: the Projects list (no section), Team, and the settings sections. */
-export type OrgSection = "" | "team" | "general" | "sso" | "repositories" | "audit";
+export type OrgSection = "" | "team" | "general" | "sso" | "audit";
 
 /** `/org/<slug>` (its projects) or `/org/<slug>/<section>`. */
 export function orgHref(slug: string, section: OrgSection = ""): string {
@@ -43,7 +43,7 @@ export function newProjectHref(org: string): string {
 }
 
 /** The organization pages that are Organization settings (its rail item is on for each). */
-export const ORG_SETTINGS_ROUTES: readonly OrgSection[] = ["general", "sso", "repositories", "audit"];
+export const ORG_SETTINGS_ROUTES: readonly OrgSection[] = ["general", "sso", "audit"];
 
 /** The org rail's items. */
 export type OrgNavItem = "projects" | "team" | "settings";
@@ -71,8 +71,6 @@ export const TOP_LEVEL_ROUTES: ReadonlySet<string> = new Set([
   "org",
   "orgs",
   "organizations",
-  "github",
-  "gitlab",
   "project",
   "settings",
   "design",
@@ -102,11 +100,15 @@ const OLD_ORG_SECTIONS: Readonly<Record<string, OrgSection>> = {
 };
 
 /** Project views whose URL segment changed: [old, new]. */
-const RENAMED_VIEWS: readonly (readonly [string, string])[] = [["changes", "deploys"]];
+const RENAMED_VIEWS: readonly (readonly [string, string])[] = [
+  ["changes", "releases"],
+  // Deploys became Releases (ADR 0026).
+  ["deploys", "releases"],
+];
 
 /**
- * Where an old URL moved (permanently), the query string kept: `/project/<project>/changes/...` →
- * `/project/<project>/deploys/...` (#1051), `/<project>/...` →
+ * Where an old URL moved (permanently), the query string kept: `/project/<project>/changes/...` and
+ * `/project/<project>/deploys/...` → `/project/<project>/releases/...` (#1051, ADR 0026), `/<project>/...` →
  * `/project/<project>/...`, `/orgs/<org>/settings[/<section>]` → the org page that section is now
  * part of, `/orgs/<org>` → `/org/<org>`. Null for anything else (it is a current URL, or not ours).
  * `search` is the raw query string with its `?`, or "".

@@ -17,7 +17,6 @@ export type PreviewResult = { ok: true; preview: IncidentPreview } | { ok: false
 
 const DIAGNOSIS = [
   ["origin", "Origin"],
-  ["suspect_deploy", "Suspect deploy"],
   ["code", "Code"],
 ] as const;
 

@@ -6,7 +6,7 @@ package alerts
 
 // Cascade acceptance replay (Incidents v2, ticket 17): a synthesized outage in
 // which Chatty fails because Payments does. It replays about forty minutes
-// through the real rules, the Impact, Cause, Deploy inference and Evidence
+// through the real rules, the Impact, Cause and Evidence
 // jobs, and the notification harness, and checks the Diagnosis of both
 // Incidents as the product exposes it.
 
@@ -25,7 +25,6 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/deploys"
 	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/ingest"
@@ -45,8 +44,6 @@ const (
 	cascadeEnd         = 45
 	cascadeChattyV2At  = -10
 	cascadePaymentsSHA = "5e5e5e5aaaa1"
-	cascadeChattyRepo  = "https://github.com/example/chatty"
-	cascadePayRepo     = "https://github.com/example/payments"
 	cascadeCharge      = "Traceback (most recent call last):\n" +
 		"  File \"/usr/lib/python3.12/site-packages/stripe/api.py\", line 9, in post\n    resp = send()\n" +
 		"  File \"/app/billing/charge.py\", line 88, in charge\n    gateway.post(amount)\n" +
@@ -84,8 +81,6 @@ func TestCascadeAcceptanceReplay(t *testing.T) {
 	}{
 		{`UPDATE environments SET is_production = true WHERE project_id = $1 AND name = 'production'`, []any{seed.ProjectID}},
 		{`INSERT INTO apps (id, project_id, slug, name) VALUES ($1, $2, 'payments', 'Payments')`, []any{payments, seed.ProjectID}},
-		{`UPDATE apps SET repository_url = $2 WHERE id = $1`, []any{chatty, cascadeChattyRepo}},
-		{`UPDATE apps SET repository_url = $2, path_from = '/app/' WHERE id = $1`, []any{payments, cascadePayRepo}},
 	} {
 		if _, err := pool.Exec(ctx, stmt.sql, stmt.args...); err != nil {
 			t.Fatal(err)
@@ -123,7 +118,6 @@ func TestCascadeAcceptanceReplay(t *testing.T) {
 	refresher := incidents.NewRefresher(pool, reader, logger, incidents.RefreshOptions{Now: now})
 	capturer := incidents.NewCapturer(pool, reader, logger, incidents.CaptureOptions{Now: now})
 	upkeep := issues.New(pool, conn, logger, issues.Options{Now: now})
-	inferrer := deploys.New(pool, conn, logger, deploys.Options{Now: now})
 	notifier := NewNotifier(pool, jc, NotifierOptions{
 		PublicUIURL: "https://app.example.com", Sealer: sealer, Poster: NewPoster(PosterOptions{Client: receiver.Client()}),
 		Now: now, Evidence: capturer,
@@ -200,7 +194,7 @@ func TestCascadeAcceptanceReplay(t *testing.T) {
 		for _, job := range []struct {
 			name string
 			run  func(context.Context) error
-		}{{"deploys", inferrer.Run}, {"issues", upkeep.Run}, {"refresh", refresher.Run}, {"capture", capturer.Run}} {
+		}{{"issues", upkeep.Run}, {"refresh", refresher.Run}, {"capture", capturer.Run}} {
 			if err := job.run(ctx); err != nil {
 				t.Fatalf("minute %d %s: %v", m, job.name, err)
 			}
@@ -264,43 +258,9 @@ func TestCascadeAcceptanceReplay(t *testing.T) {
 		}
 	})
 
-	t.Run("the Suspect deploy is Payments v5, side by side, and not Chatty's v2", func(t *testing.T) {
-		if d.SuspectDeploy.State != incidents.DiagnosisFound || !strings.Contains(d.SuspectDeploy.Reason, "v5") {
-			t.Fatalf("suspect deploy = %+v, want Found naming v5", d.SuspectDeploy)
-		}
-		if len(d.Deploys) != 1 || d.Deploys[0].Release != "v5" || !d.Deploys[0].Suspect || d.Deploys[0].Basis != incidents.BasisSideBySide {
-			t.Fatalf("candidates = %+v, want only v5, side by side", d.Deploys)
-		}
-		raw, _ := json.Marshal(d.SuspectDeploy)
-		deployed, _ := json.Marshal(d.Deploys)
-		for _, banned := range []string{"v2", "abc123"} {
-			if strings.Contains(string(raw), banned) || strings.Contains(string(deployed), banned) {
-				t.Fatalf("Chatty's own %s is named in the suspect deploy: %s %s", banned, raw, deployed)
-			}
-		}
-	})
-
-	t.Run("the code row is Payments' frame with a link at Payments' commit", func(t *testing.T) {
+	t.Run("the code row is Payments' frame", func(t *testing.T) {
 		if d.Code.State != incidents.DiagnosisFound || !strings.Contains(d.Code.Reason, "charge.py:88") {
 			t.Fatalf("code = %+v, want Found at charge.py:88", d.Code)
-		}
-		if d.Code.Stack == nil || d.Code.Stack.Links == nil {
-			t.Fatalf("code stack = %+v, want its link template", d.Code.Stack)
-		}
-		if l := d.Code.Stack.Links; l.Repository != cascadePayRepo || l.Commit != cascadePaymentsSHA {
-			t.Fatalf("links = %+v, want Payments' repository at commit %s", l, cascadePaymentsSHA)
-		}
-		want := cascadePayRepo + "/blob/" + cascadePaymentsSHA + "/billing/charge.py#L88"
-		var got string
-		for _, e := range d.Code.Stack.Stack.Exceptions {
-			for _, f := range e.Frames {
-				if f.InApp && f.URL != "" {
-					got = f.URL
-				}
-			}
-		}
-		if got != want {
-			t.Fatalf("frame url = %q, want %q", got, want)
 		}
 	})
 
@@ -336,7 +296,7 @@ func TestCascadeAcceptanceReplay(t *testing.T) {
 		}
 		chattyRef := incidents.Reference(chattyInc.Ref)
 		lines := strings.Join(opened[chattyRef][0].Lines(), "\n")
-		for _, want := range []string{"Likely origin: ", "Payments (" + paymentsRef + ")", "Suspect deploy: ", "v5", "Code: ", "charge.py:88"} {
+		for _, want := range []string{"Likely origin: ", "Payments (" + paymentsRef + ")", "Code: ", "charge.py:88"} {
 			if !strings.Contains(lines, want) {
 				t.Fatalf("Chatty's opened lines lack %q:\n%s", want, lines)
 			}
@@ -356,8 +316,8 @@ func TestCascadeAcceptanceReplay(t *testing.T) {
 				t.Fatalf("%s frozen links = %+v, want its link kept", incidents.Reference(inc.Ref), v.Links)
 			}
 		}
-		if len(d.Lines()) < 3 {
-			t.Fatalf("frozen Chatty lines = %v, want origin, suspect deploy and code", d.Lines())
+		if len(d.Lines()) < 2 {
+			t.Fatalf("frozen Chatty lines = %v, want origin and code", d.Lines())
 		}
 	})
 }

@@ -220,7 +220,7 @@ export function chartMarkers(events: readonly InstanceEvent[] | null, deploys: r
     out.push({ kind, at: e.at, label: `${EVENT_LABEL[e.kind] ?? e.kind}${who ? `: ${who}` : ""}` });
   }
   for (const d of deploys ?? []) {
-    out.push({ kind: "deploy", at: d.deployed_at, label: `${d.rollback ? "Rollback to" : "Deploy"} ${d.release || d.commit.slice(0, 7) || ""}`.trim() });
+    out.push({ kind: "deploy", at: d.deployed_at, label: `Deploy ${d.release || d.commit.slice(0, 7) || ""}`.trim() });
   }
   return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }

@@ -53,11 +53,13 @@ const PATHS = {
       <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" />
     </>
   ),
-  // Lucide `circle-play`: a recording to watch.
-  replays: (
+  // Lucide `monitor-smartphone`: the browser app on the screens of the people using it.
+  rum: (
     <>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z" />
+      <path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8" />
+      <path d="M10 19v-3.96 3.15" />
+      <path d="M7 19h5" />
+      <rect width="6" height="10" x="16" y="12" rx="2" />
     </>
   ),
   apps: (
@@ -67,7 +69,7 @@ const PATHS = {
       <path d="M12 22V12" />
     </>
   ),
-  deploys: (
+  releases: (
     <>
       <circle cx="12" cy="12" r="3" />
       <path d="M3 12h6" />

@@ -59,13 +59,6 @@ type Deps struct {
 	// issuer URL their redirect and start URLs are under.
 	SSO    SSOService
 	Issuer string
-
-	// Repositories manages the install's GitHub App and the organizations'
-	// Repository connections; InstanceAdmins decides who creates the App; PublicUIURL is the console
-	// origin GitHub redirects back to.
-	Repositories   RepositoryService
-	InstanceAdmins InstanceAdmins
-	PublicUIURL    string
 }
 
 // Register mounts the control-plane operations on api. They declare the
@@ -85,8 +78,7 @@ func Register(api huma.API, d Deps) {
 	NewApps(d.Apps, d.AppRejections, guard, d.Logger).Register(api)
 	NewAccess(d.Access, guard, d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)
 	NewAuditEvents(d.Audit, guard, d.Guard, d.Logger).WithRetention(d.AuditRetentionDays).Register(api)
-	NewContext(d.Context, d.Logger).WithSections(d.Sections).WithInstanceAdmins(d.InstanceAdmins).Register(api)
+	NewContext(d.Context, d.Logger).WithSections(d.Sections).Register(api)
 	NewInvitations(d.Invitations, d.Logger).WithAuthorizer(guard).Register(api)
 	NewSSOConnections(d.SSO, d.Guard, d.Issuer, d.Logger).Register(api)
-	NewRepositoryConnections(d.Repositories, d.Guard, d.InstanceAdmins, d.PublicUIURL, d.Logger).Register(api)
 }

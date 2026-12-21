@@ -369,6 +369,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
 	}
+	sawReleases(e, p.ProjectID, rows, spanSighting)
 	// OpenTelemetry sends no heartbeats: an accepted export keeps its process reporting.
 	if len(rows) > 0 {
 		for _, ri := range resources {
@@ -687,6 +688,7 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
 	}
+	sawReleases(e, p.ProjectID, rows, logSighting)
 	e.records.WithLabelValues(signal, "accepted").Add(float64(len(rows)))
 	e.records.WithLabelValues(signal, "rejected").Add(float64(rejected - counted)) // app rejections are counted by resolveBatch
 	e.batches.WithLabelValues(signal, "200").Inc()

@@ -50,7 +50,6 @@ test("the Origin row names another app with its share of the failing traces", as
   const diagnosis = {
     origin: { state: "found", reason: "Failures start in Payments (80% of failing traces)", numbers: { share: 0.8 } },
     origin_detail: { ...payments, failing_traces: 10, candidates: [payments, gateway] },
-    suspect_deploy: notKnown,
     code: notKnown,
   };
   await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis } } });
@@ -70,7 +69,6 @@ test("a Not known Origin lists its two candidates", async ({ page }) => {
   const diagnosis = {
     origin: { state: "not_known", reason: "Failures start in several places: Payments (50%), Chatty (50%)", numbers: {} },
     origin_detail: { ...even[0], failing_traces: 10, candidates: even },
-    suspect_deploy: notKnown,
     code: notKnown,
   };
   await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis } } });
@@ -98,7 +96,6 @@ test("the caller shows the likely origin Incident, with a link to it", async ({ 
   const diagnosis = {
     origin: { state: "found", reason: "Failures start in Payments (INC-12) (100% of failing traces)", numbers: { share: 1 } },
     origin_detail: { ...payments, share: 1, traces: 6, failing_traces: 6, candidates: [{ ...payments, share: 1, traces: 6 }], incident: { ...paymentsIncident, direction: "origin" } },
-    suspect_deploy: notKnown,
     code: notKnown,
   };
   await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis } } });
@@ -128,7 +125,6 @@ test("a Dependency Origin is named by its host, with the code ruled out as outsi
   const diagnosis = {
     origin: { state: "found", reason: "Failures start in api.stripe.com (100% of failing traces)", numbers: { share: 1 } },
     origin_detail: { ...stripe, failing_traces: 6, candidates: [stripe] },
-    suspect_deploy: { state: "not_known", reason: "This Dependency doesn't report to APILens", numbers: {} },
     code: {
       state: "ruled_out",
       reason: "The failure is outside your code, called from /app/billing/charge.py:42 in charge",
@@ -161,7 +157,6 @@ test("Incidents sharing a Dependency list each other with the combined Consumers
     origin: { state: "found", reason: "Failures start in api.stripe.com (100% of failing traces)", numbers: { share: 1 } },
     origin_detail: { ...stripe, failing_traces: 6, candidates: [stripe] },
     shared_dependency: { host: "api.stripe.com", incidents: 2, consumers: 3, anonymous: { requests: 4, failures: 2, share: 0.4 } },
-    suspect_deploy: { state: "not_known", reason: "This Dependency doesn't report to APILens", numbers: {} },
     code: notKnown,
   };
   await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis, links: [orders] } } });

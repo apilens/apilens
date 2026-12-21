@@ -12,10 +12,8 @@ import (
 )
 
 const getAppSettings = `-- name: GetAppSettings :one
-SELECT a.id, a.latency_threshold_ms, a.repository_url, a.path_from, a.path_to,
-       p.repository_url AS project_repository_url
+SELECT a.id, a.latency_threshold_ms
 FROM apps a
-JOIN projects p ON p.id = a.project_id
 WHERE a.id = $1 AND a.project_id = $2 AND a.deleted_at IS NULL
 `
 
@@ -25,12 +23,8 @@ type GetAppSettingsParams struct {
 }
 
 type GetAppSettingsRow struct {
-	ID                   uuid.UUID
-	LatencyThresholdMs   *int32
-	RepositoryUrl        *string
-	PathFrom             string
-	PathTo               string
-	ProjectRepositoryUrl *string
+	ID                 uuid.UUID
+	LatencyThresholdMs *int32
 }
 
 // The app-wide settings of an active app of a project; no row when the app
@@ -38,14 +32,7 @@ type GetAppSettingsRow struct {
 func (q *Queries) GetAppSettings(ctx context.Context, arg GetAppSettingsParams) (GetAppSettingsRow, error) {
 	row := q.db.QueryRow(ctx, getAppSettings, arg.ID, arg.ProjectID)
 	var i GetAppSettingsRow
-	err := row.Scan(
-		&i.ID,
-		&i.LatencyThresholdMs,
-		&i.RepositoryUrl,
-		&i.PathFrom,
-		&i.PathTo,
-		&i.ProjectRepositoryUrl,
-	)
+	err := row.Scan(&i.ID, &i.LatencyThresholdMs)
 	return i, err
 }
 
@@ -246,45 +233,6 @@ func (q *Queries) UpdateAppLatencyThreshold(ctx context.Context, arg UpdateAppLa
 	row := q.db.QueryRow(ctx, updateAppLatencyThreshold, arg.LatencyThresholdMs, arg.ID)
 	var i UpdateAppLatencyThresholdRow
 	err := row.Scan(&i.ID, &i.LatencyThresholdMs)
-	return i, err
-}
-
-const updateAppRepository = `-- name: UpdateAppRepository :one
-UPDATE apps
-SET repository_url = $1::text, path_from = $2, path_to = $3
-WHERE id = $4 AND deleted_at IS NULL
-RETURNING id, repository_url, path_from, path_to
-`
-
-type UpdateAppRepositoryParams struct {
-	RepositoryUrl *string
-	PathFrom      string
-	PathTo        string
-	ID            uuid.UUID
-}
-
-type UpdateAppRepositoryRow struct {
-	ID            uuid.UUID
-	RepositoryUrl *string
-	PathFrom      string
-	PathTo        string
-}
-
-// Sets the app's own repository (NULL inherits the project's) and path mapping.
-func (q *Queries) UpdateAppRepository(ctx context.Context, arg UpdateAppRepositoryParams) (UpdateAppRepositoryRow, error) {
-	row := q.db.QueryRow(ctx, updateAppRepository,
-		arg.RepositoryUrl,
-		arg.PathFrom,
-		arg.PathTo,
-		arg.ID,
-	)
-	var i UpdateAppRepositoryRow
-	err := row.Scan(
-		&i.ID,
-		&i.RepositoryUrl,
-		&i.PathFrom,
-		&i.PathTo,
-	)
 	return i, err
 }
 

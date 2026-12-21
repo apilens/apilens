@@ -51,9 +51,6 @@ const app = (over: Partial<ManagedApp> = {}): ManagedApp => {
     is_default: false,
     merged_into: null,
     merged_into_slug: null,
-    repository_url: null,
-    path_from: "",
-    path_to: "",
     ...over,
   };
 };

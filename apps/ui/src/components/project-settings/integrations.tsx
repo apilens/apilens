@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { type FormEvent, useState, useTransition } from "react";
 import { saveRepositoryUrl } from "@/app/project/[project]/settings/integrations-actions";
+import type { RepositoryConnectionState } from "@/lib/github-connection";
 import type { Project } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
 import { MAX_REPOSITORY_URL, PREVIEW_COMMIT, checkRepositoryUrl, commitHref, commitTemplateOf } from "@/lib/repository";
 import { ObIcon } from "../onboarding/ob";
+import { GitHubConnection } from "./github-connection";
 import { PROJECT_SETTINGS } from "@/lib/data";
 import { PageHeader } from "../page-header";
 import "../org-settings/org-settings.css";
@@ -19,10 +21,24 @@ type Status = { tone: "ok" | "err"; text: string } | null;
 /**
  * `/project/<project>/settings/integrations` (#820): the project's source repository link, which turns
  * commit and release ids on Changes into links, and a pointer to Notification channels for
- * notifications. Holders of `capture.manage` (project admins) edit, because apps without their own repository inherit it; everyone else sees the link read-only.
+ * notifications. Holders of `project.update` edit; viewers see the link read-only.
  */
-export function IntegrationsSettings({ project, projectName, loaded }: { project: string; projectName: string; loaded: Project | null }) {
-  const manage = useCan("capture.manage").allowed;
+export function IntegrationsSettings({
+  project,
+  projectName,
+  loaded,
+  github,
+  githubResult,
+}: {
+  project: string;
+  projectName: string;
+  loaded: Project | null;
+  /** The GitHub connection; undefined hides the row, null says it could not load. */
+  github?: RepositoryConnectionState | null;
+  /** `?github=` after GitHub sends the browser back. */
+  githubResult?: string | string[];
+}) {
+  const manage = useCan("project.update").allowed;
   return (
     <div className="page page--measure os int">
       <PageHeader title={PROJECT_SETTINGS.label} lead={PROJECT_SETTINGS.lead} section="Integrations" className="os-head" />
@@ -35,10 +51,21 @@ export function IntegrationsSettings({ project, projectName, loaded }: { project
           {manage ? null : (
             <p className="os-note">
               <ObIcon name="lock" />
-              <span>You can see these settings. Only project admins can change the repository link.</span>
+              <span>You can see these settings. Only project admins and editors can change them.</span>
             </p>
           )}
           <RepositoryCard project={project} initial={loaded.repository_url ?? ""} manage={manage} />
+          {github !== undefined ? (
+            <section className="os-card" aria-labelledby="int-github">
+              <div className="os-card__head">
+                <h2 id="int-github">GitHub</h2>
+                <p>Optional. Without it, commits come only from CI and the suspect commit is found by file, not by line.</p>
+              </div>
+              <div className="os-card__body">
+                <GitHubConnection project={project} state={github} result={githubResult} />
+              </div>
+            </section>
+          ) : null}
         </>
       )}
       <section className="os-card" aria-labelledby="int-notify">

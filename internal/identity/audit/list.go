@@ -226,7 +226,7 @@ var accountOnly = map[Kind]bool{
 	SessionRevoked: true, SessionReuseDetected: true, SessionReauthenticated: true, SessionReauthFailed: true,
 	EmailChanged: true, PasskeyAdded: true, PasskeyRemoved: true, PasskeyRenamed: true,
 	TOTPEnabled: true, TOTPDisabled: true, TOTPReplaced: true, RecoveryRequested: true, RecoveryConfirmed: true, RecoveryCancelled: true,
-	OAuthLinked: true, OAuthUnlinked: true, GitHubAppCreated: true,
+	OAuthLinked: true, OAuthUnlinked: true,
 }
 
 // labels are the display names of the org-scoped kinds. A kind without one
@@ -257,9 +257,6 @@ var labels = map[Kind]string{
 	AppDeleted:           "App deleted",
 	AppAcknowledged:      "App acknowledged",
 	AuditLogExported:     "Audit log exported",
-
-	RepositoryConnectionCreated: "Repository connection created",
-	RepositoryConnectionRemoved: "Repository connection removed",
 }
 
 // Label is the display name of k: "API key created" for api_key.created.

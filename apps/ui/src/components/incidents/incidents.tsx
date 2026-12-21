@@ -5,16 +5,16 @@ import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
 import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentSummary, LinkedIncident, NamedApp } from "@/lib/identity";
-import { DIMENSION_LABEL, STATE_LABEL, alertObserved, autoResolveAt, breakdownHref, suggestedOwner, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, incidentFacts, incidentTitle, splitDimensions } from "@/lib/incidents";
+import { DIMENSION_LABEL, STATE_LABEL, alertObserved, autoResolveAt, breakdownHref, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, incidentFacts, incidentTitle, splitDimensions } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import "../traffic/traffic.css";
 import { ExternalLinks } from "../external-links";
 import { BreakdownServerCaused } from "./breakdown-actions";
 import { IncidentCauseSection } from "./cause";
 import { IncidentActivity } from "./activity";
+import { ReleaseCauseBlock } from "./release-cause";
 import { DiagnosisSection, EvidenceSection, IncidentChart } from "./evidence";
 import { MinuteStrip } from "./minute-strip";
-import { SuggestedOwner } from "./suggested-owner";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
 
@@ -258,6 +258,7 @@ export function IncidentView({
   assignees = null,
   now,
   tz,
+  logs,
 }: {
   project: string;
   incident: IncidentDetail;
@@ -273,9 +274,10 @@ export function IncidentView({
   assignees?: { user_id: string; name: string }[] | null;
   now: number;
   tz: string;
+  /** Whether this install has released Logs, for the request drawer's Logs button. */
+  logs: boolean;
 }) {
   const curve = (evidence?.curve.windows ?? []).find((w) => w.around === "incident");
-  const owner = !incident.assignee && incident.state !== "resolved" ? suggestedOwner(evidence ?? null, assignees ?? []) : null;
   const facts = incidentFacts(breakdowns, impact, curve ? (curve.points ?? []).reduce((n, p) => n + p.failures, 0) : null);
   return (
     <div className="page inc inc-detail">
@@ -294,11 +296,11 @@ export function IncidentView({
         {curve?.points?.length ? <MinuteStrip points={curve.points} tz={tz} /> : null}
       </header>
 
-      <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} severity={incident.severity} resolveOnDeploy={Boolean(incident.resolve_on_deploy_since)} quiet={Boolean(incident.quiet)} assignee={incident.assignee} assignees={assignees} />
-      {owner ? <SuggestedOwner project={project} incidentRef={incident.ref} member={owner.member} sha={owner.commit.sha} /> : null}
+      <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} severity={incident.severity} quiet={Boolean(incident.quiet)} assignee={incident.assignee} assignees={assignees} />
 
       <div className="inc-layout">
         <div className="inc-main">
+          {incident.release ? <ReleaseCauseBlock project={project} release={incident.release} apps={apps} tz={tz} suspect={incident.suspect} /> : null}
           <DiagnosisSection project={project} evidence={evidence ?? null} />
 
           <section className="inc-section" aria-labelledby="inc-chart-h">
@@ -311,7 +313,7 @@ export function IncidentView({
             <SharedTraits project={project} incident={incident} breakdowns={breakdowns} impact={impact} now={now} />
           </section>
 
-          <EvidenceSection project={project} evidence={evidence} links={evidenceLinks(project, incident, evidence ?? { samples: [] }, apps, now)} apps={apps} environment={incident.environment} now={now} tz={tz} />
+          <EvidenceSection project={project} evidence={evidence} links={evidenceLinks(project, incident, evidence ?? { samples: [] }, apps, now)} apps={apps} environment={incident.environment} now={now} tz={tz} logs={logs} />
         </div>
 
         <aside className="inc-side" aria-label="Incident details">

@@ -30,23 +30,12 @@
           "failing_requests": 120
         }
       },
-      "suspect_deploy": {
-        "state": "not_known",
-        "reason": "Deploys are not tracked yet",
-        "numbers": {}
-      },
       "code": {
         "state": "found",
         "reason": "payments/charge.py:88",
         "numbers": {}
       },
-      "deploys": [],
-      "not_known": [
-        {
-          "answer": "suspect_deploy",
-          "reason": "Deploys are not tracked yet"
-        }
-      ]
+      "not_known": []
     },
     "url": "https://app.example.com/project/shop/incidents/42"
   },

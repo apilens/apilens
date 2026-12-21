@@ -13,6 +13,7 @@ import {
   type EndpointTraffic,
   type EnvironmentsList,
   type ProjectApps,
+  type ReleaseList,
   type RequestFacets,
   type TrafficSummary,
   type TrafficTimeseries,
@@ -21,7 +22,8 @@ import {
 } from "@/lib/identity";
 import { LATER_PARAM, LATER_VALUE } from "@/lib/install";
 import { endpointCountsOf, whenLogsOn } from "@/lib/log-counts";
-import { findProject, released } from "@/lib/scope";
+import { releaseHref, releaseMarkers } from "@/lib/releases";
+import { findProject, released as sectionReleased } from "@/lib/scope";
 import { withScopeDefaults } from "@/lib/scope-defaults";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 import { DEFAULT_RANGE, ENDPOINTS_LIMIT, TRAFFIC_RANGES, parseTrafficQuery, trafficHref } from "@/lib/traffic";
@@ -108,7 +110,7 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
   ]);
   // WARNING-and-above Application logs per endpoint (the table's Warnings column); no read, and
   // no column, while the Logs section is off. Null when the logs could not be read.
-  const logCounts = await whenLogsOn(released(context, "logs"), () =>
+  const logCounts = await whenLogsOn(sectionReleased(context, "logs"), () =>
     endpointCountsOf(endpoints?.endpoints ?? [], (app, offset) =>
         read(next, (o) =>
           identity().logFacets(
@@ -120,6 +122,14 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
     ),
   );
   const facetValues = (f: RequestFacets | null) => (f === null ? null : (f.values ?? []));
+  // Release markers (ADR 0026): where each release arrived in the environment, inside the chart's span.
+  const releaseEnvName = q.env && q.env !== "all" ? q.env : "";
+  const released = await read<ReleaseList>(next, (o) => identity().listReleases(project, { range: q.range, environment: releaseEnvName, ...(q.app ? { app: q.app } : {}), limit: 100 }, o));
+  const pts = series?.points ?? [];
+  const span = pts.length ? { from: Date.parse(pts[0].ts), to: Date.parse(pts[pts.length - 1].ts) + (series?.bucket_seconds ?? 3600) * 1000 } : null;
+  const markers = span
+    ? releaseMarkers(released?.releases ?? [], releaseEnvName, span.from, span.to).map((m) => ({ ...m, href: releaseHref(project, m.id, { env: releaseEnvName }) }))
+    : [];
 
   return (
     <AppShell
@@ -158,6 +168,7 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
 
         // Links and forms keep the URL form of the scope (`env=all` stays all environments).
         params={urlParams}
+        markers={markers}
       />
     </AppShell>
   );

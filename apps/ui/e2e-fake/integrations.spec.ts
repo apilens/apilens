@@ -7,11 +7,11 @@ import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
 const INTEGRATIONS = "/project/shop/settings/integrations";
-const ADMIN = ["project.read", "project.update", "capture.manage"];
+const EDITOR = ["project.read", "project.update"];
 const VIEWER = ["project.read"];
 const COMMIT = "4bf92f3577b34da6a3ce929d0e0e4736";
 
-async function signIn(page: Page, capabilities: string[] = ADMIN) {
+async function signIn(page: Page, capabilities: string[] = EDITOR) {
   const res = await fetch(`${IDENTITY}/__fake/handoff`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -109,7 +109,7 @@ test("a saved repository URL turns a commit on Changes into a link", async ({ pa
 
 test("a viewer sees the link read-only", async ({ page }) => {
   await signIn(page, VIEWER);
-  await expect(page.getByText("Only project admins can change the repository link.")).toBeVisible();
+  await expect(page.getByText("Only project admins and editors can change them.")).toBeVisible();
   await expect(field(page)).toBeDisabled();
   await expect(card(page).getByRole("button", { name: "Save" })).toHaveCount(0);
 });

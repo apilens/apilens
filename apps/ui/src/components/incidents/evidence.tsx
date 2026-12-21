@@ -2,12 +2,10 @@ import Link from "next/link";
 import { formatCount } from "@/lib/consumers";
 import { incidentHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
-import type { DeployCandidate, DiagnosisAnswer, EvidenceStack, IncidentEvidence, LinkedIncident, NamedApp, OriginDetail, ServerStackFrame, SharedDependency } from "@/lib/identity";
+import type { DiagnosisAnswer, EvidenceStack, IncidentEvidence, LinkedIncident, NamedApp, OriginDetail, ServerStackFrame, SharedDependency } from "@/lib/identity";
 import { type EvidenceLink, curveShape, logsKept } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
-import { sourceHref } from "@/lib/repository";
 import { FailingRequests } from "./failing-requests";
-import { SuspectCommitsBlock } from "./suspect-commits";
 
 const CURVE_WIDTH = 720;
 const CURVE_HEIGHT = 140;
@@ -61,52 +59,9 @@ export function IncidentChart({ evidence, tz }: { evidence: IncidentEvidence | n
 
 const DIAGNOSIS_ROWS = [
   { key: "origin", label: "Origin" },
-  { key: "suspect_deploy", label: "Suspect deploy" },
   { key: "code", label: "Code" },
 ] as const;
 const DIAGNOSIS_STATE: Record<DiagnosisAnswer["state"], string> = { found: "Found", ruled_out: "Ruled out", not_known: "Not known" };
-
-function percent(rate: number | undefined): string {
-  return `${Math.round((rate ?? 0) * 1000) / 10}%`;
-}
-
-function beforeStart(deployedAt: string, start: string): string {
-  const minutes = Math.round((new Date(start).getTime() - new Date(deployedAt).getTime()) / 60_000);
-  if (minutes < 1) return "when the incident started";
-  if (minutes < 60) return `${minutes} min before the incident started`;
-  return `${Math.round(minutes / 60)} h before the incident started`;
-}
-
-function deployRates(c: DeployCandidate): string {
-  const n = c.numbers ?? {};
-  if (c.basis === "side_by_side") return `${c.release} fails ${percent(n.new_rate)}, ${c.previous} fails ${percent(n.previous_rate)}`;
-  return `${c.release} fails ${percent(n.new_rate)}, ${percent(n.before_rate)} in the hour before`;
-}
-
-function deployLabel(c: DeployCandidate): string {
-  return c.commit ? `${c.release} (${c.commit.slice(0, 7)})` : c.release;
-}
-
-/** The Release and commit, when it deployed and both failure rates of the Suspect deploy, and the other Deploys of the hour. */
-function SuspectDeployDetail({ deploys, start }: { deploys: DeployCandidate[]; start: string }) {
-  const shown = deploys.find((c) => c.suspect) ?? deploys[0];
-  if (!shown) return null;
-  const others = deploys.filter((c) => c !== shown);
-  return (
-    <span className="inc-diagnosis__detail">
-      {deployLabel(shown)} deployed {beforeStart(shown.deployed_at, start)} · {deployRates(shown)}
-      {others.length > 0 ? ` · also deployed: ${others.map((c) => `${deployLabel(c)} ${beforeStart(c.deployed_at, start)}`).join(", ")}` : ""}
-      {sourceHref(shown.compare_url) ? (
-        <>
-          {" · "}
-          <a className="inc-link" href={sourceHref(shown.compare_url) ?? undefined} target="_blank" rel="noreferrer noopener">
-            Compare changes
-          </a>
-        </>
-      ) : null}
-    </span>
-  );
-}
 
 /** The places failing traces start in with their shares, under an Origin that is not the only candidate. */
 function OriginIncident({ project, incident }: { project: string; incident: LinkedIncident }) {
@@ -165,13 +120,7 @@ function CodeFrames({ stack }: { stack: EvidenceStack }) {
       <ol aria-label="Frames" className="inc-frames" data-untrusted={stack.untrusted}>
         {[...frames, ...rest].map((f, i) => (
           <li key={i} className="inc-frames__frame" data-in-app={f.in_app} data-top={i === 0 && f.in_app}>
-            {sourceHref(f.url) ? (
-              <a className="inc-link" href={sourceHref(f.url) ?? undefined} target="_blank" rel="noreferrer noopener">
-                <code>{frameLocation(f)}</code>
-              </a>
-            ) : (
-              <code>{frameLocation(f)}</code>
-            )}{" "}
+            <code>{frameLocation(f)}</code>{" "}
             <span>{frameName(f)}</span>
             {f.source ? <code className="inc-frames__source">{f.source.trim()}</code> : null}
             {f.source_map_missing ? <span className="inc-note"> Source map not uploaded</span> : null}
@@ -185,7 +134,7 @@ function CodeFrames({ stack }: { stack: EvidenceStack }) {
 const peersOf = (evidence: IncidentEvidence) => (evidence.links ?? []).filter((l) => l.direction === "peer");
 
 /**
- * The Incident's Diagnosis: where the failures start, which deploy changed things and which code
+ * The Incident's Diagnosis: where the failures start and which code
  * fails, each with its state and reason and a link to the setup that would answer it. Nothing
  * renders for Evidence without a Diagnosis (schema version 1).
  */
@@ -208,14 +157,12 @@ export function DiagnosisSection({ project, evidence }: { project: string; evide
                 <AlsoAffected project={project} shared={diagnosis.shared_dependency} peers={peersOf(evidence)} />
               ) : null}
               {key === "origin" && diagnosis.origin_detail?.incident ? <OriginIncident project={project} incident={diagnosis.origin_detail.incident} /> : null}
-              {key === "suspect_deploy" && diagnosis.deploys?.length ? <SuspectDeployDetail deploys={diagnosis.deploys} start={evidence.window.start} /> : null}
               {answer.setup ? (
                 <Link className="inc-link" href={`/project/${project}${answer.setup.path}`}>
                   {answer.setup.label}
                 </Link>
               ) : null}
               {answer.stack ? <CodeFrames stack={answer.stack} /> : null}
-              {key === "code" ? <SuspectCommitsBlock project={project} suspects={answer.suspects} /> : null}
             </li>
           );
         })}
@@ -238,6 +185,7 @@ export function EvidenceSection({
   environment,
   now,
   tz,
+  logs,
 }: {
   project: string;
   evidence: IncidentEvidence | null;
@@ -246,6 +194,7 @@ export function EvidenceSection({
   environment: string;
   now: number;
   tz: string;
+  logs: boolean;
 }) {
   return (
     <section id="evidence" className="inc-section" aria-labelledby="inc-evidence-h">
@@ -262,7 +211,7 @@ export function EvidenceSection({
       ) : !evidence.captured ? (
         <p className="inc-note">Evidence is captured when the incident opens and refreshes every 5 minutes while it is open.</p>
       ) : (
-        <FailingRequests project={project} samples={evidence.samples ?? []} apps={apps} environment={environment} tz={tz} logsKept={logsKept(evidence.schema_version)} />
+        <FailingRequests project={project} samples={evidence.samples ?? []} apps={apps} environment={environment} tz={tz} logs={logs} logsKept={logsKept(evidence.schema_version)} />
       )}
       <EvidenceLinks links={links} />
     </section>

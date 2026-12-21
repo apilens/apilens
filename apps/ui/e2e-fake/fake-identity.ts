@@ -21,11 +21,6 @@
 //                                                  or the `capabilities` seeded for them; `sections`
 //                                                  as /__fake/sections set them (all off by default)
 //   POST /__fake/sections {incidents?, errors?, notification_channels?, detectors?}
-//   POST /__fake/repository-connection {instance_admin?, app?, kind?: "github"|"gitlab", connection?: "active"|"broken", repositories?, picked?}
-//                                                  the instance GitHub App, acme's Repository connection and the repositories it grants
-//                                                  (Incidents v2 tickets 18 and 20); reset by /__fake/sections. The fake GitHub's browser pages are
-//                                                  POST /__fake/github/settings/apps/new and GET /__fake/github/apps/apilens-fake/installations/new;
-//                                                  GitLab's authorize page is GET /__fake/gitlab/oauth/authorize
 //                                                  test hook: the released sections every context
 //                                                  reports; an omitted one is off, so {} resets
 //   GET  /api/v1/users/me/sessions                 the signed-in user's sessions: this one + two seeded
@@ -194,6 +189,8 @@
 //                                                  Issue (403 without incidents.respond); reset by /__fake/sections
 //   GET  /api/v1/deploys/changes?project=          deploys with before/after numbers (#597), as seeded
 //   POST /__fake/deploys {project, deploys}        test hook: what that answers for `project`
+//   GET  /api/v1/releases[/{id}[/...]]?project=   releases (ADR 0026): what /__fake/releases seeded for the path
+//   POST /__fake/releases {reads: {path: body}}    test hook: replaces every seeded release read
 //   GET  /api/v1/consumers?project=&group=&search=&sort=&limit=&offset=  consumers of shop (#596) as seeded,
 //                                                  each with its seeded SDK consumer_group; `group` filters by it
 //   GET  /api/v1/consumers/{consumer_id}?project=  detail as seeded, recent lists paged by limit/offset
@@ -237,8 +234,6 @@
 //   GET  /api/v1/projects/{slug}/incidents/{ref}   the Incident with its Alerts and Timeline; 404 for another number
 //   POST .../incidents/{ref}/(acknowledge|resolve|reopen|comments), PUT .../(assignee|title|severity)   respond actions (ticket 09):
 //                                                  403 without incidents.respond, 409 for a state that does not allow it
-//   POST|DELETE .../incidents/{ref}/resolve-on-deploy   asks to resolve when the next deploy lands, or withdraws it; /__fake/alerts
-//                                                  {deploy: {rule, release, commit}} lands that deploy: the asking Incident resolves
 //   POST|DELETE .../incidents/{ref}/quiet          mutes the Incident's notifications until it gets worse, or unmutes; /__fake/alerts
 //                                                  {raise_severity: {rule, severity}} raises it: a quiet Incident is unmuted
 //   GET  .../incidents/{ref}/impact                 the Impact /__fake/alerts {impact: {rule, value}} seeded (empty when unseeded)
@@ -253,7 +248,9 @@
 //   POST /__fake/alerts {ingest_degraded?: boolean} makes the Incidents list report APILens's own ingest as degraded (ticket 18)
 //   PUT  .../incidents/{ref}/cause {issue_id}      makes an Issue the Cause (ticket 15; needs a Cause seeded by /__fake/alerts {cause: rule}: the 412
 //                                                  response Issue at 70%, the KeyError Issue related at 30%); Issue detail lists its incidents with the role
-//   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value, severity?}, cause?: rule, resolve?: rule, reset?}
+//   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value, severity?}, cause?: rule, resolve?: rule, reset?,
+//                        release?: {rule, value}, suspect?: {rule, value}}   (the release the newest Incident of rule is
+//                                                  blamed on and its Cause Issue's suspect commit, ADR 0026)
 //                                                  test hook: the evaluator's part: add a rule, open an event
 //                                                  (and its Incident) for the rule named `rule` (notified only
 //                                                  when it has a channel), resolve its open one, or forget every
@@ -767,13 +764,25 @@ const queryDown = new Set<string>();
 function triaged(i: { id: string } & Record<string, unknown>): { id: string } & Record<string, unknown> {
   const t = issueTriage.get(i.id);
   if (!t) return i;
-  const { regressed_at: _gone, regressed_in_release: _goneRelease, ...rest } = i;
-  return { ...rest, status: t.status, regressed: false, ...(t.status === "resolved" ? { resolved_at: t.at, resolved_by: t.by } : {}), ...(t.status === "ignored" ? { ignored_at: t.at, ignored_by: t.by } : {}) };
+  const { regressed_at: _gone, ...rest } = i;
+  return {
+    ...rest,
+    status: t.status,
+    regressed: false,
+    regressed_in_release: null,
+    resolution: t.resolution ?? (t.status === "resolved" ? "now" : "none"),
+    resolved_in_release: t.release ?? null,
+    resolved_in_commit: t.commit ?? null,
+    ...(t.status === "resolved" ? { resolved_at: t.at, resolved_by: t.by } : {}),
+    ...(t.status === "ignored" ? { ignored_at: t.at, ignored_by: t.by } : {}),
+  };
 }
+/** The fake app's releases, oldest first in time order (ADR 0026): what resolving by release checks against. */
+const FAKE_RELEASES: Record<string, string> = { "v2.41.0": "5e1ea5e0-0000-4000-8000-000000000410", "v2.41.1": "5e1ea5e0-0000-4000-8000-000000000411" };
 /** The 412 response Issue's server-caused state, as `PUT /projects/shop/issues/server-caused` set it (ticket 13); reset by `/__fake/sections`. */
 let responseServerCaused: "suggested" | "confirmed" | "rejected" = "suggested";
 /** Issue id → its triage, as `PUT /projects/shop/issues/{id}/status` set it (Incidents ticket 12); reset by `/__fake/sections`. */
-const issueTriage = new Map<string, { status: string; by: string; at: string }>();
+const issueTriage = new Map<string, { status: string; by: string; at: string; resolution?: string; release?: string | null; commit?: string | null }>();
 /** Target ("incident:<ref>" or "issue:<id>") → its external links (Incidents ticket 24); reset by `/__fake/sections`. */
 const externalLinks = new Map<string, Record<string, unknown>[]>();
 /** One link as the API stores it: GitHub issues and pull requests are recognised, other http(s) URLs are generic; null when the URL is neither. */
@@ -826,6 +835,8 @@ const timelineDown = new Set<string>();
 const savedViews: { id: string; name: string; surface: string; filter: Record<string, unknown> | null; shared: boolean; created_by: string; created_at: string; updated_at: string }[] = [];
 /** Project slug → the rows `GET /api/v1/requests` answers instead, as seeded by `/__fake/requests` (#585). */
 const requestsSeed = new Map<string, Record<string, unknown>[]>();
+/** API path → what that release read answers (ADR 0026), as seeded by `/__fake/releases`. */
+let releaseReads = new Map<string, unknown>();
 /** Project slug → the deploys `GET /deploys/changes` answers, as seeded by `/__fake/deploys` (#597). */
 const deployChanges = new Map<string, Record<string, unknown>[]>();
 /** Project slug → environment ("" for all) → what the traffic reads answer (#592), as seeded by `/__fake/traffic`. */
@@ -1671,42 +1682,6 @@ function shopProject(): Record<string, unknown> {
   };
 }
 
-/** The links the API builds for in-app frames of the first app's stack at commit c0ffee (internal/sourcelinks). */
-/** The Suspect commits of the seeded Issues: found but partial (…0001), no commit on the Deploy (…0002), no frames (…0003) and still pending (…0004). */
-function fakeSuspectCommits(id: string) {
-  const base = { partial: false, checked: 0, total: 0, commits: [] as object[], untrusted: true };
-  if (id.endsWith("0001")) {
-    const commit = (sha: string, message: string, match: string) => ({ sha, url: `https://github.com/acme/shop/commit/${sha}`, message, author: "Ada Lovelace", time: "2026-11-04T10:00:00Z", file: "/app/orders.py", line: 42, function: "load", match });
-    return {
-      ...base, state: "found", partial: true, checked: 250, total: 300, reason: "Only the latest 250 of 300 commits were checked", base: "base0001", head: "head0001",
-      compare_url: "https://github.com/acme/shop/compare/base0001...head0001",
-      commits: [commit("aaaa0003", "Reject empty order ids", "line"), commit("aaaa0004", "Log order lookups", "file")],
-    };
-  }
-  if (id.endsWith("0002")) return { ...base, state: "not_known", reason: "Deploys don't report their commit: set APILENS_COMMIT" };
-  if (id.endsWith("0003")) return { ...base, state: "not_known", reason: "The stack has no in-app frames" };
-  return { ...base, state: "pending" };
-}
-
-function linkFrames(stack: { exceptions: { frames: { file?: string; line?: number; in_app: boolean; url?: string }[] }[] }) {
-  const app = managedApp(shopApps[0], 0);
-  const repo = ((app.repository_url as string | null) ?? shopRepository)?.replace(/\/$/, "");
-  if (!repo) return;
-  const host = new URL(repo).host;
-  const from = String(app.path_from);
-  const to = String(app.path_to);
-  for (const e of stack.exceptions) {
-    for (const f of e.frames) {
-      if (!f.in_app || !f.file) continue;
-      const file = (from === "" || f.file.startsWith(from) ? to + f.file.slice(from.length) : f.file).replace(/^\.\//, "").replace(/^\/+/, "");
-      const at = `${f.line ? `#L${f.line}` : ""}`;
-      if (host === "github.com") f.url = `${repo}/blob/c0ffee/${file}${at}`;
-      else if (host === "gitlab.com") f.url = `${repo}/-/blob/c0ffee/${file}${at}`;
-      else if (host === "bitbucket.org") f.url = `${repo}/src/c0ffee/${file}${f.line ? `#${file.split("/").pop()}-${f.line}` : ""}`;
-    }
-  }
-}
-
 /** The API's check of a repository link (NormalizeRepositoryURL): its canonical form, or why not. */
 function fakeRepositoryUrl(raw: string): { ok: true; url: string } | { ok: false; reason: string } {
   const s = raw.trim();
@@ -2067,7 +2042,6 @@ function context(id: string) {
       ...Object.fromEntries(invitedOrgsOf(id).flatMap((o) => o.projects.map((p) => [p.slug, capabilitiesFor("member")]))),
     },
     sections,
-    instance_admin: repoHost.instanceAdmin,
   };
 }
 
@@ -3696,21 +3670,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     appThresholds.clear();
     return send(res, 204);
   }
-  // An app's repository and path mapping (Incidents v2 source links): saving needs `capture.manage`.
-  const appRepositoryPath = path.match(/^\/api\/v1\/apps\/([^/]+)\/repository$/);
-  if (appRepositoryPath && req.method === "PUT") {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const index = shopApps.findIndex((a) => a.id === decodeURIComponent(appRepositoryPath[1]));
-    if (index < 0) return problem(res, 404, "not_found");
-    if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden");
-    const body = await readBody(req);
-    const checked = fakeRepositoryUrl(String(body.repository_url ?? ""));
-    if (!checked.ok) return send(res, 422, { status: 422, title: "Unprocessable Entity", detail: checked.reason }, "application/problem+json");
-    const app = shopApps[index];
-    app.managed = { ...app.managed, repository_url: checked.url || null, path_from: String(body.path_from ?? ""), path_to: String(body.path_to ?? "") };
-    return send(res, 200, { app_id: app.id, latency_threshold_ms: null, apdex_threshold_ms: 500, repository_url: checked.url || null, effective_repository_url: checked.url || shopRepository, path_from: app.managed.path_from, path_to: app.managed.path_to });
-  }
   // An app's response time threshold (#595): null until saved; saving needs `capture.manage`.
   const appSettingsPath = path.match(/^\/api\/v1\/apps\/([^/]+)\/settings$/);
   if (appSettingsPath) {
@@ -3825,8 +3784,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const buckets = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(2026, 10, 5, 10 + i)).toISOString());
     const issue = (id: string, title: string, culprit: string, series: number[], envs: [string, number][], regressed = false) => ({
       id, app_id: "11111111-1111-4111-8111-111111111111", app: "storefront", app_name: "storefront", source: "exception", title, culprit,
-      fingerprint: "9f86d081884c7d65", fingerprint_version: 1, status: "unresolved", regressed, ...(regressed ? { regressed_at: "2026-11-05T14:00:00Z", regressed_in_release: "v6" } : {}),
-      first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z", first_seen_release: "v4",
+      fingerprint: "9f86d081884c7d65", fingerprint_version: 1, status: "unresolved", regressed, ...(regressed ? { regressed_at: "2026-11-05T14:00:00Z" } : {}),
+      first_release: "v2.41.0", last_release: "v2.41.1", resolution: "none", resolved_in_release: null, resolved_in_commit: null,
+      regressed_in_release: regressed ? "v2.41.1" : null, release_ids: FAKE_RELEASES,
+      first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z",
       occurrences: series.reduce((a, b) => a + b, 0), affected_consumers: 3, series,
       environments: envs.map(([name, n]) => ({ name, occurrences: n, range_occurrences: n, first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z" })),
     });
@@ -3875,14 +3836,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         { relation: "cause", type: "LookupError", message: "77", frames: [{ function: "query", file: "/app/db_client.py", line: 9, in_app: true }] },
       ],
     };
-    linkFrames(stack as { exceptions: { frames: { file?: string; line?: number; in_app: boolean; url?: string }[] }[] });
     const sample = (message: string, environment: string, withStack: boolean) => ({
       timestamp: "2026-11-05T15:00:00Z", environment, message, trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", release: "1.4.0",
       stack_trace: withStack ? 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)' : "goroutine 1 [running]:\nmain.load(0x1)",
       ...(withStack ? { stack } : {}),
       request: { method: "GET", path: "/orders/{id}", status_code: 500, consumer_id: "alice" },
     });
-    return send(res, 200, { ...found, links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), suspect_commits: fakeSuspectCommits(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, stack, samples: [sample("KeyError: order 7 not found", "production", true), sample("KeyError: order 9 not found", "staging", false)] });
+    return send(res, 200, { ...found, current_release: "v2.41.1", current_release_id: FAKE_RELEASES["v2.41.1"], release_ordering: "time", links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production", true), sample("KeyError: order 9 not found", "staging", false)] });
   }
   const issueLinksMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/links(?:\/([^/]+))?$/.exec(path);
   if (issueLinksMatch) {
@@ -3909,10 +3869,43 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden");
     const id = triageMatch[1] ?? "";
     if (!id.startsWith("0a1b2c3d-0000-4000-8000-00000000000")) return problem(res, 404, "not_found");
-    const { status } = await readBody(req);
+    const { status, resolution, release, commit } = await readBody(req);
     if (status !== "unresolved" && status !== "resolved" && status !== "ignored") return problem(res, 422, "invalid_request");
-    issueTriage.set(id, { status, by: "You", at: new Date().toISOString() });
+    // Resolving by release (ADR 0026): next release is after the latest, in_release must name a release, in_commit a sha.
+    const how = typeof resolution === "string" && resolution ? resolution : status === "resolved" ? "now" : "none";
+    if (how === "in_release" && release && !FAKE_RELEASES[String(release)]) return send(res, 422, { status: 422, title: "Unprocessable Entity", detail: `${release} is not a release of this app` }, "application/problem+json");
+    if (how === "in_commit" && !/^[0-9a-f]{4,64}$/.test(String(commit ?? ""))) return send(res, 422, { status: 422, title: "Unprocessable Entity", detail: "commit must be a commit sha: 4 to 64 hex digits" }, "application/problem+json");
+    const inRelease = how === "next_release" || how === "in_release" ? String(release || "v2.41.1") : null;
+    issueTriage.set(id, { status, by: "You", at: new Date().toISOString(), resolution: how, release: inRelease, commit: how === "in_commit" ? String(commit) : null });
     return send(res, 200, triaged({ id, status: "unresolved", regressed: false }));
+  }
+  // Releases (ADR 0026): each read answers what `/__fake/releases` seeded for its path (the query
+  // ignored, except the Issues tab's `kind`, which may be seeded as `<path>?kind=<kind>`); an
+  // unseeded path answers 404, as the API does for an unknown release.
+  if (req.method === "GET" && /^\/api\/v1\/releases(\/|$)/.test(path)) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const slug = url.searchParams.get("project") ?? "";
+    if (slug !== PROJECT) return problem(res, 404, "not_found");
+    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
+    const kind = url.searchParams.get("kind");
+    const seeded = (kind ? releaseReads.get(`${path}?kind=${kind}`) : undefined) ?? releaseReads.get(path);
+    if (seeded === undefined) return path === "/api/v1/releases" ? send(res, 200, { releases: [], next_cursor: "" }) : problem(res, 404, "not_found");
+    // `"__INCIDENT__"` in a seed stands for the newest seeded Incident's id (their ids are random).
+    const incident = alertEvents.find((e) => alertRules.some((r) => r.id === e.rule_id))?.id ?? null;
+    const body = JSON.parse(JSON.stringify(seeded).replaceAll('"__INCIDENT__"', JSON.stringify(incident)));
+    // A list row carries every number the row shows (p95, new issues, deploys); a seed that
+    // leaves them out reads them as 0, as the API answers for a release without traffic.
+    if (path === "/api/v1/releases" && Array.isArray(body?.releases)) {
+      for (const r of body.releases) r.metrics = { p95_ms: 0, new_issues: 0, deploy_count: 0, ...r.metrics };
+    }
+    return send(res, 200, body);
+  }
+  if (req.method === "POST" && path === "/__fake/releases") {
+    // Test hook: {reads: {"/api/v1/releases/<id>": body, ...}} replaces every seeded release read.
+    const { reads } = await readBody(req);
+    releaseReads = new Map(Object.entries((reads ?? {}) as Record<string, unknown>));
+    return send(res, 204);
   }
   // Deploys with their before/after numbers (#597), as seeded; same access rules as above.
   if (req.method === "GET" && path === "/api/v1/deploys/changes") {
@@ -4092,7 +4085,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     issueTriage.clear();
     responseServerCaused = "suggested";
     externalLinks.clear();
-    resetRepoHost();
     return send(res, 204);
   }
   if (req.method === "POST" && path === "/__fake/query-down") {
@@ -4295,7 +4287,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const code = issueHandoff(String(next ?? "/"), typeof secret === "string" ? secret : undefined, codes, seeded, stale === true, r);
     return send(res, 200, { code });
   }
-  if (await repositoryHost(req, res, path, url)) return;
   if (await alerts(req, res, path, url)) return;
   if (await accessAndAudit(req, res, path, url)) return;
   if (await projectSettings(req, res, path)) return;
@@ -4693,10 +4684,14 @@ type FakeEvent = {
   evidence?: Record<string, unknown>;
   /** The Incident links `/__fake/alerts {linked}` seeded, in both directions (incidents v2). */
   linked?: Record<string, unknown>[];
+  /** The release `/__fake/alerts {release}` seeded, as the bad-release check blames it (ADR 0026). */
+  release?: Record<string, unknown>;
+  /** The suspect commit `/__fake/alerts {suspect}` seeded for the Cause Issue (ADR 0026). */
+  suspect?: Record<string, unknown>;
   /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
   /** The Cause `/__fake/alerts {cause: rule}` seeded and what people chose (ticket 15): the 412 response Issue at 70% and the KeyError exception Issue at 30%. */
   cause?: { issue: string; edited: boolean };
-  response?: { state?: "open" | "acknowledged" | "resolved"; resolved_at?: string | null; resolve_on_deploy_since?: string | null; quiet?: boolean; title?: string; severity?: string; assignee?: { user_id: string; name: string } | null; entries: Record<string, unknown>[] };
+  response?: { state?: "open" | "acknowledged" | "resolved"; resolved_at?: string | null; quiet?: boolean; title?: string; severity?: string; assignee?: { user_id: string; name: string } | null; entries: Record<string, unknown>[] };
 };
 const SEVERITY_RANK = ["critical", "high", "medium", "low"];
 /** The Issues an Incident's Cause can be: id, how the Issue reads, and the share of the failures it is behind when seeded. */
@@ -4780,7 +4775,6 @@ function incidentOut(e: FakeEvent) {
     apps: app ? [{ id: app.id, name: app.name }] : [],
     started_at: e.started_at,
     resolved_at: state === "resolved" ? (e.response?.resolved_at ?? e.ended_at) : null,
-    resolve_on_deploy_since: e.response?.resolve_on_deploy_since ?? null,
     quiet: e.response?.quiet ?? false,
     impact: e.impact ? cachedImpact(e.impact) : null,
     cause: e.cause ? { title: CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.title, share: e.cause.edited ? null : CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.share } : null,
@@ -4813,6 +4807,8 @@ function incidentDetailOut(e: FakeEvent) {
     related_issues: e.cause ? CAUSE_ISSUES.filter((c) => c.id !== e.cause!.issue).map((c) => causeIssue(c, c.share)) : [],
     links: externalLinks.get(`incident:${e.ref}`) ?? [],
     linked_incidents: e.linked ?? [],
+    release: e.release ?? null,
+    suspect: e.suspect ?? null,
     alerts: [
       { id: e.id, source, scope: { app_id: r?.app_id ?? null, environment: String(r?.environment ?? "") }, state: e.state, value: e.value, started_at: e.started_at, ended_at: e.ended_at },
     ],
@@ -4883,18 +4879,12 @@ function respondToFakeIncident(e: FakeEvent, action: string, user: string, body:
     if (state === "resolved") return "conflict";
     response.state = "resolved";
     response.resolved_at = at;
-    response.resolve_on_deploy_since = null;
     add("resolved", { firing_alerts: e.state === "triggered" ? [{ alert_id: e.id, name: alertRules.find((r) => r.id === e.rule_id)?.name ?? "" }] : [] });
   } else if (action === "reopen") {
     if (state !== "resolved") return "conflict";
     response.state = "open";
-    response.resolve_on_deploy_since = null;
     response.quiet = false;
     add("reopened");
-  } else if (action === "resolve-on-deploy") {
-    if (state === "resolved" || response.resolve_on_deploy_since) return "conflict";
-    response.resolve_on_deploy_since = at;
-    add("resolve_on_deploy");
   } else if (action === "quiet") {
     if (state === "resolved" || response.quiet) return "conflict";
     response.quiet = true;
@@ -4903,10 +4893,6 @@ function respondToFakeIncident(e: FakeEvent, action: string, user: string, body:
     if (state === "resolved" || !response.quiet) return "conflict";
     response.quiet = false;
     add("quiet_ended");
-  } else if (action === "cancel-resolve-on-deploy") {
-    if (state === "resolved" || !response.resolve_on_deploy_since) return "conflict";
-    response.resolve_on_deploy_since = null;
-    add("resolve_on_deploy_cancelled");
   } else if (action === "assignee") {
     const member = body.user_id === null ? null : INCIDENT_MEMBERS.find((m) => m.user_id === body.user_id);
     if (member === undefined) return "invalid";
@@ -4984,17 +4970,6 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       if (!latest) return problem(res, 404, "not_found"), true;
       latest.cause = { issue: CAUSE_ISSUES[0].id, edited: false };
     }
-    const deployed = b.deploy as { rule?: string; release?: string; commit?: string } | undefined;
-    if (deployed) {
-      const r = alertRules.find((x) => x.name === deployed.rule);
-      const asking = alertEvents.find((e) => e.rule_id === r?.id && e.response?.resolve_on_deploy_since);
-      if (!asking?.response) return problem(res, 404, "not_found"), true;
-      const at = new Date().toISOString();
-      asking.response.state = "resolved";
-      asking.response.resolved_at = at;
-      asking.response.resolve_on_deploy_since = null;
-      asking.response.entries.push({ id: asking.ref * 10 + 10 + asking.response.entries.length, at, kind: "resolved", actor: { kind: "system", user_id: null, label: "" }, payload: { release: deployed.release ?? "", commit: deployed.commit ?? "", firing_alerts: [] } });
-    }
     const raised = b.raise_severity as { rule?: string; severity?: string } | undefined;
     if (raised) {
       const r = alertRules.find((x) => x.name === raised.rule);
@@ -5031,6 +5006,20 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       const latest = alertEvents.find((e) => e.rule_id === r?.id);
       if (!latest) return problem(res, 404, "not_found"), true;
       latest.linked = seededLinks.value;
+    }
+    const seededRelease = b.release as { rule?: string; value?: FakeEvent["release"] } | undefined;
+    if (seededRelease) {
+      const r = alertRules.find((x) => x.name === seededRelease.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.release = seededRelease.value;
+    }
+    const seededSuspect = b.suspect as { rule?: string; value?: FakeEvent["suspect"] } | undefined;
+    if (seededSuspect) {
+      const r = alertRules.find((x) => x.name === seededSuspect.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.suspect = seededSuspect.value;
     }
     if (typeof b.resolve === "string") {
       const r = alertRules.find((x) => x.name === b.resolve);
@@ -5163,7 +5152,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     });
     return true;
   }
-  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|resolve-on-deploy|quiet|assignee|comments|title|severity|cause|impact|breakdowns|evidence))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
+  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|quiet|assignee|comments|title|severity|cause|impact|breakdowns|evidence))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
   if (!m) return false;
   const user = signedInUser(req);
   if (!user) return problem(res, 401, "unauthenticated"), true;
@@ -5186,7 +5175,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     return send(res, 200, { members: INCIDENT_MEMBERS }), true;
   }
   if (incidentAction && incidentAction !== "impact" && incidentAction !== "breakdowns" && incidentAction !== "evidence") {
-    const toggles = incidentAction === "resolve-on-deploy" || incidentAction === "quiet";
+    const toggles = incidentAction === "quiet";
     if (req.method !== (incidentAction === "assignee" || incidentAction === "title" || incidentAction === "severity" || incidentAction === "cause" ? "PUT" : toggles && req.method === "DELETE" ? "DELETE" : "POST")) return problem(res, 405, "method_not_allowed"), true;
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
     const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
@@ -5204,7 +5193,8 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       if (incidentAction === "impact") return found ? send(res, 200, found.impact ?? { consumers: [], anonymous: { requests: 0, failures: 0, share: 0 }, endpoints: [], peak_failing_share: 0 }) : problem(res, 404, "not_found"), true;
       if (incidentAction === "evidence") {
         if (!found) return problem(res, 404, "not_found"), true;
-        return send(res, 200, found.evidence ?? { captured: false, version: 0, versions: [], samples: [], curve: { resolution_s: 60, windows: null, alert_bands: null }, issues: [] }), true;
+        // The API always answers the whole view, curve included (zero until the first capture).
+        return send(res, 200, found.evidence ?? { captured: false, version: 0, versions: [], samples: [], issues: [], breakdowns: { dimensions: null }, curve: { resolution_s: 0, windows: null, alert_bands: null } }), true;
       }
       if (incidentAction === "breakdowns") {
         if (!found) return problem(res, 404, "not_found"), true;
@@ -5792,8 +5782,12 @@ function projectOut(user: string): Record<string, unknown> {
     created_at: p.created_at, updated_at: p.updated_at, created_by: p.created_by,
     repository_url, commit_url_template, release_url_template,
     paused_at: p.paused_at, paused_by: p.paused_by, canonical_slug: p.slug,
+    release_ordering: shopReleaseOrdering,
   };
 }
+
+/** shop's release ordering (ADR 0026), as `PATCH /projects/shop {release_ordering}` set it. */
+let shopReleaseOrdering: "time" | "semver" = "time";
 
 function environmentOut(e: FakeEnvironment, position: number): Record<string, unknown> {
   return { ...e, position, hidden: e.hidden_at !== null, deletable: !e.has_data && e.api_keys === 0 && e.health_checks === 0 };
@@ -5883,6 +5877,10 @@ async function projectSettings(req: IncomingMessage, res: ServerResponse, path: 
         const description = typeof b.description === "string" ? b.description.trim() : null;
         if (description === null || [...description].length > 280) return invalid("The description must be at most 280 characters."), true;
         next.description = description;
+      }
+      if (b.release_ordering !== undefined) {
+        if (b.release_ordering !== "time" && b.release_ordering !== "semver") return invalid("release_ordering must be time or semver."), true;
+        shopReleaseOrdering = b.release_ordering;
       }
       if (b.repository_url !== undefined) {
         const checked = fakeRepositoryUrl(String(b.repository_url));
@@ -5998,174 +5996,3 @@ createServer((req, res) => {
     if (!res.headersSent) problem(res, 500, "internal_error");
   });
 }).listen(PORT, () => console.log(`fake identity on ${SELF} (ui ${UI_URL})`));
-
-// The GitHub App and the Repository connection (Incidents v2, ticket 18) --------------------
-
-interface RepoHost {
-  instanceAdmin: boolean;
-  app: boolean;
-  /** acme's connection; null until GitHub's install redirect (or GitLab's authorize redirect) connected it. */
-  connection: "active" | "broken" | null;
-  kind: "github" | "gitlab";
-  repositories: string[];
-  /** App id → the repository it picked from the connection. */
-  picked: Map<string, string>;
-}
-
-const repoHostDefaults = (): RepoHost => ({ instanceAdmin: false, app: false, connection: null, kind: "github", repositories: ["acme/shop", "acme/api"], picked: new Map() });
-let repoHost: RepoHost = repoHostDefaults();
-const resetRepoHost = () => {
-  repoHost = repoHostDefaults();
-};
-const MANIFEST_STATE = "fake-manifest-state";
-const INSTALL_STATE = "fake-install-state";
-const GITLAB_STATE = "fake-gitlab-state";
-const GITLAB_CODE = "fake-gitlab-code";
-const GITHUB_USER_CODE = "fake-github-user-code";
-
-const gitHubApp = () =>
-  repoHost.app
-    ? { created: true, base_url: SELF, app_id: 4242, slug: "apilens-fake", html_url: `${SELF}/__fake/github/apps/apilens-fake`, created_at: new Date().toISOString() }
-    : { created: false };
-
-const repositoryConnection = () => ({
-  kind: repoHost.kind,
-  base_url: repoHost.kind === "gitlab" ? "https://gitlab.com" : SELF,
-  installation_id: repoHost.kind === "gitlab" ? 0 : 77,
-  account_login: repoHost.kind === "gitlab" ? "acme-gl" : "acme-gh",
-  status: repoHost.connection,
-  broken_at: repoHost.connection === "broken" ? new Date().toISOString() : null,
-  created_at: new Date().toISOString(),
-});
-
-async function repositoryHost(req: IncomingMessage, res: ServerResponse, path: string, url: URL): Promise<boolean> {
-  if (req.method === "POST" && path === "/__fake/repository-connection") {
-    const b = await readBody(req);
-    repoHost = repoHostDefaults();
-    repoHost.instanceAdmin = b.instance_admin === true;
-    repoHost.app = b.app === true;
-    if (b.connection === "active" || b.connection === "broken") repoHost.connection = b.connection;
-    if (b.kind === "gitlab") repoHost.kind = "gitlab";
-    if (Array.isArray(b.repositories)) repoHost.repositories = b.repositories.map(String);
-    for (const [id, repo] of Object.entries((b.picked ?? {}) as Record<string, string>)) repoHost.picked.set(id, repo);
-    send(res, 204);
-    return true;
-  }
-  // GitHub's own pages, as the browser reaches them: the manifest form post and the App's install page.
-  if (req.method === "POST" && path === "/__fake/github/settings/apps/new") {
-    const state = url.searchParams.get("state") ?? "";
-    res.writeHead(303, { location: `${UI_URL}/settings/github-app?code=fake-code&state=${encodeURIComponent(state)}` });
-    res.end();
-    return true;
-  }
-  if (req.method === "GET" && path === "/__fake/github/apps/apilens-fake/installations/new") {
-    redirect(res, `${UI_URL}/github/installed?code=${GITHUB_USER_CODE}&installation_id=77&setup_action=install&state=${encodeURIComponent(url.searchParams.get("state") ?? "")}`);
-    return true;
-  }
-
-  // GitLab's authorize page: the admin approves the application and GitLab redirects back with a code.
-  if (req.method === "GET" && path === "/__fake/gitlab/oauth/authorize") {
-    redirect(res, `${UI_URL}/gitlab/authorized?code=${GITLAB_CODE}&state=${encodeURIComponent(url.searchParams.get("state") ?? "")}`);
-    return true;
-  }
-
-  if (path === "/api/v1/instance/github-app" || path === "/api/v1/instance/github-app/manifest") {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated"), true;
-    if (!repoHost.instanceAdmin) return problem(res, 403, "forbidden"), true;
-    if (req.method === "GET" && path.endsWith("/github-app")) return send(res, 200, gitHubApp()), true;
-    if (req.method === "POST" && path.endsWith("/manifest")) {
-      if (repoHost.app) return problem(res, 409, "github_app_exists"), true;
-      const b = await readBody(req);
-      if (typeof b.base_url !== "string" || !/^https?:\/\/[^/]+$/.test(b.base_url)) return problem(res, 400, "invalid_request"), true;
-      send(res, 200, {
-        post_url: `${SELF}/__fake/github/settings/apps/new?state=${MANIFEST_STATE}`,
-        manifest: JSON.stringify({ name: "APILens fake", hook_attributes: { url: UI_URL, active: false }, default_permissions: { contents: "read", metadata: "read" } }),
-      });
-      return true;
-    }
-    if (req.method === "POST") {
-      const b = await readBody(req);
-      if (repoHost.app) return problem(res, 409, "github_app_exists"), true;
-      if (b.state !== MANIFEST_STATE) return problem(res, 400, "invalid_state"), true;
-      repoHost.app = true;
-      return send(res, 201, gitHubApp()), true;
-    }
-  }
-
-  const org = path.match(/^\/api\/v1\/orgs\/([^/]+)\/repository-connection(\/github|\/gitlab|\/gitlab\/authorize)?$/);
-  if (org) {
-    const user = signedInUser(req);
-    if (!user || !membersByUser.has(user)) return problem(res, 401, "unauthenticated"), true;
-    if (decodeURIComponent(org[1]) !== "acme") return problem(res, 404, "not_found"), true;
-    if (roleOf(user) !== "owner" && roleOf(user) !== "admin") return problem(res, 403, "forbidden"), true;
-    if (req.method === "GET" && !org[2]) {
-      send(res, 200, {
-        github_app: gitHubApp(),
-        install_url: repoHost.app ? `${SELF}/__fake/github/apps/apilens-fake/installations/new?state=acme.${INSTALL_STATE}` : null,
-        ...(repoHost.connection ? { connection: repositoryConnection() } : {}),
-        gitlab_redirect_uri: `${UI_URL}/gitlab/authorized`,
-      });
-      return true;
-    }
-    if (req.method === "POST" && org[2] === "/gitlab/authorize") {
-      const b = await readBody(req);
-      const base = typeof b.base_url === "string" ? b.base_url : "";
-      if (!/^https?:\/\/[^/]+$/.test(base) || !b.application_id || !b.secret) return problem(res, 400, "invalid_request"), true;
-      const q = new URLSearchParams({ client_id: String(b.application_id), redirect_uri: `${UI_URL}/gitlab/authorized`, response_type: "code", state: `acme.${GITLAB_STATE}`, scope: "read_api" });
-      return send(res, 200, { authorize_url: `${SELF}/__fake/gitlab/oauth/authorize?${q}` }), true;
-    }
-    if (req.method === "POST" && org[2] === "/gitlab") {
-      const b = await readBody(req);
-      if (b.state !== `acme.${GITLAB_STATE}`) return problem(res, 400, "invalid_state"), true;
-      if (b.code !== GITLAB_CODE) return problem(res, 400, "invalid_request"), true;
-      repoHost.kind = "gitlab";
-      repoHost.connection = "active";
-      repoHost.picked.clear();
-      return send(res, 201, repositoryConnection()), true;
-    }
-    if (req.method === "POST" && org[2] === "/github") {
-      const b = await readBody(req);
-      if (!repoHost.app) return problem(res, 409, "github_app_not_created"), true;
-      if (b.state !== `acme.${INSTALL_STATE}`) return problem(res, 400, "invalid_state"), true;
-      if (b.code !== GITHUB_USER_CODE) return problem(res, 400, "invalid_request"), true;
-      if (b.installation_id !== 77) return problem(res, 422, "installation_not_found"), true;
-      repoHost.kind = "github";
-      repoHost.connection = "active";
-      return send(res, 201, repositoryConnection()), true;
-    }
-    if (req.method === "DELETE" && !org[2]) {
-      if (!repoHost.connection) return problem(res, 409, "repository_connection_not_found"), true;
-      repoHost.connection = null;
-      repoHost.kind = "github";
-      repoHost.picked.clear();
-      return send(res, 204), true;
-    }
-  }
-
-  const app = path.match(/^\/api\/v1\/apps\/([^/]+)\/connected-(repositories|repository)$/);
-  if (app) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated"), true;
-    const id = decodeURIComponent(app[1]);
-    if (!shopApps.some((a) => a.id === id)) return problem(res, 404, "not_found"), true;
-    if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden"), true;
-    const answer = () => ({
-      connection: repoHost.connection ?? "none",
-      selected: repoHost.picked.get(id) ?? null,
-      repositories: repoHost.connection === "active" ? repoHost.repositories.map((full_name) => ({ full_name, html_url: `${SELF}/${full_name}`, private: false })) : [],
-    });
-    if (req.method === "GET" && app[2] === "repositories") return send(res, 200, answer()), true;
-    if (req.method === "PUT" && app[2] === "repository") {
-      const b = await readBody(req);
-      if (!repoHost.connection) return problem(res, 409, "repository_connection_not_found"), true;
-      if (repoHost.connection === "broken") return problem(res, 409, "repository_connection_broken"), true;
-      const repo = String(b.repository ?? "");
-      if (repo && !repoHost.repositories.includes(repo)) return problem(res, 422, "repository_not_connected"), true;
-      if (repo) repoHost.picked.set(id, repo);
-      else repoHost.picked.delete(id);
-      return send(res, 200, answer()), true;
-    }
-  }
-  return false;
-}

@@ -54,7 +54,7 @@ proto/                  protobuf contracts (buf)
 api/openapi/            committed OpenAPI 3.1 spec of the Huma API
 test/e2e/               black-box tests against a running stack
 tools/                  dev tool versions (separate go.mod) and the load generator
-apps/ui, apps/ai, apps/docs, packages/sdk-*, deploy/
+apps/ui, apps/docs, packages/sdk-*, deploy/
 ```
 
 `depguard` (in `.golangci.yml`) enforces the direction of imports: platform
@@ -291,10 +291,7 @@ project's events stay ([`project-lifecycle.md`](project-lifecycle.md)).
 | `detector_exclusion.deleted` | a Detector exclusion is removed |
 | `mute.created` | a Detector or alert rule is muted (changes: `detector` or `rule_id`, `app_id`, `endpoint`, `starts_at`, `ends_at`) |
 | `mute.deleted` | a Mute is lifted |
-| `app_settings.updated` | an app's settings change (changes: `latency_threshold_ms`, `repository_url`, `connected_repository`) |
-| `github_app.created` | an instance admin created the install's GitHub App (metadata: `base_url`, `app_id`, `slug`; never its key or secret; personal, not scoped to an organization) |
-| `repository_connection.created` | an organization admin connected the organization's GitHub installation or GitLab OAuth application (metadata: `kind`, `base_url`, and `installation_id` for GitHub or `application_id` for GitLab; never a secret or token) |
-| `repository_connection.removed` | an organization admin removed the Repository connection (metadata: `kind`, `base_url`, `installation_id`, which is 0 for GitLab) |
+| `app_settings.updated` | an app's settings change (changes: `latency_threshold_ms`) |
 | `endpoint_settings.updated` | an endpoint's settings are saved (changes: `expected_status_codes`, `latency_threshold_ms`, `excluded`) |
 | `project_member.added` | a direct project role is granted to an organization member (metadata has the project and `role`) |
 | `project_member.role_changed` | a direct project role changes (metadata has `from` and `to`) |

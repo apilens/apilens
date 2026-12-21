@@ -67,6 +67,31 @@ export function LogsView({
   // The app column only when there is more than one app to tell apart.
   const appNames = apps.length > 1 ? new Map(apps.map((a) => [a.id.toLowerCase(), a.name])) : null;
   const searched = logsSearched(q);
+  // Nothing (more) to list: the note says why. Pinned logs stay on top of it in the table.
+  const empty =
+    rows.length > 0 ? null : searched ? (
+      <p className="st-empty">
+        No log in the last {LOG_RANGE_LABEL[q.range]} matches. The search looks in the message, the template and attribute values.{" "}
+        <Link href={logsHref(project, q, { q: "", level: "", filters: [] })}>Clear the search</Link>
+      </p>
+    ) : q.cursor ? (
+      <p className="st-empty">
+        No older logs in the last {LOG_RANGE_LABEL[q.range]}. <Link href={logsHref(project, q)}>Back to the newest</Link>
+      </p>
+    ) : (
+      <p className="st-empty">
+        No logs in the last {LOG_RANGE_LABEL[q.range]}. The SDKs send error logs by default. To send warning, info or debug logs too, set the level (<code>warning</code>, <code>info</code> or <code>debug</code>):{" "}
+        {optInSnippets.map((s, i) => (
+          <span key={s.platform}>
+            {i > 0 && "; "}
+            {s.platform} <code>{s.option}</code> or <code>{s.env}</code>
+          </span>
+        ))}
+        . OpenTelemetry (OTLP) logs sent to <code>/otlp/v1/logs</code> are listed here as well.
+        <br />
+        <WaitForLogs />
+      </p>
+    );
   return (
     <div className="page st">
       <StreamHead
@@ -107,28 +132,8 @@ export function LogsView({
         <div className="st-body">
           <ErrorState text="The logs couldn’t be loaded just now." href={logsHref(project, q)} />
         </div>
-      ) : rows.length === 0 && searched ? (
-        <p className="st-empty">
-          No log in the last {LOG_RANGE_LABEL[q.range]} matches. The search looks in the message, the template and attribute values.{" "}
-          <Link href={logsHref(project, q, { q: "", level: "", filters: [] })}>Clear the search</Link>
-        </p>
-      ) : rows.length === 0 && q.cursor ? (
-        <p className="st-empty">
-          No older logs in the last {LOG_RANGE_LABEL[q.range]}. <Link href={logsHref(project, q)}>Back to the newest</Link>
-        </p>
-      ) : rows.length === 0 ? (
-        <p className="st-empty">
-          No logs in the last {LOG_RANGE_LABEL[q.range]}. The SDKs send error logs by default. To send warning, info or debug logs too, set the level (<code>warning</code>, <code>info</code> or <code>debug</code>):{" "}
-          {optInSnippets.map((s, i) => (
-            <span key={s.platform}>
-              {i > 0 && "; "}
-              {s.platform} <code>{s.option}</code> or <code>{s.env}</code>
-            </span>
-          ))}
-          . OpenTelemetry (OTLP) logs sent to <code>/otlp/v1/logs</code> are listed here as well.
-          <br />
-          <WaitForLogs />
-        </p>
+      ) : empty && pinned.length === 0 ? (
+        empty
       ) : q.live && !liveBlocked(q) ? (
         <LiveConsole project={project} query={q} rows={logs.logs ?? []} />
       ) : (
@@ -176,21 +181,25 @@ export function LogsView({
                 ))}
               </tbody>
             ) : null}
-            <tbody>
-              {rows.map((l) => (
-                <LogLine key={l.id} log={l} search={q.q} app={appNames ? (appNames.get(l.app_id.toLowerCase()) ?? "") : null} cols={q.cols} open={l.id === q.log} href={logsHref(project, q, { log: l.id })} />
-              ))}
-            </tbody>
+            {rows.length > 0 ? (
+              <tbody>
+                {rows.map((l) => (
+                  <LogLine key={l.id} log={l} search={q.q} app={appNames ? (appNames.get(l.app_id.toLowerCase()) ?? "") : null} cols={q.cols} open={l.id === q.log} href={logsHref(project, q, { log: l.id })} />
+                ))}
+              </tbody>
+            ) : null}
           </table>
-          <nav className="lg-pages lg-export" aria-label="Export">
-            <span>Export the first 10,000 logs of this view:</span>
-            <a href={logsExportHref(project, q, "csv")} download>
-              CSV
-            </a>
-            <a href={logsExportHref(project, q, "jsonl")} download>
-              JSONL
-            </a>
-          </nav>
+          {empty ?? (
+            <nav className="lg-pages lg-export" aria-label="Export">
+              <span>Export the first 10,000 logs of this view:</span>
+              <a href={logsExportHref(project, q, "csv")} download>
+                CSV
+              </a>
+              <a href={logsExportHref(project, q, "jsonl")} download>
+                JSONL
+              </a>
+            </nav>
+          )}
           {q.cursor || logs.next_cursor ? (
             <nav className="lg-pages" aria-label="Pages">
               {q.cursor ? <Link href={logsHref(project, q)}>Newest</Link> : null}

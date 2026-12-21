@@ -39,12 +39,6 @@ export async function respondToIncident(project: unknown, ref: unknown, action: 
   return run(project, ref, (s, p, r) => s.call((o) => identity().respondToIncident(p, r, action, o)));
 }
 
-/** Asks the Incident to resolve itself when the next deploy of its apps lands, or withdraws the request. */
-export async function resolveOnNextDeploy(project: unknown, ref: unknown, on: unknown): Promise<RespondResult> {
-  if (typeof on !== "boolean") return { ok: false, error: failure("invalid_request") };
-  return run(project, ref, (s, p, r) => s.call((o) => (on ? identity().resolveIncidentOnDeploy(p, r, o) : identity().cancelIncidentResolveOnDeploy(p, r, o))));
-}
-
 /** Mutes the Incident's notifications until its Severity rises, or unmutes it. */
 export async function muteUntilWorse(project: unknown, ref: unknown, on: unknown): Promise<RespondResult> {
   if (typeof on !== "boolean") return { ok: false, error: failure("invalid_request") };

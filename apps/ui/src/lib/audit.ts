@@ -156,9 +156,6 @@ export const AUDIT_CATALOGUE: Record<string, { group: AuditGroup; sentence: Sent
   "detector_exclusion.deleted": { group: "alerts", sentence: did("removed an Exclusion from Detector") },
   "mute.created": { group: "alerts", sentence: did("muted") },
   "mute.deleted": { group: "alerts", sentence: did("lifted the Mute on") },
-  "github_app.created": { group: "data", sentence: self("created the install’s GitHub App") },
-  "repository_connection.created": { group: "data", sentence: did("connected the repositories of") },
-  "repository_connection.removed": { group: "data", sentence: did("removed the repository connection of") },
 };
 
 /** Who did it, as a sentence starts: their name, "System", or "Someone" when unknown. */

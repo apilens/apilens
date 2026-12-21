@@ -96,13 +96,11 @@ func TestDeployChangesCompareTheHourAroundEachDeploy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runDeployInference(t, pool, conn)
-
 	srv := server.New(config.ServerConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
 	q := db.New(pool)
 	verifier := apikeys.NewVerifier(q, apikeys.Options{Size: 100, TTL: time.Minute, NegativeTTL: time.Minute}, logger, nil)
 	srv.API().UseMiddleware(query.AuthMiddleware(srv.API(), verifier, nil))
-	query.Register(srv.API(), query.NewService(conn, q).WithDeploys(pool), nil)
+	query.Register(srv.API(), query.NewService(conn, q), nil)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 

@@ -353,14 +353,10 @@ func TestEvidenceDiagnosis(t *testing.T) {
 	if d.Origin.State != incidents.DiagnosisFound || !strings.Contains(d.Origin.Reason, "Storefront") || d.Origin.Numbers["failing_requests"] != 3 {
 		t.Fatalf("origin = %+v, want Found in the Incident's own app with 3 failing requests", d.Origin)
 	}
-	if d.SuspectDeploy.State != incidents.DiagnosisNotKnown || !strings.Contains(d.SuspectDeploy.Reason, "doesn't report its Release") {
-		t.Fatalf("suspect deploy = %+v, want Not known: no Release reported", d.SuspectDeploy)
-	}
 	if d.Code.State != incidents.DiagnosisNotKnown || d.Code.Reason == "" {
 		t.Fatalf("code = %+v, want Not known with a reason while there is no Cause", d.Code)
 	}
 	want := []incidents.NotKnownAnswer{
-		{Answer: "suspect_deploy", Reason: d.SuspectDeploy.Reason, Setup: d.SuspectDeploy.Setup},
 		{Answer: "code", Reason: d.Code.Reason, Setup: d.Code.Setup},
 	}
 	if !reflect.DeepEqual(d.NotKnown, want) {
@@ -433,7 +429,7 @@ func TestEvidenceDiagnosisSurvivesTheSizeLimit(t *testing.T) {
 	if got.Diagnosis == nil || got.Diagnosis.Origin.State != incidents.DiagnosisFound || got.Diagnosis.Origin.Numbers["failing_requests"] != 4 {
 		t.Fatalf("diagnosis after cut = %+v, want it whole", got.Diagnosis)
 	}
-	if !reflect.DeepEqual(got.Diagnosis.SuspectDeploy, want.Diagnosis.SuspectDeploy) || got.Diagnosis.Code.State != want.Diagnosis.Code.State {
+	if got.Diagnosis.Origin.State != want.Diagnosis.Origin.State || got.Diagnosis.Code.State != want.Diagnosis.Code.State {
 		t.Fatalf("diagnosis changed with the cut: %+v", got.Diagnosis)
 	}
 }

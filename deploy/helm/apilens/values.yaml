@@ -208,9 +208,6 @@ identity:
   # Browser origins allowed to call /api/v1/auth/* cross-origin. Leave empty:
   # the dashboard calls identity server-side.
   corsOrigins: []
-  # Emails of the instance admins, who create the GitHub App organizations
-  # connect their repositories through. Empty = nobody.
-  instanceAdmins: []
   # Reverse proxies (IPs/CIDRs) whose X-Forwarded-For is trusted for the
   # client IP used by the auth rate limits; empty = the TCP peer. Set it to
   # your ingress controller's pod CIDR.

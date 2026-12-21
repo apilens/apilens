@@ -2,6 +2,7 @@ import Link from "next/link";
 import { incidentHref } from "@/lib/alerts";
 import { formatAgo, formatCount } from "@/lib/first-data";
 import type { IssueDetail, NamedApp, PerformanceEvidence } from "@/lib/identity";
+import { regressionText, releaseLink, resolutionText } from "@/lib/issue-releases";
 import {
   ISSUE_LOAD_FAILED,
   ISSUE_RANGES,
@@ -21,10 +22,10 @@ import { formatExact } from "@/lib/passkey-settings";
 import { formatLatency } from "@/lib/traffic";
 import { ExternalLinks } from "../external-links";
 import { PageHeader } from "../page-header";
-import { SuspectCommitsBlock } from "../incidents/suspect-commits";
 import { ErrorState } from "../states";
 import { IssueActions } from "./issue-actions";
 import { IssueEvents } from "./issue-events";
+import { SuspectCard } from "./suspect-card";
 import "../incidents/incidents.css";
 import "./issues.css";
 import "./issue-detail.css";
@@ -139,6 +140,19 @@ function Evidence({ project, rows, http, now, tz }: { project: string; rows: Per
   );
 }
 
+/** A release version, linked to its page when it is still one of the app's releases. */
+function ReleaseName({ project, issue, version }: { project: string; issue: IssueDetail; version: string | null | undefined }) {
+  const r = releaseLink(project, issue, version);
+  if (!r) return <span className="st-quiet">No release</span>;
+  return r.href ? (
+    <Link className="inc-link inc-mono" href={r.href} prefetch={false}>
+      {r.version}
+    </Link>
+  ) : (
+    <span className="inc-mono">{r.version}</span>
+  );
+}
+
 /** Links that keep the page and change one part of its query (range or environment). */
 function Picker({ label, current, options }: { label: string; current: string; options: { value: string; text: string; href: string }[] }) {
   return (
@@ -159,7 +173,7 @@ function Picker({ label, current, options }: { label: string; current: string; o
  * chart and the events themselves, one at a time; the side column the first and last seen, the
  * environments, the Incidents it caused or contributed to, and links.
  */
-export function IssueDetailView({ project, query: q, issue, apps = [], now, tz = "UTC" }: { project: string; query: IssuesQuery; issue: IssueDetail | null; apps?: NamedApp[]; now: number; tz?: string }) {
+export function IssueDetailView({ project, query: q, issue, apps = [], now, tz = "UTC", logs }: { project: string; query: IssuesQuery; issue: IssueDetail | null; apps?: NamedApp[]; now: number; tz?: string; logs: boolean }) {
   const back = issuesHref(project, q);
   if (issue === null) {
     return (
@@ -173,6 +187,8 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
   const history = issueHistory(issue);
   const kind = issueKind(issue);
   const performance = issue.source === "performance";
+  const resolved = resolutionText(issue);
+  const regressed = regressionText(issue);
   return (
     <div className="page is isd">
       <header className="isd-head">
@@ -201,14 +217,35 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
             <dt>Consumers</dt>
             <dd>{formatCount(issue.affected_consumers)}</dd>
           </div>
+          {issue.first_release ? (
+            <div>
+              <dt>First seen in</dt>
+              <dd>
+                <ReleaseName project={project} issue={issue} version={issue.first_release} />
+              </dd>
+            </div>
+          ) : null}
         </dl>
       </header>
 
-      <div className="isd-bar" aria-label="Triage">
-        <IssueActions project={project} issue={issue} />
+      <section className="isd-bar" aria-label="Triage">
+        <IssueActions project={project} issue={issue} releases={{ current_release: issue.current_release, release_ordering: issue.release_ordering }} />
         {history ? (
           <span className="inc-actor">
-            {ISSUE_STATUS_LABEL[issue.status]} by {history.who} <span title={formatExact(history.at, tz)}>{formatAgo(history.at, now)}</span>
+            {resolved ?? ISSUE_STATUS_LABEL[issue.status]} by {history.who} <span title={formatExact(history.at, tz)}>{formatAgo(history.at, now)}</span>
+          </span>
+        ) : resolved ? (
+          <span className="inc-actor">{resolved}</span>
+        ) : null}
+        {regressed ? (
+          <span className="inc-actor">
+            {regressed}
+            {issue.regressed_at ? (
+              <>
+                {" "}
+                <span title={formatExact(issue.regressed_at, tz)}>{formatAgo(issue.regressed_at, now)}</span>
+              </>
+            ) : null}
           </span>
         ) : null}
         <span className="inc-bar__spacer" />
@@ -218,10 +255,11 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
           options={[{ value: "", text: "All envs", href: issueHref(project, issue.id, { ...q, env: "" }) }, ...issue.environments.map((e) => ({ value: e.name, text: e.name, href: issueHref(project, issue.id, { ...q, env: e.name }) }))]}
         />
         <Picker label="Range" current={q.range} options={ISSUE_RANGES.map((r) => ({ value: r, text: r, href: issueHref(project, issue.id, { ...q, range: r }) }))} />
-      </div>
+      </section>
 
       <div className="isd-layout">
         <div className="isd-main">
+          {issue.suspect ? <SuspectCard project={project} issueId={issue.id} suspect={issue.suspect} stack={issue.samples[0]?.stack_trace} tz={tz} /> : null}
           <section className="isd-card" aria-label="Events over time">
             <EventsChart issue={issue} range={q.range} />
           </section>
@@ -239,14 +277,9 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
           ) : (
             <section className="isd-section" aria-label="Sample events">
               <h2>Events</h2>
-              <IssueEvents project={project} samples={issue.samples} stack={issue.stack} apps={apps} now={now} tz={tz} />
+              <IssueEvents project={project} samples={issue.samples} stack={issue.stack} apps={apps} now={now} tz={tz} logs={logs} />
             </section>
           )}
-          {issue.source === "exception" ? (
-            <div className="isd-section">
-              <SuspectCommitsBlock project={project} suspects={issue.suspect_commits} />
-            </div>
-          ) : null}
         </div>
 
         <aside className="isd-side" aria-label="Issue details">
@@ -260,18 +293,22 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
                 <dt>First seen</dt>
                 <dd title={formatExact(issue.first_seen, tz)}>{formatAgo(issue.first_seen, now)}</dd>
               </div>
-              {issue.first_seen_release && (
-                <div>
-                  <dt>First seen release</dt>
-                  <dd>{issue.first_seen_release}</dd>
-                </div>
-              )}
-              {issue.regressed_in_release && (
-                <div>
-                  <dt>Regressed in</dt>
-                  <dd>{issue.regressed_in_release}</dd>
-                </div>
-              )}
+              {issue.first_release !== undefined ? (
+                <>
+                  <div>
+                    <dt>First seen in</dt>
+                    <dd>
+                      <ReleaseName project={project} issue={issue} version={issue.first_release} />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Last seen in</dt>
+                    <dd>
+                      <ReleaseName project={project} issue={issue} version={issue.last_release} />
+                    </dd>
+                  </div>
+                </>
+              ) : null}
               <div>
                 <dt>App</dt>
                 <dd>{issue.app_name}</dd>

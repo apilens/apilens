@@ -27,17 +27,16 @@ import (
 
 // The respond operations' paths, under IncidentPath.
 const (
-	IncidentAcknowledgePath     = IncidentPath + "/acknowledge"
-	IncidentResolvePath         = IncidentPath + "/resolve"
-	IncidentReopenPath          = IncidentPath + "/reopen"
-	IncidentResolveOnDeployPath = IncidentPath + "/resolve-on-deploy"
-	IncidentQuietPath           = IncidentPath + "/quiet"
-	IncidentAssigneePath        = IncidentPath + "/assignee"
-	IncidentCommentsPath        = IncidentPath + "/comments"
-	IncidentTitlePath           = IncidentPath + "/title"
-	IncidentSeverityPath        = IncidentPath + "/severity"
-	IncidentCausePath           = IncidentPath + "/cause"
-	IncidentAssigneesPath       = IncidentsPath + "/assignees"
+	IncidentAcknowledgePath = IncidentPath + "/acknowledge"
+	IncidentResolvePath     = IncidentPath + "/resolve"
+	IncidentReopenPath      = IncidentPath + "/reopen"
+	IncidentQuietPath       = IncidentPath + "/quiet"
+	IncidentAssigneePath    = IncidentPath + "/assignee"
+	IncidentCommentsPath    = IncidentPath + "/comments"
+	IncidentTitlePath       = IncidentPath + "/title"
+	IncidentSeverityPath    = IncidentPath + "/severity"
+	IncidentCausePath       = IncidentPath + "/cause"
+	IncidentAssigneesPath   = IncidentsPath + "/assignees"
 )
 
 type assignInput struct {
@@ -112,10 +111,6 @@ func registerIncidentResponse(api huma.API, s *Service, guard *authz.Guard) {
 		"Resolves an Incident by hand, even while an Alert still fires: it stays resolved and the Timeline names the Alerts still firing. A resolved Incident answers 409."), s.resolveIncident)
 	huma.Register(api, op("reopen-incident", http.MethodPost, IncidentReopenPath, "Reopen an Incident",
 		"Reopens a resolved Incident. An Incident that is not resolved answers 409."), s.reopenIncident)
-	huma.Register(api, op("resolve-incident-on-deploy", http.MethodPost, IncidentResolveOnDeployPath, "Resolve an Incident when the next deploy lands",
-		"Asks an unresolved Incident to resolve itself, within a minute, once the next deploy of one of its apps lands in its environment: a deploy whose time (reported, else first seen) is after this request. The Timeline entry resolved then names the deploy's release and commit and no person, and the Incident reopens as usual if the same cause fires again. Resolving or reopening by hand ends the request. A resolved Incident, or one that already asked, answers 409."), s.requestResolveOnDeploy)
-	huma.Register(api, op("cancel-incident-resolve-on-deploy", http.MethodDelete, IncidentResolveOnDeployPath, "Cancel resolving an Incident on a deploy",
-		"Withdraws the request to resolve when a deploy lands. A resolved Incident, or one that did not ask, answers 409."), s.cancelResolveOnDeploy)
 	huma.Register(api, op("quiet-incident", http.MethodPost, IncidentQuietPath, "Mute an Incident until it gets worse",
 		"Holds back the Incident's notifications until its Severity next rises, which ends it and is notified as usual: each notification held back is recorded as not_notified with the reason quiet. It holds while the Incident resolves and reopens on its own (flapping), so neither is notified; a person reopening it ends it. A resolved Incident, or one already quiet, answers 409."), s.quietIncident)
 	huma.Register(api, op("unquiet-incident", http.MethodDelete, IncidentQuietPath, "Unmute an Incident",
@@ -199,7 +194,7 @@ func (s *Service) respondToIncidentTx(ctx context.Context, ref int32,
 	if err != nil {
 		return nil, internalError("get incident", err)
 	}
-	return incidentDetail(ctx, q, s.alerts.pool, project, inc)
+	return s.withIncidentSuspect(ctx, project)(incidentDetail(ctx, q, s.alerts.pool, project, inc))
 }
 
 func (s *Service) acknowledgeIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
@@ -228,13 +223,6 @@ func (s *Service) reopenIncident(ctx context.Context, in *incidentRefInput) (*in
 	})
 }
 
-func (s *Service) requestResolveOnDeploy(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
-	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
-		_, err := incidents.RequestResolveOnDeploy(ctx, q, inc.ID, by)
-		return err
-	})
-}
-
 func (s *Service) quietIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
 	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
 		_, err := incidents.Quiet(ctx, q, inc.ID, by)
@@ -245,13 +233,6 @@ func (s *Service) quietIncident(ctx context.Context, in *incidentRefInput) (*inc
 func (s *Service) unquietIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
 	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
 		_, err := incidents.Unquiet(ctx, q, inc.ID, by)
-		return err
-	})
-}
-
-func (s *Service) cancelResolveOnDeploy(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
-	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
-		_, err := incidents.CancelResolveOnDeploy(ctx, q, inc.ID, by)
 		return err
 	})
 }

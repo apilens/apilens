@@ -136,7 +136,7 @@ export function mergeExplainer(from: Pick<ManagedApp, "slug">, into: Pick<Manage
 }
 
 /** The sentence a successful write announces. */
-export function doneText(action: "rename" | "archive" | "restore" | "acknowledge" | "merge" | "delete" | "repository", app: Pick<ManagedApp, "name">, into?: Pick<ManagedApp, "name">): string {
+export function doneText(action: "rename" | "archive" | "restore" | "acknowledge" | "merge" | "delete", app: Pick<ManagedApp, "name">, into?: Pick<ManagedApp, "name">): string {
   switch (action) {
     case "rename":
       return `Renamed to ${app.name}. SDKs keep sending the same app name.`;
@@ -148,8 +148,6 @@ export function doneText(action: "rename" | "archive" | "restore" | "acknowledge
       return `Kept ${app.name}.`;
     case "merge":
       return `Merged ${app.name} into ${into?.name ?? "the other app"}. Its new data goes there from now on.`;
-    case "repository":
-      return `Saved the repository of ${app.name}. Source links use it from now on.`;
     case "delete":
       return `Deleted ${app.name}. Data with its name is rejected for 30 days; restore it from Archived before then.`;
   }

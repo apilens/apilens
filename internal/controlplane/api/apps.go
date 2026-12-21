@@ -66,9 +66,6 @@ type ManagedApp struct {
 	IsDefault        bool       `json:"is_default" doc:"The default app receives records that name no app; it cannot be archived, merged or deleted."`
 	MergedInto       *string    `json:"merged_into" required:"true" nullable:"true" format:"uuid" doc:"For a merged app: the app its data goes to."`
 	MergedIntoSlug   *string    `json:"merged_into_slug" required:"true" nullable:"true"`
-	RepositoryURL    *string    `json:"repository_url" required:"true" nullable:"true" doc:"The app's own repository; null when it uses the project's. Change it with PUT /apps/{id}/repository."`
-	PathFrom         string     `json:"path_from" doc:"The stack-path prefix the path mapping replaces; empty by default."`
-	PathTo           string     `json:"path_to" doc:"The repository-path prefix that replaces path_from."`
 }
 
 // ListAppsOutput is the response of GET /api/v1/projects/{slug}/apps.
@@ -266,7 +263,6 @@ func toManagedApp(m apps.App) ManagedApp {
 		FirstSeenAt: utc(m.FirstSeenAt), LastSeenAt: utc(m.LastSeenAt), ArchivedAt: utc(m.ArchivedAt),
 		DeletedAt: utc(m.DeletedAt), RestorableUntil: utc(m.RestorableUntil), AcknowledgedAt: utc(m.AcknowledgedAt),
 		New: m.New, IsDefault: m.IsDefault, MergedInto: merged, MergedIntoSlug: m.MergedIntoSlug,
-		RepositoryURL: m.RepositoryURL, PathFrom: m.PathFrom, PathTo: m.PathTo,
 	}
 }
 

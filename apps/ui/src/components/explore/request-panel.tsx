@@ -8,7 +8,7 @@ import { consumerOf, formatBytes, isSampledOut, latencyTone, logTime, stampText,
 import { TIMELINE_FIRST, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
-import { traceLogsHref } from "@/lib/logs";
+import { releasedTraceLogsHref } from "@/lib/logs";
 import { isTraceId, traceHref } from "@/lib/traces";
 import type { RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
 import {
@@ -107,7 +107,8 @@ export function RequestDrawer({ label, onClose, children }: { label: string; onC
  * failure first, then status, headers and body), Timeline, Consumer and Raw. It opens on Response
  * when the request failed (#988). The footer (`border-t py-1.5 pl-4 pr-3 text-xs`) holds the keys
  * and previous / next. `row` is the loaded row when the request is in the list; `inList` false
- * says it is outside it, with "Show it in the list".
+ * says it is outside it, with "Show it in the list". `logs` says this install has released Logs,
+ * for the header's Logs button.
  */
 export function RequestPanel({
   project,
@@ -121,6 +122,7 @@ export function RequestPanel({
   canPrev,
   canNext,
   onShowInList,
+  logs,
 }: {
   project: string;
   id: string;
@@ -134,6 +136,7 @@ export function RequestPanel({
   canPrev: boolean;
   canNext: boolean;
   onShowInList: (at: string) => void;
+  logs: boolean;
 }) {
   const tz = useTimeZone();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -177,6 +180,7 @@ export function RequestPanel({
   };
 
   const path = r ? shownPath(r) : "";
+  const logsHref = releasedTraceLogsHref(logs, project, r?.trace_id);
   const counts: Partial<Record<DrawerTab, number>> = detail ? { timeline: (detail.spans?.length ?? 0) + (detail.logs?.length ?? 0) } : {};
 
   return (
@@ -207,9 +211,9 @@ export function RequestPanel({
               text={() => `${window.location.origin}${link}`}
             />
           </Tip>
-          {r?.trace_id ? (
+          {logsHref ? (
             <Tip label="Every log of this request's trace, on the Logs page">
-              <Link className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" href={traceLogsHref(project, r.trace_id)} prefetch={false}>
+              <Link className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" href={logsHref} prefetch={false}>
                 <Icon name="explore" />
                 Logs
               </Link>
@@ -504,7 +508,7 @@ function KvValue({ text }: { text: string }) {
  * Key/value rows (headers, query parameters, form fields, attributes): names in a fixed muted
  * column, values in mono that wrap anywhere, a copy button on hover or focus of a row.
  */
-function KvTable({ pairs, label }: { pairs: [string, string][]; label: string }) {
+export function KvTable({ pairs, label }: { pairs: [string, string][]; label: string }) {
   return (
     <dl className="rd-kv" aria-label={label}>
       {pairs.map(([k, v], i) => (
@@ -1447,7 +1451,7 @@ function ValidationTable({ errors }: { errors: { loc: string; msg: string; type:
  * frames (the raised one open), the app's own frames emphasised. A payload that parses as no
  * known stack shows as raw text. Copy copies the payload exactly as stored.
  */
-function ExceptionView({
+export function ExceptionView({
   label,
   payload,
   type,
@@ -1690,7 +1694,7 @@ function AttrTable({ attrs, label }: { attrs: [string, string][]; label: string 
   return <KvTable pairs={attrs} label={label} />;
 }
 
-function LogDetail({ log: l, inlineException = false }: { log: TraceLog; inlineException?: boolean }) {
+export function LogDetail({ log: l, inlineException = false }: { log: TraceLog; inlineException?: boolean }) {
   const attrs = Object.entries(l.attributes ?? {});
   const payload = l.payload ?? "";
   if (!payload && !attrs.length && l.logger_name !== EXCEPTION_LOGGER) return <p className="rd-empty">This log reported only its message.</p>;

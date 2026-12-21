@@ -18,7 +18,7 @@
    gaps. The title 15/20 semibold with the range's summary 10px after it on its baseline (12/16,
    muted); the actions at the end: toolbar buttons, the "?" key and the Live pill. */
 .exr-head { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
-.exr-title { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; font: 600 15px/20px var(--font-sans); color: var(--ink); }
+.exr-title { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; font: var(--font-display-weight) 15px/20px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .exr-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exr-head__end { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
 /* The title as the saved-views select: "API requests" or the open view's name at 15/20 semibold,

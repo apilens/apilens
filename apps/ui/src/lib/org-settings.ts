@@ -141,7 +141,6 @@ export interface OrgSettingsSection {
 export const ORG_SETTINGS_SECTIONS: readonly OrgSettingsSection[] = [
   { slug: "general", label: "General" },
   { slug: "sso", label: "SSO" },
-  { slug: "repositories", label: "Repositories", visible: canManageOrg },
   { slug: "audit", label: "Audit log", visible: canReadOrgAudit },
 ];
 

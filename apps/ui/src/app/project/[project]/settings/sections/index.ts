@@ -12,6 +12,7 @@ import * as ingest from "./ingest";
 import * as integrations from "./integrations";
 import * as logPolicy from "./log-policy";
 import * as privacy from "./privacy";
+import * as releases from "./releases";
 import * as retention from "./retention";
 import * as sdk from "./sdk";
 import { type Section, section } from "./types";
@@ -21,6 +22,7 @@ export const SECTION_CONTENT: Readonly<Record<string, Section>> = {
   "": section(general),
   environments: section(environments),
   sdk: section(sdk),
+  releases: section(releases),
   capture: section(capture),
   privacy: section(privacy),
   "log-policy": section(logPolicy),

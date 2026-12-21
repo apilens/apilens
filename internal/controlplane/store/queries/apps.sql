@@ -67,7 +67,7 @@ RETURNING id, slug, name;
 -- origin.
 SELECT a.id, a.slug, a.name, a.created_by, a.created_by_key_id, k.name AS created_by_key_name,
        a.created_at, a.first_seen_at, a.archived_at, a.deleted_at, a.acknowledged_at, a.is_default,
-       a.merged_into, m.slug AS merged_into_slug, a.repository_url, a.path_from, a.path_to
+       a.merged_into, m.slug AS merged_into_slug
 FROM apps a
 LEFT JOIN api_keys k ON k.id = a.created_by_key_id
 LEFT JOIN apps m ON m.id = a.merged_into

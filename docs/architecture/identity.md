@@ -1009,16 +1009,6 @@ Rules:
 | `sso_not_configured` | 409 Conflict | Single sign-on isn't set up for this organization yet. |
 | `sso_untested` | 409 Conflict | Sign in through single sign-on at least once before you enforce it, so nobody gets locked out. |
 | `sso_domain_taken` | 409 Conflict | Another organization already requires single sign-on for this domain. |
-| `github_app_not_created` | 409 Conflict | This install has no GitHub App yet. An instance admin creates it first. |
-| `github_app_exists` | 409 Conflict | This install has already created its GitHub App. |
-| `invalid_state` | 400 Bad Request | That link isn't valid or has expired. Start again. |
-| `installation_not_found` | 422 Unprocessable Entity | GitHub doesn't recognise that installation of this install's GitHub App, or your GitHub account can't access it. |
-| `installation_taken` | 409 Conflict | Another organization already connected that installation. |
-| `repository_connection_not_found` | 409 Conflict | This organization hasn't connected its repositories yet. |
-| `repository_connection_broken` | 409 Conflict | GitHub or GitLab no longer honours this organization's connection. Connect again. |
-| `repository_not_connected` | 422 Unprocessable Entity | That repository isn't one the organization's connection grants. |
-| `github_unavailable` | 502 Bad Gateway | GitHub couldn't be reached or refused the request. Try again shortly. |
-| `gitlab_unavailable` | 502 Bad Gateway | GitLab couldn't be reached or refused the request. Try again shortly. |
 | `forbidden` | 403 Forbidden | You don't have permission to do that. |
 | `not_found` | 404 Not Found | We couldn't find that, or you don't have access to it. |
 | `authz_unavailable` | 503 Service Unavailable | We couldn't check your permissions. Try again in {retry_after} seconds. |

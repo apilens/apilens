@@ -8,7 +8,7 @@ import { NO_FILTERS } from "./explore-filters";
 import { isoSecond } from "./explore-timeline";
 import { formatPercent } from "./format";
 import { healthChecksPath } from "./health-checks";
-import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, CurvePoint, CurveWindow, EvidenceLog, EvidenceRole, IncidentAlert, IncidentBreakdowns, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp, SuspectCommit, TimelineEntry, TraceLog } from "./identity";
+import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, CurvePoint, CurveWindow, EvidenceLog, EvidenceRole, IncidentAlert, IncidentBreakdowns, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp, TimelineEntry, TraceLog } from "./identity";
 import { serverCausedActions } from "./issues";
 import { projectHref } from "./routes";
 import { endpointHref } from "./traffic";
@@ -43,6 +43,14 @@ const severityVerb = (e: TimelineEntry) => {
   return SEVERITY_ORDER.indexOf(String(e.payload.to)) < SEVERITY_ORDER.indexOf(String(e.payload.from)) ? "lowered" : "raised";
 };
 
+/** `Release check compared v2.41.1 with v2.41.0 over the same 1,200 requests: faulty`. */
+function releaseFaultyText(e: TimelineEntry): string {
+  const version = String(e.payload.version ?? "the release");
+  const previous = typeof e.payload.previous_version === "string" && e.payload.previous_version ? ` with ${e.payload.previous_version}` : "";
+  const requests = typeof e.payload.requests === "number" && e.payload.requests > 0 ? ` over the same ${e.payload.requests.toLocaleString("en-US")} requests` : "";
+  return `Release check compared ${version}${previous}${requests}: faulty`;
+}
+
 /** What a Timeline entry says happened. */
 export function timelineText(e: TimelineEntry): string {
   const source = (e.payload.source as { name?: unknown } | undefined)?.name;
@@ -65,10 +73,6 @@ export function timelineText(e: TimelineEntry): string {
       return "Incident acknowledged";
     case "reopened":
       return "Incident reopened";
-    case "resolve_on_deploy":
-      return "Set to resolve when the next deploy lands";
-    case "resolve_on_deploy_cancelled":
-      return "No longer set to resolve on the next deploy";
     case "quieted":
       return "Muted until it gets worse";
     case "quiet_ended":
@@ -103,6 +107,10 @@ export function timelineText(e: TimelineEntry): string {
       return e.payload.reason === "quiet" ? "Not notified: muted until it gets worse" : "Not notified: non-production";
     case "mute_active":
       return "Mute active: not notified";
+    case "release_faulty":
+      return releaseFaultyText(e);
+    case "release_recovered":
+      return `Release check: ${String(e.payload.version ?? "the release")} no longer faulty`;
   }
 }
 
@@ -283,22 +291,6 @@ export function breakdownHref(
     to: isoSecond(Math.ceil(end / 1000) * 1000),
     filters: { ...NO_FILTERS, env: incident.environment, app, ...narrow },
   });
-}
-
-/**
- * Who to suggest as an unassigned Incident's owner: the project member who wrote a suspect
- * commit, matched by name (a commit names its author, not an account), with that commit. The
- * first suspect commit whose author is a member wins; null when none is.
- */
-export function suggestedOwner(evidence: Pick<IncidentEvidence, "diagnosis"> | null, members: readonly { user_id: string; name: string }[]): { member: { user_id: string; name: string }; commit: SuspectCommit } | null {
-  const suspects = evidence?.diagnosis?.code.suspects;
-  if (suspects?.state !== "found") return null;
-  const key = (n: string) => n.trim().toLowerCase();
-  for (const commit of suspects.commits) {
-    const member = members.find((m) => key(m.name) !== "" && key(m.name) === key(commit.author));
-    if (member) return { member, commit };
-  }
-  return null;
 }
 
 /** How much of a minute's traffic failed, as the minute strip shades it. */

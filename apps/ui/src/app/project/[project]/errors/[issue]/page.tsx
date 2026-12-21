@@ -29,7 +29,7 @@ export default async function IssuePage({ params, searchParams }: { params: Prom
   const { apps } = await loadApps(project, next);
   return (
     <AppShell context={context} project={project} view="errors">
-      <IssueDetailView project={project} query={q} issue={detail} apps={apps} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} />
+      <IssueDetailView project={project} query={q} issue={detail} apps={apps} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} logs={released(context, "logs")} />
     </AppShell>
   );
 }

@@ -54,6 +54,10 @@ type Options struct {
 	Now func() time.Time
 	// Settle is DefaultSettle when zero.
 	Settle time.Duration
+	// Blamer, when set, blames the top in-app frame's line in the project's
+	// connected repository for suspect commits (suspects.go); without it
+	// suspects are found by file in the release's commits.
+	Blamer Blamer
 }
 
 // Upkeep keeps the Issues of every project fresh.
@@ -97,9 +101,19 @@ func (u *Upkeep) Run(ctx context.Context) error {
 	}
 	var firstErr error
 	for _, p := range projects {
-		err := u.upkeepProject(ctx, p)
+		// Commits that shipped first, so this run's regressions see the
+		// release they shipped in.
+		err := u.resolveCommits(ctx, p)
+		if err == nil {
+			err = u.upkeepProject(ctx, p)
+		}
 		if err == nil {
 			err = u.autoResolve(ctx, p)
+		}
+		if err == nil {
+			// Suspect commits of new and regressed Issues, outside the
+			// counting transaction: they may call GitHub.
+			err = u.updateSuspects(ctx, p)
 		}
 		if err != nil {
 			u.logger.ErrorContext(ctx, "issues: upkeep failed", "project_id", p, "error", err)
@@ -192,6 +206,7 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 
 	ids := map[identity]uuid.UUID{}
 	exceptions := map[identity]uuid.UUID{}
+	latest := map[uuid.UUID]time.Time{} // an Issue's latest occurrence this window
 	for _, g := range groups {
 		key := identity{g.app, g.fingerprint, g.version}
 		id, ok := ids[key]
@@ -204,17 +219,8 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 		if id == uuid.Nil {
 			continue // a client error nobody marked as server-caused
 		}
-		if err := u.recordReleases(ctx, tx, project, id, g, upTo); err != nil {
-			return err
-		}
-		// A resolved Issue seen again after the minute it was resolved in is a
-		// Regression: unresolved again, flagged, with the minute it came back.
-		if _, err := tx.Exec(ctx, `
-			UPDATE issues SET status = 'unresolved', regressed = true, regressed_at = $2,
-				resolved_at = NULL, resolved_by = NULL, resolved_by_system = false, updated_at = now()
-			WHERE id = $1 AND status = 'resolved' AND $2 > date_trunc('minute', resolved_at)`,
-			id, g.lastSeen.UTC()); err != nil {
-			return err
+		if g.lastSeen.After(latest[id]) {
+			latest[id] = g.lastSeen.UTC()
 		}
 		if err := addOccurrences(ctx, tx, id, g.environment, g.occurrences, g.firstSeen, g.lastSeen); err != nil {
 			return err
@@ -228,6 +234,23 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 			return err
 		}
 	}
+	// The releases pass: first and last release, and Regressions. A resolved
+	// Issue seen again is a Regression by its resolution (releases.go):
+	// resolved now, any occurrence after the minute it was resolved in;
+	// resolved by release, an occurrence in a later release.
+	byRelease, err := u.releaseGroups(ctx, project, from, upTo)
+	if err != nil {
+		return err
+	}
+	ords := &orders{q: tx, project: project, byApp: map[uuid.UUID]Order{}}
+	for key, id := range ids {
+		if id == uuid.Nil {
+			continue
+		}
+		if err := applyReleases(ctx, tx, ords, id, key.app, byRelease[key], latest[id], from); err != nil {
+			return fmt.Errorf("issue releases: %w", err)
+		}
+	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO issue_upkeep_state (project_id, synced_through) VALUES ($1, $2)
 		ON CONFLICT (project_id) DO UPDATE SET synced_through = EXCLUDED.synced_through`, project, upTo); err != nil {
@@ -236,76 +259,17 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 	return tx.Commit(ctx)
 }
 
-// recordReleases stamps the Issue with the Release of its first occurrence
-// when g holds it, and, when g brings back a resolved Issue, with the Release
-// of the first occurrence after it was resolved. Both are NULL when the app
-// reports no Release.
-func (u *Upkeep) recordReleases(ctx context.Context, tx pgx.Tx, project, id uuid.UUID, g group, upTo time.Time) error {
-	var firstSeen time.Time
-	var unstamped bool
-	var status string
-	var resolvedAt *time.Time
-	if err := tx.QueryRow(ctx, `SELECT first_seen, first_seen_release IS NULL, status, resolved_at FROM issues WHERE id = $1`, id).
-		Scan(&firstSeen, &unstamped, &status, &resolvedAt); err != nil {
-		return err
-	}
-	if g.firstSeen.Before(firstSeen) || (g.firstSeen.Equal(firstSeen) && unstamped) {
-		release, err := u.releaseSince(ctx, project, g, g.firstSeen, upTo)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE issues SET first_seen_release = $2 WHERE id = $1`, id, release); err != nil {
-			return err
-		}
-	}
-	if status == "resolved" && resolvedAt != nil && g.lastSeen.After(resolvedAt.UTC().Truncate(time.Minute)) {
-		release, err := u.releaseSince(ctx, project, g, resolvedAt.UTC().Truncate(time.Minute).Add(time.Minute), upTo)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE issues SET regressed_in_release = $2 WHERE id = $1`, id, release); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// releaseSince is the Release of the earliest raw occurrence of g's
-// Fingerprint in its environment in [since, upTo): nil when it reports none or
-// the raw row has aged out.
-func (u *Upkeep) releaseSince(ctx context.Context, project uuid.UUID, g group, since, upTo time.Time) (*string, error) {
-	if g.source == SourcePerformance {
-		return nil, nil // performance findings carry no Release
-	}
-	table := "api_logs"
-	if g.source == SourceResponse {
-		table = "api_requests"
-	}
-	var release string
-	err := u.ch.QueryRow(ctx, `
-		SELECT release FROM `+table+`
-		WHERE project_id = ? AND app_id = ? AND environment = ? AND fingerprint = ? AND fingerprint_version = ? AND timestamp >= ? AND timestamp < ?
-		ORDER BY timestamp ASC LIMIT 1`, project, g.app, g.environment, g.fingerprint, g.version, since, upTo).Scan(&release)
-	if errors.Is(err, sql.ErrNoRows) || release == "" {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("issues: release of first occurrence: %w", err)
-	}
-	return &release, nil
-}
-
 // keepRepresentativeStack stores the frames of the Issue's latest occurrence
-// in [from, upTo) and the commit it ran on the Issue, so its stack outlives the raw logs. An Issue
+// in [from, upTo) on the Issue, so its stack outlives the raw logs. An Issue
 // whose occurrences carry no frames keeps the stack it has. The frames are
 // stored source-mapped with the maps uploaded by then; the raw log keeps them
 // as they arrived.
 func (u *Upkeep) keepRepresentativeStack(ctx context.Context, q dbtx, project uuid.UUID, key identity, id uuid.UUID, from, upTo time.Time) error {
-	var frames, commit string
+	var frames string
 	err := u.ch.QueryRow(ctx, `
-		SELECT frames, commit FROM api_logs
+		SELECT frames FROM api_logs
 		WHERE project_id = ? AND app_id = ? AND fingerprint = ? AND fingerprint_version = ? AND frames != '' AND timestamp >= ? AND timestamp < ?
-		ORDER BY timestamp DESC LIMIT 1`, project, key.app, key.fingerprint, key.version, from, upTo).Scan(&frames, &commit)
+		ORDER BY timestamp DESC LIMIT 1`, project, key.app, key.fingerprint, key.version, from, upTo).Scan(&frames)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -319,8 +283,8 @@ func (u *Upkeep) keepRepresentativeStack(ctx context.Context, q dbtx, project uu
 		frames = stack.JSON()
 		culprit = mappedCulprit(&stack)
 	}
-	_, err = q.Exec(ctx, `UPDATE issues SET stack_frames = $2::jsonb, stack_commit = $3, culprit = COALESCE(NULLIF($4, ''), culprit) WHERE id = $1`,
-		id, frames, commit, culprit)
+	_, err = q.Exec(ctx, `UPDATE issues SET stack_frames = $2::jsonb, culprit = COALESCE(NULLIF($3, ''), culprit) WHERE id = $1`,
+		id, frames, culprit)
 	return err
 }
 
@@ -354,12 +318,13 @@ func addOccurrences(ctx context.Context, q dbtx, id uuid.UUID, environment strin
 	return err
 }
 
-// autoResolve resolves, as the system, the project's unresolved Issues with no
-// occurrence for AutoResolveAfter. Ignored Issues stay ignored.
+// autoResolve resolves now, as the system, the project's unresolved Issues
+// with no occurrence for AutoResolveAfter. Ignored Issues stay ignored.
 func (u *Upkeep) autoResolve(ctx context.Context, project uuid.UUID) error {
 	now := u.opts.Now().UTC()
 	_, err := u.pool.Exec(ctx, `
 		UPDATE issues SET status = 'resolved', resolved_at = $2, resolved_by = NULL, resolved_by_system = true,
+			resolution = 'now', resolved_in_release = NULL, resolved_in_commit = NULL,
 			regressed = false, regressed_at = NULL, regressed_in_release = NULL, updated_at = now()
 		WHERE project_id = $1 AND status = 'unresolved' AND last_seen < $3`, project, now, now.Add(-AutoResolveAfter))
 	if err != nil {

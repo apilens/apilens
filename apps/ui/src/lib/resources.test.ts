@@ -171,13 +171,6 @@ describe("values and axes", () => {
   });
 });
 
-describe("rollback markers", () => {
-  it("names a Rollback Deploy as a rollback to its release", () => {
-    const m = chartMarkers(null, [{ id: "d", deployed_at: "2026-11-25T08:00:00Z", release: "v4", commit: "", rollback: true } as never]);
-    expect(m.map((x) => [x.kind, x.label])).toEqual([["deploy", "Rollback to v4"]]);
-  });
-});
-
 describe("instances", () => {
   it("badges how an instance ended, its signals, serverless and an old SDK", () => {
     expect(instanceBadges(inst("a", { ended_at: "2026-11-25T09:00:00Z", ended_reason: "oom" })).map((b) => b.label)).toEqual(["OOMKilled"]);

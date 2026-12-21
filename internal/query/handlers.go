@@ -163,7 +163,7 @@ var dashboardDescriptions = map[string]string{
 		"consumers and the last occurrence. Expected status codes and excluded endpoints are left out.",
 	"get-trace": "The spans and correlated log records of one trace, restricted to the caller's project even when another project " +
 		"shares the trace id. 404 when the project has neither spans nor logs for it.",
-	"list-deploys": "Deploy markers (inferred from requests, merged with POST /v1/deploys reports) of the range, newest first, to draw on charts. env narrows to one environment.",
+	"list-deploys": "Deploy markers (POST /v1/deploys) of the range, newest first, to draw on charts. env narrows to one environment.",
 }
 
 // Register mounts the dashboard operations on api. s may be nil when only the
@@ -203,6 +203,10 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerLogPatterns(api, s)
 	registerDeployChanges(api, s)
 	registerDeployDetail(api, s)
+	registerReleases(api, s)
+	registerReleaseIssues(api, s)
+	registerSuspects(api, s, guard)
+	registerGitHubConnection(api, s, guard)
 	registerIngestStatus(api, s, guard)
 	registerAppStatus(api, s)
 	registerResources(api, s)
@@ -221,6 +225,7 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerDependencyLatency(api, s)
 	registerSpanStats(api, s)
 	registerRumReplays(api, s)
+	registerRumOverview(api, s)
 	registerExports(api, s, guard)
 	registerIssues(api, s, guard)
 	registerAlerts(api, s, guard)
@@ -937,7 +942,6 @@ type deployOut struct {
 	Commit      string    `json:"commit" doc:"Commit that was deployed; empty when not reported."`
 	Environment string    `json:"environment" doc:"Environment deployed to."`
 	URL         string    `json:"url" doc:"Link to the release or CI run; empty when not reported."`
-	Rollback    bool      `json:"rollback" doc:"A release that served before, was replaced and was absent for 10 minutes, serving again."`
 }
 
 type deploysOutput struct {
@@ -955,26 +959,22 @@ func (s *Service) deploys(ctx context.Context, in *RangeInput) (*deploysOutput, 
 	if err != nil {
 		return nil, err
 	}
-	pool, err := s.deployPool()
-	if err != nil {
-		return nil, err
-	}
-	where, args := deployFilter(p.ProjectID, in.Env, "", w.from, w.to)
+	where, args := tenantFilter(p.ProjectID, in.Env)
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
-	rows, err := pool.Query(qctx, `
-		SELECT `+deployedAtExpr+`, release, commit, environment, url, rollback
-		FROM deploys WHERE `+where+`
-		ORDER BY `+deployedAtExpr+` DESC, id DESC LIMIT 100`, args...)
+	rows, err := s.ch.Query(qctx, `
+		SELECT deployed_at, release, commit, environment, url
+		FROM api_deploys WHERE `+where+` AND deployed_at >= ? AND deployed_at < ?
+		ORDER BY deployed_at DESC LIMIT 100`, append(args, w.from, w.to)...)
 	if err != nil {
 		return nil, internalError("deploys", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := &deploysOutput{}
 	out.Body.Deploys = []deployOut{}
 	for rows.Next() {
 		var d deployOut
-		if err := rows.Scan(&d.DeployedAt, &d.Release, &d.Commit, &d.Environment, &d.URL, &d.Rollback); err != nil {
+		if err := rows.Scan(&d.DeployedAt, &d.Release, &d.Commit, &d.Environment, &d.URL); err != nil {
 			return nil, internalError("deploys", err)
 		}
 		out.Body.Deploys = append(out.Body.Deploys, d)

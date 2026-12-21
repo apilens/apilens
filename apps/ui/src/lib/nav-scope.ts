@@ -13,7 +13,7 @@ const MAX_VALUE = 64;
 type Readable = Pick<URLSearchParams, "get"> | null | undefined;
 
 /** The pages that read `env=all` as "All environments" (#993); elsewhere it would filter on an environment named "all". */
-export const ENV_ALL_VIEWS: ReadonlySet<string> = new Set(["traffic", "performance", "errors"]);
+export const ENV_ALL_VIEWS: ReadonlySet<string> = new Set(["traffic", "performance", "errors", "releases"]);
 
 /**
  * `href` with the scope of `current` appended: `range` and `env` when they are set (and short), any

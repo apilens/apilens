@@ -10,7 +10,6 @@ import type { EvidenceRequest, EvidenceRole, EvidenceSample, EvidenceSpan, Named
 import { BEFORE_LOGS_NOTE, evidenceTraceLog, SAMPLE_LABEL } from "@/lib/incidents";
 import { traceLogsHref } from "@/lib/logs";
 import { formatExact } from "@/lib/passkey-settings";
-import { sourceHref } from "@/lib/repository";
 import { detailRead, parseHeaders, requestDetailPath, spanFailed, waterfall } from "@/lib/request-detail";
 import { EXCEPTION_LOGGER, type ExceptionBlock, exceptionLogs, frameLocation, parseException } from "@/lib/stack-trace";
 import { formatLatency } from "@/lib/traffic";
@@ -182,13 +181,7 @@ export function ExceptionBlockView({ block, outerFirst, setupHref }: { block: Ex
                 <span className="inc-actor">{f.note}</span>
               ) : (
                 <>
-                  {f.href ? (
-                    <a className="inc-frames__loc inc-link" href={f.href} target="_blank" rel="noreferrer noopener">
-                      {frameLocation(f)}
-                    </a>
-                  ) : (
-                    <span className="inc-frames__loc">{frameLocation(f)}</span>
-                  )}
+                  <span className="inc-frames__loc">{frameLocation(f)}</span>
                   {f.inApp ? <span className="inc-frames__tag">In app</span> : null}
                   {f.code ? <code className="inc-frames__code">{f.code}</code> : null}
                   {f.sourceMapMissing ? (
@@ -260,7 +253,6 @@ export function ServerStackView({ stack, project }: { stack: ServerStack; projec
               line: f.line ?? null,
               code: f.source ?? "",
               inApp: f.in_app,
-              href: sourceHref(f.url) ?? undefined,
               sourceMapMissing: f.source_map_missing,
             })),
           }}
@@ -328,7 +320,7 @@ export function Trace({ role, spans }: { role: EvidenceRole; spans: TraceSpan[] 
  * the trace it ran. "Open request" opens the full request drawer of Explore on this page, with
  * logs and services, while the raw request is still kept; Evidence stays after it expires.
  */
-export function FailingRequests({ project, samples, apps, environment, tz, logsKept = true }: { project: string; samples: EvidenceSample[]; apps: NamedApp[]; environment: string; tz: string; logsKept?: boolean }) {
+export function FailingRequests({ project, samples, apps, environment, tz, logs: logsReleased, logsKept = true }: { project: string; samples: EvidenceSample[]; apps: NamedApp[]; environment: string; tz: string; logs: boolean; logsKept?: boolean }) {
   const router = useRouter();
   const list = ROLES.map((r) => samples.find((s) => s.role === r)).filter((s): s is EvidenceSample => Boolean(s));
   const [role, setRole] = useState<EvidenceRole>(list[0]?.role ?? "worst");
@@ -461,6 +453,7 @@ export function FailingRequests({ project, samples, apps, environment, tz, logsK
               canPrev={false}
               canNext={false}
               onShowInList={(at) => router.push(exploreUrl(project, { range: "24h", ...(windowAround(at, 5) ?? {}), conds: [], id: drawer }))}
+              logs={logsReleased}
             />
           </RequestDrawer>
         </AppNamesProvider>

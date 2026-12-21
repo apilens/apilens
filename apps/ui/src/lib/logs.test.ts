@@ -198,6 +198,14 @@ describe("open in Logs", () => {
     const { traceLogsHref } = await import("./logs");
     expect(traceLogsHref("p", "abc")).toBe("/project/p/logs?range=7d&filter=trace_id%3Aeq%3Aabc");
   });
+
+  it("offers the link only when Logs is released and there is a trace", async () => {
+    const { releasedTraceLogsHref } = await import("./logs");
+    expect(releasedTraceLogsHref(true, "p", "abc")).toBe("/project/p/logs?range=7d&filter=trace_id%3Aeq%3Aabc");
+    expect(releasedTraceLogsHref(false, "p", "abc")).toBeNull();
+    expect(releasedTraceLogsHref(true, "p", "")).toBeNull();
+    expect(releasedTraceLogsHref(true, "p", undefined)).toBeNull();
+  });
 });
 
 describe("sidebar with many values", () => {

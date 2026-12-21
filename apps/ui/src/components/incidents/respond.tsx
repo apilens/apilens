@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, useId, useState, useTransition } from "react";
-import { assignIncident, commentOnIncident, editIncidentTitle, muteUntilWorse, resolveOnNextDeploy, respondToIncident, setIncidentSeverity, type RespondResult } from "@/app/project/[project]/incidents/[ref]/actions";
+import { assignIncident, commentOnIncident, editIncidentTitle, muteUntilWorse, respondToIncident, setIncidentSeverity, type RespondResult } from "@/app/project/[project]/incidents/[ref]/actions";
 import type { IncidentSeverity, IncidentState } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
 import "../org-settings/org-settings.css";
@@ -45,7 +45,6 @@ export function IncidentRespond({
   state,
   title,
   severity,
-  resolveOnDeploy,
   quiet,
   assignee,
   assignees,
@@ -55,8 +54,6 @@ export function IncidentRespond({
   state: IncidentState;
   title: string;
   severity: IncidentSeverity;
-  /** Asked to resolve itself when the next deploy lands. */
-  resolveOnDeploy: boolean;
   /** Its notifications are muted until its Severity rises. */
   quiet: boolean;
   assignee: Assignee | null;
@@ -71,7 +68,6 @@ export function IncidentRespond({
   if (!allowed) {
     return (
       <div className="inc-bar">
-        {resolveOnDeploy ? <span className="inc-chip inc-chip--note">Resolves on the next deploy</span> : null}
         {quiet ? <span className="inc-chip inc-chip--note">Muted until it gets worse</span> : null}
         <span className="inc-bar__spacer" />
         <span className="inc-chip">
@@ -109,18 +105,6 @@ export function IncidentRespond({
         ) : (
           <button type="button" className={`ah-btn ${state === "open" ? "ah-btn--secondary" : "ah-btn--primary"} ah-btn--sm`} onClick={() => respond("resolve")} disabled={pending}>
             Resolve
-          </button>
-        )}
-        {state === "resolved" ? null : resolveOnDeploy ? (
-          <span className="inc-chip inc-chip--note">
-            Resolves on the next deploy
-            <button type="button" className="inc-chip__act" onClick={() => run(() => resolveOnNextDeploy(project, incidentRef, false))} disabled={pending}>
-              Cancel
-            </button>
-          </span>
-        ) : (
-          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => run(() => resolveOnNextDeploy(project, incidentRef, true))} disabled={pending} title="Resolve this incident when the next deploy of its app lands">
-            Resolve when the next deploy lands
           </button>
         )}
         {state === "resolved" ? (

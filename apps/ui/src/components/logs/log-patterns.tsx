@@ -3,6 +3,7 @@ import { formatCount } from "@/lib/first-data";
 import type { LogPatterns } from "@/lib/identity";
 import { LEVEL_LABEL, type LogsQuery, type PatternChange, hidePatternHref, levelKey, logsHref, patternChange, patternHref } from "@/lib/logs";
 import { LogTime } from "./log-time";
+import "../rum/rum.css";
 
 /** The pattern counts of the window just before the shown one; `complete` when it lists them all. */
 export type PatternsBefore = { counts: ReadonlyMap<string, number>; complete: boolean };

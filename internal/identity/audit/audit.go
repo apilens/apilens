@@ -150,14 +150,6 @@ const (
 	DetectorExclusionDeleted Kind = "detector_exclusion.deleted"
 	MuteCreated              Kind = "mute.created"
 	MuteDeleted              Kind = "mute.deleted"
-	// GitHubAppCreated: an instance admin created the install's GitHub App
-	// (instance-wide, so never scoped to an organization).
-	// RepositoryConnectionCreated and RepositoryConnectionRemoved: an
-	// organization admin connected, or removed, the organization's
-	// Repository connection.
-	GitHubAppCreated            Kind = "github_app.created"
-	RepositoryConnectionCreated Kind = "repository_connection.created"
-	RepositoryConnectionRemoved Kind = "repository_connection.removed"
 	// OrgRestored: an owner brought back an organization they deleted.
 	OrgRestored Kind = "org.restored"
 	// LogPolicyUpdated: an app's application log policy was saved.
@@ -183,7 +175,6 @@ var kinds = []Kind{
 	ProjectSlugChanged,
 	ProjectPurged,
 	DetectorSettingsUpdated, DetectorExclusionCreated, DetectorExclusionDeleted, MuteCreated, MuteDeleted,
-	GitHubAppCreated, RepositoryConnectionCreated, RepositoryConnectionRemoved,
 	OrgRestored,
 	LogPolicyUpdated,
 }

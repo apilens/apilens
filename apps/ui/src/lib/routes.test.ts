@@ -38,7 +38,7 @@ describe("orgNavActive (the org rail)", () => {
 
   it("marks Organization settings on every settings route", () => {
     for (const s of ORG_SETTINGS_ROUTES) expect(orgNavActive(s)).toBe("settings");
-    expect(ORG_SETTINGS_ROUTES).toEqual(["general", "sso", "repositories", "audit"]);
+    expect(ORG_SETTINGS_ROUTES).toEqual(["general", "sso", "audit"]);
   });
 
   it("marks nothing elsewhere", () => {
@@ -62,12 +62,14 @@ describe("legacyRedirect", () => {
     expect(legacyRedirect("/shop/endpoints/GET/%2Forders", "")).toBe("/project/shop/endpoints/GET/%2Forders");
   });
 
-  it("moves Changes to Deploys, keeping the deploy and the query (#1051)", () => {
-    expect(legacyRedirect("/project/shop/changes", "")).toBe("/project/shop/deploys");
-    expect(legacyRedirect("/project/shop/changes", "?range=7d&app=web")).toBe("/project/shop/deploys?range=7d&app=web");
-    expect(legacyRedirect("/project/shop/changes/9f3a1b2c", "")).toBe("/project/shop/deploys/9f3a1b2c");
-    expect(legacyRedirect("/shop/changes", "?range=7d")).toBe("/project/shop/deploys?range=7d");
-    expect(legacyRedirect("/project/shop/deploys", "")).toBeNull();
+  it("moves Changes and Deploys to Releases, keeping the rest of the path and the query (#1051, ADR 0026)", () => {
+    expect(legacyRedirect("/project/shop/changes", "")).toBe("/project/shop/releases");
+    expect(legacyRedirect("/project/shop/changes", "?range=7d&app=web")).toBe("/project/shop/releases?range=7d&app=web");
+    expect(legacyRedirect("/project/shop/changes/9f3a1b2c", "")).toBe("/project/shop/releases/9f3a1b2c");
+    expect(legacyRedirect("/shop/changes", "?range=7d")).toBe("/project/shop/releases?range=7d");
+    expect(legacyRedirect("/project/shop/deploys", "")).toBe("/project/shop/releases");
+    expect(legacyRedirect("/project/shop/deploys", "?env=production")).toBe("/project/shop/releases?env=production");
+    expect(legacyRedirect("/project/shop/releases", "")).toBeNull();
     expect(legacyRedirect("/project/shop/traffic", "")).toBeNull();
     expect(legacyRedirect("/project/Not_A_Slug/changes", "")).toBeNull();
   });

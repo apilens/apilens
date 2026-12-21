@@ -4,8 +4,20 @@
 .rm-errors { color: var(--error); }
 .rm-more { margin: 0; padding: var(--space-3) var(--page-gutter); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 
+/* The Real users overview (ADR 0019): the KPI strip, sessions over time, then the pages to fix
+   first edge to edge. Only a value that needs work takes colour. */
+.ro-body { gap: var(--space-6); padding-bottom: var(--space-6); }
+.ro-strip .tr-strip__item { flex-direction: column; align-items: flex-start; gap: 2px; }
+.ro-sec .tr-sec__head { margin: 0 0 var(--space-2); }
+.ro-pages { padding-bottom: var(--space-12); }
+.ro-pages__head { margin: 0; padding: 0 var(--page-gutter) var(--space-2); }
+.ro-table { min-width: 720px; }
+.ro-warn { color: var(--warn); }
+.ro-poor { color: var(--error); }
+.ro-worst { font-weight: 600; }
+
 @media (max-width: 860px) {
-  .rm-caption, .rm-more, .rp-find { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .rm-caption, .rm-more, .rp-find, .ro-pages__head { padding-left: var(--space-4); padding-right: var(--space-4); }
   .rp-find__f { flex-basis: 100%; }
   .rp-find__f--level { flex-basis: auto; }
 }
@@ -65,7 +77,7 @@
 .rp-stage .replayer-mouse:not([style*="left"]) { display: none; }
 /* A click: a ring that grows out of the pointer's tip and fades. The player's own mark is a faint dot that shrinks for 0.2 s,
    too small to see once the page is scaled down. The player restarts the animation on every click. */
-.rp-stage .replayer-mouse::after { position: absolute; top: 0; left: 0; width: 28px; height: 28px; border: 3px solid rgb(73, 80, 246); background: rgba(73, 80, 246, 0.25); box-shadow: 0 0 0 1.5px var(--rp-edge), inset 0 0 0 1.5px var(--rp-edge); opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+.rp-stage .replayer-mouse::after { position: absolute; top: 0; left: 0; width: 28px; height: 28px; border: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); box-shadow: 0 0 0 1.5px var(--rp-edge), inset 0 0 0 1.5px var(--rp-edge); opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
 .rp-stage .replayer-mouse.active::after { animation: rp-click 0.7s ease-out 1; }
 .rp-stage .replayer-mouse.touch-device.active::after { animation: rp-click 0.7s ease-out 1; }
 @keyframes rp-click {

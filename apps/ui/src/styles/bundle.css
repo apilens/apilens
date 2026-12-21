@@ -144,7 +144,7 @@
 .cp-main { padding: var(--space-6) var(--space-8); overflow: hidden; }
 .cp-split { display: grid; grid-template-columns: 1fr 380px; overflow: hidden; }
 .cp-split > aside { border-left: 1px solid var(--border); padding: var(--space-6); overflow: hidden; }
-.cp-lede { font: 600 26px/34px var(--font-sans); letter-spacing: -.02em; color: var(--ink); margin: 0; max-width: 860px; }
+.cp-lede { font: var(--font-display-weight) 26px/34px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); margin: 0; max-width: 860px; }
 .cp-lede em { font-style: normal; color: var(--ink-muted); font-weight: 500; }
 .cp-sub { font: 400 14px/22px var(--font-sans); color: var(--ink-muted); margin: 6px 0 0; }
 .cp-h { font: 500 11px/16px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); margin: 0 0 var(--space-3); }
@@ -172,7 +172,7 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .au { width: 1440px; height: 920px; background: var(--bg); position: relative; overflow: hidden; }
 .au-grid { position: absolute; inset: 0; background-image: radial-gradient(var(--grid) 1.2px, transparent 1.2px); background-size: 24px 24px; pointer-events: none; }
 .au-brand { display: inline-flex; align-items: center; gap: 10px; font: 600 15px/1 var(--font-sans); color: var(--ink); }
-.au-title { margin: 0; font: 600 28px/36px var(--font-sans); letter-spacing: -.02em; color: var(--ink); }
+.au-title { margin: 0; font: var(--font-display-weight) 28px/36px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .au-sub { margin: 8px 0 0; font: 400 15px/24px var(--font-sans); color: var(--ink-muted); }
 .au-sub b { color: var(--ink); font-weight: 500; }
 .au-field { margin-top: 20px; }
@@ -331,7 +331,7 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-badge.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
 .ob-badge.bad { background: var(--error-soft); border-color: transparent; color: var(--error); }
 .ob-eyebrow { margin-top: 20px; font: 500 12px/16px var(--font-mono); color: var(--ink-muted); letter-spacing: .02em; }
-.ob-h { margin: 6px 0 0; font: 600 30px/38px var(--font-sans); letter-spacing: -.022em; color: var(--ink); }
+.ob-h { margin: 6px 0 0; font: var(--font-display-weight) 30px/38px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .ob-p { margin: 10px 0 0; font: 400 15px/24px var(--font-sans); color: var(--ink-muted); }
 .ob-p b { color: var(--ink); font-weight: 500; }
 .ob-f { margin-top: 22px; }
@@ -717,7 +717,7 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-bp > * { position: relative; }
 .ob-bp .al-logo { font-size: 19px; } .ob-bp .al-mark { width: 30px; height: 30px; }
 .ob-bp-mid { margin-top: auto; margin-bottom: auto; }
-.ob-bp h2 { margin: 0; font: 600 44px/50px var(--font-sans); letter-spacing: -.03em; color: var(--ink); }
+.ob-bp h2 { margin: 0; font: var(--font-display-weight) 44px/50px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .ob-bp p { margin: 18px 0 0; max-width: 400px; font: 400 16px/26px var(--font-sans); color: var(--ink-muted); }
 .ob-bp ul { list-style: none; margin: 40px 0 0; padding: 0; display: grid; gap: 18px; max-width: 420px; }
 .ob-bp li { display: grid; grid-template-columns: 36px 1fr; gap: 14px; align-items: center; font: 400 14px/21px var(--font-sans); color: var(--ink-muted); }
@@ -791,7 +791,7 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-bp { padding: 40px 56px 36px; }
 .ob-bp-mid { max-width: 440px; }
 .ob-eb { font: 500 12px/16px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); margin-bottom: 20px; }
-.ob-bp h2 { font: 600 46px/52px var(--font-sans); letter-spacing: -.035em; color: var(--ink); }
+.ob-bp h2 { font: var(--font-display-weight) 46px/52px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .ob-bp p { margin-top: 20px; max-width: 400px; font: 400 16px/26px var(--font-sans); color: var(--ink-muted); }
 .ob-rc { margin-top: 40px; display: inline-block; padding: 11px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); font: 400 12.5px/18px var(--font-mono); color: var(--ink-muted); white-space: nowrap; }
 .ob-rc b { font-weight: 500; color: var(--ink); }

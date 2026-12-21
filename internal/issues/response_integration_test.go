@@ -265,18 +265,3 @@ func TestBackfillStampsOldErrorResponsesLikeIngest(t *testing.T) {
 		t.Errorf("rollup holds %d, %v; want %d", rolled, err, len(rows)-1)
 	}
 }
-
-func TestAResponseIssueRemembersItsFirstSeenRelease(t *testing.T) {
-	f := newFixture(t)
-	r := f.response("production", 500, `{"message":"boom"}`, f.minutesAgo(10))
-	r.Release = "v4"
-	f.insertRequests(t, r)
-	f.run(t)
-	var first, regressed *string
-	if err := f.pool.QueryRow(f.ctx, `SELECT first_seen_release, regressed_in_release FROM issues`).Scan(&first, &regressed); err != nil {
-		t.Fatal(err)
-	}
-	if first == nil || *first != "v4" || regressed != nil {
-		t.Fatalf("first %v, regressed %v, want v4 and none", first, regressed)
-	}
-}

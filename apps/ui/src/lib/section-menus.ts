@@ -1,5 +1,5 @@
 // The sections with a secondary sidebar (#1051) and what each one's menu lists: Project settings,
-// Access, Incidents, Organization settings and Account settings. Each section's `layout.tsx`
+// Access, Incidents, Real users, Organization settings and Account settings. Each section's `layout.tsx`
 // passes one of these to a SectionMenu (components/shell/section-menu.tsx). Pages without
 // sub-pages (Traffic, Errors, Explore…) get none. Pure; safe in Client Components.
 
@@ -12,6 +12,7 @@ import { ORG_SETTINGS, PROJECT_SETTINGS } from "./data";
 import type { OrgRole } from "./identity";
 import { ORG_SETTINGS_SECTIONS, orgSettingsHref } from "./org-settings";
 import { PROJECT_SECTIONS, PROJECT_SETTINGS_GROUPS, projectSectionHref } from "./project-settings";
+import { projectHref } from "./routes";
 
 /** One link of a section menu; see SectionMenu for what each field does. */
 export interface SectionMenuItem {
@@ -114,6 +115,25 @@ export function incidentsMenu(project: string, open: number, at?: { path: string
   };
 }
 
+/**
+ * Real users (ADR 0019): the Overview (`/project/<project>/rum`, the section's landing page) and
+ * Session replay (`/project/<project>/replays` and a recording under it, ADR 0020). Only pages
+ * that exist are listed.
+ */
+export function rumMenu(project: string): SectionMenuSpec {
+  return {
+    title: "Real users",
+    groups: [
+      {
+        items: [
+          { label: "Overview", href: projectHref(project, "rum") },
+          { label: "Session replay", href: projectHref(project, "replays") },
+        ],
+      },
+    ],
+  };
+}
+
 /** Organization settings (`/org/<org>/general|sso|audit`); Audit log only for owners and admins. */
 export function orgSettingsMenu(org: string, role: OrgRole): SectionMenuSpec {
   return {
@@ -130,8 +150,8 @@ export function orgSettingsMenu(org: string, role: OrgRole): SectionMenuSpec {
   };
 }
 
-/** Account settings (`/settings/*`); GitHub App is for instance admins only. */
-export function accountMenu(instanceAdmin = false): SectionMenuSpec {
+/** Account settings (`/settings/*`). */
+export function accountMenu(): SectionMenuSpec {
   return {
     title: ACCOUNT_SETTINGS.label,
     groups: [
@@ -141,9 +161,6 @@ export function accountMenu(instanceAdmin = false): SectionMenuSpec {
           href: accountSectionHref(s),
           tone: s.slug === "danger" ? ("danger" as const) : undefined,
         })),
-      },
-      {
-        items: [{ label: "GitHub App", href: "/settings/github-app", hidden: !instanceAdmin }],
       },
     ],
   };

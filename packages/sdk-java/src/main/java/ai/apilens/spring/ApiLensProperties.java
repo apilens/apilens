@@ -28,9 +28,9 @@ public class ApiLensProperties {
   private String logsPath = "logs";
   /** Environment label, e.g. production or staging (lower-cased). */
   private String environment = "production";
-  /** Release label; falls back to APILENS_RELEASE. */
+  /** Release label; falls back to APILENS_RELEASE, then the detected commit (see ReleaseDetection). */
   private String release = "";
-  /** Commit SHA; falls back to APILENS_COMMIT, GIT_COMMIT, SOURCE_VERSION, RENDER_GIT_COMMIT. */
+  /** Commit SHA; falls back to APILENS_COMMIT, then CI and platform SHA variables (see ReleaseDetection). */
   private String commit = "";
   /** Records per ingest request (1-1000). */
   private int batchSize = 200;

@@ -9,17 +9,16 @@ import (
 
 func TestDiagnosisLines(t *testing.T) {
 	d := &incidents.Diagnosis{
-		Origin:        incidents.DiagnosisAnswer{State: incidents.DiagnosisFound, Reason: "payments (INC-12)"},
-		SuspectDeploy: incidents.DiagnosisAnswer{State: incidents.DiagnosisNotKnown, Reason: "Deploys are not tracked yet"},
-		Code:          incidents.DiagnosisAnswer{State: incidents.DiagnosisFound, Reason: "payments/charge.py:88"},
+		Origin: incidents.DiagnosisAnswer{State: incidents.DiagnosisFound, Reason: "payments (INC-12)"},
+		Code:   incidents.DiagnosisAnswer{State: incidents.DiagnosisFound, Reason: "payments/charge.py:88"},
 	}
 	want := []string{"Likely origin: payments (INC-12)", "Code: payments/charge.py:88"}
 	if got := d.Lines(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Lines = %q, want %q (Not known answers are omitted)", got, want)
 	}
 
-	d.SuspectDeploy = incidents.DiagnosisAnswer{State: incidents.DiagnosisRuledOut, Reason: "v5 failed no more than v4"}
-	want = []string{"Likely origin: payments (INC-12)", "Suspect deploy (ruled out): v5 failed no more than v4", "Code: payments/charge.py:88"}
+	d.Code = incidents.DiagnosisAnswer{State: incidents.DiagnosisRuledOut, Reason: "outside your code"}
+	want = []string{"Likely origin: payments (INC-12)", "Code (ruled out): outside your code"}
 	if got := d.Lines(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Lines = %q, want %q", got, want)
 	}

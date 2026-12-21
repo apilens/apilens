@@ -1,6 +1,5 @@
 // Working an Incident without leaving it against the fake identity: the list rows carry the failure
-// count, its trend and the cause line; a person asks an Incident to resolve itself when the next
-// deploy lands (and withdraws or sees it resolve) and mutes its notifications until it gets worse.
+// count, its trend and the cause line; a person mutes an Incident's notifications until it gets worse.
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
@@ -54,56 +53,6 @@ test("a list row shows its failures, trend and cause", async ({ page }) => {
   const bare = list.getByRole("row").filter({ hasText: "INC-2" });
   await expect(bare).not.toContainText("at peak");
   await expect(bare.getByRole("img")).toHaveCount(0);
-});
-
-test("an editor asks an incident to resolve when the next deploy lands, then cancels", async ({ page }) => {
-  await signIn(page, `${LIST}/1`, "member");
-  const respond = page.getByRole("region", { name: "Respond" });
-  const timeline = page.getByRole("list", { name: "Timeline" });
-
-  await respond.getByRole("button", { name: "Resolve when the next deploy lands" }).click();
-  await expect(respond.getByText("Resolves on the next deploy")).toBeVisible();
-  await expect(respond.getByRole("button", { name: "Resolve when the next deploy lands" })).toHaveCount(0);
-  await expect(timeline.getByRole("listitem").first()).toContainText("Set to resolve when the next deploy lands");
-  await expect(timeline.getByRole("listitem").first()).toContainText("Fake User");
-
-  await respond.getByRole("button", { name: "Cancel" }).click();
-  await expect(respond.getByText("Resolves on the next deploy")).toHaveCount(0);
-  await expect(respond.getByRole("button", { name: "Resolve when the next deploy lands" })).toBeVisible();
-  await expect(timeline.getByRole("listitem").first()).toContainText("No longer set to resolve on the next deploy");
-});
-
-test("the list preview shows the pending deploy resolve, and the deploy resolves it", async ({ page }) => {
-  await signIn(page, `${LIST}/1`, "member");
-  await page.getByRole("region", { name: "Respond" }).getByRole("button", { name: "Resolve when the next deploy lands" }).click();
-  await expect(page.getByText("Resolves on the next deploy")).toBeVisible();
-
-  await page.goto(LIST);
-  const preview = page.getByRole("complementary", { name: "Selected incident" });
-  await page.getByRole("table", { name: "Incidents" }).getByRole("row").filter({ hasText: "INC-1" }).click();
-  await expect(preview).toContainText("INC-1");
-  await expect(preview).toContainText("Resolves on the next deploy");
-  await expect(page.getByRole("table", { name: "Incidents" }).getByRole("row").filter({ hasText: "INC-2" })).not.toContainText("Resolves on the next deploy");
-
-  await post("/__fake/alerts", { deploy: { rule: "Checkout 5xx", release: "v2.31.1", commit: "abc123" } });
-  await page.goto(`${LIST}/1`);
-  const timeline = page.getByRole("list", { name: "Timeline" });
-  await expect(timeline.getByRole("listitem").first()).toContainText("Resolved: v2.31.1 deployed");
-  await expect(timeline.getByRole("listitem").first()).toContainText("APILens");
-  const respond = page.getByRole("region", { name: "Respond" });
-  await expect(respond.getByRole("button", { name: "Reopen" })).toBeVisible();
-  await expect(respond.getByText("Resolves on the next deploy")).toHaveCount(0);
-});
-
-test("a viewer sees that a deploy will resolve it but has no controls", async ({ page }) => {
-  await signIn(page, `${LIST}/1`, "member");
-  const respond = page.getByRole("region", { name: "Respond" });
-  await respond.getByRole("button", { name: "Resolve when the next deploy lands" }).click();
-  await expect(respond.getByText("Resolves on the next deploy")).toBeVisible();
-
-  await signIn(page, `${LIST}/1`, "viewer");
-  await expect(page.locator(".inc-bar").getByText("Resolves on the next deploy")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Resolve when the next deploy lands|Cancel/ })).toHaveCount(0);
 });
 
 test("an editor mutes an incident until it gets worse and unmutes it", async ({ page }) => {

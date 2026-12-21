@@ -270,7 +270,7 @@ func (q *Queries) ListAppsLastSeen(ctx context.Context, projectID uuid.UUID) ([]
 const listManagedApps = `-- name: ListManagedApps :many
 SELECT a.id, a.slug, a.name, a.created_by, a.created_by_key_id, k.name AS created_by_key_name,
        a.created_at, a.first_seen_at, a.archived_at, a.deleted_at, a.acknowledged_at, a.is_default,
-       a.merged_into, m.slug AS merged_into_slug, a.repository_url, a.path_from, a.path_to
+       a.merged_into, m.slug AS merged_into_slug
 FROM apps a
 LEFT JOIN api_keys k ON k.id = a.created_by_key_id
 LEFT JOIN apps m ON m.id = a.merged_into
@@ -299,9 +299,6 @@ type ListManagedAppsRow struct {
 	IsDefault        bool
 	MergedInto       *uuid.UUID
 	MergedIntoSlug   *string
-	RepositoryUrl    *string
-	PathFrom         string
-	PathTo           string
 }
 
 // The Apps page: active, archived and recently deleted apps with their
@@ -330,9 +327,6 @@ func (q *Queries) ListManagedApps(ctx context.Context, arg ListManagedAppsParams
 			&i.IsDefault,
 			&i.MergedInto,
 			&i.MergedIntoSlug,
-			&i.RepositoryUrl,
-			&i.PathFrom,
-			&i.PathTo,
 		); err != nil {
 			return nil, err
 		}

@@ -161,11 +161,31 @@ type Alert struct {
 	// it groups by the Fingerprint and the Incident is titled after the Issue.
 	Fingerprint string
 	IssueTitle  string
+	// Release is the release a release check's Alert blames (ADR 0026): it
+	// groups by the release and names the Incident after it, and the
+	// Incident it opens or joins is blamed on it (cause_release_id).
+	Release *ReleaseCause
 	// StartedAt is when the Alert's breach began.
 	StartedAt time.Time
 	// At is when the Alert triggered; it is StartedAt when zero.
 	At time.Time
 }
+
+// ReleaseCause names the release an Alert blames.
+type ReleaseCause struct {
+	ID      uuid.UUID
+	Version string
+}
+
+// TimelineReleaseFaulty and TimelineReleaseRecovered record the release
+// check's verdicts on the release an Incident is blamed on: it was judged
+// faulty (payload release_id, version, previous_version, requests,
+// reasons), and later no longer faulty (payload release_id, version,
+// verdict). The Incident still resolves by its own rules.
+const (
+	TimelineReleaseFaulty    TimelineKind = "release_faulty"
+	TimelineReleaseRecovered TimelineKind = "release_recovered"
+)
 
 // Placement is what became of a triggered Alert.
 type Placement int
@@ -194,6 +214,7 @@ type Store interface {
 	JoinIncident(ctx context.Context, arg db.JoinIncidentParams) (db.Incident, error)
 	ReopenIncidentForAlert(ctx context.Context, arg db.ReopenIncidentForAlertParams) (db.Incident, error)
 	SetIncidentClearSince(ctx context.Context, arg db.SetIncidentClearSinceParams) error
+	SetIncidentCauseRelease(ctx context.Context, arg db.SetIncidentCauseReleaseParams) error
 }
 
 // Reference is the number shown to people: INC-<ref>.
@@ -208,6 +229,10 @@ func Title(source, app, environment string) string {
 	}
 	return string(t)
 }
+
+// ReleaseTitle is the source part of the title of an Incident a release
+// check opened.
+func ReleaseTitle(version string) string { return "Errors rose after " + version }
 
 // HealthCheckSourceName is a health check's name in Incidents: its URL
 // without scheme, query and fragment, so a token in the query never shows.
@@ -224,6 +249,9 @@ const UptimeSourceName = "No heartbeats"
 
 // causeKey names what grouped an Incident until it has a Cause.
 func causeKey(a Alert) string {
+	if a.Release != nil {
+		return "release:" + a.Release.ID.String()
+	}
 	if a.Fingerprint != "" {
 		return "fp:" + a.Fingerprint
 	}
@@ -237,6 +265,9 @@ func causeKey(a Alert) string {
 // title is the generated title: the source, narrowed to the endpoint when the
 // Alert has one.
 func title(a Alert) string {
+	if a.Release != nil {
+		return Title(ReleaseTitle(a.Release.Version), a.AppName, a.Environment)
+	}
 	if a.IssueTitle != "" {
 		return Title(a.IssueTitle, a.AppName, a.Environment)
 	}
@@ -278,7 +309,7 @@ func open(ctx context.Context, s Store, a Alert, recurrenceOf *uuid.UUID) (db.In
 	inc, err := s.CreateIncident(ctx, db.CreateIncidentParams{
 		ID: uuid.New(), ProjectID: a.ProjectID, Ref: ref, Environment: a.Environment,
 		AppIds: []uuid.UUID{a.AppID}, Title: title(a),
-		CauseKey: causeKey(a), StartedAt: a.StartedAt, RecurrenceOf: recurrenceOf, Signal: string(a.Signal),
+		CauseKey: causeKey(a), StartedAt: a.StartedAt, RecurrenceOf: recurrenceOf, Signal: string(a.Signal), CauseReleaseID: releaseID(a),
 	})
 	if err != nil {
 		return db.Incident{}, fmt.Errorf("incidents: create: %w", err)
@@ -331,6 +362,9 @@ func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error
 		if inc, err = s.JoinIncident(ctx, db.JoinIncidentParams{ID: inc.ID, At: a.At, AlertKey: key}); err != nil {
 			return db.Incident{}, 0, fmt.Errorf("incidents: join: %w", err)
 		}
+		if err := blameRelease(ctx, s, &inc, a); err != nil {
+			return db.Incident{}, 0, err
+		}
 		return inc, Joined, attach(ctx, s, inc, a, TimelineAlertJoined)
 	case !errors.Is(err, pgx.ErrNoRows):
 		return db.Incident{}, 0, fmt.Errorf("incidents: find open: %w", err)
@@ -344,6 +378,9 @@ func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error
 			return db.Incident{}, 0, fmt.Errorf("incidents: reopen: %w", err)
 		}
 		if err := entry(ctx, s, inc.ID, a, TimelineReopened, []byte(`{}`)); err != nil {
+			return db.Incident{}, 0, err
+		}
+		if err := blameRelease(ctx, s, &inc, a); err != nil {
 			return db.Incident{}, 0, err
 		}
 		return inc, Reopened, attach(ctx, s, inc, a, TimelineAlertJoined)
@@ -362,6 +399,26 @@ func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error
 	}
 	inc, err = open(ctx, s, a, origin)
 	return inc, Opened, err
+}
+
+func releaseID(a Alert) *uuid.UUID {
+	if a.Release == nil {
+		return nil
+	}
+	return &a.Release.ID
+}
+
+// blameRelease blames an Incident a release check's Alert joined or reopened
+// on the Alert's release, unless it already is on one.
+func blameRelease(ctx context.Context, s Store, inc *db.Incident, a Alert) error {
+	if a.Release == nil || inc.CauseReleaseID != nil {
+		return nil
+	}
+	if err := s.SetIncidentCauseRelease(ctx, db.SetIncidentCauseReleaseParams{ID: inc.ID, ReleaseID: &a.Release.ID}); err != nil {
+		return fmt.Errorf("incidents: blame release: %w", err)
+	}
+	inc.CauseReleaseID = &a.Release.ID
+	return nil
 }
 
 // attach writes the Alert's Timeline entry and points the Alert at inc.

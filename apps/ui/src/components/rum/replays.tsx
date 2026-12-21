@@ -9,6 +9,7 @@ import { CallTime } from "../when";
 import { Pagination } from "../pagination/pagination";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments } from "../stream/stream";
+import "../traffic/traffic.css";
 import "./rum.css";
 
 /**

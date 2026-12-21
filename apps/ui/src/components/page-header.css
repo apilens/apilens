@@ -4,7 +4,7 @@
 .ph-text { min-width: 0; flex: 1 1 auto; }
 .ph-titleline { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 /* The H1's size lives in styles/page.css (`.page h1.cp-lede`), so pages with their own title row match. */
-.ph .ph-title { margin: 0; font: 600 20px/28px var(--font-sans); letter-spacing: -.01em; max-width: none; }
+.ph .ph-title { margin: 0; font: var(--font-display-weight) 20px/28px var(--font-display); letter-spacing: var(--font-display-tracking); max-width: none; }
 .ph-badge { display: inline-flex; align-items: center; flex: none; }
 .ph-lead { margin: 0; font: 400 14px/20px var(--font-sans); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ph-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); flex: none; }

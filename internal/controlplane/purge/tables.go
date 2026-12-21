@@ -39,4 +39,7 @@ var ClickHouseTables = []string{
 	"rum_replay_segments", // recordings of browser sessions
 	// source maps (Incidents v2)
 	"api_source_maps", // uploaded maps by Debug ID
+	// releases (ADR 0026)
+	"api_releases_1m",       // per-minute request rollups by release
+	"api_release_errors_1m", // per-minute Fingerprint occurrences by release
 }

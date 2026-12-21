@@ -20,14 +20,14 @@ import (
 // with two more apps in the same project, Chatty and Payments, whose calls are
 // recorded as traces.
 type originFixture struct {
-	*suspectFixture
+	*diagnosisFixture
 	chatty, payments uuid.UUID
 	seq              int
 }
 
 func newOriginFixture(t *testing.T) *originFixture {
 	t.Helper()
-	f := &originFixture{suspectFixture: newSuspectFixture(t), chatty: uuid.New(), payments: uuid.New()}
+	f := &originFixture{diagnosisFixture: newDiagnosisFixture(t), chatty: uuid.New(), payments: uuid.New()}
 	for id, name := range map[uuid.UUID]string{f.chatty: "Chatty", f.payments: "Payments"} {
 		if _, err := f.pool.Exec(f.ctx, `INSERT INTO apps (id, project_id, slug, name) VALUES ($1, $2, $3, $4)`,
 			id, f.seed.ProjectID, strings.ToLower(name), name); err != nil {
@@ -147,24 +147,6 @@ func TestOriginAmongApps(t *testing.T) {
 		}
 	})
 
-	t.Run("the Suspect deploy is the Origin's, not the caller's newer one", func(t *testing.T) {
-		f := newOriginFixture(t)
-		gateway := f.seed.AppID
-		f.cascade(t, 10, hop{gateway, "/checkout", 503, ""}, hop{f.chatty, "/orders", 502, ""}, hop{f.payments, "/charge", 500, ""})
-		f.deployOf(t, f.payments, "v4", -3*time.Hour)
-		f.deployOf(t, f.payments, "v5", -10*time.Minute)
-		f.deployOf(t, gateway, "g2", -3*time.Hour)
-		f.deployOf(t, gateway, "g3", -2*time.Minute)
-		f.appTraffic(t, f.payments, "/charge", "v5", 100, 30)
-		f.appTraffic(t, f.payments, "/charge", "v4", 200, 4)
-		d := f.diagnosis(t)
-
-		wantSuspect(t, d, incidents.DiagnosisFound, "v5")
-		if len(d.Deploys) != 1 || d.Deploys[0].Release != "v5" || !d.Deploys[0].Suspect {
-			t.Fatalf("deploys = %+v, want only Payments' v5", d.Deploys)
-		}
-	})
-
 	t.Run("the code row shows the Origin's top Issue frames", func(t *testing.T) {
 		f := newOriginFixture(t)
 		gateway := f.seed.AppID
@@ -224,8 +206,8 @@ func TestOriginAmongApps(t *testing.T) {
 				t.Fatalf("reason %q should list %s", d.Origin.Reason, name)
 			}
 		}
-		if d.SuspectDeploy.State != incidents.DiagnosisNotKnown || d.Code.State != incidents.DiagnosisNotKnown {
-			t.Fatalf("suspect = %+v, code = %+v, want Not known with no Origin", d.SuspectDeploy, d.Code)
+		if d.Code.State != incidents.DiagnosisNotKnown {
+			t.Fatalf("code = %+v, want Not known with no Origin", d.Code)
 		}
 	})
 

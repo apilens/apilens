@@ -36,7 +36,8 @@
               "dashboard/consumers",
               "dashboard/errors",
               "dashboard/logs",
-              "dashboard/incidents"
+              "dashboard/incidents",
+              "dashboard/releases"
             ]
           },
           {

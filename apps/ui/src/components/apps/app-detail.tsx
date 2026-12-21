@@ -157,8 +157,8 @@ function Overview({
               <Failed text={DEPLOYS_LOAD_FAILED} href={appHref(project, slug)} />
             ) : deploys.length === 0 ? (
               <p className="tr-empty" role="status">
-                No deploys of this app in the last {RANGE_LABEL[APP_DEPLOYS_RANGE]}. A deploy shows up when an SDK starts with a new <code>release</code> or the deploy API
-                reports one.
+                No deploys of this app in the last {RANGE_LABEL[APP_DEPLOYS_RANGE]}. Deploys come from CI: the release step, or a call to <code>POST /v1/deploys</code>. A
+                new release appears on its own as soon as your data names it in <code>release</code>.
               </p>
             ) : (
               <Deploys project={project} deploys={deploys} tz={tz} />

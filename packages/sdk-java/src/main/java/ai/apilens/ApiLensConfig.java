@@ -94,8 +94,8 @@ public final class ApiLensConfig {
     this.spansPath = Strings.firstNonBlank(builder.spansPath, "traces");
     this.logsPath = Strings.firstNonBlank(builder.logsPath, "logs");
     this.environment = Strings.firstNonBlank(builder.environment, "production");
-    this.release = Strings.firstNonBlank(builder.release, detectRelease());
-    this.commit = Strings.firstNonBlank(builder.commit, detectCommit());
+    this.release = Strings.firstNonBlank(builder.release, ReleaseDetection.release(builder.env));
+    this.commit = Strings.firstNonBlank(builder.commit, ReleaseDetection.commit(builder.env));
     this.batchSize = builder.batchSize;
     this.flushInterval = builder.flushInterval;
     this.timeout = builder.timeout;
@@ -435,20 +435,6 @@ public final class ApiLensConfig {
     return !(raw.equals("false") || raw.equals("0") || raw.equals("no") || raw.equals("off"));
   }
 
-  private static String detectRelease() {
-    return Strings.clean(System.getenv("APILENS_RELEASE"));
-  }
-
-  private static String detectCommit() {
-    for (String name : new String[] {"APILENS_COMMIT", "GIT_COMMIT", "SOURCE_VERSION", "RENDER_GIT_COMMIT"}) {
-      String value = Strings.clean(System.getenv(name));
-      if (!value.isEmpty()) {
-        return value;
-      }
-    }
-    return "";
-  }
-
   public static final class Builder {
     private String apiKey = "";
     private String projectSlug = "";
@@ -487,7 +473,7 @@ public final class ApiLensConfig {
     private boolean captureProcessList = true;
     private boolean captureDependencies = true;
     private boolean keepSlowTraces = true;
-    /** Where the appId fallbacks are read from. */
+    /** Where the appId, release and commit fallbacks are read from. */
     private ApiLensEnv env = ApiLensEnv.system();
 
     private Builder() {}

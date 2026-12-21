@@ -87,9 +87,6 @@ var (
 	ErrNotFound = errors.New("projects: not found")
 	// ErrSlugImmutable: the update asks for a different slug.
 	ErrSlugImmutable = errors.New("projects: slug cannot be changed")
-	// ErrRepositoryLocked: the update changes the repository link and the
-	// caller may not (Update.RepositoryLocked).
-	ErrRepositoryLocked = errors.New("projects: changing the repository needs a project admin")
 	// ErrTooManyEnvironments: the project would have more than
 	// MaxEnvironments environments.
 	ErrTooManyEnvironments = errors.New("projects: too many environments")
@@ -133,6 +130,9 @@ type Project struct {
 	// RepositoryURL is the project's source repository link (see
 	// NormalizeRepositoryURL); nil when none is set.
 	RepositoryURL *string
+	// ReleaseOrdering decides which release is previous and next (ADR
+	// 0026): ReleaseOrderingTime or ReleaseOrderingSemver.
+	ReleaseOrdering string
 	// PausedAt is when ingest was paused for the project (see Pause); nil
 	// while ingest is accepted. PausedBy is who paused it; nil when not
 	// paused or the user is gone.
@@ -147,11 +147,18 @@ type Update struct {
 	Slug        *string
 	// RepositoryURL sets the repository link; "" removes it.
 	RepositoryURL *string
-	// RepositoryLocked refuses a change of the repository link with
-	// ErrRepositoryLocked: apps without a repository of their own inherit it,
-	// so it takes a project admin. Saving the link as it is stays allowed.
-	RepositoryLocked bool
+	// ReleaseOrdering sets how releases are ordered: ReleaseOrderingTime
+	// or ReleaseOrderingSemver.
+	ReleaseOrdering *string
 }
+
+// How a project orders its releases (ADR 0026): by first seen (the
+// default), or by semantic version with first seen for versions that do not
+// parse.
+const (
+	ReleaseOrderingTime   = "time"
+	ReleaseOrderingSemver = "semver"
+)
 
 // creatorRole is the effective project role of a new project's creator:
 // organization owners and admins are admin on every project; anyone else
@@ -281,6 +288,7 @@ func (s *Service) create(ctx context.Context, user uuid.UUID, orgSlug, name, slu
 	return Project{
 		ID: p.ID, Slug: p.Slug, Name: p.Name, Description: p.Description, OrgID: org.ID, OrgSlug: org.Slug, Role: creatorRole(org.Role),
 		Environments: envs, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, CreatedBy: p.CreatedBy, RepositoryURL: p.RepositoryUrl,
+		ReleaseOrdering: p.ReleaseOrdering,
 	}, nil
 }
 
@@ -348,6 +356,7 @@ func (s *Service) List(ctx context.Context, user uuid.UUID, orgSlug string) ([]P
 		out = append(out, Project{
 			ID: r.ID, Slug: r.Slug, Name: r.Name, Description: r.Description, OrgID: org.ID, OrgSlug: org.Slug,
 			Environments: []string{}, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, CreatedBy: r.CreatedBy, RepositoryURL: r.RepositoryUrl,
+			ReleaseOrdering: r.ReleaseOrdering,
 		})
 		ids = append(ids, r.ID)
 	}
@@ -414,6 +423,9 @@ func (s *Service) Update(ctx context.Context, user, id uuid.UUID, u Update) (Pro
 	if u.Slug != nil && !orgs.ValidSlug(*u.Slug) {
 		return Project{}, ErrInvalid
 	}
+	if u.ReleaseOrdering != nil && *u.ReleaseOrdering != ReleaseOrderingTime && *u.ReleaseOrdering != ReleaseOrderingSemver {
+		return Project{}, ErrInvalid
+	}
 	return s.write(ctx, user, id, func(q *db.Queries, cur *db.LockActiveProjectRow) (*audit.Event, error) {
 		if u.Slug != nil && *u.Slug != cur.Slug {
 			return nil, ErrSlugImmutable
@@ -430,21 +442,23 @@ func (s *Service) Update(ctx context.Context, user, id uuid.UUID, u Update) (Pro
 			desc = cur.Description
 		}
 		if u.RepositoryURL != nil && !equalPtr(repo, cur.RepositoryUrl) {
-			if u.RepositoryLocked {
-				return nil, ErrRepositoryLocked
-			}
 			prev["repository_url"], next["repository_url"] = ptrValue(cur.RepositoryUrl), ptrValue(repo)
 		} else {
 			repo = cur.RepositoryUrl
 		}
+		ordering := cur.ReleaseOrdering
+		if u.ReleaseOrdering != nil && *u.ReleaseOrdering != cur.ReleaseOrdering {
+			prev["release_ordering"], next["release_ordering"] = cur.ReleaseOrdering, *u.ReleaseOrdering
+			ordering = *u.ReleaseOrdering
+		}
 		if len(next) == 0 {
 			return nil, nil
 		}
-		p, err := q.UpdateProjectDetails(ctx, db.UpdateProjectDetailsParams{ID: cur.ID, Name: name, Description: desc, RepositoryUrl: repo})
+		p, err := q.UpdateProjectDetails(ctx, db.UpdateProjectDetailsParams{ID: cur.ID, Name: name, Description: desc, RepositoryUrl: repo, ReleaseOrdering: ordering})
 		if err != nil {
 			return nil, fmt.Errorf("projects: update: %w", err)
 		}
-		cur.Name, cur.Description, cur.RepositoryUrl, cur.UpdatedAt = p.Name, p.Description, p.RepositoryUrl, p.UpdatedAt
+		cur.Name, cur.Description, cur.RepositoryUrl, cur.ReleaseOrdering, cur.UpdatedAt = p.Name, p.Description, p.RepositoryUrl, p.ReleaseOrdering, p.UpdatedAt
 		changes := audit.Diff(prev, next)
 		if changes == nil {
 			return nil, nil
@@ -676,6 +690,7 @@ func withEnvironments(ctx context.Context, q *db.Queries, r db.LockActiveProject
 	out := []Project{{
 		ID: r.ID, Slug: r.Slug, Name: r.Name, Description: r.Description, OrgID: r.OrgID, OrgSlug: r.OrgSlug,
 		Environments: e, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, CreatedBy: r.CreatedBy, RepositoryURL: r.RepositoryUrl,
+		ReleaseOrdering: r.ReleaseOrdering,
 	}}
 	if err := withPauses(ctx, q, out); err != nil {
 		return Project{}, err

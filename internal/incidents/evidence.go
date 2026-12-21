@@ -190,7 +190,7 @@ type EvidenceIssue struct {
 // EvidenceBundle is the content of one Evidence version.
 type EvidenceBundle struct {
 	// Diagnosis is absent from version 1 bundles and is never cut to fit MaxEvidenceBytes.
-	Diagnosis *Diagnosis `json:"diagnosis,omitempty" doc:"The Origin, Suspect deploy and Code of the Incident. Absent from schema version 1 bundles."`
+	Diagnosis *Diagnosis `json:"diagnosis,omitempty" doc:"The Origin and Code of the Incident. Absent from schema version 1 bundles."`
 	// Links are the Incident's links in both directions when captured; they freeze with the Evidence.
 	Links             []LinkedIncident  `json:"links,omitempty" doc:"The Incident's links to other Incidents when captured, in both directions. Absent from bundles captured before links existed."`
 	Breakdowns        Breakdowns        `json:"breakdowns"`
@@ -226,19 +226,6 @@ func emptyEvidenceView() EvidenceView {
 	v := EvidenceView{Versions: []int{}}
 	v.EvidenceBundle.normalise()
 	return v
-}
-
-// linkFrames builds the url of each in-app frame from the stack's stored link
-// template. Frames carry no URL in storage.
-func (b *EvidenceBundle) linkFrames() {
-	if b.Diagnosis == nil {
-		return
-	}
-	for _, st := range []*EvidenceStack{b.Diagnosis.Code.Stack, b.Diagnosis.CauseStack} {
-		if st != nil && st.Links != nil {
-			st.Links.Link(&st.Stack)
-		}
-	}
 }
 
 func (b *EvidenceBundle) normalise() {
@@ -980,7 +967,6 @@ func LoadEvidence(ctx context.Context, q db.DBTX, id uuid.UUID, version int) (Ev
 		return EvidenceView{}, fmt.Errorf("incidents: decode evidence: %w", err)
 	}
 	v.EvidenceBundle.normalise()
-	v.EvidenceBundle.linkFrames()
 	v.CapturedAt, v.Window.Start, v.Window.End = v.CapturedAt.UTC(), v.Window.Start.UTC(), v.Window.End.UTC()
 	return v, nil
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessMenu, accountMenu, activeHref, incidentsMenu, orgSettingsMenu, projectSettingsMenu } from "./section-menus";
+import { accessMenu, accountMenu, activeHref, incidentsMenu, orgSettingsMenu, projectSettingsMenu, rumMenu } from "./section-menus";
 
 const shown = (spec: { groups: { title?: string; items: { label: string; hidden?: boolean }[] }[] }) =>
   spec.groups.map((g) => ({ title: g.title, items: g.items.filter((i) => !i.hidden).map((i) => i.label) }));
@@ -63,9 +63,24 @@ describe("section menus", () => {
     expect(on("/project/shop/incidents/rules", "")).toEqual([]);
   });
 
-  it("shows Repositories and Audit log to owners and admins only", () => {
-    expect(shown(orgSettingsMenu("acme", "owner"))[0].items).toEqual(["General", "SSO", "Repositories", "Audit log"]);
-    expect(shown(orgSettingsMenu("acme", "admin"))[0].items).toEqual(["General", "SSO", "Repositories", "Audit log"]);
+  it("lists the Real users pages that exist, each on for its own URLs", () => {
+    const menu = rumMenu("shop");
+    expect(menu.title).toBe("Real users");
+    expect(menu.groups.map((g) => g.items.map((i) => [i.label, i.href]))).toEqual([
+      [
+        ["Overview", "/project/shop/rum"],
+        ["Session replay", "/project/shop/replays"],
+      ],
+    ]);
+    const items = menu.groups[0].items;
+    expect(activeHref("/project/shop/rum", items)).toBe("/project/shop/rum");
+    expect(activeHref("/project/shop/replays", items)).toBe("/project/shop/replays");
+    // A recording keeps Session replay on.
+    expect(activeHref("/project/shop/replays/7f8e6a2c-0000-4000-8000-000000000000", items)).toBe("/project/shop/replays");
+  });
+
+  it("shows Audit log to owners and admins only", () => {
+    expect(shown(orgSettingsMenu("acme", "owner"))[0].items).toEqual(["General", "SSO", "Audit log"]);
     expect(shown(orgSettingsMenu("acme", "member"))[0].items).toEqual(["General", "SSO"]);
     expect(orgSettingsMenu("acme", "owner").groups[0].items[0].href).toBe("/org/acme/general");
   });
@@ -75,11 +90,5 @@ describe("section menus", () => {
     expect(menu.title).toBe("Account settings");
     expect(menu.groups[0].items[0]).toMatchObject({ label: "Profile", href: "/settings" });
     expect(menu.groups[0].items.at(-1)).toMatchObject({ label: "Danger zone", tone: "danger" });
-  });
-
-  it("offers the GitHub App page to instance admins only", () => {
-    const items = (admin: boolean) => accountMenu(admin).groups.flatMap((g) => g.items.filter((i) => !i.hidden)).map((i) => i.label);
-    expect(items(false)).not.toContain("GitHub App");
-    expect(items(true).at(-1)).toBe("GitHub App");
   });
 });

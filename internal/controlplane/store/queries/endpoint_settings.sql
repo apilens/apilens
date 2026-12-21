@@ -38,10 +38,8 @@ ORDER BY es.app_id, es.method, es.path;
 -- name: GetAppSettings :one
 -- The app-wide settings of an active app of a project; no row when the app
 -- is unknown, deleted or in another project.
-SELECT a.id, a.latency_threshold_ms, a.repository_url, a.path_from, a.path_to,
-       p.repository_url AS project_repository_url
+SELECT a.id, a.latency_threshold_ms
 FROM apps a
-JOIN projects p ON p.id = a.project_id
 WHERE a.id = @id AND a.project_id = @project_id AND a.deleted_at IS NULL;
 
 -- name: UpdateAppLatencyThreshold :one
@@ -49,13 +47,6 @@ UPDATE apps
 SET latency_threshold_ms = sqlc.narg(latency_threshold_ms)::integer
 WHERE id = @id AND deleted_at IS NULL
 RETURNING id, latency_threshold_ms;
-
--- name: UpdateAppRepository :one
--- Sets the app's own repository (NULL inherits the project's) and path mapping.
-UPDATE apps
-SET repository_url = sqlc.narg(repository_url)::text, path_from = @path_from, path_to = @path_to
-WHERE id = @id AND deleted_at IS NULL
-RETURNING id, repository_url, path_from, path_to;
 
 -- name: ListProjectEndpointLatencyThresholds :many
 -- The endpoints of a project's active apps with their own Apdex threshold.

@@ -217,9 +217,10 @@ export type ApiLensClientConfig = {
   logsPath?: string;
   environment?: string;
   /**
-   * Deploy correlation, stamped on every record. When omitted they are read
-   * from the environment: APILENS_RELEASE; APILENS_COMMIT / GIT_COMMIT /
-   * SOURCE_VERSION / RENDER_GIT_COMMIT / VERCEL_GIT_COMMIT_SHA / HEROKU_SLUG_COMMIT.
+   * Release and commit, stamped on every record. When omitted they are read
+   * from the environment: APILENS_RELEASE / APILENS_COMMIT, then the commit
+   * SHA CI and hosting platforms set (see `release.ts` and the README table).
+   * The release falls back to the commit.
    */
   release?: string;
   commit?: string;

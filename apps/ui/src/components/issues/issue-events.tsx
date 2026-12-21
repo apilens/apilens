@@ -8,7 +8,7 @@ import { exploreUrl, makeCond } from "@/lib/explore-query";
 import { formatAgo } from "@/lib/first-data";
 import { statusText } from "@/lib/http-status";
 import type { IssueSample, NamedApp, ServerStack } from "@/lib/identity";
-import { traceLogsHref } from "@/lib/logs";
+import { releasedTraceLogsHref } from "@/lib/logs";
 import { formatExact } from "@/lib/passkey-settings";
 import { AppNamesProvider } from "../explore/app-names";
 import { RequestDrawer, RequestPanel } from "../explore/request-panel";
@@ -19,9 +19,10 @@ import "./issue-detail.css";
  * The Issue's events one at a time, newest first: Latest and Oldest jump to the ends, the arrows
  * step through the rest. Each shows its exception with the stack, the request that raised it and,
  * while the request log still keeps that request, its payload, trace and the trace's logs.
- * "Open request" opens the full request drawer in place.
+ * "Open request" opens the full request drawer in place. `logs` says this install has released
+ * Logs: until then no link leads there.
  */
-export function IssueEvents({ project, samples, stack, apps, now, tz }: { project: string; samples: IssueSample[]; stack?: ServerStack; apps: NamedApp[]; now: number; tz: string }) {
+export function IssueEvents({ project, samples, stack, apps, now, tz, logs }: { project: string; samples: IssueSample[]; stack?: ServerStack; apps: NamedApp[]; now: number; tz: string; logs: boolean }) {
   const router = useRouter();
   const [at, setAt] = useState(0);
   const [drawer, setDrawer] = useState<string | null>(null);
@@ -48,6 +49,7 @@ export function IssueEvents({ project, samples, stack, apps, now, tz }: { projec
   const traceCond = sample.trace_id ? makeCond("trace_id", "eq", sample.trace_id) : null;
   const r = sample.request;
   const failed = r.status_code >= 500 ? "5xx" : r.status_code >= 400 ? "4xx" : "ok";
+  const logsHref = releasedTraceLogsHref(logs, project, sample.trace_id);
 
   return (
     <div className="isd-events">
@@ -117,10 +119,15 @@ export function IssueEvents({ project, samples, stack, apps, now, tz }: { projec
             <div>
               <dt>Trace</dt>
               <dd className="inc-mono" title={sample.trace_id}>
-                {sample.trace_id.slice(0, 12)}…{" "}
-                <Link href={traceLogsHref(project, sample.trace_id)} prefetch={false}>
-                  Open in Logs
-                </Link>
+                {sample.trace_id.slice(0, 12)}…
+                {logsHref ? (
+                  <>
+                    {" "}
+                    <Link href={logsHref} prefetch={false}>
+                      Open in Logs
+                    </Link>
+                  </>
+                ) : null}
               </dd>
             </div>
           ) : null}
@@ -185,6 +192,7 @@ export function IssueEvents({ project, samples, stack, apps, now, tz }: { projec
               canPrev={false}
               canNext={false}
               onShowInList={(t) => router.push(exploreUrl(project, { range: "24h", ...(windowAround(t, 5) ?? {}), conds: [], id: drawer }))}
+              logs={logs}
             />
           </RequestDrawer>
         </AppNamesProvider>

@@ -2,7 +2,6 @@ package incidents
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -59,16 +58,15 @@ func NewRefresher(pool *pgxpool.Pool, reader *Reader, logger *slog.Logger, opts 
 	return &Refresher{pool: pool, reader: reader, logger: logger, now: opts.Now, raised: opts.OnSeverityRaised, resolved: opts.OnResolved}
 }
 
-// Run resolves the Incidents whose deploy landed, then refreshes the ones
-// that are due. One Incident failing does not stop the others; the first
+// Run refreshes the Incidents that are due. One Incident failing does not stop the others; the first
 // error is returned after all were tried.
 func (r *Refresher) Run(ctx context.Context) error {
 	now := r.now().UTC()
 	q := db.New(r.pool)
-	first := r.resolveOnDeploys(ctx, q, now)
+	var first error
 	due, err := q.ListIncidentsDueImpact(ctx, now.Add(-ImpactEvery))
 	if err != nil {
-		return errors.Join(first, fmt.Errorf("incidents: list due impact: %w", err))
+		return fmt.Errorf("incidents: list due impact: %w", err)
 	}
 	for _, inc := range due {
 		if err := r.refresh(ctx, q, inc, now); err != nil {
@@ -80,38 +78,6 @@ func (r *Refresher) Run(ctx context.Context) error {
 	}
 	if err := r.refreshCauses(ctx, q, now); err != nil && first == nil {
 		first = err
-	}
-	return first
-}
-
-// resolveOnDeploys resolves every unresolved Incident that asked to resolve
-// when a deploy lands and has one since, and returns the first error after
-// all were tried.
-func (r *Refresher) resolveOnDeploys(ctx context.Context, q *db.Queries, now time.Time) error {
-	due, err := q.ListIncidentsDueDeployResolve(ctx)
-	if err != nil {
-		return fmt.Errorf("incidents: list due deploy resolves: %w", err)
-	}
-	var first error
-	for _, inc := range due {
-		err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-			if _, err := ResolveOnDeploy(ctx, q.WithTx(tx), inc.ID, Deploy{Release: inc.Release, Commit: inc.Commit}, now); err != nil {
-				return err
-			}
-			if r.resolved == nil {
-				return nil
-			}
-			return r.resolved(ctx, tx, inc.ID, now)
-		})
-		if errors.Is(err, ErrState) {
-			continue
-		}
-		if err != nil {
-			r.logger.Error("incidents: resolve on deploy", "incident", inc.ID, "error", err)
-			if first == nil {
-				first = err
-			}
-		}
 	}
 	return first
 }

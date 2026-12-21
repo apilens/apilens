@@ -4,36 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-
-	"github.com/apilens/apilens/internal/controlplane/store/db"
 )
-
-// deployFilter is the WHERE clause (numbered placeholders) of a project's
-// Deploys in [from, to), narrowed to an environment and an app when given. It
-// returns nil args when app is not a UUID.
-func deployFilter(project uuid.UUID, env, app string, from, to time.Time) (string, []any) {
-	where := "project_id = $1 AND " + deployedAtExpr + " >= $2 AND " + deployedAtExpr + " < $3"
-	args := []any{project, from, to}
-	if env != "" {
-		args = append(args, env)
-		where += " AND environment = $" + strconv.Itoa(len(args))
-	}
-	if app != "" {
-		id, err := uuid.Parse(app)
-		if err != nil {
-			return "", nil
-		}
-		args = append(args, id)
-		where += " AND app_id = $" + strconv.Itoa(len(args))
-	}
-	return where, args
-}
 
 // impactWindow is how much traffic on each side of a deploy the Changes view
 // compares.
@@ -42,37 +17,10 @@ const impactWindow = time.Hour
 // The -If variant of the shared quantile merge, so one scan yields both sides.
 const quantilesIf = "quantilesTDigestMergeIf(0.5, 0.75, 0.9, 0.95, 0.99)(latency, %s)"
 
-// deployedAtExpr is when a Deploy happened: the exact time a report gave, else
-// when its Release was first seen.
-const deployedAtExpr = "COALESCE(reported_at, first_seen)"
-
-// deployColumns are the columns of a Deploy that DeployChange scans, in order.
-const deployColumns = "to_hex(id), " + deployedAtExpr + ", release, commit, environment, url, app_id, first_seen, last_seen, source, COALESCE(to_hex(previous_id), ''), rollback"
-
-// WithDeploys enables the deploy operations over the Postgres pool, where
-// inferred and reported Deploys live; without it they answer 503.
-func (s *Service) WithDeploys(pool db.DBTX) *Service {
-	s.deployStore = pool
-	return s
-}
-
-func (s *Service) deployPool() (db.DBTX, error) {
-	if s.deployStore == nil {
-		return nil, huma.Error503ServiceUnavailable("deploys unavailable")
-	}
-	return s.deployStore, nil
-}
-
-// scanDeploy reads the deployColumns of one row, then any extra columns.
-func scanDeploy(row pgx.Row, d *DeployChange, app *uuid.UUID, extra ...any) error {
-	if err := row.Scan(append([]any{&d.ID, &d.DeployedAt, &d.Release, &d.Commit, &d.Environment, &d.URL, app, &d.FirstSeen, &d.LastSeen, &d.Source, &d.PreviousID, &d.Rollback}, extra...)...); err != nil {
-		return err
-	}
-	if *app != uuid.Nil {
-		d.AppID = app.String()
-	}
-	return nil
-}
+// deployIDExpr is a deploy's id: a hash of what identifies the deploy, so
+// api_deploys needs no id column and the same report always gets the same
+// id. Identical duplicate reports share an id; reading one is enough.
+const deployIDExpr = "lower(hex(cityHash64(app_id, environment, release, commit, url, deployed_at)))"
 
 // registerDeployChanges mounts GET /api/v1/deploys/changes: the most recent
 // deploys, each with its error rate and p95 in the hour before and after.
@@ -111,13 +59,8 @@ type SideStats struct {
 // DeployChange is a deploy with the traffic before and after it; exported
 // for the same reason as SideStats.
 type DeployChange struct {
-	ID           string    `json:"id" doc:"The deploy's id, for GET /api/v1/deploys/{id}."`
-	DeployedAt   time.Time `json:"deployed_at" doc:"When the deploy happened: the reported time when a report merged into it, else when its release was first seen."`
-	FirstSeen    time.Time `json:"first_seen" doc:"When requests of the release and commit were first seen."`
-	LastSeen     time.Time `json:"last_seen" doc:"When requests of the release and commit were last seen."`
-	Source       string    `json:"source" enum:"inferred,reported,both" doc:"inferred from requests, reported to POST /v1/deploys, or both."`
-	PreviousID   string    `json:"previous_id,omitempty" doc:"The deploy first seen right before this one of the same app and environment; absent for the first."`
-	Rollback     bool      `json:"rollback" doc:"A release that served before, was replaced and was absent for 10 minutes, serving again."`
+	ID           string    `json:"id" doc:"The deploy's id: a stable hash of its report, for GET /api/v1/deploys/{id}."`
+	DeployedAt   time.Time `json:"deployed_at" doc:"When the deploy happened, as reported."`
 	Release      string    `json:"release" doc:"Release name or version that was deployed."`
 	Commit       string    `json:"commit" doc:"Commit that was deployed; empty when not reported."`
 	Environment  string    `json:"environment" doc:"Environment deployed to."`
@@ -165,41 +108,45 @@ func (s *Service) deployChanges(ctx context.Context, in *DeployChangesInput) (*d
 		limit = 25
 	}
 	offset := max(in.Offset, 0)
-	pool, err := s.deployPool()
-	if err != nil {
+	where, args := tenantFilter(p.ProjectID, in.Env)
+	if where, args, err = withApp(where, args, in.App); err != nil {
 		return nil, err
 	}
-	where, args := deployFilter(p.ProjectID, in.Env, in.App, w.from, w.to)
-	if args == nil {
-		return nil, huma.Error422UnprocessableEntity("app must be a UUID")
-	}
+	where += " AND deployed_at >= ? AND deployed_at < ?"
+	args = append(args, w.from, w.to)
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
-	var total int
-	if err := pool.QueryRow(qctx, `SELECT count(*) FROM deploys WHERE `+where, args...).Scan(&total); err != nil {
+	var total uint64
+	if err := s.ch.QueryRow(qctx, `SELECT count() FROM api_deploys WHERE `+where, args...).Scan(&total); err != nil {
 		return nil, internalError("deploy changes", err)
 	}
-	rows, err := pool.Query(qctx, `SELECT `+deployColumns+` FROM deploys WHERE `+where+`
-		ORDER BY `+deployedAtExpr+` DESC, id DESC LIMIT $`+strconv.Itoa(len(args)+1)+` OFFSET $`+strconv.Itoa(len(args)+2), append(args, limit, offset)...)
+	rows, err := s.ch.Query(qctx, `
+		SELECT `+deployIDExpr+`, deployed_at, release, commit, environment, url, app_id
+		FROM api_deploys WHERE `+where+`
+		ORDER BY deployed_at DESC, release LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, internalError("deploy changes", err)
 	}
-	defer rows.Close()
 	list := []DeployChange{}
 	for rows.Next() {
 		var (
 			d   DeployChange
 			app uuid.UUID
 		)
-		if err := scanDeploy(rows, &d, &app); err != nil {
+		if err := rows.Scan(&d.ID, &d.DeployedAt, &d.Release, &d.Commit, &d.Environment, &d.URL, &app); err != nil {
+			_ = rows.Close()
 			return nil, internalError("deploy changes", err)
+		}
+		if app != uuid.Nil {
+			d.AppID = app.String()
 		}
 		list = append(list, d)
 	}
-	if err := rows.Err(); err != nil {
+	err = rows.Err()
+	_ = rows.Close()
+	if err != nil {
 		return nil, internalError("deploy changes", err)
 	}
-	rows.Close()
 
 	now := s.now()
 	for i := range list {
@@ -209,7 +156,7 @@ func (s *Service) deployChanges(ctx context.Context, in *DeployChangesInput) (*d
 	}
 	out := &deployChangesOutput{}
 	out.Body.WindowMinutes = int(impactWindow.Minutes())
-	out.Body.Total = total
+	out.Body.Total = int(total)
 	out.Body.Deploys = list
 	return out, nil
 }

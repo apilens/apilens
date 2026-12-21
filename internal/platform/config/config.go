@@ -95,6 +95,10 @@ type IntegrationsConfig struct {
 	// gitlab.com and bitbucket.org. Commit and release links are derived
 	// for those three hosts only.
 	AllowAnyRepositoryHost bool `koanf:"allow_any_repository_host"`
+	// GitHubApp is the optional GitHub App behind the per-project GitHub
+	// connection (ADR 0026): commits CI did not send, and blame for
+	// suspect commits. Off when app_id is unset.
+	GitHubApp GitHubAppConfig `koanf:"github_app"`
 }
 
 // ServerConfig configures the shared HTTP server.
@@ -292,10 +296,6 @@ type IdentityConfig struct {
 	// cross-origin. Empty (the default) disables CORS: the UI calls identity
 	// server-side, and browsers reach it only through top-level navigations.
 	CORSOrigins []string `koanf:"cors_origins"`
-	// InstanceAdmins are the emails of the signed-in users who administer
-	// the install, such as creating its GitHub App. Lower-cased on load;
-	// empty by default, which leaves nobody an instance admin.
-	InstanceAdmins []string `koanf:"instance_admins"`
 	// OIDCProvider configures APILens as an OpenID Connect provider and
 	// OAuth 2.0 authorization server for MCP clients, agents and service
 	// accounts (ADR 0005).
@@ -567,7 +567,6 @@ func Defaults() map[string]any {
 		"identity.webauthn.rp_name":        "APILens",
 		"identity.webauthn.origins":        []string{"http://localhost:3000"},
 		"identity.cors_origins":            []string{},
-		"identity.instance_admins":         []string{},
 		"identity.oidc_provider.enabled":   false,
 		"jobs.enabled":                     true,
 		"jobs.max_workers":                 10,
@@ -649,6 +648,7 @@ func Defaults() map[string]any {
 	retentionDefaults(m)
 	auditDefaults(m)
 	projectDefaults(m)
+	githubDefaults(m)
 	return m
 }
 
@@ -706,7 +706,6 @@ var identifierRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 var listKeys = map[string]bool{
 	"target": true, "clickhouse.addr": true, "valkey.addr": true, "identity.webauthn.origins": true,
 	"identity.cors_origins":                true,
-	"identity.instance_admins":             true,
 	"identity.rate_limits.trusted_proxies": true,
 }
 
@@ -812,6 +811,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.validateAudit()...)
 	errs = append(errs, c.validateProject()...)
 	errs = append(errs, c.validateReplay()...)
+	errs = append(errs, c.validateGitHub()...)
 	if len(errs) > 0 {
 		return fmt.Errorf("config: %w", errors.Join(errs...))
 	}
@@ -869,13 +869,6 @@ func (c *Config) validateIdentity() []error {
 	}
 	if len(id.WebAuthn.Origins) == 0 {
 		errs = append(errs, errors.New("identity.webauthn.origins must not be empty"))
-	}
-	for i, e := range id.InstanceAdmins {
-		e = strings.ToLower(strings.TrimSpace(e))
-		if at := strings.LastIndex(e, "@"); at < 1 || at == len(e)-1 || strings.ContainsAny(e, " \t") {
-			errs = append(errs, fmt.Errorf("identity.instance_admins %q: want an email address", e))
-		}
-		c.Identity.InstanceAdmins[i] = e
 	}
 	for _, o := range id.CORSOrigins {
 		if !isOrigin(o) {

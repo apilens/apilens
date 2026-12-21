@@ -108,10 +108,6 @@ func TestDependencyOrigin(t *testing.T) {
 		if d.Code.Stack == nil || len(d.Code.Stack.Stack.Exceptions) == 0 {
 			t.Fatalf("code stack = %+v, want the call site's stack kept", d.Code.Stack)
 		}
-		wantSuspect(t, d, incidents.DiagnosisNotKnown, "Dependency doesn't report to APILens")
-		if len(d.Deploys) != 0 {
-			t.Fatalf("deploys = %+v, want none for a Dependency", d.Deploys)
-		}
 	})
 
 	t.Run("a 4xx from the Dependency leaves the calling app as the Origin", func(t *testing.T) {

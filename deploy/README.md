@@ -102,14 +102,6 @@ With the default `log` provider, the `all`, `api` and `identity` roles log a war
 
 Mail goes out from a background job (`email.send`) run by the `identity` role, never from the request itself. A failed send is retried 5 times with exponential backoff (30s up to 8m), and each failure is logged with its Message-ID but not the body. `apilens_email_sent_total{template,status}` counts attempts (`sent`, `failed`, `rejected`). With `tls: none`, SMTP credentials are only offered over challenge mechanisms (CRAM-MD5, SCRAM), never in clear text.
 
-### Instance admins and the GitHub App
-
-| Variable | Config key | Default | Meaning |
-|---|---|---|---|
-| `APILENS_IDENTITY__INSTANCE_ADMINS` | `identity.instance_admins` | empty | Comma-separated emails of the signed-in users who administer this install. Only they can create its GitHub App (Settings, GitHub App), which organization admins then install on selected repositories to connect their repositories (a Repository connection). Empty leaves nobody an instance admin: the page is hidden and the console shows "GitHub App not created" as a setup gap. An organization owner is not an instance admin unless listed |
-
-The GitHub App is created through GitHub's manifest flow, on github.com or a GitHub Enterprise Server base URL, and needs `identity.key_encryption_key` (its private key and webhook secret are stored encrypted with it). Webhooks are off, so GitHub never needs to reach this install; the App reads repository contents and metadata only.
-
 ### Project access, lifecycle and retention
 
 Limits and windows for project access, API keys, project deletion, the audit log and telemetry retention. The defaults are set in `compose.yaml` and listed in `compose/.env.example`; on Kubernetes set the same variables under `config` in the Helm values (`values.schema.json` checks their ranges).

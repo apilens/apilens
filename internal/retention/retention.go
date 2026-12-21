@@ -72,6 +72,8 @@ var Signals = []Signal{
 		Label: "Session replays", Covers: "Recordings of browser sessions, sent only by apps that turn session replay on in the browser SDK."},
 	{Key: "instance_rollups_1m", Table: "api_requests_instance_1m", TimeExpr: "bucket", FixedDays: 30,
 		Label: "Per-instance request metrics", Covers: "Per-minute traffic, error and latency of each SDK process, next to its runtime resources."},
+	{Key: "releases", Table: "api_releases_1m", TimeExpr: "bucket", FixedDays: 90, Also: []string{"api_release_errors_1m"},
+		Label: "Release metrics", Covers: "Per-minute traffic, error, latency and Issue occurrences of each release, behind release health and adoption."},
 	{Key: "deploys", Table: "api_deploys", TimeExpr: "toDateTime(deployed_at)", FixedDays: 400,
 		Label: "Deploys", Covers: "Deploy markers on charts and the deploy comparison."},
 	{Key: "bodies", Table: "api_requests", TimeExpr: "toDateTime(timestamp)", Configurable: true, Columns: BodyColumns,

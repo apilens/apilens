@@ -118,25 +118,21 @@ type ApiKeyApp struct {
 }
 
 type App struct {
-	ID                  uuid.UUID
-	ProjectID           uuid.UUID
-	Slug                string
-	Name                string
-	Framework           string
-	CreatedAt           time.Time
-	DeletedAt           *time.Time
-	LatencyThresholdMs  *int32
-	CreatedBy           string
-	CreatedByKeyID      *uuid.UUID
-	FirstSeenAt         *time.Time
-	ArchivedAt          *time.Time
-	AcknowledgedAt      *time.Time
-	MergedInto          *uuid.UUID
-	IsDefault           bool
-	RepositoryUrl       *string
-	PathFrom            string
-	PathTo              string
-	ConnectedRepository *string
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	Slug               string
+	Name               string
+	Framework          string
+	CreatedAt          time.Time
+	DeletedAt          *time.Time
+	LatencyThresholdMs *int32
+	CreatedBy          string
+	CreatedByKeyID     *uuid.UUID
+	FirstSeenAt        *time.Time
+	ArchivedAt         *time.Time
+	AcknowledgedAt     *time.Time
+	MergedInto         *uuid.UUID
+	IsDefault          bool
 }
 
 type AppAlias struct {
@@ -264,28 +260,6 @@ type CapturePolicy struct {
 	SlowTraceMs           *int32
 }
 
-type Deploy struct {
-	ID          int64
-	ProjectID   uuid.UUID
-	AppID       uuid.UUID
-	Environment string
-	Release     string
-	Commit      string
-	FirstSeen   time.Time
-	LastSeen    time.Time
-	Source      string
-	Url         string
-	ReportedAt  *time.Time
-	Rollback    bool
-	PreviousID  *int64
-	CreatedAt   time.Time
-}
-
-type DeployInferenceState struct {
-	Singleton     bool
-	SyncedThrough time.Time
-}
-
 type DetectorAppSetting struct {
 	ProjectID   uuid.UUID
 	Detector    string
@@ -378,42 +352,6 @@ type ExternalLink struct {
 	CreatedAt         time.Time
 }
 
-type GithubApp struct {
-	Singleton        bool
-	BaseUrl          string
-	AppID            int64
-	Slug             string
-	HtmlUrl          string
-	PrivateKeyEnc    []byte
-	WebhookSecretEnc []byte
-	CreatedBy        *uuid.UUID
-	CreatedAt        time.Time
-	ClientID         string
-	ClientSecretEnc  []byte
-}
-
-type GitlabCredential struct {
-	OrgID           uuid.UUID
-	ApplicationID   string
-	RedirectUri     string
-	ClientSecretEnc []byte
-	AccessTokenEnc  []byte
-	RefreshTokenEnc []byte
-	ExpiresAt       time.Time
-	RefreshedAt     time.Time
-}
-
-type GitlabPendingAuthorization struct {
-	ID              string
-	OrgID           uuid.UUID
-	UserID          uuid.UUID
-	BaseUrl         string
-	ApplicationID   string
-	RedirectUri     string
-	ClientSecretEnc []byte
-	ExpiresAt       time.Time
-}
-
 type HealthCheck struct {
 	ID             uuid.UUID
 	ProjectID      uuid.UUID
@@ -432,45 +370,45 @@ type HealthCheck struct {
 }
 
 type Incident struct {
-	ID                   uuid.UUID
-	ProjectID            uuid.UUID
-	Ref                  int32
-	Environment          string
-	AppIds               []uuid.UUID
-	Title                string
-	TitleEdited          bool
-	State                string
-	Severity             string
-	SeverityOverridden   bool
-	CauseKey             string
-	StartedAt            time.Time
-	ResolvedAt           *time.Time
-	LastAlertAt          time.Time
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
-	AssigneeID           *uuid.UUID
-	ClearSince           *time.Time
-	ReopenCount          int32
-	RecurrenceOf         *uuid.UUID
-	AffectedConsumers    *int32
-	AnonymousShare       *float64
-	EndpointCount        *int32
-	PeakFailingShare     *float64
-	ImpactAt             *time.Time
-	ImpactFinal          bool
-	SeverityNotifiedAt   *time.Time
-	Breakdowns           []byte
-	CauseFingerprint     *string
-	CauseShare           *float64
-	CauseEdited          bool
-	CauseAt              *time.Time
-	Muted                bool
-	Failures             *int64
-	FailureTrend         []int64
-	ResolveOnDeploySince *time.Time
-	Quiet                bool
-	Signal               string
-	AlertKeys            []string
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	Ref                int32
+	Environment        string
+	AppIds             []uuid.UUID
+	Title              string
+	TitleEdited        bool
+	State              string
+	Severity           string
+	SeverityOverridden bool
+	CauseKey           string
+	StartedAt          time.Time
+	ResolvedAt         *time.Time
+	LastAlertAt        time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	AssigneeID         *uuid.UUID
+	ClearSince         *time.Time
+	ReopenCount        int32
+	RecurrenceOf       *uuid.UUID
+	AffectedConsumers  *int32
+	AnonymousShare     *float64
+	EndpointCount      *int32
+	PeakFailingShare   *float64
+	ImpactAt           *time.Time
+	ImpactFinal        bool
+	SeverityNotifiedAt *time.Time
+	Breakdowns         []byte
+	CauseFingerprint   *string
+	CauseShare         *float64
+	CauseEdited        bool
+	CauseAt            *time.Time
+	Muted              bool
+	CauseReleaseID     *uuid.UUID
+	Failures           *int64
+	FailureTrend       []int64
+	Quiet              bool
+	Signal             string
+	AlertKeys          []string
 }
 
 type IncidentEvidence struct {
@@ -567,10 +505,13 @@ type Issue struct {
 	ServerCaused       *string
 	Example            string
 	Detector           string
-	FirstSeenRelease   *string
+	FirstRelease       *string
+	LastRelease        *string
+	Resolution         string
+	ResolvedInRelease  *string
+	ResolvedInCommit   *string
 	RegressedInRelease *string
 	StackFrames        []byte
-	StackCommit        string
 }
 
 type IssueEnvironmentCount struct {
@@ -586,6 +527,34 @@ type IssueEscalationLimit struct {
 	Environment string
 	HourlyLimit float64
 	ComputedAt  time.Time
+}
+
+type IssueSuspect struct {
+	IssueID        uuid.UUID
+	ProjectID      uuid.UUID
+	ReleaseID      *uuid.UUID
+	ReleaseVersion string
+	BasisRelease   string
+	Sha            *string
+	Repository     string
+	AuthorName     string
+	AuthorEmail    string
+	Message        string
+	CommittedAt    *time.Time
+	FilesChanged   int32
+	Path           string
+	Line           int32
+	Function       string
+	CommitPath     string
+	Source         *string
+	ComputedAt     time.Time
+}
+
+type IssueSuspectDismissal struct {
+	IssueID     uuid.UUID
+	Sha         string
+	DismissedBy *uuid.UUID
+	DismissedAt time.Time
 }
 
 type IssueUpkeepState struct {
@@ -750,20 +719,21 @@ type PrivacyPolicy struct {
 }
 
 type Project struct {
-	ID            uuid.UUID
-	OrgID         uuid.UUID
-	Slug          string
-	Name          string
-	CreatedAt     time.Time
-	DeletedAt     *time.Time
-	DefaultAccess string
-	Description   string
-	UpdatedAt     time.Time
-	CreatedBy     *uuid.UUID
-	RepositoryUrl *string
-	PausedAt      *time.Time
-	PausedBy      *uuid.UUID
-	PurgeAfter    *time.Time
+	ID              uuid.UUID
+	OrgID           uuid.UUID
+	Slug            string
+	Name            string
+	CreatedAt       time.Time
+	DeletedAt       *time.Time
+	DefaultAccess   string
+	Description     string
+	UpdatedAt       time.Time
+	CreatedBy       *uuid.UUID
+	RepositoryUrl   *string
+	PausedAt        *time.Time
+	PausedBy        *uuid.UUID
+	PurgeAfter      *time.Time
+	ReleaseOrdering string
 }
 
 type ProjectMember struct {
@@ -803,15 +773,85 @@ type RecoveryRequest struct {
 	UserAgent   string
 }
 
+type Release struct {
+	ID               uuid.UUID
+	ProjectID        uuid.UUID
+	AppID            *uuid.UUID
+	Version          string
+	SemverMajor      *int64
+	SemverMinor      *int64
+	SemverPatch      *int64
+	SemverPrerelease string
+	SemverBuild      string
+	Commit           string
+	PreviousCommit   string
+	CommitCount      int32
+	Url              string
+	FirstSeen        time.Time
+	LastSeen         time.Time
+	Source           string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+type ReleaseCommit struct {
+	ReleaseID   uuid.UUID
+	Sha         string
+	Position    int32
+	Repository  string
+	Message     string
+	AuthorName  string
+	AuthorEmail string
+	CommittedAt *time.Time
+	Files       []byte
+}
+
+type ReleaseCommitFetch struct {
+	ReleaseID     uuid.UUID
+	Attempts      int32
+	Done          bool
+	NextAttemptAt time.Time
+	LastError     string
+	UpdatedAt     time.Time
+}
+
+type ReleaseEnvironment struct {
+	ReleaseID     uuid.UUID
+	Environment   string
+	FirstSeen     time.Time
+	LastSeen      time.Time
+	FirstDeployAt *time.Time
+	AdoptedAt     *time.Time
+	ReplacedAt    *time.Time
+	Stage         string
+	Adoption      float64
+	Health        string
+	CheckedAt     *time.Time
+	IncidentID    *uuid.UUID
+	HealthSince   *time.Time
+	AlertID       *uuid.UUID
+}
+
+type ReleaseHealthCheck struct {
+	ID                uuid.UUID
+	ProjectID         uuid.UUID
+	ReleaseID         uuid.UUID
+	Environment       string
+	PreviousReleaseID *uuid.UUID
+	FirstCheckedAt    time.Time
+	CheckedAt         time.Time
+	Verdict           string
+	Reasons           []byte
+	Evidence          []byte
+}
+
 type RepositoryConnection struct {
-	OrgID          uuid.UUID
-	Kind           string
-	BaseUrl        string
+	ProjectID      uuid.UUID
+	Provider       string
 	InstallationID int64
-	AccountLogin   string
-	Status         string
-	BrokenAt       *time.Time
-	CreatedBy      *uuid.UUID
+	Owner          string
+	Repo           string
+	ConnectedBy    *uuid.UUID
 	CreatedAt      time.Time
 }
 
@@ -874,22 +914,6 @@ type SigningKey struct {
 	CreatedAt     time.Time
 	ActivatedAt   *time.Time
 	RetiredAt     *time.Time
-}
-
-type SuspectCommit struct {
-	IssueID       uuid.UUID
-	DeployID      int64
-	Result        []byte
-	ComputedAt    *time.Time
-	AttemptedAt   *time.Time
-	NextAttemptAt *time.Time
-	LastError     string
-}
-
-type SuspectCommitFile struct {
-	Repository string
-	Sha        string
-	Files      []string
 }
 
 type TrustedBrowser struct {

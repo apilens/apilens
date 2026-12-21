@@ -530,6 +530,14 @@ export function traceLogsHref(project: string, traceId: string): string {
 }
 
 /**
+ * traceLogsHref for a link offered elsewhere, or null when there is nothing to link: no trace id,
+ * or this install has not released Logs (the page would only say Coming soon).
+ */
+export function releasedTraceLogsHref(released: boolean, project: string, traceId: string | null | undefined): string | null {
+  return released && traceId ? traceLogsHref(project, traceId) : null;
+}
+
+/**
  * Whether a field's values are all different (an id, a timestamp): every value counted once and
  * more beyond them. Listing such values helps no one; the sidebar offers a search instead.
  */

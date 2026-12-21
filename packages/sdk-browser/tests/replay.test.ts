@@ -403,7 +403,7 @@ describe("session replay delivery", () => {
     // The retry is the same segment, not the same number with other events.
     for (const again of all) expect(again.events).toEqual(first.events);
     expect(stopped).toHaveBeenCalledTimes(1);
-    expect(stored()).toMatchObject({ next: 0, done: true });
+    expect(stored()).toMatchObject({ next: 1, done: true });
 
     emit({ data: { source: 2 } });
     setVisibility("hidden");
@@ -418,7 +418,7 @@ describe("session replay delivery", () => {
     setVisibility("hidden");
     await wait(20);
     expect(segments).toHaveBeenCalledTimes(1);
-    expect(stored()).toMatchObject({ next: 0, done: false });
+    expect(stored()).toMatchObject({ next: 1, done: false });
   });
 
   it("sends everything that waits while the page is hidden, and when it goes away", async () => {
@@ -437,6 +437,41 @@ describe("session replay delivery", () => {
     window.dispatchEvent(new Event("pagehide"));
     await vi.waitFor(() => expect(segments).toHaveBeenCalledTimes(3));
     expect((await sent()).map((s) => s.header.segment_id)).toEqual([0, 1, 2]);
+  });
+
+  it("never reuses a segment number on the next page when the last answer did not arrive", async () => {
+    const one = record({ sessionSampleRate: 1 });
+    // The page unloads before the endpoint answers: the answer never reaches the recorder.
+    one.segments.mockImplementation(() => new Promise<Response>(() => {}));
+    one.emit({ data: { source: 2 } });
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.waitFor(() => expect(one.segments).toHaveBeenCalledTimes(1));
+    one.rum.shutdown();
+    await wait(30);
+    const last = Math.max(...(await one.sent()).map((s) => s.header.segment_id));
+
+    const two = record({ sessionSampleRate: 1 });
+    expect(two.rum.sessionId).toBe(one.rum.sessionId);
+    const [first] = await two.flushed(1);
+    expect(first.header.segment_id).toBeGreaterThan(last);
+  });
+
+  it("sends every waiting segment when the page goes away, without waiting for answers", async () => {
+    const { emit, segments, sent } = record({ sessionSampleRate: 1 });
+    segments.mockImplementation(() => new Promise<Response>(() => {}));
+    const pad = "x".repeat(700 * 1024);
+    emit({ pad });
+    await vi.waitFor(() => expect(segments).toHaveBeenCalledTimes(1));
+    // Two more segments' worth, held back while the first has no answer.
+    emit({ pad });
+    emit({ pad });
+    await wait(20);
+    expect(segments).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.waitFor(() => expect(segments).toHaveBeenCalledTimes(3));
+    // They go out together and may arrive in any order: the numbers say where each one goes.
+    expect((await sent()).map((s) => s.header.segment_id).sort()).toEqual([0, 1, 2]);
+    expect(stored()).toMatchObject({ next: 3 });
   });
 
   it("carries on after a retry that works", async () => {

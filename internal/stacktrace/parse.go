@@ -47,9 +47,6 @@ type Frame struct {
 	// SourceMapped marks a frame whose File, Line, Column and Function were
 	// mapped from an uploaded source map when the Issue was read. Never stored.
 	SourceMapped bool `json:"source_mapped,omitempty" doc:"File, line, column and function were mapped from an uploaded source map."`
-	// URL links an in-app frame to its file and line in the app's repository
-	// (internal/sourcelinks). Built when the stack is read; never stored.
-	URL string `json:"url,omitempty" doc:"A link to the file and line in the app's repository."`
 	// SourceMapMissing marks a frame that has a Debug ID but no uploaded map,
 	// so it is still minified. Set when read, never stored.
 	SourceMapMissing bool `json:"source_map_missing,omitempty" doc:"The frame has a Debug ID but no uploaded source map, so it is still minified."`

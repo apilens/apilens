@@ -12,6 +12,12 @@ type Key string
 // The built-in Detectors that exist so far.
 const ErrorBurn Key = "error_burn"
 
+// ReleaseCheck is the bad-release check (ADR 0026, internal/releases): it
+// raises an Alert when a release environment is judged faulty against the
+// previous release, and clears it when it no longer is. It is evaluated by
+// its own job, not by RunDetectors, and has no Sensitivity.
+const ReleaseCheck Key = "release"
+
 // Name is the Detector's name shown to people.
 func (k Key) Name() string {
 	switch k {
@@ -27,6 +33,8 @@ func (k Key) Name() string {
 		return "Latency regression"
 	case TrafficDrop:
 		return "Traffic drop"
+	case ReleaseCheck:
+		return "Release check"
 	}
 	return string(k)
 }

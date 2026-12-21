@@ -182,5 +182,6 @@ def test_retryable_failure_counts_retries_exhausted(monkeypatch):
         "invalid": 0,
         "shutdown": 0,
         "span_cap": 0,
+        "unencodable": 0,
         "truncated": 0,
     }

@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { ReplayView } from "@/components/rum/replay-view";
+import { SectionMenu } from "@/components/shell/section-menu";
 import { ErrorState } from "@/components/states";
 import { getContext } from "@/lib/auth/server";
 import { identity } from "@/lib/identity";
 import type { SearchParams } from "@/lib/pagination";
 import { isSessionId, parseReplayStart, parseReplayTab, replayHref, replaysHref } from "@/lib/replays";
+import { projectHref } from "@/lib/routes";
 import { findProject, released } from "@/lib/scope";
+import { rumMenu } from "@/lib/section-menus";
 import { read } from "@/lib/server-read";
 
 export const metadata: Metadata = { title: "Session replay" };
@@ -27,7 +30,13 @@ export default async function ReplayPage({ params, searchParams }: { params: Pro
   const detail = await read(next, (o) => identity().rumReplay(project, session.toLowerCase(), o));
   if (detail === 404) notFound();
   return (
-    <AppShell context={context} project={project} view="replays" trail={[{ label: "Session replay", href: replaysHref(project) }, { label: session.slice(0, 8), mono: true }]}>
+    <AppShell
+      context={context}
+      project={project}
+      view="rum"
+      menu={<SectionMenu {...rumMenu(project)} />}
+      trail={[{ label: "Real users", href: projectHref(project, "rum") }, { label: "Session replay", href: replaysHref(project) }, { label: session.slice(0, 8), mono: true }]}
+    >
       {detail === null ? (
         <div className="page">
           <ErrorState text="The recording couldn’t be loaded just now." href={next} />

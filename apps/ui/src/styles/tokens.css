@@ -109,6 +109,11 @@
   --section-menu-w: 256px;
   --font-sans: var(--f-sans), "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: var(--f-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Headlines, as on apilens.ai: Stack Sans Notch, set light. Change the face here and every
+     page title, auth and onboarding heading follows. Numbers stay in --font-sans. */
+  --font-display: var(--f-display), var(--font-sans);
+  --font-display-weight: 400;
+  --font-display-tracking: -0.02em;
 }
 @media (max-width: 860px) {
   :root {

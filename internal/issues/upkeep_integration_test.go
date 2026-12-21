@@ -411,55 +411,6 @@ func (f *fixture) releases(t *testing.T, id uuid.UUID) (first, regressedIn *stri
 
 func eq(p *string, want string) bool { return p != nil && *p == want }
 
-func TestAnIssueRemembersTheReleasesItAppearedAndRegressedIn(t *testing.T) {
-	f := newFixture(t)
-	f.insert(t,
-		withRelease(f.exception("production", "KeyError: order 1", pyTrace, f.now.Add(-10*time.Minute), "alice"), "v4"),
-		withRelease(f.exception("production", "KeyError: order 2", pyTrace, f.now.Add(-9*time.Minute), "alice"), "v5"))
-	f.run(t)
-	id := f.issues(t)[0].ID
-	if first, regressed := f.releases(t, id); !eq(first, "v4") || regressed != nil {
-		t.Fatalf("first-seen release = %v, regressed in = %v, want v4 and none", first, regressed)
-	}
-
-	f.setStatus(t, id, "resolved")
-	f.insert(t,
-		withRelease(f.exception("production", "KeyError: order 3", pyTrace, f.now.Add(time.Minute), "bob"), "v6"),
-		withRelease(f.exception("production", "KeyError: order 4", pyTrace, f.now.Add(2*time.Minute), "bob"), "v7"))
-	f.now = f.now.Add(5 * time.Minute)
-	f.run(t)
-	if first, regressed := f.releases(t, id); !eq(first, "v4") || !eq(regressed, "v6") {
-		t.Fatalf("first-seen release = %v, regressed in = %v, want v4 and v6", first, regressed)
-	}
-
-	// Triage clears the Regression and its Release; a later Regression names its own.
-	f.setStatus(t, id, "resolved")
-	if _, err := f.pool.Exec(f.ctx, `UPDATE issues SET regressed = false, regressed_at = NULL, regressed_in_release = NULL WHERE id = $1`, id); err != nil {
-		t.Fatal(err)
-	}
-	f.insert(t, withRelease(f.exception("production", "KeyError: order 5", pyTrace, f.now.Add(time.Minute), "bob"), "v8"))
-	f.now = f.now.Add(5 * time.Minute)
-	f.run(t)
-	if first, regressed := f.releases(t, id); !eq(first, "v4") || !eq(regressed, "v8") {
-		t.Fatalf("second Regression: first %v, regressed in %v, want v4 and v8", first, regressed)
-	}
-}
-
-func TestAnAppWithoutReleasesGivesNeitherAndNoError(t *testing.T) {
-	f := newFixture(t)
-	id := f.seedIssue(t)
-	f.setStatus(t, id, "resolved")
-	f.insert(t, f.exception("production", "KeyError: order 2", pyTrace, f.now.Add(time.Minute), "bob"))
-	f.now = f.now.Add(5 * time.Minute)
-	f.run(t)
-	if got := f.triage(t, id); !got.Regressed {
-		t.Fatalf("not regressed: %+v", got)
-	}
-	if first, regressed := f.releases(t, id); first != nil || regressed != nil {
-		t.Fatalf("releases = %v, %v, want none", first, regressed)
-	}
-}
-
 // storedStack is the representative stack kept on the Issue.
 func (f *fixture) storedStack(t *testing.T, issue uuid.UUID) stacktrace.Stack {
 	t.Helper()

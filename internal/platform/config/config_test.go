@@ -424,31 +424,6 @@ func TestIdentityCORSOrigins(t *testing.T) {
 	}
 }
 
-func TestIdentityInstanceAdmins(t *testing.T) {
-	cfg, err := Load("", []string{kekEnv}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Identity.InstanceAdmins) != 0 {
-		t.Fatalf("instance_admins should default to empty, got %v", cfg.Identity.InstanceAdmins)
-	}
-
-	cfg, err = Load("", []string{kekEnv, "APILENS_IDENTITY__INSTANCE_ADMINS=Ada@Example.com, ops@example.com"}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(cfg.Identity.InstanceAdmins, []string{"ada@example.com", "ops@example.com"}) {
-		t.Fatalf("instance_admins = %v, want lower-cased emails", cfg.Identity.InstanceAdmins)
-	}
-
-	for _, bad := range []string{"ada", "ada@", "@example.com", "a b@example.com"} {
-		_, err := Load("", []string{kekEnv, "APILENS_IDENTITY__INSTANCE_ADMINS=" + bad}, nil)
-		if err == nil || !strings.Contains(err.Error(), "identity.instance_admins") {
-			t.Errorf("instance_admins=%q: err = %v", bad, err)
-		}
-	}
-}
-
 func TestJobsConfig(t *testing.T) {
 	cfg, err := Load("", []string{kekEnv}, nil)
 	if err != nil {

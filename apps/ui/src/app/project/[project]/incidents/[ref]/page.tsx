@@ -40,7 +40,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ proje
           <ErrorState text="We couldn’t load this incident just now." href={next} />
         </div>
       ) : (
-        <IncidentView project={project} incident={incident} impact={impact === 404 ? null : impact} breakdowns={breakdowns === 404 ? null : breakdowns} evidence={evidence === 404 ? null : evidence} apps={apps} assignees={assignees} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} />
+        <IncidentView project={project} incident={incident} impact={impact === 404 ? null : impact} breakdowns={breakdowns === 404 ? null : breakdowns} evidence={evidence === 404 ? null : evidence} apps={apps} assignees={assignees} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} logs={released(context, "logs")} />
       )}
     </AppShell>
   );

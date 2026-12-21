@@ -14,7 +14,7 @@ export default async function AccountSettingsLayout({ children }: { children: Re
   const path = (await headers()).get(PATH_HEADER)?.split("?")[0] || accountSectionHref({ slug: "" });
   const context = await getContext(path);
   return (
-    <AppShell context={context} view="settings" account menu={<SectionMenu {...accountMenu(context.instance_admin === true)} />}>
+    <AppShell context={context} view="settings" account menu={<SectionMenu {...accountMenu()} />}>
       {children}
     </AppShell>
   );
