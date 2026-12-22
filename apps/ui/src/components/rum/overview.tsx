@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { keysPath } from "@/lib/api-keys";
 import { formatCount } from "@/lib/first-data";
 import type { RumOverview, RumOverviewPage, RumVitals } from "@/lib/identity";
 import { RATING_LABEL, RUM_RANGES, RUM_RANGE_LABEL, type RumQuery, VITALS, type Vital, formatVital, ratingTone, rumHref, scoreRating, vitalRating } from "@/lib/rum";
@@ -49,7 +51,7 @@ export function RumOverviewBody({ project, query: q, overview }: { project: stri
     return (
       <div className="st-body">
         <EmptyState>
-          <b>No browser data yet</b> in the last {range}. Install <code>apilens-browser-sdk</code> in your web app and call <code>init</code> with a browser key (<code>apl_pub_…</code>) and
+          <b>No browser data yet</b> in the last {range}. Install <code>apilens-browser-sdk</code> in your web app and call <code>init</code> with a <Link href={keysPath(project)}>browser key</Link> (<code>apl_pub_…</code>) and
           your ingest endpoint: page views, web vitals, API calls and errors then show up here.
         </EmptyState>
       </div>

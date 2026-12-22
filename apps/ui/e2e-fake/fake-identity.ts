@@ -721,6 +721,7 @@ interface FakeApiKey {
   revoked_at: string | null;
   created_by?: { id: string; name: string };
   environments: string[] | null;
+  allowed_origins: string[] | null;
   last_used_ip: string | null;
   last_used_sdk: string | null;
   rate_limit_per_minute: number | null;
@@ -1725,6 +1726,7 @@ function seedApiKey(input: Record<string, unknown>): FakeApiKey {
     revoked_at: typeof input.revoked_at === "string" ? input.revoked_at : null,
     created_by: typeof input.created_by === "object" && input.created_by !== null ? (input.created_by as FakeApiKey["created_by"]) : undefined,
     environments: Array.isArray(input.environments) ? input.environments.map(String) : null,
+    allowed_origins: Array.isArray(input.allowed_origins) ? input.allowed_origins.map(String) : null,
     last_used_ip: str(input.last_used_ip),
     last_used_sdk: str(input.last_used_sdk),
     rate_limit_per_minute: typeof input.rate_limit_per_minute === "number" ? input.rate_limit_per_minute : null,
@@ -2671,22 +2673,25 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (!allowed("api_keys.create")) return problem(res, 403, "forbidden");
       // A sensitive action (#793): a sign-in older than the window answers reauth_required.
       if (totps.get(bearerOf(req))?.stale) return problem(res, 403, "reauth_required");
-      const { name, scopes, expires_at: expires, can_create_apps: canCreate, app_ids: appIds, environments: envs, rate_limit_per_minute: rate } = await readBody(req);
+      const { name, scopes, expires_at: expires, can_create_apps: canCreate, app_ids: appIds, environments: envs, rate_limit_per_minute: rate, allowed_origins: origins } = await readBody(req);
       const label = typeof name === "string" ? name.trim() : "";
       const picked = Array.isArray(scopes) ? scopes.map(String) : [];
-      const valid = picked.length > 0 && picked.every((s) => s === "ingest" || s === "read") && new Set(picked).size === picked.length;
+      // A browser key (ADR 0019) carries only `rum`, one app and at least one origin.
+      const browser = picked.length === 1 && picked[0] === "rum";
+      const originsOk = browser ? Array.isArray(origins) && origins.length > 0 && Array.isArray(appIds) && appIds.length === 1 : origins === undefined;
+      const valid = originsOk && (browser || (picked.length > 0 && picked.every((s) => s === "ingest" || s === "read") && new Set(picked).size === picked.length));
       const when = typeof expires === "string" ? Date.parse(expires) : undefined;
       if (!label || label.length > 100 || !valid || (when !== undefined && !(when > Date.now()))) return problem(res, 400, "invalid_request");
       const limited = Array.isArray(appIds) ? appIds.map(String) : null;
       if (limited && (limited.length === 0 || !limited.every((id) => shopApps.some((a) => a.id === id)))) return problem(res, 400, "invalid_request");
-      const raw = `apl_live_${token()}`;
+      const raw = `${browser ? "apl_pub_" : "apl_live_"}${token()}`;
       const created: FakeApiKey = {
         id: randomUUID(),
         name: label,
         prefix: raw.slice(0, 16),
-        scopes: ["ingest", "read"].filter((s) => picked.some((p) => p === s)),
+        scopes: ["ingest", "read", "rum"].filter((s) => picked.some((p) => p === s)),
         can_create_apps: picked.includes("ingest") && !limited && canCreate !== false,
-        app_ids: picked.includes("ingest") ? limited : null,
+        app_ids: browser || picked.includes("ingest") ? limited : null,
         apps_seen: [],
         created_at: new Date().toISOString(),
         expires_at: when === undefined ? null : new Date(when).toISOString(),
@@ -2694,6 +2699,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         revoked_at: null,
         created_by: { id: user, name: "Fake User" },
         environments: Array.isArray(envs) && envs.length > 0 ? envs.map(String) : null,
+        allowed_origins: browser ? (origins as unknown[]).map(String) : null,
         last_used_ip: null,
         last_used_sdk: null,
         rate_limit_per_minute: typeof rate === "number" ? rate : null,

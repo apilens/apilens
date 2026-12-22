@@ -7,6 +7,7 @@ import { createApiKey, revokeApiKey, rotateApiKey, updateApiKeyAccess } from "@/
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useReauth } from "@/components/reauth-dialog";
 import {
+  BROWSER_SCOPE,
   DEFAULT_OVERLAP,
   EXPIRY_CHOICES,
   type ExpiryChoice,
@@ -26,10 +27,12 @@ import {
   accessOf,
   canRotate,
   checkKeyName,
+  checkOrigins,
   expiryFor,
   filterKeys,
   inactiveCount,
   isInactive,
+  isBrowserKey,
   isIngestKey,
   keyState,
   keyStateLabel,
@@ -539,7 +542,10 @@ function CreateForm({
   onCreated: (key: CreatedApiKey) => void;
 }) {
   const [name, setName] = useState("");
+  const [browser, setBrowser] = useState(false);
   const [scopes, setScopes] = useState<ApiKeyScope[]>(["ingest"]);
+  const [app, setApp] = useState(pickable?.length === 1 ? pickable[0].id : "");
+  const [origins, setOrigins] = useState("");
   const [access, setAccess] = useState<KeyAccess>({ canCreateApps: true, appIds: null });
   // null: every environment. The field is shown only when the project's environments were read.
   const [envs, setEnvs] = useState<string[] | null>(null);
@@ -563,7 +569,7 @@ function CreateForm({
     setError(null);
   };
 
-  const ingest = scopes.includes("ingest");
+  const ingest = !browser && scopes.includes("ingest");
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -574,7 +580,16 @@ function CreateForm({
       input.current?.focus();
       return;
     }
-    if (scopes.length === 0) {
+    if (browser && !app) {
+      setError("Choose the app the key sends browser events for.");
+      return;
+    }
+    const from = browser ? checkOrigins(origins.split(/[\s,]+/)) : null;
+    if (from && !from.ok) {
+      setError(from.error);
+      return;
+    }
+    if (!browser && scopes.length === 0) {
       setError("Choose what the key may do.");
       return;
     }
@@ -596,8 +611,9 @@ function CreateForm({
       const result = await withReauth(() =>
         createApiKey(project, {
           name: checked.name,
-          scopes,
+          scopes: browser ? [BROWSER_SCOPE] : scopes,
           expiresAt: when.expiresAt,
+          ...(from ? { appIds: [app], allowedOrigins: from.origins } : {}),
           ...(ingest ? { canCreateApps: access.appIds === null ? access.canCreateApps : false, appIds: access.appIds } : {}),
           ...(ingest && pinnable && envs !== null ? { environments: envs } : {}),
         }),
@@ -645,17 +661,54 @@ function CreateForm({
           </div>
 
           <fieldset className="ob-f ak-scopes">
-            <legend className="ob-l">Scopes</legend>
-            {SCOPES.map((s) => (
-              <label key={s.value} className={`ak-scope${scopes.includes(s.value) ? " on" : ""}`}>
-                <input type="checkbox" checked={scopes.includes(s.value)} onChange={() => toggleScope(s.value)} />
+            <legend className="ob-l">Where it is used</legend>
+            {KEY_KINDS.map((k) => (
+              <label key={k.label} className={`ak-scope${browser === k.browser ? " on" : ""}`}>
+                <input
+                  type="radio"
+                  name="ak-kind"
+                  checked={browser === k.browser}
+                  onChange={() => {
+                    setBrowser(k.browser);
+                    setError(null);
+                  }}
+                />
                 <span>
-                  <b>{s.label}</b>
-                  <span>{s.help}</span>
+                  <b>{k.label}</b>
+                  <span>{k.help}</span>
                 </span>
               </label>
             ))}
           </fieldset>
+
+          {browser ? (
+            <BrowserFields
+              app={app}
+              origins={origins}
+              pickable={pickable}
+              onApp={(id) => {
+                setApp(id);
+                setError(null);
+              }}
+              onOrigins={(text) => {
+                setOrigins(text);
+                setError(null);
+              }}
+            />
+          ) : (
+            <fieldset className="ob-f ak-scopes">
+              <legend className="ob-l">Scopes</legend>
+              {SCOPES.map((s) => (
+                <label key={s.value} className={`ak-scope${scopes.includes(s.value) ? " on" : ""}`}>
+                  <input type="checkbox" checked={scopes.includes(s.value)} onChange={() => toggleScope(s.value)} />
+                  <span>
+                    <b>{s.label}</b>
+                    <span>{s.help}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
 
           {ingest ? (
             <AccessFields
@@ -737,6 +790,79 @@ function CreateForm({
   );
 }
 
+/** The two kinds of key the create dialog offers. */
+const KEY_KINDS = [
+  { browser: false, label: "Server or script", help: "Your backend’s SDK, or scripts that read data. Keep it secret." },
+  { browser: true, label: "Browser", help: "Your web app’s pages, for Real users. Safe to ship in the page." },
+];
+
+/** What a browser key needs: the one app it sends for, and the origins its pages are served from. */
+function BrowserFields({
+  app,
+  origins,
+  pickable,
+  onApp,
+  onOrigins,
+}: {
+  app: string;
+  origins: string;
+  pickable: ManagedApp[] | null;
+  onApp: (id: string) => void;
+  onOrigins: (text: string) => void;
+}) {
+  const note =
+    pickable === null
+      ? "Couldn’t load this project’s apps. Reload the page to try again."
+      : pickable.length === 0
+        ? "This project has no apps yet. They appear when an SDK sends its first data; create the browser key after that."
+        : null;
+  return (
+    <>
+      <div className="ob-f">
+        <label className="ob-l" htmlFor="ak-app">
+          App
+        </label>
+        <div className="ak-expiry">
+          <div className="ob-in">
+            <select id="ak-app" value={app} disabled={note !== null} aria-describedby={note ? "ak-app-note" : undefined} onChange={(e) => onApp(e.target.value)}>
+              <option value="">Choose an app</option>
+              {(pickable ?? []).map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {note ? (
+          <p id="ak-app-note" className="ak-hint">
+            {note}
+          </p>
+        ) : null}
+      </div>
+      <div className="ob-f">
+        <label className="ob-l" htmlFor="ak-origins">
+          Allowed origins
+        </label>
+        <div className="ob-in">
+          <input
+            id="ak-origins"
+            value={origins}
+            placeholder="https://app.example.com"
+            autoComplete="off"
+            spellCheck={false}
+            aria-describedby="ak-origins-hint"
+            onChange={(e) => onOrigins(e.target.value)}
+          />
+        </div>
+        <p id="ak-origins-hint" className="ak-hint">
+          The addresses your web app runs on. Events from anywhere else are rejected. Separate several with a comma; https://*.example.com allows every subdomain.
+        </p>
+      </div>
+    </>
+  );
+}
+
 /** Copies `text`, answering whether it worked (the clipboard can be blocked). */
 function useCopy(): [copied: boolean, failed: boolean, copy: (text: string) => Promise<boolean>] {
   const [copied, setCopied] = useState(false);
@@ -791,7 +917,11 @@ function RevealKey({ apiKey, slugs, onDone, acknowledge = false }: { apiKey: Cre
       <div className="ak-dialog__body">
         <p className="os-note ak-warn">
           <ObIcon name="info" />
-          <span>This is the only time the full key is shown. Store it somewhere safe, like your secret manager, before you close this.</span>
+          <span>
+            {isBrowserKey(apiKey)
+              ? "This is the only time the full key is shown. Copy it into your web app’s settings before you close this. It is safe to ship in the page."
+              : "This is the only time the full key is shown. Store it somewhere safe, like your secret manager, before you close this."}
+          </span>
         </p>
         <div className="ob-f">
           <label className="ob-l" htmlFor="ak-key">

@@ -24,6 +24,12 @@ export const SCOPES: readonly { value: ApiKeyScope; label: string; help: string 
   { value: "read", label: "Read", help: "Query this project’s data from scripts and the API." },
 ];
 
+/** A browser key's only scope (ADR 0019): it is never combined with another. */
+export const BROWSER_SCOPE: ApiKeyScope = "rum";
+
+/** Most origins a browser key may list (`maxItems` of `CreateAPIKeyInputBody.allowed_origins`). */
+export const MAX_KEY_ORIGINS = 20;
+
 /** Key ids are UUIDs (`format: uuid`). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -49,6 +55,9 @@ export function checkKeyName(raw: string): { ok: true; name: string } | { ok: fa
 /** The scopes as the API wants them (known, deduplicated, in API order), or why they cannot be. */
 export function checkScopes(list: unknown): { ok: true; scopes: ApiKeyScope[] } | { ok: false; error: string } {
   const picked = Array.isArray(list) ? list : [];
+  if (picked.includes(BROWSER_SCOPE)) {
+    return picked.every((s) => s === BROWSER_SCOPE) ? { ok: true, scopes: [BROWSER_SCOPE] } : { ok: false, error: "A browser key can’t do anything else." };
+  }
   const scopes = SCOPES.map((s) => s.value).filter((s) => picked.includes(s));
   if (scopes.length === 0 || picked.some((s) => !scopes.includes(s))) return { ok: false, error: "Choose what the key may do." };
   return { ok: true, scopes };
@@ -233,6 +242,7 @@ export function abilitiesText(key: Pick<ApiKey, "scopes" | "can_create_apps" | "
   if (scopes.includes("ingest")) parts.push("ingest");
   if (isIngestKey(key) && accessOf(key).canCreateApps) parts.push("create apps");
   if (scopes.includes("read")) parts.push("read");
+  if (isBrowserKey(key)) parts.push("browser events");
   if (parts.length === 0) return "No access";
   const text = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
   return text[0].toUpperCase() + text.slice(1);
@@ -240,9 +250,11 @@ export function abilitiesText(key: Pick<ApiKey, "scopes" | "can_create_apps" | "
 
 /**
  * The limits under it: `All apps · All environments`, `Only Checkout API · Only production and
- * staging`. Empty for a key that sends no data (limits apply to ingest only).
+ * staging`, and for a browser key `Only Web · Only https://app.example.com`. Empty for a key that
+ * sends no data.
  */
-export function limitsText(key: Pick<ApiKey, "scopes" | "app_ids" | "environments">, names: AppNames): string {
+export function limitsText(key: Pick<ApiKey, "scopes" | "app_ids" | "environments" | "allowed_origins">, names: AppNames): string {
+  if (isBrowserKey(key)) return `Only ${appScopeText(key, names)} · Only ${nameList(key.allowed_origins ?? [])}`;
   if (!isIngestKey(key)) return "";
   const ids = key.app_ids ?? null;
   const apps = ids === null ? "All apps" : ids.length === 0 ? "No apps" : `Only ${appScopeText(key, names)}`;
@@ -285,7 +297,8 @@ export function sdkText(sdk: string | null | undefined): string {
 /** `Ingest, Read`. */
 export function scopesLabel(scopes: readonly string[] | null | undefined): string {
   const list = scopes ?? [];
-  return SCOPES.filter((s) => list.includes(s.value))
+  return [...SCOPES, { value: BROWSER_SCOPE, label: "Browser events" }]
+    .filter((s) => list.includes(s.value))
     .map((s) => s.label)
     .join(", ");
 }
@@ -356,6 +369,11 @@ export function isIngestKey(key: Pick<ApiKey, "scopes">): boolean {
   return (key.scopes ?? []).includes("ingest");
 }
 
+/** Whether a key is a browser key: public, for one app, from the origins it lists. */
+export function isBrowserKey(key: Pick<ApiKey, "scopes">): boolean {
+  return (key.scopes ?? []).includes(BROWSER_SCOPE);
+}
+
 /** `Limited to 1 app`, `Limited to 3 apps`. */
 const limitedTo = (n: number) => `Limited to ${n} ${n === 1 ? "app" : "apps"}`;
 
@@ -391,7 +409,7 @@ export function nameList(names: readonly string[], shown = NAMES_SHOWN): string 
  * (an id the project no longer lists reads `a removed app`). Empty for a key that sends nothing.
  */
 export function appScopeText(key: Pick<ApiKey, "scopes" | "app_ids">, names: AppNames): string {
-  if (!isIngestKey(key)) return "";
+  if (!isIngestKey(key) && !isBrowserKey(key)) return "";
   const ids = key.app_ids ?? null;
   if (ids === null) return "All apps";
   if (ids.length === 0) return "No apps";
@@ -414,6 +432,37 @@ export function checkAppIds(list: unknown): { ok: true; appIds: string[] | null 
   if (ids.length === 0) return { ok: false, error: "Choose at least one app, or allow every app." };
   if (!ids.every((id) => isKeyId(id))) return { ok: false, error: "One of the apps no longer exists. Reload the page and choose again." };
   return { ok: true, appIds: ids as string[] };
+}
+
+/**
+ * One origin as the API stores it (`scheme://host[:port]`, lower case, no default port; the host
+ * may start with `*.`), or null. A lone trailing slash, as copied from an address bar, is dropped.
+ */
+function normalizeOrigin(raw: string): string | null {
+  const wildcard = raw.includes("://*.");
+  let url: URL;
+  try {
+    url = new URL(wildcard ? raw.replace("://*.", "://") : raw);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.pathname !== "/" || /[?#]/.test(raw) || url.hostname.includes("*")) return null;
+  if (wildcard && !url.hostname.includes(".")) return null;
+  return wildcard ? url.origin.replace("://", "://*.") : url.origin;
+}
+
+/** The origins a browser key accepts events from (deduplicated), or why they cannot be. */
+export function checkOrigins(list: unknown): { ok: true; origins: string[] } | { ok: false; error: string } {
+  const raw = Array.isArray(list) ? list.map((o) => String(o).trim()).filter(Boolean) : [];
+  if (raw.length === 0) return { ok: false, error: "Enter the address your web app runs on, like https://app.example.com." };
+  const origins: string[] = [];
+  for (const r of raw) {
+    const o = normalizeOrigin(r);
+    if (o === null) return { ok: false, error: `“${r}” isn’t an origin. Use the scheme and host only, like https://app.example.com.` };
+    if (!origins.includes(o)) origins.push(o);
+  }
+  if (origins.length > MAX_KEY_ORIGINS) return { ok: false, error: `Use at most ${MAX_KEY_ORIGINS} origins.` };
+  return { ok: true, origins };
 }
 
 /** The body of `PUT .../access` (and the access fields of a create) for what the dialog shows. */

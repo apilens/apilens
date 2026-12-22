@@ -1039,6 +1039,8 @@ export interface CreateApiKeyRequest {
   environments?: string[];
   /** Omitted for no per-key limit. */
   rate_limit_per_minute?: number;
+  /** A browser key (scope `rum`) needs at least one, and exactly one app in `app_ids`. */
+  allowed_origins?: string[];
 }
 
 /** `PUT /projects/{slug}/api-keys/{id}/access`. */

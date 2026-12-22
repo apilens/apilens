@@ -111,6 +111,20 @@ describe("createApiKey", () => {
     expect(createApiKey).toHaveBeenLastCalledWith("shop", { name: "CI", scopes: ["read"] }, { accessToken: "a" });
   });
 
+  it("creates a browser key for one app and its origins", async () => {
+    createApiKey.mockResolvedValue({ ...listed, key: "apl_pub_x" });
+    await actions.createApiKey("shop", { name: "Web", scopes: ["rum"], appIds: [APP], allowedOrigins: ["http://localhost:3000/"] });
+    expect(createApiKey).toHaveBeenLastCalledWith("shop", { name: "Web", scopes: ["rum"], app_ids: [APP], allowed_origins: ["http://localhost:3000"] }, { accessToken: "a" });
+  });
+
+  it("refuses a browser key without one app or an origin", async () => {
+    const base = { name: "Web", scopes: ["rum"], appIds: [APP], allowedOrigins: ["https://a.com"] };
+    expect(await actions.createApiKey("shop", { ...base, appIds: null })).toMatchObject({ ok: false });
+    expect(await actions.createApiKey("shop", { ...base, allowedOrigins: [] })).toMatchObject({ ok: false });
+    expect(await actions.createApiKey("shop", { ...base, scopes: ["rum", "read"] })).toMatchObject({ ok: false });
+    expect(createApiKey).not.toHaveBeenCalled();
+  });
+
   it("refuses an empty or bad app pick without calling the API", async () => {
     expect(await actions.createApiKey("shop", { name: "CI", scopes: ["ingest"], appIds: [] })).toEqual({ ok: false, error: "Choose at least one app, or allow every app." });
     expect(await actions.createApiKey("shop", { name: "CI", scopes: ["ingest"], appIds: ["../x"] })).toMatchObject({ ok: false });
