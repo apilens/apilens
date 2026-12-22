@@ -98,7 +98,7 @@ export function IncidentsView({
                     ))}
                   </span>
                 </th>
-                <th scope="col" className="st-num">
+                <th scope="col" className="tbl-num">
                   Duration
                 </th>
                 <th scope="col">Impact</th>
@@ -164,7 +164,7 @@ function IncidentRow({ project, incident: i, axis, now, tz }: { project: string;
           <span className={`inl-bar inl-bar--${i.state}${bar.clipped ? " inl-bar--clipped" : ""}`} style={{ left: `${bar.left}%`, width: `${bar.width}%` }} />
         </div>
       </td>
-      <td className="st-num">
+      <td className="tbl-num">
         <span className="inl-dur">{formatSpan(incidentDuration(i, now))}</span>
         <span className="inl-sub" title={formatExact(last, tz)}>
           {i.resolved_at ? `ended ${formatAgo(i.resolved_at, now)}` : `last alert ${formatAgo(last, now)}`}

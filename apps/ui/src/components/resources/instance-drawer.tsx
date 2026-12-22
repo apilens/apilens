@@ -199,10 +199,10 @@ export function InstanceDrawer({
                     <th scope="col">PID</th>
                     <th scope="col">Parent</th>
                     <th scope="col">Name</th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       CPU
                     </th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       RSS
                     </th>
                   </tr>
@@ -220,8 +220,8 @@ export function InstanceDrawer({
                         <code>{p.comm}</code>
                         {p.pid === i.pid ? <span className="rs-self"> this instance</span> : null}
                       </td>
-                      <td className="tr-num">{formatResource("percent", p.cpu_pct)}</td>
-                      <td className="tr-num">{p.rss === null || p.rss === undefined ? "—" : formatBytes(p.rss)}</td>
+                      <td className="tbl-num">{formatResource("percent", p.cpu_pct)}</td>
+                      <td className="tbl-num">{p.rss === null || p.rss === undefined ? "—" : formatBytes(p.rss)}</td>
                     </tr>
                   ))}
                 </tbody>

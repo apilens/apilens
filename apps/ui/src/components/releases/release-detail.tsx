@@ -227,7 +227,7 @@ function Overview({ project, q, d, envName, tz }: { project: string; q: ReleaseQ
               <th scope="col" style={{ width: 160 }}>
                 Health
               </th>
-              <th scope="col" className="rel-num" style={{ width: 100 }}>
+              <th scope="col" className="tbl-num" style={{ width: 100 }}>
                 Requests
               </th>
               <th scope="col" style={{ width: 160 }}>
@@ -255,7 +255,7 @@ function Overview({ project, q, d, envName, tz }: { project: string; q: ReleaseQ
                   <td>
                     <StateWord kind={e.health} text={HEALTH_LABEL[e.health]} />
                   </td>
-                  <td className="rel-num rel-mono">{n === undefined ? "–" : formatCount(n)}</td>
+                  <td className="tbl-num rel-mono">{n === undefined ? "–" : formatCount(n)}</td>
                   <td className="rel-mono rel-soft">
                     {e.first_deploy_at ? formatWhen(e.first_deploy_at, tz) : "–"}
                   </td>
@@ -283,19 +283,19 @@ function Endpoints({ project, q, d, pv }: { project: string; q: ReleaseQuery; d:
           <thead>
             <tr>
               <th scope="col">Endpoint</th>
-              <th scope="col" className="rel-num" style={{ width: 110 }}>
+              <th scope="col" className="tbl-num" style={{ width: 110 }}>
                 Requests
               </th>
-              <th scope="col" className="rel-num" style={{ width: 200 }}>
+              <th scope="col" className="tbl-num" style={{ width: 200 }}>
                 Error rate, before → after
               </th>
-              <th scope="col" className="rel-num" style={{ width: 100 }}>
+              <th scope="col" className="tbl-num" style={{ width: 100 }}>
                 Change
               </th>
-              <th scope="col" className="rel-num" style={{ width: 180 }}>
+              <th scope="col" className="tbl-num" style={{ width: 180 }}>
                 p95, before → after
               </th>
-              <th scope="col" className="rel-num" style={{ width: 100 }}>
+              <th scope="col" className="tbl-num" style={{ width: 100 }}>
                 Change
               </th>
             </tr>
@@ -310,15 +310,15 @@ function Endpoints({ project, q, d, pv }: { project: string; q: ReleaseQuery; d:
                     <span style={{ display: "inline-block", width: 48 }}>{e.method}</span>
                     {e.path}
                   </th>
-                  <td className="rel-num rel-mono">{formatCount(e.change === "gone" ? e.before.requests : e.after.requests)}</td>
-                  <td className="rel-num rel-mono">
+                  <td className="tbl-num rel-mono">{formatCount(e.change === "gone" ? e.before.requests : e.after.requests)}</td>
+                  <td className="tbl-num rel-mono">
                     {sideRate(e.before)} → {sideRate(e.after)}
                   </td>
-                  <td className={`rel-num rel-mono${ec.worse ? " rel-worse" : " rel-soft"}`}>{ec.text}</td>
-                  <td className="rel-num rel-mono">
+                  <td className={`tbl-num rel-mono${ec.worse ? " rel-worse" : " rel-soft"}`}>{ec.text}</td>
+                  <td className="tbl-num rel-mono">
                     {sideP95(e.before)} → {sideP95(e.after)}
                   </td>
-                  <td className={`rel-num rel-mono${lc.worse ? " rel-worse" : " rel-soft"}`}>{lc.text}</td>
+                  <td className={`tbl-num rel-mono${lc.worse ? " rel-worse" : " rel-soft"}`}>{lc.text}</td>
                 </tr>
               );
             })}
@@ -374,18 +374,18 @@ function Issues({ project, q, d, envName, now }: { project: string; q: ReleaseQu
                 <th scope="col" style={{ width: 280 }}>
                   Where
                 </th>
-                <th scope="col" className="rel-num" style={{ width: 72 }}>
+                <th scope="col" className="tbl-num" style={{ width: 72 }}>
                   Events
                 </th>
                 {consumers ? (
-                  <th scope="col" className="rel-num" style={{ width: 88 }}>
+                  <th scope="col" className="tbl-num" style={{ width: 88 }}>
                     Consumers
                   </th>
                 ) : null}
                 <th scope="col" style={{ width: 100 }}>
                   First seen
                 </th>
-                <th scope="col" className="rel-num" style={{ width: 96 }}>
+                <th scope="col" className="tbl-num" style={{ width: 96 }}>
                   Last seen
                 </th>
               </tr>
@@ -407,8 +407,8 @@ function Issues({ project, q, d, envName, now }: { project: string; q: ReleaseQu
                         {i.culprit}
                       </span>
                     </td>
-                    <td className="rel-num rel-mono">{formatCount(i.occurrences)}</td>
-                    {consumers ? <td className="rel-num rel-mono">{typeof i.consumers === "number" ? formatCount(i.consumers) : "–"}</td> : null}
+                    <td className="tbl-num rel-mono">{formatCount(i.occurrences)}</td>
+                    {consumers ? <td className="tbl-num rel-mono">{typeof i.consumers === "number" ? formatCount(i.consumers) : "–"}</td> : null}
                     <td className="rel-mono">
                       {i.first_release && i.release_ids?.[i.first_release] ? (
                         <Link href={releaseHref(project, i.release_ids[i.first_release], { env: q.env })}>{i.first_release}</Link>
@@ -416,7 +416,7 @@ function Issues({ project, q, d, envName, now }: { project: string; q: ReleaseQu
                         (i.first_release ?? "–")
                       )}
                     </td>
-                    <td className="rel-num rel-mono rel-soft">
+                    <td className="tbl-num rel-mono rel-soft">
                       <span title={i.last_seen}>{formatAgo(i.last_seen, now).replace(/^(\d+)([smhd]) ago$/, (_, n, u) => `${n} ${{ s: "s", m: "min", h: "h", d: "d" }[u as "s"]} ago`)}</span>
                     </td>
                   </RowLink>

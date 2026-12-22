@@ -87,7 +87,7 @@ export function InstancesTable({
             {COLUMNS.map((c) => {
               const on = sortable && sort.key === c.key;
               return (
-                <th key={c.key} scope="col" className={c.num ? "tr-num" : undefined} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
+                <th key={c.key} scope="col" className={c.num ? "tbl-num" : undefined} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
                   {sortable ? (
                     <button type="button" className="tr-sort rs-sort" onClick={() => setSort((s) => nextInstanceSort(s, c.key))}>
                       {c.label}
@@ -174,7 +174,7 @@ function Row({ i, now, onOpen }: { i: AppInstance; now: number; onOpen: () => vo
           </span>
         ) : null}
       </td>
-      <td className="tr-num rs-metric" data-label="CPU">
+      <td className="tbl-num rs-metric" data-label="CPU">
         {serverless ? (
           <span className="rs-hidden" title="Serverless: CPU only runs while a request is handled, so a percentage would mislead.">
             Hidden
@@ -186,27 +186,27 @@ function Row({ i, now, onOpen }: { i: AppInstance; now: number; onOpen: () => vo
           </>
         )}
       </td>
-      <td className="tr-num rs-metric" data-label="Memory">
+      <td className="tbl-num rs-metric" data-label="Memory">
         <span>{mem.main}</span>
         {mem.sub ? <span className="rs-sub2">{mem.sub}</span> : null}
         {r && i.spark?.mem?.some((v) => v !== null) ? <Sparkline values={i.spark.mem} top={memLimit} /> : null}
       </td>
-      <td className="tr-num" data-label="Throttled">
+      <td className="tbl-num" data-label="Throttled">
         {r && !serverless ? formatResource("ratio", r.throttled_ratio) : DASH}
       </td>
-      <td className="tr-num" data-label="Req/min">
+      <td className="tbl-num" data-label="Req/min">
         {i.requests ? formatCount(Math.round(i.requests.rpm * 10) / 10) : DASH}
       </td>
-      <td className="tr-num" data-label="p95">
+      <td className="tbl-num" data-label="p95">
         {i.requests && i.requests.rpm > 0 ? formatLatency(i.requests.p95_ms) : DASH}
       </td>
-      <td className="tr-num" data-label="Errors" title="Responses with status 400 or above, last 15 minutes">
+      <td className="tbl-num" data-label="Errors" title="Responses with status 400 or above, last 15 minutes">
         {i.requests ? formatResource("percent", i.requests.error_pct) : DASH}
       </td>
-      <td className="tr-num" data-label="Uptime">
+      <td className="tbl-num" data-label="Uptime">
         {i.ended_at ? <span className="rs-hidden">Ended</span> : formatUptime(i.uptime_s)}
       </td>
-      <td className="tr-num" data-label="Last seen">
+      <td className="tbl-num" data-label="Last seen">
         {formatLastSeen(i.last_seen_at, now).replace(/^Last seen /, "")}
       </td>
     </tr>

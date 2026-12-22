@@ -17,8 +17,9 @@ import { PROJECT_SETTINGS } from "@/lib/data";
 import type { DetectorExclusion, DetectorList, DetectorSetting, LearningApp, Mute, Sensitivity } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
 import { projectHref } from "@/lib/routes";
-import { ObIcon } from "../onboarding/ob";
 import { PageHeader } from "../page-header";
+import { Notice } from "../notice";
+import { ErrorState } from "../states";
 import "../org-settings/members.css";
 import "../org-settings/org-settings.css";
 import "./channels.css";
@@ -76,22 +77,13 @@ export function DetectorsSettings({
       </PageHeader>
 
       {manage ? null : (
-        <p className="os-note">
-          <ObIcon name="lock" />
-          <span>{DETECTORS_READ_ONLY}</span>
-        </p>
+        <Notice icon="lock" role="note">
+          {DETECTORS_READ_ONLY}
+        </Notice>
       )}
 
       {detectors === null ? (
-        <div className="al-notice al-notice--error" role="alert">
-          <ObIcon name="info" />
-          <p>
-            {DETECTORS_LOAD_FAILED}{" "}
-            <a className="cp-link" href={projectHref(project, "settings", "detectors")}>
-              Try again
-            </a>
-          </p>
-        </div>
+        <ErrorState text={DETECTORS_LOAD_FAILED} href={projectHref(project, "settings", "detectors")} />
       ) : (
         <section className="os-card" aria-labelledby="al-detectors-h">
           <div className="os-card__head">

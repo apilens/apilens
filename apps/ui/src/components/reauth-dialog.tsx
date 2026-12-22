@@ -21,7 +21,7 @@ import {
   withReauthRetry,
 } from "@/lib/reauth";
 import { useRetryAfter } from "@/lib/retry-after";
-import { Notice } from "./onboarding/auth-primitives";
+import { Notice } from "./notice";
 import "./confirm-dialog.css";
 import "./reauth-dialog.css";
 

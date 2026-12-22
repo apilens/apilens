@@ -13,8 +13,10 @@
   --ink: #eeeeee;
   --ink-soft: #bcbdbc;
   --ink-muted: #999999;
-  --accent: #5f5fc1;
-  --accent-ink: #a4aaf0;
+  --accent: #5b4bff;
+  --accent-hover: #4a3ae6;
+  --accent-pressed: #3b2dc4;
+  --accent-ink: #8d82ff;
   --on-accent: #eeeeee;
   --ok: #78c598;
   --warn: #e4b572;
@@ -24,6 +26,8 @@
   --ok-soft: #1e2621;
   --warn-soft: #29241d;
   --error-soft: #2a201f;
+  --info-soft: #012134;
+  --info-border: #00496d;
   --error-tint: #1e1919;
   --error-fill: #af4d48;
   --chart-neutral: #686868;
@@ -56,6 +60,8 @@
   --ink-soft: #3d4451;
   --ink-muted: #556070;
   --accent: #5b4bff;
+  --accent-hover: #4a3ae6;
+  --accent-pressed: #3b2dc4;
   --accent-ink: #4a3ae6;
   --on-accent: #ffffff;
   --ok: #17703d;
@@ -66,6 +72,8 @@
   --ok-soft: #e6f4ec;
   --warn-soft: #fbf0d9;
   --error-soft: #fbe5e2;
+  --info-soft: #f0f8fe;
+  --info-border: #bce2fe;
   --error-tint: #fdf1f0;
   --error-fill: #c0362c;
   --chart-neutral: #556070;
@@ -104,15 +112,16 @@
   --card-gap: 16px;
   --radius-card: 8px;
   --radius-control: 8px;
+  --radius-button: 2px;
   --control-h: 32px;
   --page-narrow: 960px;
   --section-menu-w: 256px;
   --font-sans: var(--f-sans), "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: var(--f-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  /* Headlines, as on apilens.ai: Stack Sans Notch, set light. Change the face here and every
-     page title, auth and onboarding heading follows. Numbers stay in --font-sans. */
-  --font-display: var(--f-display), var(--font-sans);
-  --font-display-weight: 400;
+  /* Headings use the same Geist as the rest of the UI and stand out by size and weight; only the
+     logo's wordmark has its own face. Every page title, auth and onboarding heading reads these. */
+  --font-display: var(--font-sans);
+  --font-display-weight: 600;
   --font-display-tracking: -0.02em;
 }
 @media (max-width: 860px) {

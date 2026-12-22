@@ -7,7 +7,7 @@
 .is-choices a[aria-current="true"] { background: var(--accent-soft); border-color: transparent; color: var(--accent-ink); font-weight: 500; }
 .is-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .is-table { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--ink-soft); }
-.is-table th, .is-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; font-variant-numeric: tabular-nums; }
+.is-table th, .is-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 .is-table thead th { font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
 .is-title { max-width: 480px; font-weight: 400; }
 .is-title a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 500; text-decoration: none; }

@@ -3,7 +3,7 @@
 .cps .os-card__head p b { font-weight: 500; color: var(--ink); }
 .cps-app { margin: 0 0 var(--space-6); max-width: 360px; }
 .cps-app .ob-in { padding: 0 10px; }
-.cps-app select { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+.cps-app select { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background-color: transparent; color: inherit; font: inherit; }
 
 .cps-fields.is-off { opacity: .55; }
 .cps-num { max-width: 240px; }
@@ -19,7 +19,7 @@
 .cps-env__head { margin: var(--space-4) 0 var(--space-3); }
 .cps-env__head h3 { margin: 0; font: 500 13px/18px var(--font-mono); color: var(--ink); }
 .cps-env__head p { margin: 2px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
-.cps-table th[scope="row"] { padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--border); text-align: left; font: 500 13px/20px var(--font-sans); color: var(--ink); white-space: nowrap; }
+.cps-table th[scope="row"] { padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--border); font: 500 13px/20px var(--font-sans); color: var(--ink); white-space: nowrap; }
 .cps-table tbody tr:last-child th { border-bottom: 0; }
 .cps-table td { font-variant-numeric: tabular-nums; }
 .cps-applies { font-weight: 500; }

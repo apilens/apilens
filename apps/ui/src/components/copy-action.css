@@ -1,0 +1,6 @@
+/* The shared copy button (copy-action.tsx): the icon turns into a green check once copied. The icon's
+   size has no weight of its own, so a smaller toolbar button can set its own. */
+.ex-copy { gap: 6px; }
+:where(.ex-copy) .cp-ic { width: 14px; height: 14px; flex: none; stroke-width: 2; }
+.ex-copy.is-copied .cp-ic { color: var(--ok); }
+.ex-copy.is-failed { color: var(--error); }

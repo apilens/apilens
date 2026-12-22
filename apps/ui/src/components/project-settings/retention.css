@@ -4,9 +4,8 @@
 .rt > .pk-load-err { margin-bottom: var(--space-6); }
 .rt .os-card__head code { font: 400 12px/18px var(--font-mono); color: var(--ink); }
 
-.rt-table th[scope="row"] { width: 44%; padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; white-space: normal; }
+.rt-table th[scope="row"] { width: 44%; padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--border); white-space: normal; }
 .rt-table tbody tr:last-child th { border-bottom: 0; }
-.rt-table td { vertical-align: top; }
 .rt-label { display: block; font: 500 13px/20px var(--font-sans); color: var(--ink); }
 .rt-covers { display: block; margin-top: 2px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .rt-period { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }

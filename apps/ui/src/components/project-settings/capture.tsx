@@ -29,6 +29,7 @@ import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { PROJECT_SETTINGS } from "@/lib/data";
 import { PageHeader } from "../page-header";
+import { Notice } from "../notice";
 import "../org-settings/org-settings.css";
 import "../security/security.css";
 import "./capture.css";
@@ -76,10 +77,9 @@ export function CaptureSettings({ project, projectName, userId, load }: { projec
         <>
           {apps.length > 1 ? <AppPicker project={project} apps={apps} current={app} /> : null}
           {manage ? null : (
-            <p className="os-note">
-              <ObIcon name="lock" />
-              <span>You can see this policy. Only project admins can change it.</span>
-            </p>
+            <Notice icon="lock" role="note">
+              You can see this policy. Only project admins can change it.
+            </Notice>
           )}
           {load.policy === null || saved === null ? (
             <section className="os-card" aria-labelledby="cps-title">

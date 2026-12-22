@@ -27,7 +27,8 @@ import { leaveFlow } from "@/lib/leave-flow";
 import { readRememberedAccount } from "@/lib/remembered-account";
 import { useRetryAfter } from "@/lib/retry-after";
 import { signOut } from "@/lib/sign-out";
-import { BusyButton, Notice, QuietAction } from "./auth-primitives";
+import { BusyButton, QuietAction } from "./auth-primitives";
+import { Notice } from "../notice";
 import { CodeBoxes } from "./code-boxes";
 import { ObIcon, ObShell } from "./ob";
 

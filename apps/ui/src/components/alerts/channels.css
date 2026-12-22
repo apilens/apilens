@@ -1,10 +1,5 @@
 /* Notification channels (project settings). Tokens from tokens.css only. */
 .al-lead { margin: var(--space-2) 0 0; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); max-width: 680px; }
-.al-notice { display: flex; gap: 10px; align-items: flex-start; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); font: 400 14px/22px var(--font-sans); color: var(--ink); }
-.al-notice p { margin: 0; }
-.al-notice svg { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--ink-muted); }
-.al-notice--error { border-color: color-mix(in srgb, var(--error) 35%, var(--border)); background: var(--error-soft); }
-.al-notice--error svg { color: var(--error); }
 .al-name { display: block; font: 500 14px/20px var(--font-sans); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 .al-meta { display: block; margin-top: 2px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
 .al-muted { color: var(--ink-muted); }

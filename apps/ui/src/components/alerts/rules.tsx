@@ -9,10 +9,10 @@ import { STATE_LABEL } from "@/lib/incidents";
 import { parsePage, slicePage } from "@/lib/pagination";
 import { useCan } from "@/lib/permissions";
 import { projectHref } from "@/lib/routes";
-import { ObIcon } from "../onboarding/ob";
 import { Pagination } from "../pagination/pagination";
 import { EmptyState, ErrorState } from "../states";
 import { AlertsHeader, StatusBadge } from "./common";
+import { Notice } from "../notice";
 
 /**
  * `/project/<project>/incidents/rules` (#610): every monitor of the project in one list, the alert
@@ -57,10 +57,9 @@ export function RulesView({
       </AlertsHeader>
 
       {manage ? null : (
-        <p className="os-note">
-          <ObIcon name="lock" />
-          <span>{RULES_READ_ONLY}</span>
-        </p>
+        <Notice icon="lock" role="note">
+          {RULES_READ_ONLY}
+        </Notice>
       )}
       {rules === null ? (
         <ErrorState text={RULES_LOAD_FAILED} href={rulesHref(project)} />

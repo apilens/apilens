@@ -26,16 +26,16 @@ export function DepsSummary({ deps, title = "Dependencies" }: { deps: RequestDep
             <tr>
               <th scope="col">Dependency</th>
               <th scope="col">Kind</th>
-              <th scope="col" className="tr-num">
+              <th scope="col" className="tbl-num">
                 Calls
               </th>
-              <th scope="col" className="tr-num">
+              <th scope="col" className="tbl-num">
                 Failed
               </th>
-              <th scope="col" className="tr-num">
+              <th scope="col" className="tbl-num">
                 Total time
               </th>
-              <th scope="col" className="tr-num">
+              <th scope="col" className="tbl-num">
                 Slowest
               </th>
             </tr>
@@ -49,10 +49,10 @@ export function DepsSummary({ deps, title = "Dependencies" }: { deps: RequestDep
                     <code>{depName({ ...g, kind })}</code>
                   </td>
                   <td>{KIND_LABEL[kind]}</td>
-                  <td className="tr-num">{formatCount(g.calls)}</td>
-                  <td className={`tr-num${g.errors ? " tc-failed" : " tr-muted"}`}>{g.errors ? formatCount(g.errors) : "–"}</td>
-                  <td className="tr-num">{formatLatency(g.total_ms)}</td>
-                  <td className="tr-num">{formatLatency(g.max_ms)}</td>
+                  <td className="tbl-num">{formatCount(g.calls)}</td>
+                  <td className={`tbl-num${g.errors ? " tc-failed" : " tr-muted"}`}>{g.errors ? formatCount(g.errors) : "–"}</td>
+                  <td className="tbl-num">{formatLatency(g.total_ms)}</td>
+                  <td className="tbl-num">{formatLatency(g.max_ms)}</td>
                 </tr>
               );
             })}

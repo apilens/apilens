@@ -9,7 +9,7 @@ import { ORG_NAME_MAX, addressHelp, addressProblem, cleanedNote, createFailure, 
 import { roleLabel } from "@/lib/scope";
 import { type WelcomeCard, lostInvitationNotice, suggestedOrgName, welcomeHeading } from "@/lib/welcome";
 import { DeletedOrgNotice } from "../org/deleted-org";
-import { Notice } from "./auth-primitives";
+import { Notice } from "../notice";
 import { ObIcon, ObShell } from "./ob";
 import "./welcome.css";
 

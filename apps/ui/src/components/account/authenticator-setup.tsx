@@ -7,8 +7,10 @@ import { type Cancelled, REAUTH_CANCELLED } from "@/lib/reauth";
 import { useRetryAfter } from "@/lib/retry-after";
 import { groupSecret, setupCodeError, twoFactorSettingsError } from "@/lib/two-factor-settings";
 import { CodeBoxes } from "../onboarding/code-boxes";
-import { BusyButton, Notice, QuietAction } from "../onboarding/auth-primitives";
-import { BackupCodesStep, Dialog, ErrorLine, QrCode, useCopy } from "./two-factor-dialog";
+import { BusyButton, QuietAction } from "../onboarding/auth-primitives";
+import { Notice } from "../notice";
+import { BackupCodesStep, Dialog, ErrorLine, QrCode } from "./two-factor-dialog";
+import { CopyAction } from "../copy-action";
 
 type Enrollment = { secret: string; otpauthUri: string; pendingId: string | null };
 type Step = "scan" | "code" | "codes";
@@ -216,7 +218,7 @@ export function ScanStep({
 
 /** The QR code beside the key to type instead, the account and the code format. */
 export function EnrollKey({ enrollment, email }: { enrollment: { secret: string; otpauthUri: string }; email: string | null }) {
-  const [copied, copy] = useCopy();
+  const [copyFailed, setCopyFailed] = useState(false);
   return (
     <div className="tf-enroll">
       <QrCode uri={enrollment.otpauthUri} />
@@ -227,10 +229,8 @@ export function EnrollKey({ enrollment, email }: { enrollment: { secret: string;
         <code aria-labelledby="tf-secret-l" data-testid="tf-secret">
           {groupSecret(enrollment.secret)}
         </code>
-        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => copy("secret", enrollment.secret)}>
-          {copied === "secret" ? "Copied" : "Copy key"}
-        </button>
-        {copied === "secret:failed" ? (
+        <CopyAction className="ah-btn ah-btn--secondary ah-btn--sm" label="Copy key" ariaLabel="Copy key" text={() => enrollment.secret} onResult={(ok) => setCopyFailed(!ok)} />
+        {copyFailed ? (
           <p className="ob-err" role="alert">
             Couldn’t copy. Select the key and copy it yourself.
           </p>

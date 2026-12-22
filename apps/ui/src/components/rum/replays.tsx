@@ -58,10 +58,10 @@ export function ReplaysView({ project, query: q, params, replays, environments }
                 <SortHeader project={project} q={q} sort="started" label="Started on" />
                 <th scope="col">Recorded</th>
                 <SortHeader project={project} q={q} sort="duration" label="Length" num />
-                <th scope="col" className="st-num">
+                <th scope="col" className="tbl-num">
                   Page views
                 </th>
-                <th scope="col" className="st-num">
+                <th scope="col" className="tbl-num">
                   API calls
                 </th>
                 <SortHeader project={project} q={q} sort="errors" label="Errors" num />
@@ -85,7 +85,7 @@ export function ReplaysView({ project, query: q, params, replays, environments }
 function SortHeader({ project, q, sort, label, num = false }: { project: string; q: ReplaysQuery; sort: ReplaySort; label: string; num?: boolean }) {
   const on = q.sort === sort;
   return (
-    <th scope="col" className={num ? "st-num" : undefined} aria-sort={on ? "descending" : undefined}>
+    <th scope="col" className={num ? "tbl-num" : undefined} aria-sort={on ? "descending" : undefined}>
       <Link className="tr-sort" href={replaysHref(project, q, { sort })} scroll={false} prefetch={false} title={`Sort by ${label.toLowerCase()}, ${REPLAY_SORT_FIRST[sort]}`}>
         {label}
       </Link>
@@ -170,13 +170,13 @@ function ReplayRow({ project, replay: r }: { project: string; replay: RumReplay 
           </span>
         )}
       </td>
-      <td className="st-num">{formatClock(r.duration_ms)}</td>
-      <td className="st-num">{formatCount(r.views)}</td>
-      <td className="st-num">
+      <td className="tbl-num">{formatClock(r.duration_ms)}</td>
+      <td className="tbl-num">{formatCount(r.views)}</td>
+      <td className="tbl-num">
         {formatCount(r.calls)}
         {r.failed_calls > 0 ? <span className="inl-sub rm-errors">{formatCount(r.failed_calls)} failed</span> : null}
       </td>
-      <td className="st-num">{r.errors > 0 ? <span className="rm-errors">{formatCount(r.errors)}</span> : <span className="st-quiet">0</span>}</td>
+      <td className="tbl-num">{r.errors > 0 ? <span className="rm-errors">{formatCount(r.errors)}</span> : <span className="st-quiet">0</span>}</td>
       <td>{client || <span className="st-quiet">–</span>}</td>
     </tr>
   );

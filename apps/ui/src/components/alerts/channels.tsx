@@ -20,9 +20,10 @@ import type { ChannelType, NotificationChannel } from "@/lib/identity";
 import { type SearchParams, parsePage, slicePage } from "@/lib/pagination";
 import { useCan } from "@/lib/permissions";
 import { PROJECT_SETTINGS } from "@/lib/data";
-import { ObIcon } from "../onboarding/ob";
 import { PageHeader } from "../page-header";
 import { Pagination } from "../pagination/pagination";
+import { Notice } from "../notice";
+import { ErrorState } from "../states";
 import "../org-settings/members.css";
 import "../org-settings/org-settings.css";
 import "./channels.css";
@@ -47,22 +48,13 @@ export function ChannelsSettings({ project, channels, search = {} }: { project: 
       </PageHeader>
 
       {manage ? null : (
-        <p className="os-note">
-          <ObIcon name="lock" />
-          <span>{READ_ONLY}</span>
-        </p>
+        <Notice icon="lock" role="note">
+          {READ_ONLY}
+        </Notice>
       )}
 
       {channels === null ? (
-        <div className="al-notice al-notice--error" role="alert">
-          <ObIcon name="info" />
-          <p>
-            {CHANNELS_LOAD_FAILED}{" "}
-            <a className="cp-link" href={channelsHref(project)}>
-              Try again
-            </a>
-          </p>
-        </div>
+        <ErrorState text={CHANNELS_LOAD_FAILED} href={channelsHref(project)} />
       ) : (
         <>
           <section className="os-card" aria-labelledby="al-channels-h">

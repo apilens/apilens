@@ -85,12 +85,12 @@ function Populated({ project, usage }: { project: string; usage: ProjectUsage })
               {apps.length === 0 ? (
                 <p className="cps-empty">No apps on this project yet.</p>
               ) : (
-                <table className="pk-table ih-table" aria-labelledby="us-apps">
+                <table className="pk-table tbl-even ih-table" aria-labelledby="us-apps">
                   <thead>
                     <tr>
                       <th scope="col">App</th>
-                      <th scope="col">Accepted</th>
-                      <th scope="col">Rejected</th>
+                      <th scope="col" className="tbl-num">Accepted</th>
+                      <th scope="col" className="tbl-num">Rejected</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -99,8 +99,8 @@ function Populated({ project, usage }: { project: string; usage: ProjectUsage })
                         <th scope="row" data-label="App">
                           {a.app}
                         </th>
-                        <td data-label="Accepted">{formatCount(a.accepted)}</td>
-                        <td data-label="Rejected" className={a.rejected > 0 ? "ih-hot" : undefined}>
+                        <td className="tbl-num" data-label="Accepted">{formatCount(a.accepted)}</td>
+                        <td data-label="Rejected" className={a.rejected > 0 ? "tbl-num ih-hot" : "tbl-num"}>
                           {formatCount(a.rejected)}
                         </td>
                       </tr>
@@ -118,11 +118,11 @@ function Populated({ project, usage }: { project: string; usage: ProjectUsage })
               {envs.length === 0 ? (
                 <p className="cps-empty">No records carried an environment.</p>
               ) : (
-                <table className="pk-table ih-table" aria-labelledby="us-envs">
+                <table className="pk-table tbl-even ih-table" aria-labelledby="us-envs">
                   <thead>
                     <tr>
                       <th scope="col">Environment</th>
-                      <th scope="col">Accepted</th>
+                      <th scope="col" className="tbl-num">Accepted</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -131,7 +131,7 @@ function Populated({ project, usage }: { project: string; usage: ProjectUsage })
                         <th scope="row" data-label="Environment">
                           {e.environment}
                         </th>
-                        <td data-label="Accepted">{formatCount(e.accepted)}</td>
+                        <td className="tbl-num" data-label="Accepted">{formatCount(e.accepted)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -156,11 +156,11 @@ function Populated({ project, usage }: { project: string; usage: ProjectUsage })
           {reasons.length === 0 ? (
             <p className="cps-empty">Nothing rejected.</p>
           ) : (
-            <table className="pk-table ih-table ih-reasons" aria-label="Rejected records by reason">
+            <table className="pk-table tbl-even ih-table ih-reasons" aria-label="Rejected records by reason">
               <thead>
                 <tr>
                   <th scope="col">Reason</th>
-                  <th scope="col">Records</th>
+                  <th scope="col" className="tbl-num">Records</th>
                 </tr>
               </thead>
               <tbody>
@@ -170,7 +170,7 @@ function Populated({ project, usage }: { project: string; usage: ProjectUsage })
                       {r.label}
                       {r.label !== r.reason ? <code>{r.reason}</code> : null}
                     </th>
-                    <td data-label="Records">{formatCount(r.records)}</td>
+                    <td className="tbl-num" data-label="Records">{formatCount(r.records)}</td>
                   </tr>
                 ))}
               </tbody>

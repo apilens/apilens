@@ -11,7 +11,6 @@
 .env-row__head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .env-name { margin: 0; min-width: 0; font: 500 13px/20px var(--font-sans); color: var(--ink); }
 .env-name code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/20px var(--font-mono); }
-.env-colour { margin-left: auto; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .env-prod { display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink); font: 600 11px/1 var(--font-sans); white-space: nowrap; }
 .env-meta { margin: var(--space-1) 0 0 18px; font: 400 13px/20px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
 
@@ -26,9 +25,17 @@
 .env-dot--blue { --env-c: var(--env-blue); }
 .env-dot--purple { --env-c: var(--env-purple); }
 
-.env-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-3) 0 0 18px; }
-.env-step { min-width: 30px; justify-content: center; padding: 0; }
-.env-pick select { height: 30px; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); color: var(--ink); font: 400 12.5px/1 var(--font-sans); }
+/* Controls sit in fixed columns, so they line up from row to row whichever of them a row has. */
+.env-row__main { display: flex; align-items: center; gap: var(--space-3) var(--space-6); }
+.env-id { flex: 1; min-width: 0; }
+.env-actions { flex: none; display: grid; grid-template-columns: 28px 28px 112px 128px 128px 52px 68px; align-items: center; gap: var(--space-2); }
+.env-actions > * { grid-row: 1; padding-inline: 0; justify-content: center; }
+.env-pick { display: flex; grid-column: 3; }
+.env-mark { grid-column: 4; }
+.env-notify { grid-column: 5; }
+.env-hide { grid-column: 6; }
+.env-remove { grid-column: 7; }
+.env-pick select { width: 100%; height: 30px; border: 1px solid var(--border); border-radius: var(--radius-md); background-color: var(--surface-1); color: var(--ink); font: 400 12.5px/1 var(--font-sans); }
 .env-pick select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .env-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-3) 0 0 18px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); font: 400 13px/20px var(--font-sans); color: var(--ink); }
 .env-confirm > span { flex: 1 1 240px; }
@@ -42,6 +49,13 @@
 .env-add { max-width: 360px; margin-top: var(--space-2); }
 .env-hint { margin: 8px 0 0; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
 
+@media (max-width: 1240px) {
+  .env-row__main { flex-direction: column; align-items: stretch; }
+  .env-actions { justify-content: start; margin-left: 18px; }
+}
 @media (max-width: 860px) {
+  .env-actions { display: flex; flex-wrap: wrap; }
+  .env-actions > .ah-btn { padding-inline: 8px; }
+  .env-pick { width: 112px; }
   .env-meta, .env-actions, .env-confirm { margin-left: 0; }
 }

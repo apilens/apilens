@@ -5,10 +5,6 @@
 .am-summary__count { margin: 0; font: 500 14px/20px var(--font-sans); color: var(--ink); }
 .am-summary__def { margin: 2px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 
-.am-empty { margin-bottom: var(--space-4); }
-.am-empty__t { margin: 0; font: 500 13px/20px var(--font-sans); color: var(--ink); }
-.am-empty__p { margin: 2px 0 0; }
-.am-err { margin: 0; color: var(--ink); }
 
 .am-filter { display: inline-flex; align-items: center; gap: var(--space-2); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .am-filter .om-select { min-width: 132px; }
@@ -50,3 +46,4 @@
   .am-by__t { align-items: flex-end; }
   .am-bone--cell { display: none; }
 }
+.ob-notice.am-invite__note { margin: 22px 0 0; }

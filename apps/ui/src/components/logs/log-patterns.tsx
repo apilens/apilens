@@ -24,13 +24,13 @@ export function LogPatternsTable({ project, query: q, patterns }: { project: str
         <thead>
           <tr>
             <th scope="col">Pattern</th>
-            <th scope="col" className="st-num">
+            <th scope="col" className="tbl-num">
               Logs
             </th>
-            <th scope="col" className="st-num">
+            <th scope="col" className="tbl-num">
               Warnings
             </th>
-            <th scope="col" className="st-num">
+            <th scope="col" className="tbl-num">
               Errors
             </th>
             <th scope="col">Last seen</th>
@@ -47,14 +47,14 @@ export function LogPatternsTable({ project, query: q, patterns }: { project: str
                   <span className={`lg-level lg-level--${levelKey(p.sample_level)}`}>{LEVEL_LABEL[p.sample_level] ?? p.sample_level}</span> {p.sample_message}
                 </Link>
               </th>
-              <td className="st-num">
+              <td className="tbl-num">
                 <span className="lg-share">
                   <span className="lg-share__bar" style={{ width: `${Math.max(2, (p.count / total) * 100)}%` }} />
                 </span>
                 {formatCount(p.count)}
               </td>
-              <td className="st-num">{p.warnings ? formatCount(p.warnings) : <span className="st-quiet">0</span>}</td>
-              <td className="st-num">{p.errors ? <span className="rm-errors lg-errn">{formatCount(p.errors)}</span> : <span className="st-quiet">0</span>}</td>
+              <td className="tbl-num">{p.warnings ? formatCount(p.warnings) : <span className="st-quiet">0</span>}</td>
+              <td className="tbl-num">{p.errors ? <span className="rm-errors lg-errn">{formatCount(p.errors)}</span> : <span className="st-quiet">0</span>}</td>
               <td className="lg-time">
                 <LogTime at={p.last_seen} />
               </td>

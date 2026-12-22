@@ -72,15 +72,21 @@
 .ob-pick:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .ob-err { margin-top: 8px; font: 400 13px/18px var(--font-sans); color: var(--error); }
 .ob-err button.cp-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 500; cursor: pointer; }
-/* Sign-in notice for ?error= / ?reason= (#318): one sentence, a tone, a dismiss button. */
-.ob-notice { display: flex; gap: 10px; align-items: flex-start; margin-top: 22px; padding: 10px 8px 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); font: 400 13px/20px var(--font-sans); color: var(--ink); }
-.ob-notice p { flex: 1; margin: 0; }
-.ob-notice > .ob-ic { margin-top: 2px; color: var(--info); }
+/* The inline message (components/notice.tsx): one look for every page; pages only place it. */
+.ob-notice { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 var(--stack-gap); padding: 10px 12px; border: 1px solid var(--info-border); border-radius: var(--radius-card); background: var(--info-soft); font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.ob-notice > .ob-ic { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--info); }
+.ob-notice__body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ob-notice__body p { margin: 0; }
+.ob-notice__body p + p, .ob-notice__body p + ul, .ob-notice__body ul + p { margin-top: var(--space-2); }
+.ob-notice__title { margin: 0 0 4px; font: 500 13px/16px var(--font-sans); letter-spacing: 0; color: var(--ink); }
+.ob-notice__action { margin-top: var(--space-2); }
+.ob-notice--success { border-color: var(--ok); background: var(--ok-soft); }
+.ob-notice--success > .ob-ic { color: var(--ok); }
 .ob-notice--warn { border-color: var(--warn); background: var(--warn-soft); }
 .ob-notice--warn > .ob-ic { color: var(--warn); }
 .ob-notice--error { border-color: var(--error); background: var(--error-soft); }
 .ob-notice--error > .ob-ic { color: var(--error); }
-.ob-notice-x { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: pointer; }
+.ob-notice-x { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -2px -4px -2px 0; flex: none; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: pointer; }
 .ob-notice-x:hover { color: var(--ink); }
 .ob-notice-x:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .ob-notice-x .ob-ic { width: 14px; height: 14px; }
@@ -139,7 +145,7 @@ button.ah-btn { cursor: pointer; }
    so it sat hard left under a space-between row. Centre it with the rest of the column. */
 .ob2 .au-pk { display: flex; justify-content: center; }
 /* The stacked full-width actions (primary, providers, SSO). Docs/Help keep their --sm height. */
-.ob2 .au-btn-full, .ob2 .ah-btn--primary, .ob2 .ah-btn--secondary { height: 36px; border-radius: 6px; font-size: 13px; }
+.ob2 .au-btn-full, .ob2 .ah-btn--primary, .ob2 .ah-btn--secondary { height: 36px; border-radius: var(--radius-button); font-size: 14px; }
 
 @media (max-width: 1100px) {
   .ob2 { grid-template-columns: 1fr; }
@@ -680,3 +686,40 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .cp-side:not(.is-collapsed) .oh, .cp-side:not(.is-collapsed) .me-btn { height: 44px; padding: 0 8px; gap: 10px; }
 .cp-side:not(.is-collapsed) .side-foot { padding: 8px 10px; }
 
+/* ── Tables: every <table> starts from these. :where() keeps them weaker than any page rule, so a
+   page adds only its own padding and lines. .tbl-num is a column of numbers, heading and values
+   centred; .tbl-even gives the columns after the first equal widths. ── */
+:where(th, td) { text-align: left; vertical-align: middle; }
+:where(thead th) { font: 500 12px/16px var(--font-sans); color: var(--ink-muted); white-space: nowrap; }
+.tbl-num { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tbl-even { table-layout: fixed; }
+.tbl-even thead th:first-child { width: 28%; }
+
+/* ── Dropdowns: every <select> draws the same arrow, with room for it. A page's own rule sets the
+   size and colours with background-color; the background shorthand would remove the arrow. ── */
+:root { --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23888' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E"); }
+select {
+  appearance: none; padding: 0 28px 0 10px; cursor: pointer;
+  background: var(--select-arrow) no-repeat right 10px center;
+}
+select:disabled { cursor: not-allowed; }
+/* The open list, as the product's menu. A browser without base-select keeps its own list. */
+@supports (appearance: base-select) {
+  select, select::picker(select) { appearance: base-select; }
+  select { display: inline-flex; align-items: center; min-width: 0; min-height: 0; overflow: clip; white-space: nowrap; }
+  select::picker-icon { display: none; }
+  select::picker(select) {
+    margin: 4px 0; padding: var(--space-1); max-height: min(320px, 60vh);
+    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); color: var(--ink);
+    box-shadow: 0 8px 24px rgb(0 0 0 / .14);
+  }
+  option { gap: 8px; min-height: 32px; padding: 0 8px; border-radius: var(--radius-sm); font: 400 13px/20px var(--font-sans); color: var(--ink); }
+  option:hover, option:focus-visible { outline: none; background: var(--surface-2); }
+  option:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+  option:disabled { background: none; color: var(--ink-muted); }
+  option::checkmark { order: 1; margin-left: auto; }
+}
+/* Inside a field frame, which has its own side padding. */
+.ob-in > select { padding: 0 20px 0 0; background-position: right 2px center; }
+/* A select that is the field frame itself. */
+select.ob-in { padding-right: 32px; background: var(--surface-1) var(--select-arrow) no-repeat right 14px center; }

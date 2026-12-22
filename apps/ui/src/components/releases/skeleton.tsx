@@ -44,7 +44,7 @@ export function ReleasesSkeleton() {
             <thead>
               <tr>
                 {LIST_COLUMNS.map((c) => (
-                  <th key={c.label} className={c.num ? "rel-num" : undefined} style={c.width ? { width: c.width } : undefined}>
+                  <th key={c.label} className={c.num ? "tbl-num" : undefined} style={c.width ? { width: c.width } : undefined}>
                     {c.label}
                   </th>
                 ))}
@@ -54,7 +54,7 @@ export function ReleasesSkeleton() {
               {Array.from({ length: 5 }, (_, r) => (
                 <tr key={r}>
                   {LIST_COLUMNS.map((c) => (
-                    <td key={c.label} className={c.num ? "rel-num" : undefined}>
+                    <td key={c.label} className={c.num ? "tbl-num" : undefined}>
                       <span className="rel-sk" style={{ width: c.w - (r % 3) * 6, marginLeft: c.num ? "auto" : undefined }} />
                     </td>
                   ))}

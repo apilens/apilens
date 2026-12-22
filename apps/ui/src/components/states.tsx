@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ObIcon } from "./onboarding/ob";
+import { Notice } from "./notice";
 import "./states.css";
 
 /**
@@ -14,17 +14,15 @@ import "./states.css";
  */
 export function EmptyState({ children }: { children: ReactNode }) {
   return (
-    <div className="st-note" role="status">
-      <ObIcon name="info" />
+    <Notice className="st-note">
       <p>{children}</p>
-    </div>
+    </Notice>
   );
 }
 
 export function ErrorState({ text, href }: { text: ReactNode; href?: string }) {
   return (
-    <div className="st-note st-note--error" role="alert">
-      <ObIcon name="info" />
+    <Notice tone="error" className="st-note">
       <p>
         {text}
         {href ? (
@@ -36,7 +34,7 @@ export function ErrorState({ text, href }: { text: ReactNode; href?: string }) {
           </>
         ) : null}
       </p>
-    </div>
+    </Notice>
   );
 }
 

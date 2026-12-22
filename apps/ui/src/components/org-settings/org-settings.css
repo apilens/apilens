@@ -1,8 +1,6 @@
 /* Organization settings (#347). Tokens from tokens.css only; inputs reuse .ob-in / .ob-sw. */
 /* Page width and gutters come from .page / .page--narrow (styles/page.css); sub-pages are in the
    section menu (#1051), so there are no section tabs here any more. */
-.os-note { display: flex; gap: 10px; align-items: flex-start; margin-bottom: var(--stack-gap); padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
-.os-note > .ob-ic { margin-top: 2px; color: var(--info); }
 
 .os-card { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
 .os-card + .os-card { margin-top: var(--card-gap); }

@@ -84,7 +84,7 @@ function SharedTraits({ project, breakdowns, impact, now }: { project: string; b
               <th scope="col" className="inc-split__bar">
                 <span className="inc-sr">Share of failures</span>
               </th>
-              <th scope="col" className="tr-num">
+              <th scope="col" className="tbl-num">
                 Failures
               </th>
             </tr>
@@ -105,7 +105,7 @@ function SharedTraits({ project, breakdowns, impact, now }: { project: string; b
                   </span>
                   <span className="inc-split__pct">{pct(v.failure_share)}</span>
                 </td>
-                <td className="tr-num">{formatCount(v.failures)}</td>
+                <td className="tbl-num">{formatCount(v.failures)}</td>
               </tr>
             ))}
           </tbody>
@@ -120,7 +120,7 @@ function SharedTraits({ project, breakdowns, impact, now }: { project: string; b
               <th scope="col" className="inc-split__bar">
                 Last hit
               </th>
-              <th scope="col" className="tr-num">
+              <th scope="col" className="tbl-num">
                 Failures
               </th>
             </tr>
@@ -130,7 +130,7 @@ function SharedTraits({ project, breakdowns, impact, now }: { project: string; b
               <tr key={c.id}>
                 <th scope="row">{c.name || c.id}</th>
                 <td className="inc-split__bar inc-actor">{formatAgo(c.last_at, now)}</td>
-                <td className="tr-num">
+                <td className="tbl-num">
                   {formatCount(c.failures)} <span className="inc-actor">of {formatCount(c.requests)}</span>
                 </td>
               </tr>

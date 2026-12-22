@@ -46,7 +46,8 @@ import {
 } from "@/lib/passkey-sign-in";
 import { showsOr, signInLayout } from "@/lib/sign-in-layout";
 import { checkNames } from "@/lib/sign-up-names";
-import { BusyButton, Notice, QuietAction } from "./auth-primitives";
+import { BusyButton, QuietAction } from "./auth-primitives";
+import { Notice } from "../notice";
 import { ObIcon, ObShell, describedBy } from "./ob";
 import { PasskeyMismatch } from "./passkey-mismatch";
 import { SignInNoticeBanner } from "./sign-in-notice";

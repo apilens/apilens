@@ -1,10 +1,6 @@
 /* The shared page states (#1051): empty, error and loading. Tokens from tokens.css only; the
    skeleton pulses with the system's obSk (bundle.css), which reduced motion stills. */
-.st-note { display: flex; gap: 10px; align-items: flex-start; padding: var(--space-3) var(--card-pad); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); font: 400 14px/22px var(--font-sans); color: var(--ink); }
-.st-note p { margin: 0; }
-.st-note svg { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--ink-muted); }
-.st-note--error { border-color: color-mix(in srgb, var(--error) 35%, var(--border)); background: var(--error-soft); }
-.st-note--error svg { color: var(--error); }
+.ob-notice.st-note { margin: 0; }
 
 .st-loading { display: grid; gap: var(--card-gap); }
 .st-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

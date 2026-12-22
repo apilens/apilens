@@ -25,7 +25,7 @@ import type { Announce } from "./manage";
 import { RolePicker } from "./manage";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { orgHref } from "@/lib/routes";
-import { ObIcon } from "../onboarding/ob";
+import { Notice } from "../notice";
 import "../org-settings/invitations.css";
 import "./invite.css";
 
@@ -135,8 +135,7 @@ export function InviteToProject({
         />
       </div>
       <RolePicker value={role} onChange={setRole} name="am-invite-role" disabled={pending} legend={`Role on ${projectName}`} />
-      <div className="ob-notice" role="status" aria-live="polite">
-        <ObIcon name="info" />
+      <Notice className="am-invite__note">
         <p>
           They become {role === "viewer" ? "a" : "an"} {ROLE_LABELS[role]} on {projectName} and join {org.name} as a Viewer. To make someone a full member of{" "}
           {org.name}, invite them from{" "}
@@ -145,7 +144,7 @@ export function InviteToProject({
           </Link>
           .
         </p>
-      </div>
+      </Notice>
       {error ? (
         <p id={ids.err} className="ob-err" role="alert">
           {error}
@@ -246,9 +245,7 @@ export function PendingInvitations({
         Pending invitations
       </h2>
       {invitations === null ? (
-        <p className="os-note am-err" role="alert">
-          Couldn’t load the pending invitations to {projectName}. Reload the page to try again.
-        </p>
+        <Notice tone="error">Couldn’t load the pending invitations to {projectName}. Reload the page to try again.</Notice>
       ) : list.length === 0 ? (
         <p className="am-inv__none">No pending invitations. People you invite to {projectName} from “Add people” show up here until they accept.</p>
       ) : (

@@ -31,7 +31,6 @@ import {
   TRAFFIC_HIDDEN_COLUMNS,
 } from "@/lib/traffic";
 import { type SearchParams, hrefWithoutPage, parsePage, slicePage } from "@/lib/pagination";
-import { ObIcon } from "../onboarding/ob";
 import { Pagination } from "../pagination/pagination";
 import { TrafficTimeline } from "./timeline";
 import type { LinkedMarker } from "../releases/release-charts";
@@ -40,6 +39,7 @@ import { LiveNumber } from "./live";
 import { TrafficToolbar } from "./toolbar";
 import "./traffic.css";
 import { ErrorState } from "../states";
+import { Notice } from "../notice";
 
 type FacetValue = { value: string; label: string; count: number };
 
@@ -136,10 +136,7 @@ export function TrafficView({
       {summary === null ? (
         <ErrorState text={TRAFFIC_LOAD_FAILED} href={trafficHref(project, q)} />
       ) : !(summary.requests > 0) ? (
-        <div className="tr-notice" role="status">
-          <ObIcon name="info" />
-          <p>No requests in {scope}. Once your app reports requests through the SDK, they show up here.</p>
-        </div>
+        <Notice>No requests in {scope}. Once your app reports requests through the SDK, they show up here.</Notice>
       ) : (
         <>
           {points === null ? (
@@ -322,7 +319,7 @@ function EndpointsTable({
           {header("p50", "p50")}
           {header("p95", "p95")}
           {header("apdex", "Apdex")}
-          <th scope="col" className="tr-num" data-col="spent">
+          <th scope="col" className="tbl-num" data-col="spent">
             Time spent
           </th>
         </tr>
@@ -349,19 +346,19 @@ function EndpointsTable({
                   {appName(apps, ep.app_id)}
                 </td>
               ) : null}
-              <td className="tr-num" data-label="Requests" data-col="requests" title={total > 0 ? `${formatPercent(ep.requests / total)} of all requests` : undefined}>
+              <td className="tbl-num" data-label="Requests" data-col="requests" title={total > 0 ? `${formatPercent(ep.requests / total)} of all requests` : undefined}>
                 {formatCount(ep.requests)}
               </td>
-              <td className="tr-num" data-label="4xx" data-col="client_errors">
+              <td className="tbl-num" data-label="4xx" data-col="client_errors">
                 <Errors n={ep.client_errors} requests={ep.requests} href={drill({ status: "4xx" })} label="4xx responses" />
               </td>
-              <td className="tr-num" data-label="5xx" data-col="server_errors">
+              <td className="tbl-num" data-label="5xx" data-col="server_errors">
                 <Errors n={ep.server_errors} requests={ep.requests} href={drill({ status: "5xx" })} label="5xx responses" />
               </td>
-              <td className="tr-num" data-label="p50" data-col="p50">
+              <td className="tbl-num" data-label="p50" data-col="p50">
                 {formatLatency(ep.p50_ms)}
               </td>
-              <td className="tr-num" data-label="p95" data-col="p95">
+              <td className="tbl-num" data-label="p95" data-col="p95">
                 {ep.requests > 0 && ep.p95_ms > 0 ? (
                   <a
                     className="tr-drill"
@@ -375,10 +372,10 @@ function EndpointsTable({
                   formatLatency(ep.p95_ms)
                 )}
               </td>
-              <td className="tr-num" data-label="Apdex" data-col="apdex">
+              <td className="tbl-num" data-label="Apdex" data-col="apdex">
                 {formatApdex(ep.apdex)}
               </td>
-              <td className="tr-num" data-label="Time spent" data-col="spent" title="Requests × average response time: where the API spends its time">
+              <td className="tbl-num" data-label="Time spent" data-col="spent" title="Requests × average response time: where the API spends its time">
                 {ep.total_time_ms !== undefined ? spentText(ep.total_time_ms) : <span className="tr-muted">–</span>}
               </td>
             </tr>
@@ -396,7 +393,7 @@ function EndpointsTable({
 function SortHeader({ sort, col, href, num, children }: { sort: EndpointSort; col: EndpointSortKey; href: string; num: boolean; children: string }) {
   const dir = ariaSort(sort, col);
   return (
-    <th scope="col" className={num ? "tr-num" : undefined} aria-sort={dir} data-col={col}>
+    <th scope="col" className={num ? "tbl-num" : undefined} aria-sort={dir} data-col={col}>
       <a className="tr-sort" href={href}>
         {children}
       </a>

@@ -31,6 +31,7 @@ import "../org-settings/org-settings.css";
 import "../org-settings/members.css";
 import { type OrgRef, PendingInvitations } from "./invite";
 import { type Announce, AddPeople, MemberRowMenu } from "./manage";
+import { Notice } from "../notice";
 import { useTimeZone } from "@/lib/time-zone-context";
 import "./members.css";
 import { projectHref } from "@/lib/routes";
@@ -112,11 +113,7 @@ export function AccessMembers({
   useCanonicalPage(pathname, params, data && list.settled ? window : null);
 
   if (!data) {
-    return (
-      <p className="os-note am-err" role="alert">
-        Couldn’t load the people with access to {projectName}. Reload the page to try again.
-      </p>
-    );
+    return <Notice tone="error">Couldn’t load the people with access to {projectName}. Reload the page to try again.</Notice>;
   }
 
   const setFilter = (key: string, value: string) => router.replace(hrefWithoutPage(pathname, list.params, { [key]: value }), { scroll: false });
@@ -130,14 +127,9 @@ export function AccessMembers({
       </div>
 
       {isRestrictedAndEmpty(data.defaultAccess, members) ? (
-        <div className="os-note am-empty" role="note">
-          <div>
-            <p className="am-empty__t">Nobody has been added to {projectName}</p>
-            <p className="am-empty__p">
-              {projectName} is restricted: only organization owners and admins can open it. People added to this project will be listed here with the role they were given.
-            </p>
-          </div>
-        </div>
+        <Notice role="note" title={<>Nobody has been added to {projectName}</>}>
+          {projectName} is restricted: only organization owners and admins can open it. People added to this project will be listed here with the role they were given.
+        </Notice>
       ) : null}
 
       <div className="om-bar am-bar">

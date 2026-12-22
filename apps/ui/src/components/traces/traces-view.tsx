@@ -158,10 +158,10 @@ function SpanSearchResults({ project, query: q, found }: { project: string; quer
                 <th scope="col">First match</th>
                 <th scope="col">Slowest matching span</th>
                 <th scope="col">Trace</th>
-                <th scope="col" className="tr-num">
+                <th scope="col" className="tbl-num">
                   Matches
                 </th>
-                <th scope="col" className="tr-num">
+                <th scope="col" className="tbl-num">
                   Slowest
                 </th>
               </tr>
@@ -185,8 +185,8 @@ function SpanSearchResults({ project, query: q, found }: { project: string; quer
                     ) : null}
                   </td>
                   <td className={t.path ? undefined : "tr-muted"}>{t.path ? <code>{`${t.method} ${t.path}`.trim()}</code> : "–"}</td>
-                  <td className="tr-num">{formatCount(t.matches)}</td>
-                  <td className="tr-num">{formatLatency(t.duration_ms)}</td>
+                  <td className="tbl-num">{formatCount(t.matches)}</td>
+                  <td className="tbl-num">{formatLatency(t.duration_ms)}</td>
                 </tr>
               ))}
             </tbody>
@@ -279,10 +279,10 @@ function TraceList({ project, query: q, params, list, histogram }: { project: st
                 <th scope="col">Trace</th>
                 <th scope="col">Consumer</th>
                 <th scope="col">Time in dependencies</th>
-                <th scope="col" className="tr-num">
+                <th scope="col" className="tbl-num">
                   Spans
                 </th>
-                <th scope="col" className="tr-num">
+                <th scope="col" className="tbl-num">
                   Duration
                 </th>
               </tr>
@@ -315,8 +315,8 @@ function TraceList({ project, query: q, params, list, histogram }: { project: st
                     </td>
                     <td className={t.consumer_id ? undefined : "tr-muted"}>{t.consumer_id || "–"}</td>
                     <td className={spent ? undefined : "tr-muted"}>{spent || "–"}</td>
-                    <td className="tr-num">{formatCount(t.spans)}</td>
-                    <td className="tr-num" title={t.has_root ? undefined : "The trace’s first span was not stored; this is from its first stored span to its last."}>
+                    <td className="tbl-num">{formatCount(t.spans)}</td>
+                    <td className="tbl-num" title={t.has_root ? undefined : "The trace’s first span was not stored; this is from its first stored span to its last."}>
                       {t.has_root ? "" : "≥ "}
                       {formatLatency(t.duration_ms)}
                     </td>
@@ -391,31 +391,31 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
                 <tr>
                   <th scope="col">Dependency</th>
                   <th scope="col">Kind</th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Calls
                   </th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Per request
                   </th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Avg
                   </th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Max
                   </th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Total
                   </th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Of request time
                   </th>
-                  <th scope="col" className="tr-num" title={PER_CALL_TITLE}>
+                  <th scope="col" className="tbl-num" title={PER_CALL_TITLE}>
                     p50
                   </th>
-                  <th scope="col" className="tr-num" title={PER_CALL_TITLE}>
+                  <th scope="col" className="tbl-num" title={PER_CALL_TITLE}>
                     p95
                   </th>
-                  <th scope="col" className="tr-num" title={PER_CALL_TITLE}>
+                  <th scope="col" className="tbl-num" title={PER_CALL_TITLE}>
                     p99
                   </th>
                 </tr>
@@ -433,8 +433,8 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
                         {d.errors ? <span className="tc-failed"> {formatCount(d.errors)} failed</span> : null}
                       </td>
                       <td className="tr-muted">{KIND_LABEL[d.kind]}</td>
-                      <td className="tr-num">{formatCount(d.calls)}</td>
-                      <td className="tr-num">
+                      <td className="tbl-num">{formatCount(d.calls)}</td>
+                      <td className="tbl-num">
                         {perRequestText(d.calls_per_request)}
                         {isNPlusOne(d) ? (
                           <span className="tc-n1" title={`${N_PLUS_ONE} or more calls per request: often a query in a loop (N+1).`}>
@@ -442,16 +442,16 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
                           </span>
                         ) : null}
                       </td>
-                      <td className="tr-num">{formatLatency(d.avg_ms)}</td>
-                      <td className="tr-num">{formatLatency(d.max_ms)}</td>
-                      <td className="tr-num">{formatLatency(d.total_ms)}</td>
-                      <td className="tr-num">{shareText(d.share_of_request_ms)}</td>
-                      <td className={l ? "tr-num" : "tr-num tr-muted"}>{l ? formatLatency(l.p50_ms) : "–"}</td>
-                      <td className={l ? "tr-num" : "tr-num tr-muted"}>
+                      <td className="tbl-num">{formatLatency(d.avg_ms)}</td>
+                      <td className="tbl-num">{formatLatency(d.max_ms)}</td>
+                      <td className="tbl-num">{formatLatency(d.total_ms)}</td>
+                      <td className="tbl-num">{shareText(d.share_of_request_ms)}</td>
+                      <td className={l ? "tbl-num" : "tbl-num tr-muted"}>{l ? formatLatency(l.p50_ms) : "–"}</td>
+                      <td className={l ? "tbl-num" : "tbl-num tr-muted"}>
                         {l ? formatLatency(l.p95_ms) : "–"}
                         {l ? <EstimateMark estimate={l} /> : null}
                       </td>
-                      <td className={l ? "tr-num" : "tr-num tr-muted"}>{l ? formatLatency(l.p99_ms) : "–"}</td>
+                      <td className={l ? "tbl-num" : "tbl-num tr-muted"}>{l ? formatLatency(l.p99_ms) : "–"}</td>
                     </tr>
                   );
                 })}
@@ -491,7 +491,7 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
                       <th scope="col">Started</th>
                       <th scope="col">Call</th>
                       <th scope="col">Made by</th>
-                      <th scope="col" className="tr-num">
+                      <th scope="col" className="tbl-num">
                         Duration
                       </th>
                     </tr>
@@ -509,7 +509,7 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
                           {s.status === "error" ? <span className="tc-failed"> failed</span> : null}
                         </td>
                         <td className={s.path ? undefined : "tr-muted"}>{s.path ? `${s.method} ${s.path}`.trim() : "–"}</td>
-                        <td className="tr-num">{formatLatency(s.duration_ms)}</td>
+                        <td className="tbl-num">{formatLatency(s.duration_ms)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -583,22 +583,22 @@ function SpansTab({ project, query: q, stats }: { project: string; query: Traces
               <thead>
                 <tr>
                   <th scope="col">Span</th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Count
                   </th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Total time
                   </th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Avg
                   </th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     p50
                   </th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     p95
                   </th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Error rate
                   </th>
                 </tr>
@@ -619,15 +619,15 @@ function SpansTab({ project, query: q, stats }: { project: string; query: Traces
                         )}
                         {s.service_name || s.kind ? <span className="tr-muted"> · {[s.service_name, s.kind].filter(Boolean).join(" · ")}</span> : null}
                       </td>
-                      <td className="tr-num">
+                      <td className="tbl-num">
                         {estimateText(s.estimated_count, s)}
                         <EstimateMark estimate={s} />
                       </td>
-                      <td className="tr-num">{formatLatency(s.estimated_total_ms)}</td>
-                      <td className="tr-num">{formatLatency(s.avg_ms)}</td>
-                      <td className="tr-num">{formatLatency(s.p50_ms)}</td>
-                      <td className="tr-num">{formatLatency(s.p95_ms)}</td>
-                      <td className="tr-num">{s.error_rate > 0 ? <span className="tc-failed">{shareText(s.error_rate)}</span> : "0%"}</td>
+                      <td className="tbl-num">{formatLatency(s.estimated_total_ms)}</td>
+                      <td className="tbl-num">{formatLatency(s.avg_ms)}</td>
+                      <td className="tbl-num">{formatLatency(s.p50_ms)}</td>
+                      <td className="tbl-num">{formatLatency(s.p95_ms)}</td>
+                      <td className="tbl-num">{s.error_rate > 0 ? <span className="tc-failed">{shareText(s.error_rate)}</span> : "0%"}</td>
                     </tr>
                   );
                 })}
@@ -696,22 +696,22 @@ function AppShares({ project, query: q, apps }: { project: string; query: Traces
             <thead>
               <tr>
                 <th scope="col">App</th>
-                <th scope="col" className="tr-num">
+                <th scope="col" className="tbl-num">
                   Requests
                 </th>
-                <th scope="col" className="tr-num">
+                <th scope="col" className="tbl-num">
                   Response time
                 </th>
-                <th scope="col" className="tr-num">
+                <th scope="col" className="tbl-num">
                   Database
                 </th>
-                <th scope="col" className="tr-num">
+                <th scope="col" className="tbl-num">
                   Outbound HTTP
                 </th>
-                <th scope="col" className="tr-num">
+                <th scope="col" className="tbl-num">
                   Other
                 </th>
-                <th scope="col" className="tr-num">
+                <th scope="col" className="tbl-num">
                   In dependencies
                 </th>
               </tr>
@@ -724,12 +724,12 @@ function AppShares({ project, query: q, apps }: { project: string; query: Traces
                       {a.name || a.slug}
                     </Link>
                   </td>
-                  <td className="tr-num">{formatCount(a.requests)}</td>
-                  <td className="tr-num">{formatLatency(a.request_ms)}</td>
-                  <td className="tr-num">{formatLatency(a.db_ms)}</td>
-                  <td className="tr-num">{formatLatency(a.http_ms)}</td>
-                  <td className="tr-num">{formatLatency(a.other_ms)}</td>
-                  <td className="tr-num">{shareText(a.share_of_request_ms)}</td>
+                  <td className="tbl-num">{formatCount(a.requests)}</td>
+                  <td className="tbl-num">{formatLatency(a.request_ms)}</td>
+                  <td className="tbl-num">{formatLatency(a.db_ms)}</td>
+                  <td className="tbl-num">{formatLatency(a.http_ms)}</td>
+                  <td className="tbl-num">{formatLatency(a.other_ms)}</td>
+                  <td className="tbl-num">{shareText(a.share_of_request_ms)}</td>
                 </tr>
               ))}
             </tbody>
@@ -792,22 +792,22 @@ function DependencyDetail({ project, query: q, open, data }: { project: string; 
                 <thead>
                   <tr>
                     <th scope="col">Endpoint</th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       Requests
                     </th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       Calls
                     </th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       Per request
                     </th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       {http ? "Failures" : "Failed"}
                     </th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       Time
                     </th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       Of endpoint time
                     </th>
                     <th scope="col" aria-label="Open" />
@@ -821,14 +821,14 @@ function DependencyDetail({ project, query: q, open, data }: { project: string; 
                         <td>
                           <code>{`${e.method} ${e.path}`.trim()}</code>
                         </td>
-                        <td className="tr-num" title={`${formatCount(e.calling_requests)} of them called it`}>
+                        <td className="tbl-num" title={`${formatCount(e.calling_requests)} of them called it`}>
                           {formatCount(e.requests)}
                         </td>
-                        <td className="tr-num">{formatCount(e.calls)}</td>
-                        <td className="tr-num">{perRequestText(e.calls_per_request)}</td>
-                        <td className="tr-num">{http ? (e.errors ? shareText(failureShare(e.calls, e.errors)) : "0%") : failed(e.calls, e.errors)}</td>
-                        <td className="tr-num">{formatLatency(e.total_ms)}</td>
-                        <td className="tr-num">{shareText(e.share_of_request_ms)}</td>
+                        <td className="tbl-num">{formatCount(e.calls)}</td>
+                        <td className="tbl-num">{perRequestText(e.calls_per_request)}</td>
+                        <td className="tbl-num">{http ? (e.errors ? shareText(failureShare(e.calls, e.errors)) : "0%") : failed(e.calls, e.errors)}</td>
+                        <td className="tbl-num">{formatLatency(e.total_ms)}</td>
+                        <td className="tbl-num">{shareText(e.share_of_request_ms)}</td>
                         <td className="tc-links">
                           <Link href={tracesHref(project, { ...q, tab: "traces", method: e.method, path: e.path, dep: "" })} prefetch={false}>
                             Traces
@@ -864,19 +864,19 @@ function DependencyDetail({ project, query: q, open, data }: { project: string; 
                 <thead>
                   <tr>
                     <th scope="col">Consumer</th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       Requests
                     </th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       Calls
                     </th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       {http ? "Failures" : "Failed"}
                     </th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       Time
                     </th>
-                    <th scope="col" className="tr-num">
+                    <th scope="col" className="tbl-num">
                       Per request
                     </th>
                   </tr>
@@ -889,13 +889,13 @@ function DependencyDetail({ project, query: q, open, data }: { project: string; 
                           {c.consumer_name || c.consumer_id}
                         </Link>
                       </td>
-                      <td className="tr-num" title={`${formatCount(c.calling_requests)} of them called it`}>
+                      <td className="tbl-num" title={`${formatCount(c.calling_requests)} of them called it`}>
                         {formatCount(c.requests)}
                       </td>
-                      <td className="tr-num">{formatCount(c.calls)}</td>
-                      <td className="tr-num">{http ? (c.errors ? shareText(failureShare(c.calls, c.errors)) : "0%") : failed(c.calls, c.errors)}</td>
-                      <td className="tr-num">{formatLatency(c.total_ms)}</td>
-                      <td className="tr-num">{c.total_ms_per_request === null ? "–" : formatLatency(c.total_ms_per_request)}</td>
+                      <td className="tbl-num">{formatCount(c.calls)}</td>
+                      <td className="tbl-num">{http ? (c.errors ? shareText(failureShare(c.calls, c.errors)) : "0%") : failed(c.calls, c.errors)}</td>
+                      <td className="tbl-num">{formatLatency(c.total_ms)}</td>
+                      <td className="tbl-num">{c.total_ms_per_request === null ? "–" : formatLatency(c.total_ms_per_request)}</td>
                     </tr>
                   ))}
                 </tbody>

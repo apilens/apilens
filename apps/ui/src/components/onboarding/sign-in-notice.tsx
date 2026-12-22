@@ -1,7 +1,7 @@
 "use client";
 
 import { type SignInNotice, withoutNoticeParams } from "@/lib/sign-in-notice";
-import { Notice } from "./auth-primitives";
+import { Notice } from "../notice";
 
 /**
  * The dismissible notice above the sign-in form (an error tone is announced as an alert, the

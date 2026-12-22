@@ -227,22 +227,22 @@ function Overview({ project, q, d, apps }: { project: string; q: PerfQuery; d: O
               <thead>
                 <tr>
                   <th scope="col">Endpoint</th>
-                  <th scope="col" className="pf-num">
+                  <th scope="col" className="tbl-num">
                     Req/min
                   </th>
-                  <th scope="col" className="pf-num">
+                  <th scope="col" className="tbl-num">
                     p50
                   </th>
-                  <th scope="col" className="pf-num">
+                  <th scope="col" className="tbl-num">
                     p95
                   </th>
-                  <th scope="col" className="pf-num">
+                  <th scope="col" className="tbl-num">
                     Failure rate
                   </th>
-                  <th scope="col" className="pf-num">
+                  <th scope="col" className="tbl-num">
                     Apdex
                   </th>
-                  <th scope="col" className="pf-num">
+                  <th scope="col" className="tbl-num">
                     Time spent
                   </th>
                 </tr>
@@ -257,12 +257,12 @@ function Overview({ project, q, d, apps }: { project: string; q: PerfQuery; d: O
                       </Link>
                       {manyApps ? <span className="pf-ep__app">{apps.find((a) => a.id === ep.app_id)?.name ?? ""}</span> : null}
                     </td>
-                    <td className="pf-num">{perMin < 1 ? perMin.toFixed(2) : formatCount(Math.round(perMin))}</td>
-                    <td className="pf-num">{formatLatency(ep.p50_ms)}</td>
-                    <td className="pf-num">{formatLatency(ep.p95_ms)}</td>
-                    <td className={`pf-num${ep.server_errors ? " is-bad" : ""}`}>{formatPercent(ep.error_rate)}</td>
-                    <td className="pf-num">{formatApdex(ep.apdex)}</td>
-                    <td className="pf-num">
+                    <td className="tbl-num">{perMin < 1 ? perMin.toFixed(2) : formatCount(Math.round(perMin))}</td>
+                    <td className="tbl-num">{formatLatency(ep.p50_ms)}</td>
+                    <td className="tbl-num">{formatLatency(ep.p95_ms)}</td>
+                    <td className={`tbl-num${ep.server_errors ? " is-bad" : ""}`}>{formatPercent(ep.error_rate)}</td>
+                    <td className="tbl-num">{formatApdex(ep.apdex)}</td>
+                    <td className="tbl-num">
                       <span className="pf-share">
                         <span className="pf-meter" aria-hidden="true">
                           <span style={{ width: `${Math.max(2, Math.round(share * 100))}%` }} />
@@ -305,11 +305,11 @@ function DependencyCard({ project, q, kind, rows }: { project: string; q: PerfQu
           {top.map(({ row, share }) => (
             <li key={`${row.system}${row.target}${row.operation}`}>
               <code title={dependencyLabel(row)}>{dependencyLabel(row)}</code>
-              <span className="pf-num">{formatLatency(row.avg_ms)}</span>
+              <span className="tbl-num">{formatLatency(row.avg_ms)}</span>
               <span className="pf-meter" aria-hidden="true">
                 <span style={{ width: `${Math.max(2, Math.round(share * 100))}%` }} />
               </span>
-              <span className="pf-num">{formatPercent(share, { digits: 0 })}</span>
+              <span className="tbl-num">{formatPercent(share, { digits: 0 })}</span>
             </li>
           ))}
         </ul>
@@ -480,11 +480,11 @@ function Explorer({ project, q, d, apps }: { project: string; q: PerfQuery; d: E
                   <th scope="col">Attribute = value</th>
                   <th scope="col">In {q.mode === "duration" ? "slow" : "failed"} requests</th>
                   <th scope="col">In all requests</th>
-                  <th scope="col" className="pf-num" title="Share in the selection less share in all requests, in points.">
+                  <th scope="col" className="tbl-num" title="Share in the selection less share in all requests, in points.">
                     Score
                   </th>
                   <th scope="col">Impact</th>
-                  <th scope="col" className="pf-num">
+                  <th scope="col" className="tbl-num">
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>
@@ -513,11 +513,11 @@ function Explorer({ project, q, d, apps }: { project: string; q: PerfQuery; d: E
                         {formatPercent(c.baselineShare, { digits: 0 })}
                       </span>
                     </td>
-                    <td className="pf-num">{c.score.toFixed(2)}</td>
+                    <td className="tbl-num">{c.score.toFixed(2)}</td>
                     <td>
                       <span className={`pf-impact is-${c.impact}`}>{c.impact === "high" ? "High" : c.impact === "medium" ? "Medium" : "Low"}</span>
                     </td>
-                    <td className="pf-num">
+                    <td className="tbl-num">
                       <Link className="pf-link" href={explore([...base, sel, valueCond(c)])} prefetch={false}>
                         Explore
                       </Link>

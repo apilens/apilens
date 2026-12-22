@@ -6,8 +6,8 @@ import { type AppActionResult, acknowledgeApp, archiveApp, deleteApp, mergeApp, 
 import { MAX_APP_NAME, STATE_LABEL, canDelete, canRestore, checkAppName, doneText, mergeExplainer, mergeTargets, originText, stateText } from "@/lib/app-manage";
 import type { ManagedApp } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
-import { ObIcon } from "../onboarding/ob";
 import { PopMenu } from "../pop-menu";
+import { Notice } from "../notice";
 import { useTimeZone } from "@/lib/time-zone-context";
 import "../org-settings/org-settings.css";
 import "../security/security.css";
@@ -190,37 +190,33 @@ export function NewAppsNotice({ apps, now }: { apps: readonly ManagedApp[]; now:
   if (apps.length === 0) return null;
   const one = apps.length === 1;
   return (
-    <section className="ap-notice ap-notice--new" aria-labelledby="ap-new-title">
-      <ObIcon name="info" />
-      <div className="ap-notice__body">
-        <h2 id="ap-new-title">{one ? "New app detected" : `${apps.length} new apps detected`}</h2>
-        <p>
-          An SDK sent data with {one ? "an app name" : "app names"} this project didn’t have, so APILens created {one ? "the app" : "them"}. Keep {one ? "it" : "each one"}, or merge
-          it into an existing app if the name was a typo or a renamed service.
-        </p>
-        <ul className="ap-newlist">
-          {apps.map((a) => (
-            <li key={a.id}>
-              <span>
-                <b>{a.name}</b>
-                {a.slug !== a.name ? <code> {a.slug}</code> : null}
-                <span className="ap-muted"> · {originText(a, tz, now)}</span>
+    <Notice role="region" className="ap-notice" titleId="ap-new-title" title={one ? "New app detected" : `${apps.length} new apps detected`}>
+      <p>
+        An SDK sent data with {one ? "an app name" : "app names"} this project didn’t have, so APILens created {one ? "the app" : "them"}. Keep {one ? "it" : "each one"}, or merge
+        it into an existing app if the name was a typo or a renamed service.
+      </p>
+      <ul className="ap-newlist">
+        {apps.map((a) => (
+          <li key={a.id}>
+            <span>
+              <b>{a.name}</b>
+              {a.slug !== a.name ? <code> {a.slug}</code> : null}
+              <span className="ap-muted"> · {originText(a, tz, now)}</span>
+            </span>
+            {canManage ? (
+              <span className="ap-newlist__actions">
+                <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" disabled={pending} onClick={() => run(() => acknowledgeApp(project, a.id), doneText("acknowledge", a))} aria-label={`Keep ${a.name}`}>
+                  Keep
+                </button>
+                <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" disabled={pending} onClick={() => merge(a)} aria-label={`Merge ${a.name} into another app`} aria-haspopup="dialog">
+                  Merge into…
+                </button>
               </span>
-              {canManage ? (
-                <span className="ap-newlist__actions">
-                  <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" disabled={pending} onClick={() => run(() => acknowledgeApp(project, a.id), doneText("acknowledge", a))} aria-label={`Keep ${a.name}`}>
-                    Keep
-                  </button>
-                  <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" disabled={pending} onClick={() => merge(a)} aria-label={`Merge ${a.name} into another app`} aria-haspopup="dialog">
-                    Merge into…
-                  </button>
-                </span>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </Notice>
   );
 }
 
@@ -471,10 +467,9 @@ function MergeDialog({ app, onClose }: { app: ManagedApp; onClose: () => void })
               </div>
             </div>
           )}
-          <p id={ids.explain} className="os-note ap-explain">
-            <ObIcon name="info" />
-            <span>{mergeExplainer(app, target)}</span>
-          </p>
+          <Notice role="note" className="ap-explain">
+            <span id={ids.explain}>{mergeExplainer(app, target)}</span>
+          </Notice>
           {error ? (
             <p className="ob-err" role="alert">
               {error}
@@ -499,9 +494,8 @@ export function AppsReadOnly() {
   const { canManage } = useManage();
   if (canManage) return null;
   return (
-    <p className="ap-notice ap-readonly">
-      <ObIcon name="info" />
-      <span>{APPS_READ_ONLY}</span>
-    </p>
+    <Notice icon="lock" role="note" className="ap-notice">
+      {APPS_READ_ONLY}
+    </Notice>
   );
 }

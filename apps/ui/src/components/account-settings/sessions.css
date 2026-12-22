@@ -12,8 +12,8 @@
 
 .ss-wrap { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); overflow: hidden; }
 .ss-table { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--ink); }
-.ss-table thead th { padding: 10px var(--space-4); border-bottom: 1px solid var(--border); background: var(--surface-2); text-align: left; font: 500 12px/16px var(--font-sans); color: var(--ink-muted); white-space: nowrap; }
-.ss-table tbody th, .ss-table td { padding: 12px var(--space-4); border-top: 1px solid var(--border); text-align: left; vertical-align: middle; font-weight: 400; }
+.ss-table thead th { padding: 10px var(--space-4); border-bottom: 1px solid var(--border); background: var(--surface-2); font: 500 12px/16px var(--font-sans); color: var(--ink-muted); white-space: nowrap; }
+.ss-table tbody th, .ss-table td { padding: 12px var(--space-4); border-top: 1px solid var(--border); font-weight: 400; }
 .ss-table tbody tr:first-child > * { border-top: 0; }
 .ss-table tbody tr.current { background: color-mix(in srgb, var(--ok-soft) 45%, transparent); }
 .ss-table td { white-space: nowrap; color: var(--ink-muted); }
