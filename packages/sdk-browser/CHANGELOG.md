@@ -30,6 +30,8 @@
   masked and blocked. What `apilens-mask` or `mask` marks inside an unmasked
   element stays masked, in the page, in its attributes and in clicks, and so
   does a password that the page shows as text.
+- `maskPatterns` masks what a RegExp matches in text that is otherwise
+  readable, before it leaves the browser.
 - A segment that fails is sent again three times, 5, 10 and 30 seconds
   apart, where one retry used to end the recording. Everything that waits
   is sent when the page is hidden, loses focus or is left.

@@ -38,6 +38,8 @@ export interface CaptureOptions {
 export interface CaptureContext {
   /** Whether the element's text may be recorded as it is. */
   readable(el: Element): boolean;
+  /** Masks what the app's patterns match. Runs before a text is cut, so that no match is cut in two. */
+  scrub?(text: string): string;
   /** The recorder's id of the element, for the player to find it again. */
   nodeId?(el: Element): number | undefined;
   emit(tag: string, payload: unknown): void;
@@ -63,6 +65,7 @@ const TEXTUAL = /json|^text\/|xml|x-www-form-urlencoded/i;
 const STREAMED = /event-stream/i;
 
 const noop = (): void => {};
+const same = (text: string): string => text;
 const collapse = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 // ---- clicks ----------------------------------------------------------------
@@ -85,6 +88,7 @@ export function describeClick(
   target: Element,
   readable: (el: Element) => boolean,
   nodeId?: (el: Element) => number | undefined,
+  scrub: (text: string) => string = same,
 ): ClickPayload {
   const el = (typeof target.closest === "function" && target.closest(CLICKABLE)) || target;
   const attr = (name: string): string => cut(el.getAttribute(name) || "", 64);
@@ -110,11 +114,11 @@ export function describeClick(
   const node = nodeId && nodeId(el);
   if (node) out.node_id = node;
   if (readable(el)) {
-    const label = cut(collapse(el.getAttribute("aria-label") || el.getAttribute("title") || ""), 80);
+    const label = cut(scrub(collapse(el.getAttribute("aria-label") || el.getAttribute("title") || "")), 80);
     if (label) out.label = label;
     // A form control's text is its value or its options: never recorded here.
     if (!/^(input|select|textarea)$/.test(tag)) {
-      const text = cut(collapse(el.textContent || ""), 80);
+      const text = cut(scrub(collapse(el.textContent || "")), 80);
       if (text) out.text = text;
     }
   }
@@ -123,11 +127,9 @@ export function describeClick(
 
 // ---- console ---------------------------------------------------------------
 
-export function consoleMessage(args: unknown[]): string {
+export function consoleMessage(args: unknown[], scrub: (text: string) => string = same): string {
   return cut(
-    args
-      .map((a) => (a instanceof Error ? a.name + ": " + a.message : safeString(a)))
-      .join(" "),
+    scrub(args.map((a) => (a instanceof Error ? a.name + ": " + a.message : safeString(a))).join(" ")),
     MESSAGE_MAX,
   );
 }
@@ -157,12 +159,13 @@ export interface NetworkPayload {
 
 type Secret = (name: string) => boolean;
 
-function redact(value: unknown, secret: Secret, depth: number): unknown {
+function redact(value: unknown, secret: Secret, scrub: (text: string) => string, depth: number): unknown {
+  if (typeof value === "string") return scrub(value);
   if (!value || typeof value !== "object" || depth > 32) return value;
-  if (Array.isArray(value)) return value.map((v) => redact(v, secret, depth + 1));
+  if (Array.isArray(value)) return value.map((v) => redact(v, secret, scrub, depth + 1));
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(value)) {
-    out[key] = secret(key) ? REDACTED : redact((value as Record<string, unknown>)[key], secret, depth + 1);
+    out[key] = secret(key) ? REDACTED : redact((value as Record<string, unknown>)[key], secret, scrub, depth + 1);
   }
   return out;
 }
@@ -172,33 +175,38 @@ function redact(value: unknown, secret: Secret, depth: number): unknown {
  * cut. Nothing for a format that is not text, and for JSON that does not
  * parse (its fields cannot be told apart, so it is not kept).
  */
-export function recordBody(text: string, type: string, secret: Secret): Pick<NetworkPart, "body" | "size" | "truncated"> {
+export function recordBody(
+  text: string,
+  type: string,
+  secret: Secret,
+  scrub: (text: string) => string = same,
+): Pick<NetworkPart, "body" | "size" | "truncated"> {
   let body: string | undefined;
   if (STREAMED.test(type) || (type && !TEXTUAL.test(type))) return {};
   if (/json/i.test(type) || (!type && /^\s*[[{]/.test(text))) {
     try {
-      body = JSON.stringify(redact(JSON.parse(text), secret, 0));
+      body = JSON.stringify(redact(JSON.parse(text), secret, scrub, 0));
     } catch {
       if (type) return { size: text.length };
-      body = text;
+      body = scrub(text);
     }
   } else if (/x-www-form-urlencoded/i.test(type)) {
     const out = new URLSearchParams();
-    new URLSearchParams(text).forEach((v, k) => out.append(k, secret(k) ? REDACTED : v));
+    new URLSearchParams(text).forEach((v, k) => out.append(k, secret(k) ? REDACTED : scrub(v)));
     body = out.toString();
   } else {
-    body = text;
+    body = scrub(text);
   }
   const part: Pick<NetworkPart, "body" | "size" | "truncated"> = { body: cut(body, BODY_MAX_CHARS), size: body.length };
   if (body.length > BODY_MAX_CHARS) part.truncated = true;
   return part;
 }
 
-function pickHeaders(all: Record<string, string>, more: string[] | undefined): Record<string, string> {
+function pickHeaders(all: Record<string, string>, more: string[] | undefined, scrub: (text: string) => string = same): Record<string, string> {
   const want = BASE_HEADERS.concat((more || []).map((h) => String(h).toLowerCase()));
   const out: Record<string, string> = {};
   for (const name of want) {
-    if (name in all && !CREDENTIAL_HEADER.test(name)) out[name] = cut(all[name], 512);
+    if (name in all && !CREDENTIAL_HEADER.test(name)) out[name] = cut(scrub(all[name]), 512);
   }
   return out;
 }
@@ -283,7 +291,7 @@ export function capture(o: CaptureOptions, ctx: CaptureContext): () => void {
   if (o.clicks !== false) {
     const onClick = safe((event: Event) => {
       const target = event.target as Element | null;
-      if (target && target.nodeType === 1) ctx.emit(CLICK_TAG, describeClick(target, ctx.readable, ctx.nodeId));
+      if (target && target.nodeType === 1) ctx.emit(CLICK_TAG, describeClick(target, ctx.readable, ctx.nodeId, ctx.scrub));
     });
     document.addEventListener("click", onClick, true);
     undo.push(() => document.removeEventListener("click", onClick, true));
@@ -305,7 +313,7 @@ export function capture(o: CaptureOptions, ctx: CaptureContext): () => void {
       if (++count > CONSOLE_MAX) return;
       busy = true;
       try {
-        ctx.emit(CONSOLE_TAG, { level, message: consoleMessage(args) });
+        ctx.emit(CONSOLE_TAG, { level, message: consoleMessage(args, ctx.scrub) });
       } finally {
         busy = false;
       }
@@ -347,8 +355,8 @@ export function capture(o: CaptureOptions, ctx: CaptureContext): () => void {
     /** The content type a body has when no header names one. */
     const impliedType = (body: unknown): string => (isForm(body) ? "application/x-www-form-urlencoded" : "");
     const part = (all: Record<string, string>, more: string[] | undefined, text: string | undefined, fallbackType = ""): NetworkPart => {
-      const out: NetworkPart = { headers: pickHeaders(all, more) };
-      if (bodies && text !== undefined) Object.assign(out, recordBody(text, all["content-type"] || fallbackType, secret));
+      const out: NetworkPart = { headers: pickHeaders(all, more, ctx.scrub) };
+      if (bodies && text !== undefined) Object.assign(out, recordBody(text, all["content-type"] || fallbackType, secret, ctx.scrub));
       return out;
     };
     const report = safe((method: string, url: URL, status: number, startedAt: number, request: NetworkPart, response: NetworkPart) => {
