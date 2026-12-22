@@ -1147,7 +1147,9 @@ function PrivacyNote({ privacy }: { privacy?: ReplayPrivacy }) {
   const said = hidden.join(" and ");
   return (
     <p className="rp-privacy">
-      <strong>This is not what the person saw.</strong> {said.charAt(0).toUpperCase() + said.slice(1)}, the SDK’s privacy default; layout, clicks and scrolling are as they happened. To record the page as shown: <code>replay({`{ ${off} }`})</code>. A canvas is recorded only when the app asks for it, as a picture twice a second.
+      <strong>This is not what the person saw.</strong> {said.charAt(0).toUpperCase() + said.slice(1)}, the SDK’s privacy default{privacy.unmask ? ", except in the parts the app chose to show" : ""}; layout, clicks and scrolling are as they happened.{" "}
+      {privacy.maskAllText && !privacy.unmask ? <>To show only safe parts, such as menus and buttons, name them: <code>replay({'{ unmask: ".menu, .btn" }'})</code>. </> : null}
+      To record the page as shown: <code>replay({`{ ${off} }`})</code>. A canvas is recorded only when the app asks for it, as a picture twice a second.
     </p>
   );
 }

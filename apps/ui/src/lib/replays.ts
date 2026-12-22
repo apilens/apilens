@@ -453,6 +453,8 @@ export interface ReplayPrivacy {
   maskAllInputs: boolean;
   /** Images, video, SVG and frames are empty boxes. */
   blockAllMedia: boolean;
+  /** The app keeps chosen elements readable while the rest is masked. */
+  unmask?: boolean;
 }
 
 /** A page the recording was on, from the moment it opened. */
@@ -549,8 +551,8 @@ export function replayExtras(events: readonly RecorderEvent[]): ReplayExtras {
       if (num(p.count) > 0) pause.count = Math.round(num(p.count));
       out.pauses.push(pause);
     } else if (tag === OPTIONS_TAG && !out.privacy) {
-      // The payload also says what the app unmasked and unblocked (`unmask`, `unblock`): not shown.
       out.privacy = { maskAllText: p.mask_all_text === true, maskAllInputs: p.mask_all_inputs === true, blockAllMedia: p.block_all_media === true };
+      if (p.unmask === true) out.privacy.unmask = true;
     }
   }
   return out;
