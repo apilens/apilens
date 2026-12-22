@@ -32,7 +32,6 @@ import type { AppRejections, ManagedApp } from "@/lib/identity";
 import { type SearchParams, parsePage } from "@/lib/pagination";
 import { TRAFFIC_RANGES, formatLatency } from "@/lib/traffic";
 import { ScopeSelect } from "./scope-select";
-import { ObIcon } from "../onboarding/ob";
 import { PageHeader } from "../page-header";
 import { PageToolbar } from "../page-toolbar";
 import { Pagination } from "../pagination/pagination";
@@ -40,6 +39,8 @@ import { Sparkline } from "../traffic/charts";
 import { AppHealthLine, HealthIncidentsLink } from "./app-health";
 import { AppActionsMenu, AppManager, AppsReadOnly, ArchivedApps, NewAppsNotice } from "./app-manage";
 import { AppsSearch } from "./apps-search";
+import { Notice } from "../notice";
+import { ErrorState } from "../states";
 import "../traffic/traffic.css";
 import "./apps.css";
 
@@ -137,37 +138,26 @@ export function AppsView({ project, projectName, query: q, environments, rows, s
         <NewAppsNotice apps={fresh} now={now} />
 
         {rows === null ? (
-          <div className="ap-notice ap-notice--error" role="alert">
-            <ObIcon name="info" />
+          <ErrorState text={APPS_LOAD_FAILED} href={appsListHref(project, q, {}, per)} />
+        ) : all.length === 0 ? (
+          <Notice className="ap-notice" title="No apps yet">
             <p>
-              {APPS_LOAD_FAILED}{" "}
-              <a className="cp-link" href={appsListHref(project, q, {}, per)}>
-                Try again
+              An app appears here when an SDK sends its first request with an app name (<code>app_id</code> in the SDK config, or{" "}
+              <code>APILENS_APP_ID</code>). Data without a name goes to the project’s default app.
+            </p>
+            <p>
+              <a className="cp-link" href={keysPath(project)}>
+                Get an ingest key
               </a>
             </p>
-          </div>
-        ) : all.length === 0 ? (
-          <div className="ap-notice ap-empty" role="status">
-            <ObIcon name="info" />
-            <div>
-              <p>
-                <b>No apps yet.</b> An app appears here when an SDK sends its first request with an app name (<code>app_id</code> in the SDK config, or{" "}
-                <code>APILENS_APP_ID</code>). Data without a name goes to the project’s default app.
-              </p>
-              <p>
-                <a className="cp-link" href={keysPath(project)}>
-                  Get an ingest key
-                </a>
-              </p>
-            </div>
-          </div>
+          </Notice>
         ) : rows.length === 0 ? (
-          <p className="ap-notice" role="status">
+          <Notice className="ap-notice">
             No apps match “{q.q}”.{" "}
             <a className="cp-link" href={appsListHref(project, q, { q: "" }, per)}>
               Clear the search
             </a>
-          </p>
+          </Notice>
         ) : (
           <>
             {q.view === "table" ? (
@@ -435,28 +425,24 @@ function RejectionsNotice({ project, rejections, now }: { project: string; rejec
   if (!rejections.available || rows.length === 0) return null;
   const fixes = rejectionFixes(rows);
   return (
-    <section className="ap-notice ap-notice--warn" aria-labelledby="ap-rej-title">
-      <ObIcon name="info" />
-      <div className="ap-notice__body">
-        <h2 id="ap-rej-title">Some data was rejected</h2>
-        <p>{rejectionHeadline(rows, rejections.days)} The SDKs named apps this project couldn’t accept:</p>
-        <ul className="ap-rejlist">
-          {rows.map((r) => (
-            <li key={`${r.app} ${r.reason}`}>{rejectionLine(r, now)}</li>
-          ))}
-        </ul>
-        <p className="ap-fix-h">What to do</p>
-        <ul className="ap-rejlist">
-          {fixes.map((f) => (
-            <li key={f}>{f}</li>
-          ))}
-        </ul>
-        <p>
-          <a className="cp-link" href={keysPath(project)}>
-            Open API keys
-          </a>
-        </p>
-      </div>
-    </section>
+    <Notice tone="warn" role="region" className="ap-notice" titleId="ap-rej-title" title="Some data was rejected">
+      <p>{rejectionHeadline(rows, rejections.days)} The SDKs named apps this project couldn’t accept:</p>
+      <ul className="ap-rejlist">
+        {rows.map((r) => (
+          <li key={`${r.app} ${r.reason}`}>{rejectionLine(r, now)}</li>
+        ))}
+      </ul>
+      <p className="ap-fix-h">What to do</p>
+      <ul className="ap-rejlist">
+        {fixes.map((f) => (
+          <li key={f}>{f}</li>
+        ))}
+      </ul>
+      <p>
+        <a className="cp-link" href={keysPath(project)}>
+          Open API keys
+        </a>
+      </p>
+    </Notice>
   );
 }

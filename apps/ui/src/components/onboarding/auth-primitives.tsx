@@ -1,55 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, type Ref, useRef, useState } from "react";
-import { ObIcon } from "./ob";
-
-export type NoticeTone = "info" | "warn" | "error";
-
-/**
- * A message above an auth form: info, warn or error. Errors are announced at once
- * (`role="alert"`), the others politely. With `onDismiss` (or `dismissible`) it carries a ×
- * that hides it and then calls `onDismiss`.
- */
-export function Notice({
-  tone = "info",
-  children,
-  dismissible,
-  onDismiss,
-  code,
-}: {
-  tone?: NoticeTone;
-  children: ReactNode;
-  dismissible?: boolean;
-  onDismiss?: () => void;
-  /** Kept on `data-code` so a page can tell which notice is up. */
-  code?: string;
-}) {
-  const [open, setOpen] = useState(true);
-  if (!open) return null;
-  const closable = dismissible || Boolean(onDismiss);
-  return (
-    <div className={`ob-notice ob-notice--${tone}`} role={tone === "error" ? "alert" : "status"} data-code={code}>
-      <ObIcon name={tone === "info" ? "info" : "warn"} />
-      <p>{children}</p>
-      {closable ? (
-        <button
-          type="button"
-          className="ob-notice-x"
-          aria-label="Dismiss"
-          onClick={() => {
-            setOpen(false);
-            onDismiss?.();
-          }}
-        >
-          <svg className="ob-ic" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="m4 4 8 8M12 4l-8 8" />
-          </svg>
-        </button>
-      ) : null}
-    </div>
-  );
-}
+import { type ReactNode, type Ref, useRef } from "react";
 
 /**
  * The column's full-width primary button. While `busy` the label stays and a spinner sits beside

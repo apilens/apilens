@@ -30,11 +30,11 @@ import { HealthIncidentsLink } from "./app-health";
 import { projectSectionHref } from "@/lib/project-settings";
 import { endpointHref, formatLatency } from "@/lib/traffic";
 import { APP_TABPANEL_ID, type AppTab, appTabId } from "@/lib/resources";
-import { ObIcon } from "../onboarding/ob";
 import { InstancesTable } from "../resources/instances-table";
 import { ResourceTiles } from "../resources/resource-tiles";
 import { ResourcesTab, type ResourcesTabProps } from "../resources/resources-tab";
 import { AppTabs } from "./app-tabs";
+import { Notice } from "../notice";
 import "../traffic/traffic.css";
 import "./apps.css";
 
@@ -347,33 +347,29 @@ function Deploys({ project, deploys, tz }: { project: string; deploys: DeployCha
 
 function SetupState({ project, app }: { project: string; app: NamedApp }) {
   return (
-    <div className="ap-notice ap-empty" role="status">
-      <ObIcon name="info" />
-      <div>
-        <p>
-          <b>No data from {app.name} yet.</b> Its traffic, endpoints, SDK instances and deploys show up here once an SDK sends requests with this app’s name: set{" "}
-          <code>app_id</code> in the SDK config, or <code>APILENS_APP_ID={app.slug}</code>.
-        </p>
-        <p>
-          <a className="cp-link" href={projectSectionHref(project, { slug: "sdk" })}>
-            Set up the SDK
-          </a>
-        </p>
-      </div>
-    </div>
+    <Notice className="ap-notice" title={<>No data from {app.name} yet</>}>
+      <p>
+        Its traffic, endpoints, SDK instances and deploys show up here once an SDK sends requests with this app’s name: set{" "}
+        <code>app_id</code> in the SDK config, or <code>APILENS_APP_ID={app.slug}</code>.
+      </p>
+      <p>
+        <a className="cp-link" href={projectSectionHref(project, { slug: "sdk" })}>
+          Set up the SDK
+        </a>
+      </p>
+    </Notice>
   );
 }
 
 function Failed({ text, href }: { text: string; href: string }) {
   return (
-    <div className="ap-notice ap-notice--error" role="alert">
-      <ObIcon name="info" />
+    <Notice tone="error" className="ap-notice">
       <p>
         {text}{" "}
         <a className="cp-link" href={href}>
           Try again
         </a>
       </p>
-    </div>
+    </Notice>
   );
 }

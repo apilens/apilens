@@ -7,8 +7,8 @@ import type { ProjectDetail, ReleaseOrdering } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
 import { ORDERING_CHOICES, releaseActionYaml } from "@/lib/releases";
 import { CodeBlock } from "../code-block";
-import { ObIcon } from "../onboarding/ob";
 import { PageHeader } from "../page-header";
+import { Notice } from "../notice";
 import "../org-settings/org-settings.css";
 import "../security/security.css";
 import "./releases-settings.css";
@@ -32,10 +32,9 @@ export function ReleasesSettings({ project, projectName, loaded, appName }: { pr
       ) : (
         <>
           {manage ? null : (
-            <p className="os-note">
-              <ObIcon name="lock" />
-              <span>You can see these settings. Only project admins and editors can change them.</span>
-            </p>
+            <Notice icon="lock" role="note">
+              You can see these settings. Only project admins and editors can change them.
+            </Notice>
           )}
           <OrderCard project={project} initial={loaded.release_ordering ?? "time"} manage={manage} />
         </>

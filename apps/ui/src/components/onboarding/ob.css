@@ -118,7 +118,7 @@
   .sx-stage { padding: 40px 20px 48px; }
   .sx .ob-code6 { gap: 6px; }
   .sx .ob-code6 span { height: 52px; }
-  .sx-actions .ah-btn--primary { height: 44px; }
+  .sx-actions .ah-btn--primary, .sx .sx-actions .sx-provider { height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sx-glow { animation: none; transition: none; }
@@ -133,15 +133,15 @@
 [data-theme="light"] .sx:has(.ob-in:focus-within, .ob-code6:focus-within, .sx-pick:hover) .sx-glow { opacity: 0.6; }
 [data-theme="light"] .sx.is-busy .sx-glow { opacity: 0.7; }
 
-/* ── Type: headings in the wordmark's Space Grotesk, everything else in the product's Geist ── */
-/* Headings share the wordmark's face (Space Grotesk Bold, as on apilens.ai); body text stays Geist. */
+/* Headings: the product's Geist, through --font-display. */
 .sx-h { font: var(--font-display-weight) 28px/36px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .sx-p { color: var(--ink-soft); }
 .sx .ob-l { color: var(--ink); }
 
-/* ── Corners: one 6px radius for every control ── */
+/* ── Corners: 6px for fields, the shared radius for buttons ── */
 .sx { --sx-r: 6px; }
-.sx .ob-in, .sx .ob-code6 span, .sx .sx-actions .ah-btn--primary, .sx .sx-body .au-btn-full, .sx-choose, .sx-ways { border-radius: var(--sx-r); }
+.sx .ob-in, .sx .ob-code6 span, .sx-choose, .sx-ways { border-radius: var(--sx-r); }
+.sx .sx-actions .ah-btn--primary, .sx .sx-body .au-btn-full { border-radius: var(--radius-button); }
 .sx-sk--f, .sx-sk--btn { border-radius: var(--sx-r); }
 
 /* ── Primary button: the plain accent fill with the product's hover; no rim, no sweep ── */
@@ -150,7 +150,7 @@
   transition: background-color 0.15s, box-shadow 0.2s;
 }
 .sx .sx-actions .ah-btn--primary:hover:not(:disabled), .sx .sx-body .ah-btn--primary.au-btn-full:hover {
-  background: color-mix(in srgb, var(--accent) 88%, var(--ink)); border-color: transparent;
+  background: var(--accent-hover); border-color: transparent;
 }
 .sx .sx-actions .ah-btn--primary:disabled:not(.is-loading):not(.is-busy), .sx .sx-actions .ah-btn--primary.is-disabled:not(.is-loading):not(.is-busy) {
   opacity: 1; color: color-mix(in srgb, var(--on-accent) 70%, transparent); box-shadow: none;
@@ -219,7 +219,7 @@
 
 /* Sign in (78:557): "or" and the provider button sit in the actions, under Continue. */
 .sx-actions .sx-or { margin: 0; }
-.sx-actions .sx-provider { display: flex; width: 100%; height: 38px; border-radius: var(--sx-r); }
+.sx-actions .sx-provider { display: flex; width: 100%; height: 36px; border-radius: var(--radius-button); }
 
 
 /* The account chooser (76:134, E1): a tinted avatar, the account, a chevron. */

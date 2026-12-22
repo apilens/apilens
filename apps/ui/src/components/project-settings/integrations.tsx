@@ -11,6 +11,7 @@ import { ObIcon } from "../onboarding/ob";
 import { GitHubConnection } from "./github-connection";
 import { PROJECT_SETTINGS } from "@/lib/data";
 import { PageHeader } from "../page-header";
+import { Notice } from "../notice";
 import "../org-settings/org-settings.css";
 import "../security/security.css";
 import "./integrations.css";
@@ -49,10 +50,9 @@ export function IntegrationsSettings({
       ) : (
         <>
           {manage ? null : (
-            <p className="os-note">
-              <ObIcon name="lock" />
-              <span>You can see these settings. Only project admins and editors can change them.</span>
-            </p>
+            <Notice icon="lock" role="note">
+              You can see these settings. Only project admins and editors can change them.
+            </Notice>
           )}
           <RepositoryCard project={project} initial={loaded.repository_url ?? ""} manage={manage} />
           {github !== undefined ? (

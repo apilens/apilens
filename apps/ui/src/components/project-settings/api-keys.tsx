@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import { createApiKey, revokeApiKey, rotateApiKey, updateApiKeyAccess } from "@/app/project/[project]/settings/actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useReauth } from "@/components/reauth-dialog";
@@ -62,6 +62,8 @@ import { AccessFields } from "./access-fields";
 import { Pagination } from "../pagination/pagination";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { PageHeader } from "../page-header";
+import { Notice } from "../notice";
+import { CopyAction } from "../copy-action";
 import "../org-settings/org-settings.css";
 import "../security/security.css";
 import "./api-keys.css";
@@ -215,10 +217,9 @@ export function ApiKeysSettings({
         </div>
         <div className="os-card__body pk-body">
           {readOnly && initial !== null ? (
-            <p className="os-note ak-readonly">
-              <ObIcon name="info" />
-              <span>{KEYS_READ_ONLY}</span>
-            </p>
+            <Notice role="note" className="ak-readonly">
+              {KEYS_READ_ONLY}
+            </Notice>
           ) : null}
           {initial === null ? (
             <p className="pk-load-err" role="alert">
@@ -737,29 +738,6 @@ function CreateForm({
   );
 }
 
-/** Copies `text`, answering whether it worked (the clipboard can be blocked). */
-function useCopy(): [copied: boolean, failed: boolean, copy: (text: string) => Promise<boolean>] {
-  const [copied, setCopied] = useState(false);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1600);
-    return () => clearTimeout(t);
-  }, [copied]);
-  const copy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setFailed(false);
-      return true;
-    } catch {
-      setFailed(true);
-      return false;
-    }
-  };
-  return [copied, failed, copy];
-}
-
 /**
  * The new key, shown once. With `acknowledge` (after a rotation), "Done" stays disabled until "I
  * have stored this key" is ticked, since the old key stops working on its own.
@@ -767,8 +745,8 @@ function useCopy(): [copied: boolean, failed: boolean, copy: (text: string) => P
 function RevealKey({ apiKey, slugs, onDone, acknowledge = false }: { apiKey: CreatedApiKey; slugs: ReadonlyMap<string, string>; onDone: () => void; acknowledge?: boolean }) {
   const tz = useTimeZone();
   const [stored, setStored] = useState(false);
-  const [copied, copyError, copy] = useCopy();
-  const [snippetCopied, snippetError, copySnippet] = useCopy();
+  const [keyCopy, setKeyCopy] = useState<boolean | null>(null);
+  const [snippetFailed, setSnippetFailed] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const copyButton = useRef<HTMLButtonElement>(null);
   const access = accessOf(apiKey);
@@ -789,30 +767,28 @@ function RevealKey({ apiKey, slugs, onDone, acknowledge = false }: { apiKey: Cre
         </p>
       </div>
       <div className="ak-dialog__body">
-        <p className="os-note ak-warn">
-          <ObIcon name="info" />
-          <span>This is the only time the full key is shown. Store it somewhere safe, like your secret manager, before you close this.</span>
-        </p>
+        <Notice tone="warn" role="note" className="ak-warn">
+          This is the only time the full key is shown. Store it somewhere safe, like your secret manager, before you close this.
+        </Notice>
         <div className="ob-f">
           <label className="ob-l" htmlFor="ak-key">
             API key
           </label>
           <div className="ob-in ro ak-key">
             <input ref={field} id="ak-key" value={apiKey.key} readOnly spellCheck={false} onFocus={(e) => e.currentTarget.select()} />
-            <button
+            <CopyAction
               ref={copyButton}
-              type="button"
               className="ah-btn ah-btn--ghost ah-btn--sm os-copy"
-              onClick={async () => {
-                if (!(await copy(apiKey.key))) field.current?.select();
+              ariaLabel="Copy API key"
+              text={() => apiKey.key}
+              onResult={(ok) => {
+                setKeyCopy(ok);
+                if (!ok) field.current?.select();
               }}
-              aria-label="Copy API key"
-            >
-              {copied ? "Copied" : "Copy"}
-            </button>
+            />
           </div>
           <p className="ak-copied" role="status" aria-live="polite">
-            {copied ? "Copied to the clipboard." : copyError ? "Couldn’t copy. The key is selected: copy it with your keyboard." : ""}
+            {keyCopy ? "Copied to the clipboard." : keyCopy === false ? "Couldn’t copy. The key is selected: copy it with your keyboard." : ""}
           </p>
         </div>
         {ingest ? (
@@ -821,15 +797,13 @@ function RevealKey({ apiKey, slugs, onDone, acknowledge = false }: { apiKey: Cre
               <p className="ob-l" id="ak-env-label">
                 Environment for your service
               </p>
-              <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm os-copy" onClick={() => copySnippet(snippet)} aria-label="Copy environment">
-                {snippetCopied ? "Copied" : "Copy"}
-              </button>
+              <CopyAction className="ah-btn ah-btn--ghost ah-btn--sm os-copy" ariaLabel="Copy environment" text={() => snippet} onResult={(ok) => setSnippetFailed(!ok)} />
             </div>
             <pre className="ak-snippet" tabIndex={0} aria-labelledby="ak-env-label">
               {snippet}
             </pre>
             <p className="ak-hint">{revealAppHint(access)}</p>
-            {snippetError ? (
+            {snippetFailed ? (
               <p className="ak-copied" role="alert">
                 Couldn’t copy. Select the lines and copy them with your keyboard.
               </p>

@@ -2,7 +2,7 @@
 
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { SseItem, SseParse } from "@/lib/event-stream";
-import { CopyAction } from "./copy-action";
+import { CopyAction } from "../copy-action";
 
 /** Rows rendered at first, and added each time the list's end comes into view. */
 const WINDOW = 200;

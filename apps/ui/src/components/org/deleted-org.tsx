@@ -1,4 +1,4 @@
-import { ObIcon } from "../onboarding/ob";
+import { Notice } from "../notice";
 
 /**
  * Where deleting an organization lands -- the next organization, or Welcome after the last one --
@@ -7,9 +7,6 @@ import { ObIcon } from "../onboarding/ob";
  */
 export function DeletedOrgNotice({ slug }: { slug: string }) {
   return (
-    <div className="ob-notice" role="status">
-      <ObIcon name="done" />
-      <p>Organization {slug} was deleted.</p>
-    </div>
+    <Notice tone="success">Organization {slug} was deleted.</Notice>
   );
 }

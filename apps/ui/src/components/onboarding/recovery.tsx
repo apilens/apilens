@@ -22,7 +22,8 @@ import {
   waitMessage,
 } from "@/lib/recovery-client";
 import { useRetryAfter } from "@/lib/retry-after";
-import { BusyButton, Notice, QuietAction } from "./auth-primitives";
+import { BusyButton, QuietAction } from "./auth-primitives";
+import { Notice } from "../notice";
 import { ObIcon, type ObIconName, ObShell, describedBy } from "./ob";
 
 const valid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim());

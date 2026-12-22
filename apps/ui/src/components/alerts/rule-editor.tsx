@@ -25,11 +25,11 @@ import {
 import type { AlertMetric, AlertRule, IncidentSummary, NamedApp, NotificationChannel } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
 import { environmentWarning } from "@/lib/rule-preview";
-import { ObIcon } from "../onboarding/ob";
 import "../org-settings/members.css";
 import { AlertsHeader } from "./common";
 import { RuleIncidents, RuleOverview } from "./rule-incidents";
 import { RulePreview } from "./rule-preview";
+import { Notice } from "../notice";
 
 type Status = { tone: "ok" | "err"; text: string } | null;
 
@@ -188,10 +188,9 @@ export function RuleEditor({
       <AlertsHeader section={editing ? rule.name : "New alert rule"} />
 
       {manage ? null : (
-        <p className="os-note">
-          <ObIcon name="lock" />
-          <span>{RULES_READ_ONLY}</span>
-        </p>
+        <Notice icon="lock" role="note">
+          {RULES_READ_ONLY}
+        </Notice>
       )}
 
       {editing ? (

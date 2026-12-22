@@ -331,7 +331,7 @@ test("an app with no data yet shows how to set up the SDK", async ({ page }) => 
   await seedApps([{ id: CHECKOUT, slug: "checkout-api", name: "Checkout API" }]);
   await signIn(page, "/project/shop/apps/checkout-api");
   await expect(page.getByRole("heading", { level: 1, name: "Checkout API" })).toBeVisible();
-  const setup = page.getByRole("status").filter({ hasText: "No data from Checkout API yet." });
+  const setup = page.getByRole("status").filter({ hasText: "No data from Checkout API yet" });
   await expect(setup).toContainText("APILENS_APP_ID=checkout-api");
   await expect(setup.getByRole("link", { name: "Set up the SDK" })).toHaveAttribute("href", "/project/shop/settings/sdk");
   await expect(page.locator(".ap-tiles")).toHaveCount(0);

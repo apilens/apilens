@@ -1,14 +1,15 @@
 "use client";
 
-import { type ClipboardEvent, type FormEvent, type KeyboardEvent, useEffect, useRef, useState, useTransition } from "react";
+import { type ClipboardEvent, type FormEvent, type KeyboardEvent, useRef, useState, useTransition } from "react";
 import { type OrgActionResult, deleteOrganization, saveOrgDomains, saveOrgName } from "@/app/org/[org]/(settings)/general/actions";
 import type { DeletedProject, Org } from "@/lib/identity";
 import { addDomains, canDeleteOrg, canManageOrg, checkOrgName, deleteConfirmed, MAX_ORG_NAME } from "@/lib/org-settings";
 import { roleLabel } from "@/lib/scope";
 import { ConfirmDialog } from "../confirm-dialog";
-import { ObIcon } from "../onboarding/ob";
 import { DeletedProjectsCard } from "./deleted-projects";
 import { OrgSettingsFrame } from "./nav";
+import { Notice } from "../notice";
+import { CopyAction } from "../copy-action";
 import "./org-settings.css";
 
 type Status = { tone: "ok" | "err"; text: string } | null;
@@ -46,19 +47,15 @@ export function OrgGeneralSettings({
   return (
     <OrgSettingsFrame org={org.slug} role={org.role} current="general" title="General" measure>
       {deletedProject && !restored.includes(deletedProject) ? (
-        <p className="os-note" role="status">
-          <ObIcon name="done" />
-          <span>Project {deletedProject} was deleted. Its data is removed after 7 days; until then an organization admin can restore it.</span>
-        </p>
+        <Notice tone="success">
+          Project {deletedProject} was deleted. Its data is removed after 7 days; until then an organization admin can restore it.
+        </Notice>
       ) : null}
 
       {manage ? null : (
-        <p className="os-note">
-          <ObIcon name="lock" />
-          <span>
-            You’re a {roleLabel(org.role).toLowerCase()} of {org.name}. Only owners and admins can change these settings.
-          </span>
-        </p>
+        <Notice icon="lock" role="note">
+          You’re a {roleLabel(org.role).toLowerCase()} of {org.name}. Only owners and admins can change these settings.
+        </Notice>
       )}
 
       <GeneralCard org={org} manage={manage} />
@@ -76,16 +73,9 @@ function GeneralCard({ org, manage }: { org: Org; manage: boolean }) {
   const [name, setName] = useState(org.name);
   const [status, setStatus] = useState<Status>(null);
   const [pending, start] = useTransition();
-  const [copied, setCopied] = useState(false);
   const checked = checkOrgName(name);
   const dirty = name.trim() !== saved;
   const invalid = dirty && !checked.ok;
-
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1600);
-    return () => clearTimeout(t);
-  }, [copied]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -98,15 +88,6 @@ function GeneralCard({ org, manage }: { org: Org; manage: boolean }) {
         setName(result.org.name);
       }
     });
-  };
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(org.slug);
-      setCopied(true);
-    } catch {
-      setStatus({ tone: "err", text: "Couldn’t copy. Select the address and copy it instead." });
-    }
   };
 
   return (
@@ -148,9 +129,12 @@ function GeneralCard({ org, manage }: { org: Org; manage: boolean }) {
           </span>
           <div className="ob-in ro" aria-labelledby="os-slug-l">
             <span className="val">{org.slug}</span>
-            <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm os-copy" onClick={copy} aria-label={`Copy address ${org.slug}`}>
-              {copied ? "Copied" : "Copy"}
-            </button>
+            <CopyAction
+              className="ah-btn ah-btn--ghost ah-btn--sm os-copy"
+              ariaLabel={`Copy address ${org.slug}`}
+              text={() => org.slug}
+              onResult={(ok) => ok || setStatus({ tone: "err", text: "Couldn’t copy. Select the address and copy it instead." })}
+            />
           </div>
         </div>
       </div>

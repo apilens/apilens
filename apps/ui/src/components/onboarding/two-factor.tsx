@@ -33,7 +33,8 @@ import {
   usedTwoFactorMessage,
   wrongTwoFactorMessage,
 } from "@/lib/two-factor";
-import { BusyButton, Notice, QuietAction } from "./auth-primitives";
+import { BusyButton, QuietAction } from "./auth-primitives";
+import { Notice } from "../notice";
 import { CodeBoxes } from "./code-boxes";
 import { ObIcon, ObShell, ObWay, ObWays } from "./ob";
 

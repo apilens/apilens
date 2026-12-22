@@ -17,7 +17,12 @@ const layout = t.layout?.tokens ?? [];
 for (const k of [...t.spacing.tokens, ...t.radius.tokens, ...layout]) css += `  --${k.name}: ${k.value};\n`;
 // next/font injects --f-sans and --f-mono on <html>.
 css += `  --font-sans: var(--f-sans), "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;\n`;
-css += `  --font-mono: var(--f-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;\n}\n`;
+css += `  --font-mono: var(--f-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;\n`;
+css += `  /* Headings use the same Geist as the rest of the UI and stand out by size and weight; only the
+     logo's wordmark has its own face. Every page title, auth and onboarding heading reads these. */
+  --font-display: var(--font-sans);
+  --font-display-weight: 600;
+  --font-display-tracking: -0.02em;\n}\n`;
 // A layout token with a `phone` value takes it under 860px, the shell's phone breakpoint.
 const phone = layout.filter((k) => k.phone);
 if (phone.length) css += `@media (max-width: 860px) {\n  :root {\n${phone.map((k) => `    --${k.name}: ${k.phone};`).join("\n")}\n  }\n}\n`;

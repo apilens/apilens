@@ -1,6 +1,6 @@
 "use client";
 
-import { type ClipboardEvent, type FormEvent, type KeyboardEvent, useEffect, useRef, useState, useTransition } from "react";
+import { type ClipboardEvent, type FormEvent, type KeyboardEvent, useRef, useState, useTransition } from "react";
 import { deleteSSOConnection, saveSSOConnection, testSSOConnection } from "@/app/org/[org]/(settings)/sso/actions";
 import type { OrgRole, SSOConnection, SSOTestResult } from "@/lib/identity";
 import { formatJoined } from "@/lib/org-members";
@@ -22,6 +22,8 @@ import { ssoStartHref } from "@/lib/sso";
 import { ObIcon } from "../onboarding/ob";
 import { type OrgRef as BaseOrgRef, type Status } from "./controls";
 import { OrgSettingsFrame } from "./nav";
+import { Notice } from "../notice";
+import { CopyAction } from "../copy-action";
 import { orgHref } from "@/lib/routes";
 import { useTimeZone } from "@/lib/time-zone-context";
 import "./org-settings.css";
@@ -35,25 +37,6 @@ function StatusLine({ status, id }: { status: Status; id: string }) {
       {status?.text ?? ""}
     </span>
   );
-}
-
-function useCopied(): [boolean, (text: string) => Promise<boolean>] {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1600);
-    return () => clearTimeout(t);
-  }, [copied]);
-  const copy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  return [copied, copy];
 }
 
 /**
@@ -71,20 +54,16 @@ export function OrgSSOSettings({ org, connection }: { org: OrgRef; connection: S
         <>
           <ConnectionCard org={org} conn={conn} onSaved={setConn} />
           <EnforceCard org={org} conn={conn} onSaved={setConn} />
-          <p className="os-note sso-audit">
-            <ObIcon name="info" />
-            <span>Every change to single sign-on, including removing it, is recorded in the organization’s audit log with who made it.</span>
-          </p>
+          <Notice role="note" className="sso-audit">
+            Every change to single sign-on, including removing it, is recorded in the organization’s audit log with who made it.
+          </Notice>
           {conn ? <RemoveCard org={org} onRemoved={() => setConn(null)} /> : null}
         </>
       ) : (
-        <p className="os-note">
-          <ObIcon name="lock" />
-          <span>
-            You’re {org.role === "admin" ? "an" : "a"} {roleLabel(org.role).toLowerCase()} of {org.name}. Only owners can set up or change single sign-on, because it decides how
+        <Notice icon="lock" role="note">
+          You’re {org.role === "admin" ? "an" : "a"} {roleLabel(org.role).toLowerCase()} of {org.name}. Only owners can set up or change single sign-on, because it decides how
             everyone at your email domains signs in.
-          </span>
-        </p>
+        </Notice>
       )}
     </OrgSettingsFrame>
   );
@@ -108,7 +87,6 @@ function ConnectionCard({ org, conn, onSaved }: { org: OrgRef; conn: SSOConnecti
   const [pending, start] = useTransition();
   const [testing, startTest] = useTransition();
   const [test, setTest] = useState<{ result: SSOTestResult } | { error: string } | null>(null);
-  const [copied, copy] = useCopied();
   const domainInput = useRef<HTMLInputElement>(null);
 
   const dirty =
@@ -215,11 +193,6 @@ function ConnectionCard({ org, conn, onSaved }: { org: OrgRef; conn: SSOConnecti
     });
   };
 
-  const copyRedirect = async () => {
-    if (!conn) return;
-    if (!(await copy(conn.redirect_uri))) setStatus({ tone: "err", text: "Couldn’t copy. Select the redirect URI and copy it instead." });
-  };
-
   const issuerErr = errorFor("issuer");
   const clientIdErr = errorFor("clientId");
   const secretErr = errorFor("clientSecret");
@@ -244,9 +217,12 @@ function ConnectionCard({ org, conn, onSaved }: { org: OrgRef; conn: SSOConnecti
             {conn ? (
               <>
                 <span className="val">{conn.redirect_uri}</span>
-                <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm os-copy" onClick={copyRedirect} aria-label="Copy redirect URI">
-                  {copied ? "Copied" : "Copy"}
-                </button>
+                <CopyAction
+                  className="ah-btn ah-btn--ghost ah-btn--sm os-copy"
+                  ariaLabel="Copy redirect URI"
+                  text={() => conn.redirect_uri}
+                  onResult={(ok) => ok || setStatus({ tone: "err", text: "Couldn’t copy. Select the redirect URI and copy it instead." })}
+                />
               </>
             ) : (
               <span className="val sso-muted">Shown once the connection is saved</span>

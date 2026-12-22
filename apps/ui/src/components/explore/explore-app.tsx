@@ -31,10 +31,9 @@ import type { NamedApp, RequestRow, RequestTimeline, SavedView } from "@/lib/ide
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { Icon } from "../icons";
-import { ObIcon } from "../onboarding/ob";
 import { AppNamesProvider } from "./app-names";
 import { ColumnsMenu } from "./columns-menu";
-import { CopyAction } from "./copy-action";
+import { CopyAction } from "../copy-action";
 import { download, ExportMenu } from "./export-dialog";
 import { filterActions } from "./field-actions";
 import { FieldMenu } from "./field-menu";
@@ -49,6 +48,7 @@ import { FACETS_ACTIONS_ID, FACETS_SLOT_ID } from "./slots";
 import { StatusChart } from "./status-chart";
 import { useStored } from "./use-stored";
 import { SaveView, ViewTitle } from "./views-menu";
+import { Notice } from "../notice";
 
 /** At and under this viewport width the shell's sidebar (and so the facets) sits in its drawer (shell.css). */
 const DRAWER_AT = 860;
@@ -608,15 +608,14 @@ export function ExploreApp({
               onLevel={(l) => setConds(toggleLevel(q.conds, l))}
             />
             {rows === null && !stale ? (
-              <div className="ex-notice ex-notice--error" role="alert">
-                <ObIcon name="info" />
+              <Notice tone="error" className="ex-notice">
                 <p>
                   We couldn’t load requests just now.{" "}
                   <button type="button" className="exf-link" onClick={reload}>
                     Retry
                   </button>
                 </p>
-              </div>
+              </Notice>
             ) : rows !== null && rows.length === 0 && !stale ? (
               <div className="exr-empty" role="status">
                 {query.conds.length ? (

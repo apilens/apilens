@@ -9,7 +9,7 @@
 .rs-hint { margin: 0 0 var(--space-3); max-width: 760px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .rs-chart { margin-top: var(--space-6); }
 .rs-chart .tr-legend { margin-top: calc(-1 * var(--space-3)); margin-bottom: var(--space-6); }
-.rs-notice { margin: 0 0 var(--space-6); }
+.ob-notice.rs-notice { margin: 0 0 var(--space-6); }
 .rs-notice + .tr-card { margin-top: 0; }
 
 .rs-runtime { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6) var(--space-8); }

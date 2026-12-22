@@ -16,6 +16,7 @@ import { useReauth } from "../reauth-dialog";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { PROJECT_SETTINGS } from "@/lib/data";
 import { PageHeader } from "../page-header";
+import { Notice } from "../notice";
 import "../org-settings/org-settings.css";
 import "./danger.css";
 import { orgHref, projectHref } from "@/lib/routes";
@@ -181,10 +182,9 @@ function DangerBody({ project, org, initial, renamedFrom }: { project: string; o
   return (
     <>
       {allowed ? null : (
-        <p className="os-note">
-          <ObIcon name="lock" />
+        <Notice icon="lock" role="note">
           <span id="pdz-reason">{ADMINS_ONLY}</span>
-        </p>
+        </Notice>
       )}
       <section className="os-card os-card--danger" aria-labelledby="pdz-title">
         <div className="os-card__head">

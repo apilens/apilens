@@ -9,7 +9,8 @@ import type { requirementCopy } from "@/lib/two-factor-required";
 import { CodeStep, EnrollKey } from "../account/authenticator-setup";
 import { BackupCodesStep } from "../account/two-factor-dialog";
 import { useReauth } from "../reauth-dialog";
-import { BusyButton, Notice, QuietAction } from "./auth-primitives";
+import { BusyButton, QuietAction } from "./auth-primitives";
+import { Notice } from "../notice";
 import { ObShell } from "./ob";
 import "../account/two-factor.css";
 

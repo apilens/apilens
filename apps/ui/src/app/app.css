@@ -72,15 +72,21 @@
 .ob-pick:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .ob-err { margin-top: 8px; font: 400 13px/18px var(--font-sans); color: var(--error); }
 .ob-err button.cp-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 500; cursor: pointer; }
-/* Sign-in notice for ?error= / ?reason= (#318): one sentence, a tone, a dismiss button. */
-.ob-notice { display: flex; gap: 10px; align-items: flex-start; margin-top: 22px; padding: 10px 8px 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); font: 400 13px/20px var(--font-sans); color: var(--ink); }
-.ob-notice p { flex: 1; margin: 0; }
-.ob-notice > .ob-ic { margin-top: 2px; color: var(--info); }
+/* The inline message (components/notice.tsx): one look for every page; pages only place it. */
+.ob-notice { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 var(--stack-gap); padding: 10px 12px; border: 1px solid var(--info-border); border-radius: var(--radius-card); background: var(--info-soft); font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.ob-notice > .ob-ic { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--info); }
+.ob-notice__body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ob-notice__body p { margin: 0; }
+.ob-notice__body p + p, .ob-notice__body p + ul, .ob-notice__body ul + p { margin-top: var(--space-2); }
+.ob-notice__title { margin: 0 0 4px; font: 500 13px/16px var(--font-sans); letter-spacing: 0; color: var(--ink); }
+.ob-notice__action { margin-top: var(--space-2); }
+.ob-notice--success { border-color: var(--ok); background: var(--ok-soft); }
+.ob-notice--success > .ob-ic { color: var(--ok); }
 .ob-notice--warn { border-color: var(--warn); background: var(--warn-soft); }
 .ob-notice--warn > .ob-ic { color: var(--warn); }
 .ob-notice--error { border-color: var(--error); background: var(--error-soft); }
 .ob-notice--error > .ob-ic { color: var(--error); }
-.ob-notice-x { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: pointer; }
+.ob-notice-x { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -2px -4px -2px 0; flex: none; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: pointer; }
 .ob-notice-x:hover { color: var(--ink); }
 .ob-notice-x:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .ob-notice-x .ob-ic { width: 14px; height: 14px; }
@@ -139,7 +145,7 @@ button.ah-btn { cursor: pointer; }
    so it sat hard left under a space-between row. Centre it with the rest of the column. */
 .ob2 .au-pk { display: flex; justify-content: center; }
 /* The stacked full-width actions (primary, providers, SSO). Docs/Help keep their --sm height. */
-.ob2 .au-btn-full, .ob2 .ah-btn--primary, .ob2 .ah-btn--secondary { height: 36px; border-radius: 6px; font-size: 13px; }
+.ob2 .au-btn-full, .ob2 .ah-btn--primary, .ob2 .ah-btn--secondary { height: 36px; border-radius: var(--radius-button); font-size: 14px; }
 
 @media (max-width: 1100px) {
   .ob2 { grid-template-columns: 1fr; }

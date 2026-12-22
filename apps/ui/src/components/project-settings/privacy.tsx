@@ -27,6 +27,7 @@ import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { PROJECT_SETTINGS } from "@/lib/data";
 import { PageHeader } from "../page-header";
+import { Notice } from "../notice";
 import "../org-settings/org-settings.css";
 import "../security/security.css";
 import "./privacy.css";
@@ -120,10 +121,9 @@ function PrivacyEditor({ project, initial, manage }: { project: string; initial:
   return (
     <>
       {manage ? null : (
-        <p className="os-note">
-          <ObIcon name="lock" />
-          <span>You can see this policy. Only project owners, admins and members can change it.</span>
-        </p>
+        <Notice icon="lock" role="note">
+          You can see this policy. Only project owners, admins and members can change it.
+        </Notice>
       )}
       <form className="os-card" onSubmit={submit} aria-labelledby="prv-title" noValidate>
         <div className="os-card__head">

@@ -13,7 +13,7 @@ import {
   passkeySettingsError,
   passkeyVendor,
 } from "@/lib/passkey-settings";
-import { Notice } from "../onboarding/auth-primitives";
+import { Notice } from "../notice";
 import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { passkeyRemovalBlocked } from "@/lib/two-factor-required";

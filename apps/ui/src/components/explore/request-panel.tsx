@@ -52,11 +52,12 @@ import { capturePath } from "@/lib/capture-policy";
 import { useAppName, useAppSlug } from "./app-names";
 import { ServicesTab } from "./service-map";
 import { DepsSummary } from "../traces/deps-summary";
-import { CopyAction } from "./copy-action";
+import { CopyAction } from "../copy-action";
 import { SseEvents } from "./sse-view";
 import { type FilterApi, filterActions } from "./field-actions";
 import { type FieldAction, FieldMenu } from "./field-menu";
 import { Tip } from "./tip";
+import { Notice } from "../notice";
 import "./explore-drawer.css";
 
 /** Height of one JSON line in px; the viewer's virtual window depends on it, so the CSS uses the same number. */
@@ -277,9 +278,9 @@ export function RequestPanel({
               ))}
             </div>
           ) : load.kind === "not_found" ? (
-            <Notice>{DETAIL_NOT_FOUND}</Notice>
+            <Notice className="ex-notice">{DETAIL_NOT_FOUND}</Notice>
           ) : load.kind === "error" ? (
-            <Notice error>
+            <Notice tone="error" className="ex-notice">
               {DETAIL_LOAD_FAILED}{" "}
               <button type="button" className="rd-linkbtn" onClick={() => setAttempt((a) => a + 1)}>
                 Try again
@@ -358,16 +359,6 @@ function Facts({ r, tz, project, api }: { r: RequestRow; tz: string; project: st
     </dl>
   );
 }
-
-function Notice({ children, error = false }: { children: ReactNode; error?: boolean }) {
-  return (
-    <div className={`ex-notice${error ? " ex-notice--error" : ""}`} role={error ? "alert" : "status"}>
-      <ObIcon name="info" />
-      <p>{children}</p>
-    </div>
-  );
-}
-
 
 /** Text with the SDK's markers styled apart, each saying what it means. */
 function Marked({ text }: { text: string }) {
@@ -1489,7 +1480,7 @@ export function ExceptionView({
         </p>
       ) : null}
       {parsed.truncated !== null ? (
-        <Notice>
+        <Notice className="ex-notice">
           {parsed.truncated.toLocaleString("en-US")} chars were cut from the middle of this exception to fit the 64 KiB limit. The start and the root cause are kept.
         </Notice>
       ) : null}
@@ -1525,7 +1516,7 @@ function ExceptionCard({ index, payload, type, message }: { index: string | null
         <SectionCopy text={() => payload} what="the full exception" disabled={!payload} />
       </header>
       {parsed.truncated !== null ? (
-        <Notice>
+        <Notice className="ex-notice">
           {parsed.truncated.toLocaleString("en-US")} chars were cut from the middle of this exception to fit the 64 KiB limit. The start and the root cause are kept.
         </Notice>
       ) : null}

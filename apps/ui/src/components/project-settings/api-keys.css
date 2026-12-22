@@ -29,7 +29,7 @@
 /* Three row actions (Edit access, Rotate, Revoke) wrap rather than push the table past the card. */
 .ak-table td.pk-actions { white-space: normal; }
 .ak-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); }
-.ak-readonly { margin-bottom: var(--space-4); }
+.ob-notice.ak-readonly { margin-bottom: var(--space-4); }
 .ak-hint { margin: 6px 0 0; font: 400 12.5px/18px var(--font-sans); color: var(--ink-muted); }
 .ak .pg { margin-top: var(--space-4); }
 
@@ -80,8 +80,7 @@
 .ak-expiry select, .ak-expiry input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
 
 /* One-time reveal */
-.ak-warn { margin: var(--space-4) 0 0; border-color: color-mix(in srgb, var(--warn) 35%, var(--border)); background: var(--warn-soft); color: var(--ink); }
-.ak-warn > .ob-ic { color: var(--warn); }
+.ob-notice.ak-warn { margin: var(--space-4) 0 0; }
 .ak-key.ob-in { padding-right: 10px; background: var(--surface-2); }
 .ak-key input { font: 400 13px/1 var(--font-mono); }
 .ak-copied { min-height: 18px; margin: 6px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }

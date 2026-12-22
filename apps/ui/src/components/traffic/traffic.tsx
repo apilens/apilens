@@ -31,7 +31,6 @@ import {
   TRAFFIC_HIDDEN_COLUMNS,
 } from "@/lib/traffic";
 import { type SearchParams, hrefWithoutPage, parsePage, slicePage } from "@/lib/pagination";
-import { ObIcon } from "../onboarding/ob";
 import { Pagination } from "../pagination/pagination";
 import { TrafficTimeline } from "./timeline";
 import type { LinkedMarker } from "../releases/release-charts";
@@ -40,6 +39,7 @@ import { LiveNumber } from "./live";
 import { TrafficToolbar } from "./toolbar";
 import "./traffic.css";
 import { ErrorState } from "../states";
+import { Notice } from "../notice";
 
 type FacetValue = { value: string; label: string; count: number };
 
@@ -136,10 +136,7 @@ export function TrafficView({
       {summary === null ? (
         <ErrorState text={TRAFFIC_LOAD_FAILED} href={trafficHref(project, q)} />
       ) : !(summary.requests > 0) ? (
-        <div className="tr-notice" role="status">
-          <ObIcon name="info" />
-          <p>No requests in {scope}. Once your app reports requests through the SDK, they show up here.</p>
-        </div>
+        <Notice>No requests in {scope}. Once your app reports requests through the SDK, they show up here.</Notice>
       ) : (
         <>
           {points === null ? (

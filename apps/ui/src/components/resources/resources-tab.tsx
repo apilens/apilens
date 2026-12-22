@@ -21,10 +21,10 @@ import {
   seriesHasData,
   trafficOverlay,
 } from "@/lib/resources";
-import { ObIcon } from "../onboarding/ob";
 import { InstancesTable } from "./instances-table";
 import { ResourceChart } from "./resource-chart";
 import { ResourcesPicker } from "./resources-picker";
+import { Notice } from "../notice";
 import "../traffic/traffic.css";
 import "./resources.css";
 
@@ -111,7 +111,7 @@ export function ResourcesTab(p: ResourcesTabProps) {
 
   if (empty === "disabled") {
     return (
-      <Notice title="Resource sampling is off for this app.">
+      <Notice className="rs-notice" title="Resource sampling is off for this app.">
         Its capture policy tells the SDKs not to sample CPU, memory or runtime health, so there is nothing to chart.{" "}
         <a className="cp-link" href={projectSectionHref(project, { slug: "capture" })}>
           Change the capture policy
@@ -121,7 +121,7 @@ export function ResourcesTab(p: ResourcesTabProps) {
   }
   if (empty === "no_instances") {
     return (
-      <Notice title={`No SDK instance of ${app.name} has sent a heartbeat yet.`}>
+      <Notice className="rs-notice" title={`No SDK instance of ${app.name} has sent a heartbeat yet.`}>
         CPU and memory arrive with every heartbeat, once a minute.{" "}
         <a className="cp-link" href={projectSectionHref(project, { slug: "sdk" })}>
           Set up the SDK
@@ -132,7 +132,7 @@ export function ResourcesTab(p: ResourcesTabProps) {
   if (empty === "old_sdk") {
     return (
       <>
-        <Notice title="This app’s SDKs are too old to report resources.">
+        <Notice className="rs-notice" title="This app’s SDKs are too old to report resources.">
           No live instance runs an SDK release that samples CPU, memory and runtime health. Requests keep flowing meanwhile; upgrade the SDK and the charts fill from
           the next heartbeat.{" "}
           <a className="cp-link" href={projectSectionHref(project, { slug: "sdk" })}>
@@ -151,7 +151,7 @@ export function ResourcesTab(p: ResourcesTabProps) {
     return (
       <>
         {toolbar}
-        <Notice title={`No resource samples in the last ${RANGE_LABEL[state.range]}.`}>
+        <Notice className="rs-notice" title={`No resource samples in the last ${RANGE_LABEL[state.range]}.`}>
           The SDKs sample every 15 seconds and send the samples with their next heartbeat, so the first points show up within a minute or two of a process starting.
           {state.env || state.instance ? " Widen the environment or instance filter to see other instances." : ""}
         </Notice>
@@ -283,23 +283,10 @@ function RuntimePanel({ runtime, series, range, markers }: { runtime: RuntimeKin
   );
 }
 
-function Notice({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="ap-notice rs-notice" role="status">
-      <ObIcon name="info" />
-      <div className="ap-notice__body">
-        <h2>{title}</h2>
-        <p>{children}</p>
-      </div>
-    </div>
-  );
-}
-
 function Failed({ text }: { text: string }) {
   return (
-    <div className="ap-notice ap-notice--error" role="alert">
-      <ObIcon name="info" />
-      <p>{text}</p>
-    </div>
+    <Notice tone="error" className="ap-notice">
+      {text}
+    </Notice>
   );
 }

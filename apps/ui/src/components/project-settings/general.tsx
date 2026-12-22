@@ -11,6 +11,7 @@ import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { PROJECT_SETTINGS } from "@/lib/data";
 import { PageHeader } from "../page-header";
+import { Notice } from "../notice";
 import "../org-settings/org-settings.css";
 import "../security/security.css";
 import "./general.css";
@@ -48,10 +49,9 @@ function GeneralBody({ project, initial, names, edit }: { project: string; initi
     <>
       {current.paused_at ? <PausedNotice project={project} detail={current} names={names} onResumed={setCurrent} /> : null}
       {edit ? null : (
-        <p className="os-note">
-          <ObIcon name="lock" />
-          <span>You can see these settings. Only project admins and editors can change them.</span>
-        </p>
+        <Notice icon="lock" role="note">
+          You can see these settings. Only project admins and editors can change them.
+        </Notice>
       )}
       <DetailsCard project={project} current={current} edit={edit} onSaved={setCurrent} />
       <IdentifiersCard detail={current} names={names} />
@@ -78,27 +78,30 @@ function PausedNotice({ project, detail, names, onResumed }: { project: string; 
   };
 
   return (
-    <section className="pgen-notice" aria-labelledby="pgen-paused">
-      <ObIcon name="info" />
-      <div className="t">
-        <h2 id="pgen-paused">Ingest is paused</h2>
-        <p>
-          Since <time dateTime={detail.paused_at ?? undefined} title={detail.paused_at ? formatExact(detail.paused_at, tz) : undefined}>{since}</time>
-          {by ? <> by {by}</> : null}, the ingest edge refuses data sent with this project’s keys. Stored data and the dashboard are unaffected.
-          {resume ? null : " A project admin can resume it."}
+    <Notice
+      tone="warn"
+      role="region"
+      titleId="pgen-paused"
+      title="Ingest is paused"
+      action={
+        resume ? (
+          <button type="button" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} onClick={onResume} disabled={pending}>
+            Resume ingest
+          </button>
+        ) : null
+      }
+    >
+      <p>
+        Since <time dateTime={detail.paused_at ?? undefined} title={detail.paused_at ? formatExact(detail.paused_at, tz) : undefined}>{since}</time>
+        {by ? <> by {by}</> : null}, the ingest edge refuses data sent with this project’s keys. Stored data and the dashboard are unaffected.
+        {resume ? null : " A project admin can resume it."}
+      </p>
+      {error ? (
+        <p className="ob-err" role="alert">
+          {error}
         </p>
-        {error ? (
-          <p className="ob-err" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </div>
-      {resume ? (
-        <button type="button" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} onClick={onResume} disabled={pending}>
-          Resume ingest
-        </button>
       ) : null}
-    </section>
+    </Notice>
   );
 }
 

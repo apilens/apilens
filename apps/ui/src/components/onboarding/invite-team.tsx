@@ -7,7 +7,8 @@ import { INVITE_ROLES, type InviteChip, addInviteChips, inviteEntries } from "@/
 import { COMPACT_CHIPS, attentionLabel, chipReason, chipState, commonRole, readyChips, refusedChips, sendLabel, sendProblem, setAllRoles, teamSummary } from "@/lib/invite-team";
 import { leaveFlow } from "@/lib/leave-flow";
 import { roleLabel } from "@/lib/scope";
-import { BusyButton, Notice, QuietAction } from "./auth-primitives";
+import { BusyButton, QuietAction } from "./auth-primitives";
+import { Notice } from "../notice";
 import { ObIcon, ObShell } from "./ob";
 import "./invite-team.css";
 

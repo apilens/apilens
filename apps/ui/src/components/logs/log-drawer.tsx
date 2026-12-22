@@ -9,7 +9,7 @@ import type { LogDetail, LogRequest, LogRow, NamedApp } from "@/lib/identity";
 import { type AttrNode, LEVEL_LABEL, type LogsQuery, MAX_LOG_COLUMNS, attrTree, levelKey, logDetailPath, logEndpoint, logsHref, rangeReaching, timeContextHref, togglePin, traceContextHref, withFilter } from "@/lib/logs";
 import { projectHref } from "@/lib/routes";
 import { AppNamesProvider } from "../explore/app-names";
-import { CopyAction } from "../explore/copy-action";
+import { CopyAction } from "../copy-action";
 import type { FilterApi } from "../explore/field-actions";
 import { RequestPanel } from "../explore/request-panel";
 import { LogTime } from "./log-time";

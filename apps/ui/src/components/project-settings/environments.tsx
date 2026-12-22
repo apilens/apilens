@@ -16,10 +16,10 @@ import {
 } from "@/lib/environments";
 import type { Environment, EnvironmentColor, EnvironmentsList, UpdateEnvironmentRequest } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
-import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { PROJECT_SETTINGS } from "@/lib/data";
 import { PageHeader } from "../page-header";
+import { Notice } from "../notice";
 import "../org-settings/org-settings.css";
 import "../security/security.css";
 import "./capture.css";
@@ -129,10 +129,9 @@ function Editor({ project, initial, manage }: { project: string; initial: Enviro
   return (
     <>
       {manage ? null : (
-        <p className="os-note">
-          <ObIcon name="lock" />
-          <span>You can see these environments. Only project admins and editors can change them.</span>
-        </p>
+        <Notice icon="lock" role="note">
+          You can see these environments. Only project admins and editors can change them.
+        </Notice>
       )}
       <section className="os-card" aria-labelledby="env-list">
         <div className="os-card__head">

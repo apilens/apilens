@@ -5,7 +5,9 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { encode } from "uqr";
 import { BACKUP_CODES_FILE, backupCodesPrintHtml, backupCodesText } from "@/lib/two-factor-settings";
-import { BusyButton, Notice } from "../onboarding/auth-primitives";
+import { BusyButton } from "../onboarding/auth-primitives";
+import { Notice } from "../notice";
+import { CopyAction } from "../copy-action";
 
 /**
  * A native modal `<dialog>`: focus moves into it and stays there, Escape and the close button
@@ -92,25 +94,6 @@ export function QrCode({ uri }: { uri: string }) {
   );
 }
 
-/** Copies `text`; says so for a moment. A failed copy leaves `<key>:failed` until the next one. */
-export function useCopy(): [string | null, (key: string, text: string) => Promise<void>] {
-  const [copied, setCopied] = useState<string | null>(null);
-  useEffect(() => {
-    if (!copied || copied.endsWith(":failed")) return;
-    const t = setTimeout(() => setCopied(null), 1600);
-    return () => clearTimeout(t);
-  }, [copied]);
-  const copy = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(key);
-    } catch {
-      setCopied(`${key}:failed`);
-    }
-  };
-  return [copied, copy];
-}
-
 /** Prints `html` from a hidden frame, so the page itself is not what gets printed. */
 function printHtml(html: string) {
   const frame = document.createElement("iframe");
@@ -151,7 +134,7 @@ export function BackupCodesStep({
   doneLabel?: string;
 }) {
   const [saved, setSaved] = useState(false);
-  const [copied, copy] = useCopy();
+  const [copyFailed, setCopyFailed] = useState(false);
   const done = useRef<HTMLButtonElement>(null);
 
   const download = () => {
@@ -187,9 +170,7 @@ export function BackupCodesStep({
           ))}
         </ol>
         <div className="tf-codes__act">
-          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => copy("codes", codes.join("\n"))}>
-            {copied === "codes" ? "Copied" : "Copy codes"}
-          </button>
+          <CopyAction className="ah-btn ah-btn--secondary ah-btn--sm" label="Copy codes" ariaLabel="Copy codes" text={() => codes.join("\n")} onResult={(ok) => setCopyFailed(!ok)} />
           <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={download}>
             Download .txt
           </button>
@@ -197,7 +178,7 @@ export function BackupCodesStep({
             Print
           </button>
         </div>
-        {copied === "codes:failed" ? (
+        {copyFailed ? (
           <p className="ob-err" role="alert">
             Couldn’t copy. Download the codes or write them down instead.
           </p>
