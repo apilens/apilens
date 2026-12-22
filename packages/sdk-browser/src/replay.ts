@@ -1,7 +1,7 @@
 import { record } from "@rrweb/record";
 
 import { capture, type CaptureOptions } from "./replay-capture";
-import { maskAttributes, stars, type AttributeRules, type Maskable } from "./replay-mask";
+import { isUnmasked, maskAttributes, stars, type AttributeRules, type Maskable } from "./replay-mask";
 import { createCompressor } from "./replay-compress";
 import type { ReplayHandle, ReplayHost, ReplayIntegration } from "./types";
 
@@ -133,7 +133,7 @@ export interface ReplayOptions extends CaptureOptions {
   block?: string;
   /** More elements whose text is masked, as a CSS selector. `.apilens-mask` always is. */
   mask?: string;
-  /** Elements whose text, labels and input values stay readable while the rest is masked, as a CSS selector. Passwords never are. */
+  /** Elements whose text, labels and input values stay readable while the rest is masked, as a CSS selector. What `mask` or `.apilens-mask` marks inside them stays masked. Passwords always are masked. */
   unmask?: string;
   /** Media elements that are recorded while the rest is blocked, as a CSS selector. */
   unblock?: string;
@@ -270,7 +270,7 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
   const rules: AttributeRules = {
     text: o.maskAllText !== false,
     media: o.blockAllMedia !== false,
-    unmask: o.unmask,
+    unmasked: (el) => unmasked(el),
     element: (id) => {
       const node = recorder.mirror && recorder.mirror.getNode(id);
       return node && node.nodeType === 1 ? (node as Element) : undefined;
@@ -280,14 +280,11 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
       return !!node && node.nodeType === 3 && !!node.parentNode && node.parentNode.nodeName === "STYLE";
     },
   };
-  /** Whether the element's text was asked to stay readable. */
-  const unmasked = (el: Element | null): boolean => {
-    try {
-      return !!(o.unmask && el && el.closest(o.unmask));
-    } catch {
-      return false;
-    }
-  };
+  const masks = [".apilens-mask", o.mask].filter(Boolean).join(",");
+  const unmasked = (el: Element | null): boolean => isUnmasked(el, o.unmask, masks);
+  /** A password, also while the page shows it as text: the recorder marks an input whose type it saw change. */
+  const isPassword = (el: Element | null): boolean =>
+    !!el && ((el as HTMLInputElement).type === "password" || el.hasAttribute("data-rr-is-password"));
   const compressor = createCompressor(o.compressionWorker !== false, debug);
 
   const guard =
@@ -498,8 +495,7 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
         maskTextSelector: o.maskAllText !== false ? "*" : o.mask || undefined,
         maskTextClass: "apilens-mask",
         maskTextFn: (text, el) => (unmasked(el) ? text : stars(text)),
-        maskInputFn: (text, el) =>
-          unmasked(el) && (el as HTMLInputElement).type !== "password" ? text : "*".repeat(text.length),
+        maskInputFn: (text, el) => (unmasked(el) && !isPassword(el) ? text : "*".repeat(text.length)),
         blockClass: "apilens-block",
         blockSelector: blocked,
         ignoreClass: "apilens-ignore",
@@ -526,9 +522,9 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
       return;
     }
     // Text may be named in a click only where the recording shows it too.
-    const hidden = [".apilens-mask", ".apilens-block", o.mask, o.block].filter(Boolean).join(",");
+    const hidden = [masks, ".apilens-block", o.block].filter(Boolean).join(",");
     stopCapture = capture(o, {
-      readable: (el) => !el.closest(hidden) && (o.maskAllText === false || unmasked(el)),
+      readable: (el) => !el.closest(hidden) && !el.querySelector(hidden) && (o.maskAllText === false || unmasked(el)),
       nodeId: (el) => {
         const id = recorder.mirror ? recorder.mirror.getId(el) : -1;
         return id > 0 ? id : undefined;

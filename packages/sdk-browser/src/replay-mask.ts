@@ -44,8 +44,8 @@ export interface AttributeRules {
   text: boolean;
   /** Media is blocked: so are the images CSS names. */
   media: boolean;
-  /** Elements whose text stays readable, as a CSS selector. */
-  unmask?: string;
+  /** Whether the element's text was asked to stay readable. */
+  unmasked?(el: Element): boolean;
   /** The page's element behind a recorded id, when the recorder can tell. */
   element?(id: number): Element | undefined;
   /** Whether the recorded id is the text of a `<style>` element. */
@@ -57,6 +57,23 @@ const BUTTON_TYPE = /^(submit|button|reset)$/i;
 const CSS_URL = /url\((?:[^)"']|"[^"]*"|'[^']*')*\)/gi;
 
 export const stars = (text: string): string => text.replace(/\S/g, "*");
+
+/**
+ * Whether the element's text was asked to stay readable. The closest mark
+ * wins: what is marked private inside an unmasked element stays masked, and so
+ * does an element that is marked both ways. A selector that is not one unmasks
+ * nothing.
+ */
+export function isUnmasked(el: Element | null, unmask: string | undefined, mask: string): boolean {
+  if (!unmask || !el) return false;
+  try {
+    const open = el.closest(unmask);
+    const shut = el.closest(mask);
+    return !!open && (!shut || (shut !== open && shut.contains(open)));
+  } catch {
+    return false;
+  }
+}
 
 /** What CSS keeps of its URLs: fonts, imported stylesheets and references into the page itself. */
 const CSS_KEPT = /@font-face\s*\{[^}]*\}|@import\b[^;]*;/gi;
@@ -107,13 +124,7 @@ function maskElement(tag: string, type: unknown, attributes: Record<string, unkn
     }
   }
   if (!rules.text) return;
-  if (rules.unmask && el) {
-    try {
-      if (el.closest(rules.unmask)) return;
-    } catch {
-      // not a selector: nothing is unmasked
-    }
-  }
+  if (el && rules.unmasked && rules.unmasked(el)) return;
   for (const name of TEXT_ATTRIBUTES) {
     if (typeof attributes[name] === "string") attributes[name] = stars(attributes[name] as string);
   }

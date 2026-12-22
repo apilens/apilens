@@ -232,6 +232,32 @@ describe("session replay", () => {
     expect(runs[0].blockSelector).toContain("img:not(.logo),video:not(.logo)");
   });
 
+  it("keeps what is marked private masked inside an unmasked element: the closest mark wins", async () => {
+    document.body.innerHTML =
+      '<nav class="open"><b id="menu">Settings</b><i id="name" class="apilens-mask" title="Jane Doe"><u id="deep">Jane</u></i><i id="extra" class="pii">Doe</i><input id="field" class="pii"></nav>' +
+      '<div class="apilens-mask"><p id="shown" class="open">Plans</p></div><p id="both" class="open apilens-mask">Card</p>';
+    const { recorder, runs, emit, flushed } = record({ sessionSampleRate: 1, unmask: ".open", mask: ".pii" });
+    const el = (id: string): Element => document.getElementById(id)!;
+    expect(runs[0].maskTextFn("Settings", el("menu"))).toBe("Settings");
+    expect(runs[0].maskTextFn("Jane", el("deep"))).toBe("****");
+    expect(runs[0].maskTextFn("Doe", el("extra"))).toBe("***");
+    expect(runs[0].maskInputFn("Doe", el("field"))).toBe("***");
+    expect(runs[0].maskTextFn("Plans", el("shown"))).toBe("Plans");
+    expect(runs[0].maskTextFn("Card", el("both"))).toBe("****");
+    recorder.mirror = { getId: () => -1, getNode: (id) => (id === 7 ? el("name") : el("menu")) };
+    emit({ data: { source: 0, attributes: [{ id: 7, attributes: { title: "Jane Doe" } }, { id: 8, attributes: { title: "Open settings" } }] } });
+    const text = JSON.stringify((await flushed(1))[0].events);
+    expect(text).toContain('"title":"**** ***"');
+    expect(text).toContain('"title":"Open settings"');
+  });
+
+  it("masks a password that the page shows as text", () => {
+    // The recorder leaves this attribute on a password input whose type changes.
+    document.body.innerHTML = '<input id="pw" class="open" type="text" data-rr-is-password="true">';
+    const { runs } = record({ sessionSampleRate: 1, unmask: ".open" });
+    expect(runs[0].maskInputFn("hunter2", document.getElementById("pw"))).toBe("*******");
+  });
+
   it("does not throw the recorder's own errors into the page", () => {
     const { runs } = record({ sessionSampleRate: 1 });
     expect(runs[0].errorHandler(new Error("observer"))).toBe(true);
@@ -596,6 +622,18 @@ describe("clicks in a recording", () => {
       { selector: "a", tag: "a", text: "Plans", node_id: 41 },
       { selector: "button#card", tag: "button", id: "card" },
     ]);
+  });
+
+  it("leaves out the text of a readable control that holds something private", async () => {
+    page('<div class="open"><button id="assign">Assign to <b class="apilens-mask">Jane</b></button></div>');
+    for (const options of [{ unmask: ".open" }, { maskAllText: false }]) {
+      const { flushed, rum } = record({ sessionSampleRate: 1, ...options });
+      document.querySelector("b")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(tagged(await flushed(1), "apilens.click")).toEqual([{ selector: "button#assign", tag: "button", id: "assign" }]);
+      rum.shutdown();
+      await wait(30);
+      sessionStorage.clear();
+    }
   });
 
   it("can be turned off, and stops with the recording", async () => {
