@@ -179,7 +179,7 @@ function Stats({ list, anonymous }: { list: ConsumersList; anonymous: AnonymousC
 function SortHeader({ project, q, sort, label, num = true, title }: { project: string; q: ConsumersQuery; sort: ConsumerSort; label: string; num?: boolean; title?: string }) {
   const on = q.sort === sort;
   return (
-    <th scope="col" className={num ? "tr-num" : undefined} aria-sort={on ? "descending" : undefined}>
+    <th scope="col" className={num ? "tbl-num" : undefined} aria-sort={on ? "descending" : undefined}>
       <Link className="tr-sort" href={consumersHref(project, { ...q, sort, consumer: null })} scroll={false} prefetch={false} title={title ?? `Sort by ${label.toLowerCase()}, ${sort === "last_seen" ? "latest" : "most"} first`}>
         {label}
       </Link>
@@ -216,7 +216,7 @@ function UsersTable({ project, q, params, list, now, scope }: { project: string;
               <th scope="col">Group</th>
               <SortHeader project={project} q={q} sort="requests" label="Requests" />
               <SortHeader project={project} q={q} sort="errors" label="4xx" />
-              <th scope="col" className="tr-num">
+              <th scope="col" className="tbl-num">
                 5xx
               </th>
               <SortHeader
@@ -267,16 +267,16 @@ function UserRow({ project, q, c, now }: { project: string; q: ConsumersQuery; c
         </span>
       </td>
       <td className="cs-group-cell">{c.consumer_group ? <span className="cs-tag">{c.consumer_group}</span> : <span className="tr-muted">—</span>}</td>
-      <td className="tr-num">{formatCount(c.requests)}</td>
-      <td className="tr-num">
+      <td className="tbl-num">{formatCount(c.requests)}</td>
+      <td className="tbl-num">
         <Split n={c.client_errors} requests={c.requests} />
       </td>
-      <td className="tr-num">
+      <td className="tbl-num">
         <Split n={c.server_errors} requests={c.requests} />
       </td>
       <DepTimeCell ms={c.db_ms_per_request} summaries={c.summary_requests} requests={c.requests} what="database" />
       <DepTimeCell ms={c.http_ms_per_request} summaries={c.summary_requests} requests={c.requests} what="outbound HTTP" />
-      <td className="tr-num tr-muted">{formatAgo(c.last_seen, now)}</td>
+      <td className="tbl-num tr-muted">{formatAgo(c.last_seen, now)}</td>
     </tr>
   );
 }
@@ -286,13 +286,13 @@ function DepTimeCell({ ms, summaries, requests, what }: { ms?: number; summaries
   const text = depTimeText(ms, formatLatency);
   if (text === "–") {
     return (
-      <td className="tr-num tr-muted" title={`None of this user's requests reported ${what} calls in the range.`}>
+      <td className="tbl-num tr-muted" title={`None of this user's requests reported ${what} calls in the range.`}>
         –
       </td>
     );
   }
   return (
-    <td className="tr-num" title={`Average ${what} time of the ${formatCount(summaries ?? 0)} of ${formatCount(requests)} requests that reported their calls`}>
+    <td className="tbl-num" title={`Average ${what} time of the ${formatCount(summaries ?? 0)} of ${formatCount(requests)} requests that reported their calls`}>
       {text}
     </td>
   );

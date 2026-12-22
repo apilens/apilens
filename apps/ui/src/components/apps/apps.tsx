@@ -214,7 +214,7 @@ function AppsTable({ project, query: q, rows, managed, per, now }: { project: st
             {COLUMNS.map((c) => {
               const on = c.sort !== null && q.sort === c.sort;
               return (
-                <th key={c.label} scope="col" className={c.num ? "tr-num" : undefined} aria-sort={on ? (q.dir === "asc" ? "ascending" : "descending") : undefined}>
+                <th key={c.label} scope="col" className={c.num ? "tbl-num" : undefined} aria-sort={on ? (q.dir === "asc" ? "ascending" : "descending") : undefined}>
                   {c.sort ? (
                     <a className={`ap-sort${on ? " is-on" : ""}`} href={sortHref(project, q, c.sort, per)}>
                       {c.label}
@@ -290,7 +290,7 @@ function AppTableRow({ project, row: { app, health, reporting, incidentSet }, ma
           </ul>
         ) : null}
       </td>
-      <td className="tr-num" data-label="Requests/min">
+      <td className="tbl-num" data-label="Requests/min">
         <span className="ap-row__traffic">
           {!idle ? (
             <Sparkline values={points.map((p) => p.requests)} hover={{ label: "Requests", range: q.range, points: points.map((p) => ({ ts: p.ts, text: formatCount(p.requests) })) }} />
@@ -301,7 +301,7 @@ function AppTableRow({ project, row: { app, health, reporting, incidentSet }, ma
           </span>
         </span>
       </td>
-      <td className="tr-num" data-label="Errors">
+      <td className="tbl-num" data-label="Errors">
         {idle ? (
           <span className="ap-muted">—</span>
         ) : (
@@ -316,7 +316,7 @@ function AppTableRow({ project, row: { app, health, reporting, incidentSet }, ma
           </>
         )}
       </td>
-      <td className="tr-num" data-label="p95">
+      <td className="tbl-num" data-label="p95">
         {idle ? (
           <span className="ap-muted">—</span>
         ) : (
@@ -326,7 +326,7 @@ function AppTableRow({ project, row: { app, health, reporting, incidentSet }, ma
           </span>
         )}
       </td>
-      <td className="tr-num" data-label="Apdex">{formatApdex(app.apdex)}</td>
+      <td className="tbl-num" data-label="Apdex">{formatApdex(app.apdex)}</td>
       <td data-label="SDK">
         {sdks.length === 0 ? <span className="ap-muted">—</span> : null}
         {sdks.map((s) => {

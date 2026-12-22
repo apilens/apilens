@@ -30,13 +30,13 @@ export function ReleaseCauseBlock({ project, release, apps, tz, suspect }: { pro
           <thead>
             <tr>
               <th scope="col">Signal</th>
-              <th scope="col" className="tr-num">
+              <th scope="col" className="tbl-num">
                 {before}
               </th>
-              <th scope="col" className="tr-num">
+              <th scope="col" className="tbl-num">
                 {release.version}
               </th>
-              <th scope="col" className="tr-num">
+              <th scope="col" className="tbl-num">
                 Rule that fired
               </th>
             </tr>
@@ -45,9 +45,9 @@ export function ReleaseCauseBlock({ project, release, apps, tz, suspect }: { pro
             {rows.map((r) => (
               <tr key={r.key}>
                 <th scope="row">{r.signal}</th>
-                <td className="tr-num">{r.before}</td>
-                <td className={`tr-num${r.failed ? " inc-release__bad" : ""}`}>{r.after}</td>
-                <td className="tr-num inc-release__rule">{r.rule}</td>
+                <td className="tbl-num">{r.before}</td>
+                <td className={`tbl-num${r.failed ? " inc-release__bad" : ""}`}>{r.after}</td>
+                <td className="tbl-num inc-release__rule">{r.rule}</td>
               </tr>
             ))}
           </tbody>

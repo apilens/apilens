@@ -19,7 +19,7 @@
 .sdk-app + .sdk-app { margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--border); }
 .sdk-app h3 { display: flex; align-items: baseline; gap: var(--space-2); margin: var(--space-4) 0 var(--space-3); font: 500 14px/20px var(--font-sans); color: var(--ink); }
 .sdk-app h3 code { font-size: 12px; color: var(--ink-muted); }
-.sdk-table th[scope="row"] { padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--border); text-align: left; font: 500 13px/20px var(--font-sans); color: var(--ink); white-space: nowrap; }
+.sdk-table th[scope="row"] { padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--border); font: 500 13px/20px var(--font-sans); color: var(--ink); white-space: nowrap; }
 .sdk-table tbody tr:last-child th { border-bottom: 0; }
 .sdk-wait { margin: var(--space-2) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .sdk-refresh { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-4); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }

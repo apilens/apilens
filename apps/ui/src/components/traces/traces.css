@@ -16,8 +16,8 @@
   .tc-list .tc-table thead { display: table-header-group; position: static; width: auto; height: auto; overflow: visible; clip: auto; }
   .tc-list .tc-table tbody { display: table-row-group; }
   .tc-list .tc-table tr { display: table-row; }
-  .tc-list .tc-table th, .tc-list .tc-table td, .tc-list .tc-table td.tr-num { display: table-cell; height: 30px; padding: 0 8px; white-space: nowrap; }
-  .tc-list .tc-table td.tr-num, .tc-list .tc-table th.tr-num { text-align: right; }
+  .tc-list .tc-table th, .tc-list .tc-table td, .tc-list .tc-table td.tbl-num { display: table-cell; height: 30px; padding: 0 8px; white-space: nowrap; }
+  .tc-list .tc-table td.tbl-num, .tc-list .tc-table th.tbl-num { text-align: center; }
   .tc-list .tc-table th:first-child, .tc-list .tc-table td:first-child { padding-left: 16px; }
 }
 /* The tabs: links under the page's scope, the open one underlined. */

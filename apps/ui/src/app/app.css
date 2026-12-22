@@ -686,3 +686,40 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .cp-side:not(.is-collapsed) .oh, .cp-side:not(.is-collapsed) .me-btn { height: 44px; padding: 0 8px; gap: 10px; }
 .cp-side:not(.is-collapsed) .side-foot { padding: 8px 10px; }
 
+/* ── Tables: every <table> starts from these. :where() keeps them weaker than any page rule, so a
+   page adds only its own padding and lines. .tbl-num is a column of numbers, heading and values
+   centred; .tbl-even gives the columns after the first equal widths. ── */
+:where(th, td) { text-align: left; vertical-align: middle; }
+:where(thead th) { font: 500 12px/16px var(--font-sans); color: var(--ink-muted); white-space: nowrap; }
+.tbl-num { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tbl-even { table-layout: fixed; }
+.tbl-even thead th:first-child { width: 28%; }
+
+/* ── Dropdowns: every <select> draws the same arrow, with room for it. A page's own rule sets the
+   size and colours with background-color; the background shorthand would remove the arrow. ── */
+:root { --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23888' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E"); }
+select {
+  appearance: none; padding: 0 28px 0 10px; cursor: pointer;
+  background: var(--select-arrow) no-repeat right 10px center;
+}
+select:disabled { cursor: not-allowed; }
+/* The open list, as the product's menu. A browser without base-select keeps its own list. */
+@supports (appearance: base-select) {
+  select, select::picker(select) { appearance: base-select; }
+  select { display: inline-flex; align-items: center; min-width: 0; min-height: 0; overflow: clip; white-space: nowrap; }
+  select::picker-icon { display: none; }
+  select::picker(select) {
+    margin: 4px 0; padding: var(--space-1); max-height: min(320px, 60vh);
+    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); color: var(--ink);
+    box-shadow: 0 8px 24px rgb(0 0 0 / .14);
+  }
+  option { gap: 8px; min-height: 32px; padding: 0 8px; border-radius: var(--radius-sm); font: 400 13px/20px var(--font-sans); color: var(--ink); }
+  option:hover, option:focus-visible { outline: none; background: var(--surface-2); }
+  option:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+  option:disabled { background: none; color: var(--ink-muted); }
+  option::checkmark { order: 1; margin-left: auto; }
+}
+/* Inside a field frame, which has its own side padding. */
+.ob-in > select { padding: 0 20px 0 0; background-position: right 2px center; }
+/* A select that is the field frame itself. */
+select.ob-in { padding-right: 32px; background: var(--surface-1) var(--select-arrow) no-repeat right 14px center; }

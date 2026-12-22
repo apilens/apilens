@@ -134,12 +134,12 @@ function Tiles({ counts, sdkDropped, label }: { counts: IngestCounts; sdkDropped
 /** The records the SDKs dropped before sending, by signal and reason, most first. */
 function SdkDropTable({ rows }: { rows: SdkDropRow[] }) {
   return (
-    <table className="pk-table ih-table ih-reasons ih-sdk-drops" aria-label="Dropped by the SDK, by reason">
+    <table className="pk-table tbl-even ih-table ih-reasons ih-sdk-drops" aria-label="Dropped by the SDK, by reason">
       <thead>
         <tr>
           <th scope="col">Reason</th>
-          <th scope="col">Signal</th>
-          <th scope="col">Records</th>
+          <th scope="col" className="tbl-num">Signal</th>
+          <th scope="col" className="tbl-num">Records</th>
         </tr>
       </thead>
       <tbody>
@@ -149,8 +149,8 @@ function SdkDropTable({ rows }: { rows: SdkDropRow[] }) {
               {r.label}
               {r.label !== r.reason ? <code>{r.reason}</code> : null}
             </th>
-            <td data-label="Signal">{r.signal}</td>
-            <td data-label="Records">{formatCount(r.count)}</td>
+            <td className="tbl-num" data-label="Signal">{r.signal}</td>
+            <td className="tbl-num" data-label="Records">{formatCount(r.count)}</td>
           </tr>
         ))}
       </tbody>
@@ -252,16 +252,16 @@ function EdgeCard({ app, stats }: { app: NamedApp; stats: AppIngestStats | "off"
             <Tiles counts={stats.totals} sdkDropped={dropped} label={`Last ${INGEST_DAYS} days`} />
             {drops.length ? <SdkDropTable rows={drops} /> : null}
             <DaysChart days={oldestFirst} />
-            <table className="pk-table ih-table" aria-label="Ingest counters per day">
+            <table className="pk-table tbl-even ih-table" aria-label="Ingest counters per day">
               <thead>
                 <tr>
                   <th scope="col">Day (UTC)</th>
                   {EDGE_COUNTERS.map((c) => (
-                    <th key={c.key} scope="col">
+                    <th key={c.key} scope="col" className="tbl-num">
                       {c.label}
                     </th>
                   ))}
-                  {dropped > 0 ? <th scope="col">Dropped by the SDK</th> : null}
+                  {dropped > 0 ? <th scope="col" className="tbl-num">Dropped by the SDK</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -271,12 +271,12 @@ function EdgeCard({ app, stats }: { app: NamedApp; stats: AppIngestStats | "off"
                       <time dateTime={d.date}>{formatDay(`${d.date}T00:00:00Z`, "UTC")}</time>
                     </th>
                     {EDGE_COUNTERS.map((c) => (
-                      <td key={c.key} data-label={c.label} className={d[c.key] > 0 && c.key === "rejected" ? "ih-hot" : undefined}>
+                      <td key={c.key} data-label={c.label} className={d[c.key] > 0 && c.key === "rejected" ? "tbl-num ih-hot" : "tbl-num"}>
                         {formatCount(d[c.key])}
                       </td>
                     ))}
                     {dropped > 0 ? (
-                      <td data-label="Dropped by the SDK" className={(d.sdk_dropped ?? 0) > 0 ? "ih-hot" : undefined}>
+                      <td data-label="Dropped by the SDK" className={(d.sdk_dropped ?? 0) > 0 ? "tbl-num ih-hot" : "tbl-num"}>
                         {formatCount(d.sdk_dropped ?? 0)}
                       </td>
                     ) : null}
@@ -335,11 +335,11 @@ function SdkCard({ app, status }: { app: NamedApp; status: AppHealthStatus | nul
               </dl>
             ) : null}
             {reasons.length ? (
-              <table className="pk-table ih-table ih-reasons" aria-label="Dropped records by reason">
+              <table className="pk-table tbl-even ih-table ih-reasons" aria-label="Dropped records by reason">
                 <thead>
                   <tr>
                     <th scope="col">Reason</th>
-                    <th scope="col">Records</th>
+                    <th scope="col" className="tbl-num">Records</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -349,7 +349,7 @@ function SdkCard({ app, status }: { app: NamedApp; status: AppHealthStatus | nul
                         {r.label}
                         {r.label !== r.reason ? <code>{r.reason}</code> : null}
                       </th>
-                      <td data-label="Records">{formatCount(r.count)}</td>
+                      <td className="tbl-num" data-label="Records">{formatCount(r.count)}</td>
                     </tr>
                   ))}
                 </tbody>

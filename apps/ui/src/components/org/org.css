@@ -43,9 +43,9 @@
 .org-page--form { max-width: calc(560px + 2 * var(--page-gutter)); margin-inline: auto; padding-top: var(--space-8); }
 .org-page--form .os-card { background: var(--surface-2); }
 .org-page--form .os-card__foot { background: var(--surface-1); }
-.org-page--form .ob-in { background: var(--bg); }
+.org-page--form .ob-in { background-color: var(--bg); }
 .org-page--form .os-card__body > .ob-f:first-child { margin-top: 0; }
-.org-page--form select.ob-in { appearance: none; width: 100%; cursor: pointer; }
+.org-page--form select.ob-in { width: 100%; }
 .org-hint { margin: 8px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .org-hint b { color: var(--ink-soft); font-weight: 500; }
 .org-hint .cp-link { margin-right: var(--space-2); }

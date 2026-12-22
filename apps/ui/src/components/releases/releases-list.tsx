@@ -184,19 +184,19 @@ export function ReleasesView({
                 <th scope="col" style={{ width: 116 }}>
                   Adoption
                 </th>
-                <th scope="col" className="rel-num" style={{ width: 84 }}>
+                <th scope="col" className="tbl-num" style={{ width: 84 }}>
                   Error-free
                 </th>
-                <th scope="col" className="rel-num" style={{ width: 72 }}>
+                <th scope="col" className="tbl-num" style={{ width: 72 }}>
                   p95
                 </th>
-                <th scope="col" className="rel-num" style={{ width: 84 }}>
+                <th scope="col" className="tbl-num" style={{ width: 84 }}>
                   New issues
                 </th>
                 <th scope="col" style={{ width: 128 }}>
                   First seen
                 </th>
-                <th scope="col" className="rel-num" style={{ width: 64 }}>
+                <th scope="col" className="tbl-num" style={{ width: 64 }}>
                   Deploys
                 </th>
               </tr>
@@ -220,11 +220,11 @@ export function ReleasesView({
                     <td>{e ? <StateWord kind={e.stage} text={STAGE_LABEL[e.stage]} /> : null}</td>
                     <td>{e ? <StateWord kind={e.health} text={HEALTH_LABEL[e.health]} /> : null}</td>
                     <td>{e ? <Adoption share={e.adoption} /> : null}</td>
-                    <td className={`rel-num rel-mono${faulty ? " rel-worse" : ""}`}>{served ? pct(m.error_free_rate) : "–"}</td>
-                    <td className={`rel-num rel-mono${faulty ? " rel-worse" : ""}`}>{served ? formatLatency(m.p95_ms) : "–"}</td>
-                    <td className="rel-num rel-mono">{formatCount(m.new_issues)}</td>
+                    <td className={`tbl-num rel-mono${faulty ? " rel-worse" : ""}`}>{served ? pct(m.error_free_rate) : "–"}</td>
+                    <td className={`tbl-num rel-mono${faulty ? " rel-worse" : ""}`}>{served ? formatLatency(m.p95_ms) : "–"}</td>
+                    <td className="tbl-num rel-mono">{formatCount(m.new_issues)}</td>
                     <td className="rel-mono rel-soft">{formatWhen(e?.first_seen ?? r.first_seen, tz)}</td>
-                    <td className="rel-num rel-mono">{formatCount(m.deploy_count)}</td>
+                    <td className="tbl-num rel-mono">{formatCount(m.deploy_count)}</td>
                   </RowLink>
                 );
               })}

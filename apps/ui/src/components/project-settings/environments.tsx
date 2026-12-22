@@ -198,91 +198,96 @@ function Row({ env: e, first, last, manage, busy, pending, actions }: { env: Env
   const canNotify = useCan("alerts.manage").allowed && !e.is_production;
   return (
     <li className="env-row" aria-labelledby={titleId}>
-      <div className="env-row__head">
-        <span className={`env-dot env-dot--${e.color ?? "none"}`} aria-hidden="true" />
-        <h3 id={titleId} className="env-name">
-          <code>{e.name}</code>
-        </h3>
-        {e.is_production ? <span className="env-prod">Production</span> : null}
-        {e.is_production ? null : <span className="env-colour">{e.incident_notifications ? "Incident notifications on" : "Incident notifications off"}</span>}
-        <span className="env-colour">{colour}</span>
-      </div>
-      <p className="env-meta">
-        {sourceLabel(e.source)} · {e.last_seen_at ? <time dateTime={e.last_seen_at}>{lastSeenText(e.last_seen_at, tz)}</time> : lastSeenText(null, tz)} · {keysText(e.api_keys)}
-      </p>
-      {manage ? (
-        <div className="env-actions">
-          {e.hidden ? null : (
-            <>
-              <button type="button" id={rowId(e.name, "up")} className="ah-btn ah-btn--ghost ah-btn--sm env-step" onClick={() => actions.move(e, -1)} disabled={busy || first} aria-label={`Move ${e.name} up`}>
-                <Chevron up />
-              </button>
-              <button type="button" id={rowId(e.name, "down")} className="ah-btn ah-btn--ghost ah-btn--sm env-step" onClick={() => actions.move(e, 1)} disabled={busy || last} aria-label={`Move ${e.name} down`}>
-                <Chevron />
-              </button>
-            </>
-          )}
-          <label className="env-pick">
-            <span className="sr-only">Colour of {e.name}</span>
-            <select
-              value={e.color ?? "none"}
-              disabled={busy}
-              onChange={(ev) => {
-                const v = ev.target.value as EnvironmentColor | "none";
-                actions.patch(e, { color: v }, v === "none" ? `${e.name} has no colour now.` : `${e.name} is ${ENVIRONMENT_COLOR_LABELS[v].toLowerCase()} now.`);
-              }}
-            >
-              <option value="none">No colour</option>
-              {ENVIRONMENT_COLORS.map((c) => (
-                <option key={c} value={c}>
-                  {ENVIRONMENT_COLOR_LABELS[c]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            className="ah-btn ah-btn--ghost ah-btn--sm"
-            disabled={busy}
-            onClick={() =>
-              actions.patch(e, { is_production: !e.is_production }, e.is_production ? `${e.name} is no longer marked as production.` : `${e.name} is marked as production.`)
-            }
-            aria-label={e.is_production ? `Unmark production: ${e.name}` : `Mark as production: ${e.name}`}
-          >
-            {e.is_production ? "Unmark production" : "Mark as production"}
-          </button>
-          {canNotify ? (
+      <div className="env-row__main">
+        <div className="env-id">
+          <div className="env-row__head">
+            <span className={`env-dot env-dot--${e.color ?? "none"}`} aria-hidden="true" />
+            <h3 id={titleId} className="env-name">
+              <code>{e.name}</code>
+            </h3>
+            {e.is_production ? <span className="env-prod">Production</span> : null}
+          </div>
+          <p className="env-meta">
+            {sourceLabel(e.source)} · {e.last_seen_at ? <time dateTime={e.last_seen_at}>{lastSeenText(e.last_seen_at, tz)}</time> : lastSeenText(null, tz)} · {keysText(e.api_keys)}
+            {/* The controls say these for whoever may change them. */}
+            {manage ? null : ` · ${colour}`}
+            {(manage && canNotify) || e.is_production ? null : ` · ${e.incident_notifications ? "Incident notifications on" : "Incident notifications off"}`}
+          </p>
+        </div>
+        {manage ? (
+          <div className="env-actions">
+            {e.hidden ? null : (
+              <>
+                <button type="button" id={rowId(e.name, "up")} className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => actions.move(e, -1)} disabled={busy || first} aria-label={`Move ${e.name} up`}>
+                  <Chevron up />
+                </button>
+                <button type="button" id={rowId(e.name, "down")} className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => actions.move(e, 1)} disabled={busy || last} aria-label={`Move ${e.name} down`}>
+                  <Chevron />
+                </button>
+              </>
+            )}
+            <label className="env-pick">
+              <span className="sr-only">Colour of {e.name}</span>
+              <select
+                value={e.color ?? "none"}
+                disabled={busy}
+                onChange={(ev) => {
+                  const v = ev.target.value as EnvironmentColor | "none";
+                  actions.patch(e, { color: v }, v === "none" ? `${e.name} has no colour now.` : `${e.name} is ${ENVIRONMENT_COLOR_LABELS[v].toLowerCase()} now.`);
+                }}
+              >
+                <option value="none">No colour</option>
+                {ENVIRONMENT_COLORS.map((c) => (
+                  <option key={c} value={c}>
+                    {ENVIRONMENT_COLOR_LABELS[c]}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="button"
-              id={rowId(e.name, "notify")}
-              className="ah-btn ah-btn--ghost ah-btn--sm"
+              className="ah-btn ah-btn--ghost ah-btn--sm env-mark"
               disabled={busy}
               onClick={() =>
-                actions.patch(
-                  e,
-                  { incident_notifications: !e.incident_notifications },
-                  e.incident_notifications ? `Incidents in ${e.name} no longer notify.` : `Incidents in ${e.name} notify now.`,
-                )
+                actions.patch(e, { is_production: !e.is_production }, e.is_production ? `${e.name} is no longer marked as production.` : `${e.name} is marked as production.`)
               }
-              aria-label={e.incident_notifications ? `Stop notifying incidents in ${e.name}` : `Notify incidents in ${e.name}`}
+              aria-label={e.is_production ? `Unmark production: ${e.name}` : `Mark as production: ${e.name}`}
             >
-              {e.incident_notifications ? "Stop incident notifications" : "Notify on incidents"}
+              {e.is_production ? "Unmark production" : "Mark as production"}
             </button>
-          ) : null}
-          {e.hidden ? (
-            <button type="button" id={rowId(e.name, "show")} className="ah-btn ah-btn--ghost ah-btn--sm" disabled={busy} onClick={() => actions.show(e)} aria-label={`Show ${e.name}`}>
-              Show
+            {canNotify ? (
+              <button
+                type="button"
+                id={rowId(e.name, "notify")}
+                className="ah-btn ah-btn--ghost ah-btn--sm env-notify"
+                disabled={busy}
+                onClick={() =>
+                  actions.patch(
+                    e,
+                    { incident_notifications: !e.incident_notifications },
+                    e.incident_notifications ? `Incidents in ${e.name} no longer notify.` : `Incidents in ${e.name} notify now.`,
+                  )
+                }
+                aria-label={e.incident_notifications ? `Stop notifying incidents in ${e.name}` : `Notify incidents in ${e.name}`}
+              >
+                {e.incident_notifications ? "Stop notifying" : "Notify on incidents"}
+              </button>
+            ) : null}
+            {e.hidden ? (
+              <button type="button" id={rowId(e.name, "show")} className="ah-btn ah-btn--ghost ah-btn--sm env-hide" disabled={busy} onClick={() => actions.show(e)} aria-label={`Show ${e.name}`}>
+                Show
+              </button>
+            ) : (
+              <button type="button" id={rowId(e.name, "hide")} className="ah-btn ah-btn--ghost ah-btn--sm env-hide" disabled={busy} onClick={() => actions.hide(e)} aria-label={`Hide ${e.name}`}>
+                Hide
+              </button>
+            )}
+            <button type="button" id={rowId(e.name, "remove")} className="ah-btn ah-btn--ghost ah-btn--sm env-remove" disabled={busy} onClick={() => actions.askRemove(e)} aria-label={`Remove ${e.name}`}>
+              Remove
             </button>
-          ) : (
-            <button type="button" id={rowId(e.name, "hide")} className="ah-btn ah-btn--ghost ah-btn--sm" disabled={busy} onClick={() => actions.hide(e)} aria-label={`Hide ${e.name}`}>
-              Hide
-            </button>
-          )}
-          <button type="button" id={rowId(e.name, "remove")} className="ah-btn ah-btn--ghost ah-btn--sm" disabled={busy} onClick={() => actions.askRemove(e)} aria-label={`Remove ${e.name}`}>
-            Remove
-          </button>
-        </div>
-      ) : null}
+          </div>
+        ) : null}
+      </div>
       {pending?.kind === "confirm" ? (
         <div className="env-confirm" role="group" aria-label={`Remove ${e.name}`}>
           <span>Remove {e.name}? Nothing refers to it, and it comes back if an SDK reports it again.</span>

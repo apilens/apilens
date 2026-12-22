@@ -21,7 +21,6 @@
 .rs-tools .tr-env { font: 500 13px/20px var(--font-sans); color: var(--ink-muted); }
 .rs-scroll { overflow-x: auto; }
 .rs-table { min-width: 1040px; }
-.rs-table td { vertical-align: top; }
 .rs-sort { padding: 0; border: 0; background: none; cursor: pointer; }
 .rs-row { cursor: pointer; }
 .rs-inst { min-width: 260px; }
@@ -74,7 +73,6 @@
 .rs-ps { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .rs-ps th { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--border); text-align: left; font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
 .rs-ps td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--border); }
-.rs-ps .tr-num { text-align: right; padding-right: 0; }
 .rs-ps tr.is-self td { background: var(--surface-2); }
 .rs-self { font: 400 11px/16px var(--font-sans); color: var(--ink-muted); }
 .rs-events { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }

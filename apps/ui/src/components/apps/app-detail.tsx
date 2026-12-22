@@ -284,13 +284,13 @@ function EndpointsTable({ project, app, endpoints }: { project: string; app: Nam
       <thead>
         <tr>
           <th scope="col">Endpoint</th>
-          <th scope="col" className="tr-num">
+          <th scope="col" className="tbl-num">
             Requests
           </th>
-          <th scope="col" className="tr-num">
+          <th scope="col" className="tbl-num">
             5xx rate
           </th>
-          <th scope="col" className="tr-num">
+          <th scope="col" className="tbl-num">
             p95
           </th>
         </tr>
@@ -303,13 +303,13 @@ function EndpointsTable({ project, app, endpoints }: { project: string; app: Nam
                 <b>{ep.method.toUpperCase()}</b> <code>{ep.path}</code>
               </a>
             </td>
-            <td className="tr-num" data-label="Requests">
+            <td className="tbl-num" data-label="Requests">
               {formatCount(ep.requests)}
             </td>
-            <td className="tr-num" data-label="5xx rate">
+            <td className="tbl-num" data-label="5xx rate">
               {formatPercent(ratio(ep.server_errors, ep.requests))}
             </td>
-            <td className="tr-num" data-label="p95">
+            <td className="tbl-num" data-label="p95">
               {formatLatency(ep.p95_ms)}
             </td>
           </tr>

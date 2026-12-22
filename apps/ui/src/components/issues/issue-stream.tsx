@@ -85,10 +85,10 @@ export function IssuesView({ project, query: q, list, environments, now }: { pro
                 <th scope="col">Issue</th>
                 <th scope="col">Seen</th>
                 <th scope="col">{ISSUE_RANGE_LABEL[q.range]}</th>
-                <th scope="col" className="st-num">
+                <th scope="col" className="tbl-num">
                   Events
                 </th>
-                <th scope="col" className="st-num">
+                <th scope="col" className="tbl-num">
                   Consumers
                 </th>
                 <th scope="col">
@@ -147,8 +147,8 @@ function IssueRow({ project, q, issue: i, now }: { project: string; q: IssuesQue
       <td>
         <StreamSpark values={i.series} label={`Events over the last ${ISSUE_RANGE_LABEL[q.range]}`} />
       </td>
-      <td className="st-num is-big">{formatCount(i.occurrences)}</td>
-      <td className="st-num is-big">{i.affected_consumers > 0 ? formatCount(i.affected_consumers) : <span className="st-quiet">–</span>}</td>
+      <td className="tbl-num is-big">{formatCount(i.occurrences)}</td>
+      <td className="tbl-num is-big">{i.affected_consumers > 0 ? formatCount(i.affected_consumers) : <span className="st-quiet">–</span>}</td>
       <td className="is-stream__actions">
         <IssueActions project={project} issue={i} />
       </td>

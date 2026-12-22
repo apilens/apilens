@@ -122,7 +122,7 @@ function VitalCell({ vital: v, page }: { vital: Vital; page: RumOverviewPage }) 
   const value = page.vitals[v.key];
   if (value === undefined) {
     return (
-      <td className="st-num st-quiet" title="Not reported">
+      <td className="tbl-num st-quiet" title="Not reported">
         –
       </td>
     );
@@ -130,7 +130,7 @@ function VitalCell({ vital: v, page }: { vital: Vital; page: RumOverviewPage }) 
   const rating = vitalRating(v.name, value);
   const tone = ratingTone(rating);
   return (
-    <td className={`st-num${tone ? ` ${tone}` : ""}${page.worst === v.name && tone ? " ro-worst" : ""}`} title={RATING_LABEL[rating]}>
+    <td className={`tbl-num${tone ? ` ${tone}` : ""}${page.worst === v.name && tone ? " ro-worst" : ""}`} title={RATING_LABEL[rating]}>
       {formatVital(v.name, value)}
     </td>
   );
@@ -138,11 +138,11 @@ function VitalCell({ vital: v, page }: { vital: Vital; page: RumOverviewPage }) 
 
 /** A page's score, coloured under 90. */
 function ScoreCell({ score }: { score: number | undefined }) {
-  if (score === undefined) return <td className="st-num st-quiet">–</td>;
+  if (score === undefined) return <td className="tbl-num st-quiet">–</td>;
   const rating = scoreRating(score);
   const tone = ratingTone(rating);
   return (
-    <td className={`st-num${tone ? ` ${tone}` : ""}`} title={RATING_LABEL[rating]}>
+    <td className={`tbl-num${tone ? ` ${tone}` : ""}`} title={RATING_LABEL[rating]}>
       {score}
     </td>
   );
@@ -161,18 +161,18 @@ function PagesTable({ pages }: { pages: RumOverviewPage[] }) {
       <thead>
         <tr>
           <th scope="col">Page</th>
-          <th scope="col" className="st-num">
+          <th scope="col" className="tbl-num">
             Views
           </th>
           {CORE.map((v) => (
-            <th key={v.name} scope="col" className="st-num" title={`${v.title}, p75`}>
+            <th key={v.name} scope="col" className="tbl-num" title={`${v.title}, p75`}>
               {v.name} p75
             </th>
           ))}
-          <th scope="col" className="st-num">
+          <th scope="col" className="tbl-num">
             Errors
           </th>
-          <th scope="col" className="st-num" title={SCORE_HINT}>
+          <th scope="col" className="tbl-num" title={SCORE_HINT}>
             Score
           </th>
         </tr>
@@ -183,11 +183,11 @@ function PagesTable({ pages }: { pages: RumOverviewPage[] }) {
             <th scope="row">
               <span className="rm-view">{p.page || "(unnamed)"}</span>
             </th>
-            <td className="st-num">{formatCount(p.views)}</td>
+            <td className="tbl-num">{formatCount(p.views)}</td>
             {CORE.map((v) => (
               <VitalCell key={v.name} vital={v} page={p} />
             ))}
-            <td className="st-num">{formatCount(p.errors)}</td>
+            <td className="tbl-num">{formatCount(p.errors)}</td>
             <ScoreCell score={p.score} />
           </tr>
         ))}

@@ -54,7 +54,7 @@
 .isd-side__facts dt { color: var(--ink-muted); }
 .isd-side__facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .isd-envs { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); font-variant-numeric: tabular-nums; }
-.isd-envs th, .isd-envs td { padding: 4px 0; border-top: 1px solid var(--border); text-align: right; }
+.isd-envs th, .isd-envs td { padding: 4px 0; border-top: 1px solid var(--border); text-align: center; }
 .isd-envs thead th { border-top: 0; font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
 .isd-envs th:first-child { text-align: left; font-weight: 400; color: var(--ink); }
 .isd-envs thead th:first-child { color: var(--ink-muted); }
@@ -72,7 +72,7 @@
 .isd-evidence th, .isd-evidence td { padding: 6px 12px 6px 0; border-top: 1px solid var(--border); text-align: left; vertical-align: top; white-space: nowrap; }
 .isd-evidence thead th { border-top: 0; font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
 .isd-evidence code { font: 400 12px/20px var(--font-mono); }
-.isd-evidence .isd-evidence__num { text-align: right; }
+.isd-evidence .isd-evidence__num { text-align: center; }
 .isd-evidence td.isd-evidence__subject { max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
 /* The Resolve menu: how to resolve, a sha field for "In a commit…", and the release-order note. */
 .isd-resolve__trigger { display: inline-flex; align-items: center; gap: 4px; }

@@ -40,13 +40,13 @@ export function CommitList({ commits, suspects = {} }: { commits: readonly Relea
                 {subject(c.message)}
               </span>
               <span className="rel-commit__suspect">{suspectCount(suspects[c.sha] ?? 0)}</span>
-              <span className="rel-mono rel-soft rel-num" style={{ fontSize: 12 }}>
+              <span className="rel-mono rel-soft tbl-num" style={{ fontSize: 12 }}>
                 {filesText(files.length)}
               </span>
               <span className="rel-soft" style={{ fontSize: 12 }}>
                 {authorText(c)}
               </span>
-              <span className="rel-mono rel-soft rel-num" style={{ fontSize: 12 }}>
+              <span className="rel-mono rel-soft tbl-num" style={{ fontSize: 12 }}>
                 {formatWhen(c.committed_at, tz)}
               </span>
             </button>

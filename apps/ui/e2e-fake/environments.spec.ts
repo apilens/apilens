@@ -48,11 +48,11 @@ test("lists the environments in order with where they came from, and the hidden 
 
   const prod = row(page, "production");
   await expect(prod.getByText("Production", { exact: true })).toBeVisible();
-  await expect(prod.locator(".env-colour")).toHaveText("Green");
+  await expect(prod.getByLabel("Colour of production")).toHaveValue("green");
   await expect(prod).toContainText("Reported by the SDK");
   await expect(prod).toContainText("2 keys limited to it");
   await expect(row(page, "preview")).toContainText("Added here · No data yet · No keys limited to it");
-  await expect(row(page, "preview").locator(".env-colour")).toHaveText("No colour");
+  await expect(row(page, "preview").getByLabel("Colour of preview")).toHaveValue("none");
 
   const hidden = page.getByRole("list", { name: "Hidden environments" });
   await expect(hidden).toBeHidden();
@@ -105,7 +105,7 @@ test("marks an environment as production and picks its colour by name", async ({
 
   await staging.getByLabel("Colour of staging").selectOption({ label: "Teal" });
   await expect(status(page)).toHaveText("staging is teal now.");
-  await expect(staging.locator(".env-colour")).toHaveText("Teal");
+  await expect(staging.getByLabel("Colour of staging")).toHaveValue("teal");
   await page.reload();
   await expect(row(page, "staging").getByText("Production", { exact: true })).toBeVisible();
   await expect(row(page, "staging").getByLabel("Colour of staging")).toHaveValue("teal");

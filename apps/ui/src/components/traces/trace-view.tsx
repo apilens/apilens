@@ -213,16 +213,16 @@ export function TraceView({ project, trace, focusSpanId = "", logsHref }: { proj
               <thead>
                 <tr>
                   <th scope="col">Service</th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Spans
                   </th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Failed
                   </th>
-                  <th scope="col" className="tr-num" title="Time in the service’s own spans, not in the spans under them.">
+                  <th scope="col" className="tbl-num" title="Time in the service’s own spans, not in the spans under them.">
                     Own time
                   </th>
-                  <th scope="col" className="tr-num">
+                  <th scope="col" className="tbl-num">
                     Share
                   </th>
                 </tr>
@@ -231,10 +231,10 @@ export function TraceView({ project, trace, focusSpanId = "", logsHref }: { proj
                 {byService.map((s) => (
                   <tr key={s.service} className="tr-row">
                     <td>{s.service}</td>
-                    <td className="tr-num">{s.spans.toLocaleString("en-US")}</td>
-                    <td className={`tr-num${s.errors ? " tc-failed" : " tr-muted"}`}>{s.errors ? s.errors.toLocaleString("en-US") : "–"}</td>
-                    <td className="tr-num">{formatLatency(s.selfMs)}</td>
-                    <td className="tr-num">{shareText(s.share)}</td>
+                    <td className="tbl-num">{s.spans.toLocaleString("en-US")}</td>
+                    <td className={`tbl-num${s.errors ? " tc-failed" : " tr-muted"}`}>{s.errors ? s.errors.toLocaleString("en-US") : "–"}</td>
+                    <td className="tbl-num">{formatLatency(s.selfMs)}</td>
+                    <td className="tbl-num">{shareText(s.share)}</td>
                   </tr>
                 ))}
               </tbody>

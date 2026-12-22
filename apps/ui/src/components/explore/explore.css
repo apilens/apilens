@@ -670,7 +670,7 @@ button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); ou
 .ex-input::placeholder { color: var(--ink-muted); opacity: .8; }
 .ex-input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .ex-input[aria-invalid="true"] { border-color: var(--error); }
-select.ex-input { padding-right: 28px; background: var(--surface-1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23888' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 10px center; appearance: none; cursor: pointer; }
+select.ex-input { padding-right: 28px; background-color: var(--surface-1); }
 
 .rd-linkbtn:focus-visible, .rd-j-tog:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 
@@ -695,7 +695,7 @@ select.ex-input { padding-right: 28px; background: var(--surface-1) url("data:im
 .rd-dl code, .rd-table code { font: 400 12px/20px var(--font-mono); }
 
 .rd-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.rd-table th, .rd-table td { padding: 6px var(--space-2); border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.rd-table th, .rd-table td { padding: 6px var(--space-2); border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
 .rd-table thead th { font: 500 12px/16px var(--font-sans); color: var(--ink-muted); background: var(--surface-2); }
 .rd-table--kv th { width: 34%; font: 400 12px/20px var(--font-mono); color: var(--ink-muted); }
 .rd-table--kv td { font: 400 12px/20px var(--font-mono); }

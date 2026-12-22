@@ -90,7 +90,7 @@
 .inc-bar__grow { flex: 1 1 280px; }
 .inc-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 10px; border: 1px solid var(--border); border-radius: var(--radius-pill, 14px); background: var(--surface-1); font: 400 13px/20px var(--font-sans); color: var(--ink); }
 .inc-chip__label { font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
-.inc-chip__select { appearance: none; border: 0; background: transparent; padding: 0 18px 0 6px; height: 22px; border-radius: 11px; font: 500 13px/20px var(--font-sans); color: var(--ink); cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 9px) 10px, calc(100% - 5px) 10px; background-size: 4px 4px; background-repeat: no-repeat; }
+.inc-chip__select { border: 0; background: transparent; padding: 0 18px 0 6px; height: 22px; border-radius: 11px; font: 500 13px/20px var(--font-sans); color: var(--ink); cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 9px) 10px, calc(100% - 5px) 10px; background-size: 4px 4px; background-repeat: no-repeat; }
 .inc-chip__select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .inc-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-6); align-items: start; }
@@ -184,7 +184,7 @@
 .inc-side .inc-cause__related li { flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--space-2) 0; border-top: 1px solid var(--border); }
 .inc-side .os-status:empty { display: none; }
 .inc-alerts { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); }
-.inc-alerts td { padding: 6px 0; vertical-align: top; border-top: 1px solid var(--border); }
+.inc-alerts td { padding: 6px 0; border-top: 1px solid var(--border); }
 .inc-alerts tr:first-child td { border-top: 0; }
 .inc-alerts__state { text-align: right; white-space: nowrap; padding-left: var(--space-2); }
 .inc-alerts__sub { display: block; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
@@ -268,9 +268,9 @@
 .inc-common dt { padding: 0 8px; height: 100%; display: inline-flex; align-items: center; background: var(--surface-2); color: var(--ink-muted); white-space: nowrap; }
 .inc-common dd { margin: 0; padding: 0 10px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 500; }
 .inc-split { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--ink); }
-.inc-split thead th { padding: 6px 0; border-bottom: 1px solid var(--border); font: 500 12px/16px var(--font-sans); color: var(--ink-muted); text-align: left; }
-.inc-split tbody th, .inc-split td { padding: 8px 0; border-bottom: 1px solid var(--border); text-align: left; font-weight: 400; vertical-align: middle; }
-.inc-split .tr-num { text-align: right; width: 90px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inc-split thead th { padding: 6px 0; border-bottom: 1px solid var(--border); font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
+.inc-split tbody th, .inc-split td { padding: 8px 0; border-bottom: 1px solid var(--border); font-weight: 400; }
+.inc-split .tbl-num { width: 90px; }
 .inc-split__label { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .inc-split__hot { margin-left: 8px; padding: 1px 6px; border-radius: 4px; background: var(--warn-soft); color: var(--warn); font: 600 11px/16px var(--font-sans); white-space: nowrap; }
 .inc-split__bar { width: 34%; padding-left: 16px !important; }
@@ -311,10 +311,10 @@
 /* The release an Incident is blamed on (Figma RL8, Incident/Release cause block). */
 .inc-release { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
 .inc-release__table { width: 100%; border-collapse: collapse; border: 1px solid var(--border); border-radius: var(--radius-control, 6px); font: 400 13px/20px var(--font-sans); color: var(--ink); }
-.inc-release__table thead th { padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border); font: 500 12px/16px var(--font-sans); color: var(--ink-muted); text-align: left; }
-.inc-release__table tbody th, .inc-release__table td { padding: 8px 12px; border-top: 1px solid var(--border); text-align: left; font-weight: 400; overflow-wrap: anywhere; }
-.inc-release__table .tr-num { text-align: right; font: 400 12.5px/20px var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.inc-release__table thead .tr-num { font: 500 12px/16px var(--font-sans); }
+.inc-release__table thead th { padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border); font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
+.inc-release__table tbody th, .inc-release__table td { padding: 8px 12px; border-top: 1px solid var(--border); font-weight: 400; overflow-wrap: anywhere; }
+.inc-release__table .tbl-num { font: 400 12.5px/20px var(--font-mono); }
+.inc-release__table thead .tbl-num { font: 500 12px/16px var(--font-sans); }
 .inc-release__bad { color: var(--error); }
 .inc-release__rule { color: var(--ink-muted); }
 .inc-release__suspect { margin-top: 12px; }
