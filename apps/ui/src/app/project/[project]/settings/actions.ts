@@ -12,7 +12,9 @@ import {
   checkEnvironments,
   checkExpiresAt,
   checkKeyName,
+  checkOrigins,
   checkScopes,
+  isBrowserKey,
   isKeyId,
   isProjectSlug,
   isRotateOverlap,
@@ -33,6 +35,8 @@ export interface CreateApiKeyInput {
   canCreateApps?: boolean;
   /** Ingest keys: the only apps it may send data for; omitted or null for every app. */
   appIds?: string[] | null;
+  /** Browser keys (scope `rum`, with exactly one app in `appIds`): the origins events may come from. */
+  allowedOrigins?: string[];
   /** Ingest keys: the only environments it may send data for; omitted or null for every environment. */
   environments?: string[] | null;
 }
@@ -78,8 +82,12 @@ export async function createApiKey(project: string, input: CreateApiKeyInput): P
   if (!expiry.ok) return { ok: false, error: expiry.error };
   // App access only means something for a key that sends data; a key limited to apps never creates them.
   const ingest = scopes.scopes.includes("ingest");
-  const apps = checkAppIds(ingest ? input?.appIds : undefined);
+  const browser = isBrowserKey(scopes);
+  const apps = checkAppIds(ingest || browser ? input?.appIds : undefined);
   if (!apps.ok) return { ok: false, error: apps.error };
+  if (browser && apps.appIds?.length !== 1) return { ok: false, error: "Choose the app the key sends browser events for." };
+  const origins = browser ? checkOrigins(input?.allowedOrigins) : null;
+  if (origins && !origins.ok) return { ok: false, error: origins.error };
   const access: Pick<CreateApiKeyRequest, "can_create_apps" | "app_ids"> = !ingest
     ? {}
     : apps.appIds !== null
@@ -94,6 +102,7 @@ export async function createApiKey(project: string, input: CreateApiKeyInput): P
     scopes: scopes.scopes,
     ...(expiry.expiresAt ? { expires_at: expiry.expiresAt } : {}),
     ...access,
+    ...(origins && apps.appIds ? { app_ids: apps.appIds, allowed_origins: origins.origins } : {}),
     ...(envs.environments ? { environments: envs.environments } : {}),
   };
   return withActionSession(async (session) => {

@@ -90,4 +90,5 @@
   .ak-table td[data-label="State"] { align-items: center; }
   .ak-dialog__head, .ak-dialog__body, .ak-dialog__foot { padding-left: var(--space-4); padding-right: var(--space-4); }
   .ak-expiry { flex-direction: column; }
+  .ak-expiry .ob-in { flex: none; }
 }

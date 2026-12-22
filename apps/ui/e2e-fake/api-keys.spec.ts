@@ -116,6 +116,32 @@ test("lists keys with what they can do, creator, last use, expiry and state; ina
   await expect(rows(page).first()).toContainText("Staging worker");
 });
 
+test("creates a browser key for one app and its origins", async ({ page }) => {
+  await signIn(page);
+  await card(page).getByRole("button", { name: "Create API key" }).click();
+  await dialog(page).getByRole("textbox", { name: /Name/ }).fill("Web app");
+  await dialog(page).getByRole("radio", { name: /^Browser/ }).check();
+  await expect(dialog(page).getByRole("group", { name: "Scopes" })).toHaveCount(0);
+
+  const app = dialog(page).getByRole("combobox", { name: "App" });
+  const create = dialog(page).getByRole("button", { name: "Create key" });
+  await app.selectOption("");
+  await create.click();
+  await expect(dialog(page).getByRole("alert")).toHaveText("Choose the app the key sends browser events for.");
+  await app.selectOption({ index: 1 });
+  const origins = dialog(page).getByRole("textbox", { name: "Allowed origins" });
+  await origins.fill("localhost:3000");
+  await create.click();
+  await expect(dialog(page).getByRole("alert")).toContainText("isn’t an origin");
+  await origins.fill("http://localhost:3000/, https://app.example.com");
+  await create.click();
+
+  await expect(dialog(page).getByRole("textbox", { name: "API key" })).toHaveValue(/^apl_pub_/);
+  await expect(dialog(page)).toContainText("Web app · Browser events");
+  await dialog(page).getByRole("button", { name: "Done" }).click();
+  await expect(rows(page).first().getByRole("cell").nth(2)).toHaveText(/^Browser eventsOnly .+ · Only http:\/\/localhost:3000 and https:\/\/app\.example\.com$/);
+});
+
 test("creates a key and shows it once with copy", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await signIn(page);

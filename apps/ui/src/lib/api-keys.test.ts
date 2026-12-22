@@ -8,6 +8,7 @@ import {
   appScopeText,
   appsSeen,
   checkAppIds,
+  checkOrigins,
   nameList,
   permissionSummary,
   revealAppHint,
@@ -102,6 +103,11 @@ describe("checkScopes", () => {
     expect(checkScopes([])).toMatchObject({ ok: false });
     expect(checkScopes("ingest")).toMatchObject({ ok: false });
     expect(checkScopes(["ingest", "admin"])).toMatchObject({ ok: false });
+  });
+
+  it("takes the browser scope only on its own", () => {
+    expect(checkScopes(["rum"])).toEqual({ ok: true, scopes: ["rum"] });
+    expect(checkScopes(["rum", "ingest"])).toMatchObject({ ok: false });
   });
 });
 
@@ -283,6 +289,22 @@ describe("checkAppIds", () => {
   });
 });
 
+describe("checkOrigins", () => {
+  it("answers origins as the API stores them", () => {
+    expect(checkOrigins([" http://localhost:3000/ ", "HTTPS://App.Example.com:443", "https://app.example.com", ""])).toEqual({ ok: true, origins: ["http://localhost:3000", "https://app.example.com"] });
+    expect(checkOrigins(["https://*.example.com:8443"])).toEqual({ ok: true, origins: ["https://*.example.com:8443"] });
+  });
+
+  it("refuses what the API refuses", () => {
+    for (const bad of ["localhost:3000", "app.example.com", "https://a.com/path", "https://a.com?x=1", "https://u:p@a.com", "ftp://a.com", "https://*.com", "https://*.*.a.com", "*"]) {
+      expect(checkOrigins([bad]), bad).toMatchObject({ ok: false });
+    }
+    expect(checkOrigins([])).toMatchObject({ ok: false });
+    expect(checkOrigins(undefined)).toMatchObject({ ok: false });
+    expect(checkOrigins(Array.from({ length: 21 }, (_, i) => `https://a${i}.com`))).toMatchObject({ ok: false });
+  });
+});
+
 describe("revealSnippet", () => {
   const slugs = new Map([[A2, "orders"]]);
 
@@ -374,6 +396,13 @@ describe("Can column (#810)", () => {
     expect(limitsText(key({ app_ids: [A1], environments: ["production", "staging"] }), names)).toBe("Only Checkout API · Only production and staging");
     expect(limitsText(key({ app_ids: [] }), names)).toBe("No apps · All environments");
     expect(limitsText(key({ scopes: ["read"] }), names)).toBe("");
+  });
+
+  it("names a browser key's app and origins", () => {
+    const k = key({ scopes: ["rum"], can_create_apps: false, app_ids: [A1], allowed_origins: ["https://app.example.com"] });
+    expect(abilitiesText(k)).toBe("Browser events");
+    expect(limitsText(k, names)).toBe("Only Checkout API · Only https://app.example.com");
+    expect(scopesLabel(k.scopes)).toBe("Browser events");
   });
 });
 
