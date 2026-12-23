@@ -85,7 +85,7 @@ export function RetentionTable({ data }: { data: RetentionLoad }) {
                   </th>
                   <td data-label="Kept for" className="rt-period">
                     {formatPeriod(s.period_days)}
-                    {s.configurable ? null : <span className="rt-fixed">Fixed</span>}
+                    {s.configurable ? null : <span className="ah-badge rt-fixed">Fixed</span>}
                   </td>
                   <td data-label="After that">{afterRetention(s, signals)}</td>
                 </tr>

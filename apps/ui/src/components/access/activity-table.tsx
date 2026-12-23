@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { auditSentence, changedFields, fieldValue, relativeTime } from "@/lib/audit";
 import type { AuditEvent } from "@/lib/identity";
 import { formatExact } from "@/lib/passkey-settings";
 import { CopyValue } from "../copy-value";
+import { CloseButton, Dialog } from "../dialog";
 import { useTimeZone } from "@/lib/time-zone-context";
 
 /** Where an event happened on the organization's log: its project, or the organization itself. */
@@ -127,43 +128,26 @@ export function ActivityTable({
  */
 function ActivityDetail({ event: e, label, now, org, onClose }: { event: AuditEvent; label: string | undefined; now: number; org: boolean; onClose: () => void }) {
   const tz = useTimeZone();
-  const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-  }, []);
 
   const changes = changedFields(e.changes);
   return (
-    <dialog
-      ref={ref}
-      className="acl-panel"
-      aria-labelledby={titleId}
-      onClose={onClose}
-      onMouseDown={(ev) => {
-        if (ev.target === ev.currentTarget) ref.current?.close();
-      }}
-    >
-      <div className="acl-panel__in">
-        <header className="acl-panel__head">
+    <Dialog drawer onClose={onClose} labelledBy={titleId}>
+      <div className="ah-drawer__in">
+        <header className="ah-drawer__head">
           <div>
-            <h2 id={titleId} className="acl-panel__title">
+            <h2 id={titleId} className="ah-drawer__title">
               {auditSentence(e)}
             </h2>
-            <p className="acl-panel__sub">
+            <p className="ah-drawer__sub">
               <time dateTime={e.time}>{formatExact(e.time, tz)}</time> · {relativeTime(e.time, tz, now)}
             </p>
           </div>
-          <button type="button" className="acl-close" aria-label="Close event details" onClick={() => ref.current?.close()}>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M4 4l8 8M12 4l-8 8" />
-            </svg>
-          </button>
+          <CloseButton onClick={onClose} label="Close event details" />
         </header>
 
-        <div className="acl-panel__body">
+        <div className="ah-drawer__body">
           <dl className="acl-fields">
             <div>
               <dt>Action</dt>
@@ -246,6 +230,6 @@ function ActivityDetail({ event: e, label, now, org, onClose }: { event: AuditEv
           )}
         </div>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

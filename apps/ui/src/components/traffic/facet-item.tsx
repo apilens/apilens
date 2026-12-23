@@ -1,7 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { compactCount } from "@/lib/explore-query";
-import { Icon } from "../icons";
 
 /**
  * One sidebar value (Explore's facet row look): a link with Explore's 16px box, ticked for the
@@ -37,9 +36,7 @@ export function Item({
       {/* An in-app link that keeps the scroll (Explore updates in place): picking a value re-reads
           the page without reloading it, so the sidebar stays where it was for the next pick. */}
       <Link className={`exf-label tr-flink${mono ? " is-mono" : ""}`} href={href} scroll={false} prefetch={false} aria-current={on ? "true" : undefined} title={on ? `${label}: click to clear` : label}>
-        <span className={`tr-fbox${on || partial ? " is-on" : ""}`} aria-hidden="true">
-          {on ? <Icon name="check" /> : partial ? <span className="exf-dash" /> : null}
-        </span>
+        <span className={`ah-checkbox${on ? " is-on" : partial ? " is-on is-partial" : ""}`} aria-hidden="true" />
         {body ?? <span className="exf-label__text">{label}</span>}
       </Link>
       {count !== undefined ? (

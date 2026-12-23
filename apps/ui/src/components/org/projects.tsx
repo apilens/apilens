@@ -63,7 +63,7 @@ export function OrgProjects({ org, view, deleted = null }: { org: ContextOrg; vi
                   </span>
                   <span className="org-card__meta">
                     <span>{plural(p.app_count, "app")}</span>
-                    <span className="org-badge">{projectRoleLabel(p.role)}</span>
+                    <span className="ah-badge">{projectRoleLabel(p.role)}</span>
                   </span>
                 </Link>
               </li>

@@ -258,11 +258,11 @@ function AppTableRow({ project, row: { app, health, reporting, incidentSet }, ma
         <span className="ap-row__sub">
           {app.slug !== app.name ? <code>{app.slug}</code> : null}
           {managed?.is_default ? (
-            <span className="ap-tag" title="Receives data that names no app.">
+            <span className="ah-badge" title="Receives data that names no app.">
               Default
             </span>
           ) : null}
-          {managed?.new ? <span className="ap-tag ap-tag--new">New</span> : null}
+          {managed?.new ? <span className="ah-badge ah-badge--accent">New</span> : null}
           <span className={`ap-health ap-health--${health}`}>
             <span className="ap-dot" aria-hidden="true" />
             {HEALTH_LABEL[health]}
@@ -272,8 +272,7 @@ function AppTableRow({ project, row: { app, health, reporting, incidentSet }, ma
       </td>
       <td className="ap-row__status" data-label="SDK status">
         {reporting ? (
-          <span className={`ap-pill ap-pill--${reportingTone(reporting)}`} title={`${REPORTING_HINT[reporting]} ${formatLastSeen(app.reporting?.last_seen_at ?? null, now)}.`}>
-            <span className="ap-dot" aria-hidden="true" />
+          <span className={`ah-badge ah-badge--dot ap-pill ah-badge--${reportingTone(reporting)}`} title={`${REPORTING_HINT[reporting]} ${formatLastSeen(app.reporting?.last_seen_at ?? null, now)}.`}>
             {REPORTING_LABEL[reporting]}
           </span>
         ) : (
@@ -282,7 +281,7 @@ function AppTableRow({ project, row: { app, health, reporting, incidentSet }, ma
         {envs.length > 0 ? (
           <ul className="ap-envdots" aria-label="Environments">
             {envs.map((e) => (
-              <li key={e.environment} className={`ap-pill--${reportingTone(e.status)}`} title={`${e.environment}: ${REPORTING_LABEL[e.status]}`}>
+              <li key={e.environment} className={`ap-env--${reportingTone(e.status)}`} title={`${e.environment}: ${REPORTING_LABEL[e.status]}`}>
                 <span className="ap-dot" aria-hidden="true" />
                 {e.environment}
               </li>
@@ -361,8 +360,7 @@ function AppCard({ project, row: { app, health, reporting, incidentSet }, manage
         </h2>
         <div className="ap-card__tools">
           {reporting ? (
-            <span className={`ap-pill ap-pill--${reportingTone(reporting)}`} title={REPORTING_HINT[reporting]}>
-              <span className="ap-dot" aria-hidden="true" />
+            <span className={`ah-badge ah-badge--dot ap-pill ah-badge--${reportingTone(reporting)}`} title={REPORTING_HINT[reporting]}>
               {REPORTING_LABEL[reporting]}
             </span>
           ) : null}
@@ -373,11 +371,11 @@ function AppCard({ project, row: { app, health, reporting, incidentSet }, manage
       {managed ? (
         <p className="ap-origin">
           {managed.is_default ? (
-            <span className="ap-tag" title="Receives data that names no app.">
+            <span className="ah-badge" title="Receives data that names no app.">
               Default app
             </span>
           ) : null}
-          {managed.new ? <span className="ap-tag ap-tag--new">New</span> : null}
+          {managed.new ? <span className="ah-badge ah-badge--accent">New</span> : null}
           <span>{originText(managed, tz, now)}</span>
         </p>
       ) : null}

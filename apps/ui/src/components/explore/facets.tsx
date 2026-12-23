@@ -355,7 +355,7 @@ function Facet({
       {open ? (
         <div className="exf-facet__body" id={`${id}-b`}>
           {searchable ? (
-            <div className="exf-search">
+            <div className="ah-search">
               <Icon name="search" />
               <input
                 type="search"
@@ -517,10 +517,7 @@ function ValueRow({
   }, [partial]);
   return (
     <li className={`exf-item${checked ? " is-checked" : ""}${partial ? " is-partial" : ""}`}>
-      <span className="exf-check">
-        <input ref={box} id={id} type="checkbox" checked={checked} onChange={(e) => onSet(value, e.target.checked)} />
-        {partial ? <span className="exf-dash" aria-hidden="true" /> : <Icon name="check" />}
-      </span>
+      <input ref={box} id={id} type="checkbox" checked={checked} onChange={(e) => onSet(value, e.target.checked)} />
       <label htmlFor={id} className={`exf-label${mono ? " is-mono" : ""}`} title={label}>
         {body ?? <span className="exf-label__text">{label}</span>}
       </label>

@@ -6,15 +6,9 @@
 .ak-prefix { font: 400 12.5px/20px var(--font-mono); color: var(--ink); white-space: nowrap; }
 .ak-table tr.is-inactive .ak-name, .ak-table tr.is-inactive .ak-prefix { color: var(--ink-muted); }
 .ak-table tr.is-revoked .ak-prefix { text-decoration: line-through; }
-.ak-status { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-2); border-radius: var(--radius-pill); font: 500 11px/1 var(--font-sans); white-space: nowrap; }
-.ak-status--active { background: var(--ok-soft); color: var(--ok); }
-.ak-status--expired { background: var(--warn-soft); color: var(--warn); }
-.ak-status--revoked { background: var(--surface-2); color: var(--ink-muted); }
-.ak-status--expiring { background: var(--warn-soft); color: var(--warn); }
-.ak-status--rotating { background: color-mix(in srgb, var(--info) 14%, transparent); color: color-mix(in srgb, var(--info) 80%, var(--ink)); }
 .ak .pk-confirm code { padding: 1px 6px; }
 .ak-sub { display: block; margin-top: 2px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
-.ak-can { min-width: 160px; overflow-wrap: anywhere; }
+.ak-can { min-width: 120px; overflow-wrap: anywhere; }
 .ak-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-3); font: 400 13px/20px var(--font-sans); color: var(--ink); }
 /* A stronger edge than --border-strong, which is under 3:1 on the card in dark (#814, WCAG 1.4.11). Goes away with #893. */
 .ak .ob-in:not(:focus-within, :hover, .bad, .focus) { border-color: color-mix(in srgb, var(--ink-muted) 40%, var(--border-strong)); }
@@ -26,9 +20,6 @@
 .ak-none { margin: var(--space-6) 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); text-align: center; }
 .ak-empty-link { margin: 0 0 var(--space-2); font: 500 13px/20px var(--font-sans); }
 .ak-empty-link a { color: var(--accent-ink); }
-/* Three row actions (Edit access, Rotate, Revoke) wrap rather than push the table past the card. */
-.ak-table td.pk-actions { white-space: normal; }
-.ak-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); }
 .ob-notice.ak-readonly { margin-bottom: var(--space-4); }
 .ak-hint { margin: 6px 0 0; font: 400 12.5px/18px var(--font-sans); color: var(--ink-muted); }
 .ak .pg { margin-top: var(--space-4); }
@@ -37,8 +28,8 @@
 .ak-scope.is-off { cursor: not-allowed; background: var(--surface-2); }
 .ak-scope.is-off b { color: var(--ink-muted); }
 .ak-scopes:disabled .ak-scope { cursor: not-allowed; opacity: .7; }
-.ak-picks { display: grid; gap: 2px; max-height: 200px; overflow-y: auto; margin: var(--space-2) 0 0; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-md); list-style: none; }
-.ak-picks label { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 6px; border-radius: var(--radius-sm); font: 400 13px/18px var(--font-sans); color: var(--ink); cursor: pointer; }
+.ak-picks { display: grid; gap: 2px; max-height: 200px; overflow-y: auto; margin: var(--space-2) 0 0; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-card); list-style: none; }
+.ak-picks label { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 6px; border-radius: var(--radius-control); font: 400 13px/18px var(--font-sans); color: var(--ink); cursor: pointer; }
 .ak-picks label:hover { background: var(--surface-2); }
 .ak-picks label:has(input:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .ak-picks input { margin: 0; accent-color: var(--accent); }
@@ -48,26 +39,14 @@
 /* The environment to copy after creating a key */
 .ak-snippet__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: 6px; }
 .ak-snippet__head .ob-l { margin: 0; }
-.ak-snippet { margin: 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); font: 400 12.5px/20px var(--font-mono); color: var(--ink); white-space: pre; }
+.ak-snippet { margin: 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-2); font: 400 12.5px/20px var(--font-mono); color: var(--ink); white-space: pre; }
 .ak-snippet:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 
 /* Create dialog */
-.ak-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--surface-1); color: var(--ink); box-shadow: var(--shadow-frame); }
-.ak-dialog::backdrop { background: color-mix(in srgb, var(--ink) 40%, transparent); }
-.ak-dialog__head { padding: var(--space-6) var(--space-6) 0; }
-.ak-dialog__head h2 { margin: 0; font: 600 16px/24px var(--font-sans); color: var(--ink); }
-.ak-dialog__head p { margin: 2px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
-.ak-dialog__head p b { font-weight: 500; color: var(--ink); }
-.ak-dialog__body { padding: 0 var(--space-6) var(--space-6); }
-.ak-dialog__body .ob-f { margin-top: var(--space-4); }
-.ak-dialog__body .ob-in { height: 40px; font-size: 14px; }
-.ak-dialog__body > .ob-err { margin-top: var(--space-4); }
-.ak-dialog__foot { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-6); border-top: 1px solid var(--border); background: var(--surface-2); border-radius: 0 0 var(--radius-card) var(--radius-card); }
-.ak-dialog .ah-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 
 .ak-scopes { margin-left: 0; margin-right: 0; padding: 0; border: 0; min-width: 0; }
 .ak-scopes legend { width: 100%; padding: 0; }
-.ak-scope { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); cursor: pointer; }
+.ak-scope { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); cursor: pointer; }
 .ak-scope + .ak-scope { margin-top: var(--space-2); }
 .ak-scope.on { border-color: var(--accent); background: var(--accent-soft); }
 .ak-scope input { margin: 3px 0 0; accent-color: var(--accent); }
@@ -87,6 +66,5 @@
 
 @media (max-width: 860px) {
   .ak-table td[data-label="State"] { align-items: center; }
-  .ak-dialog__head, .ak-dialog__body, .ak-dialog__foot { padding-left: var(--space-4); padding-right: var(--space-4); }
   .ak-expiry { flex-direction: column; }
 }

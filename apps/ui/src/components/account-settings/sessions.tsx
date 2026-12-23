@@ -90,7 +90,7 @@ export function SessionsSettings({ sessions, now, tz, search = {} }: { sessions:
                     <th scope="row" className="ss-device">
                       <span className="ss-device__name">
                         <span title={s.user_agent || undefined}>{device}</span>
-                        {s.current ? <span className="ss-badge">This device</span> : null}
+                        {s.current ? <span className="ah-badge ah-badge--ok">This device</span> : null}
                       </span>
                       {method ? <span className="ss-sub">{method}</span> : null}
                     </th>

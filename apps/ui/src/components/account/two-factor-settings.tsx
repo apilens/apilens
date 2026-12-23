@@ -97,7 +97,7 @@ export function TwoFactorSettings({
         <h2 id="tf-title" className="tf-title">
           Two-factor authentication
           {requiredBy ? (
-            <span className="tf-pill tf-pill--info" data-testid="tf-required">
+            <span className="ah-badge ah-badge--info" data-testid="tf-required">
               Required by {requiredBy}
             </span>
           ) : null}
@@ -189,13 +189,13 @@ export function TwoFactorSettings({
       ) : null}
       {flow === "blocked" ? (
         <Dialog title="You can’t turn this off" onClose={() => setFlow(null)}>
-          <div className="tf-dialog__body">
+          <div className="ah-dialog__body">
             <Notice tone="info">
               {requiredBy ?? "Your organization"} requires two-factor authentication for everyone. To stop using this phone, replace the app
               instead.
             </Notice>
           </div>
-          <div className="tf-dialog__foot">
+          <div className="ah-dialog__foot">
             <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => setFlow(null)}>
               Close
             </button>
@@ -266,7 +266,7 @@ function Row({
       <div className="tf-row__t">
         <h3>
           {title}
-          <span className={`tf-pill tf-pill--${badge.tone}`} data-testid={testId}>
+          <span className={`ah-badge ah-badge--${badge.tone}`} data-testid={testId}>
             {badge.label}
           </span>
         </h3>
@@ -342,7 +342,7 @@ function DisableDialog({
   return (
     <Dialog title="Turn off two-factor authentication" onClose={onClose}>
       <form onSubmit={submit} noValidate>
-        <div className="tf-dialog__body tf-stack">
+        <div className="ah-dialog__body tf-stack">
           <Notice tone="warn" dismissible>
             {turnOffWarning(codesLeft)}
           </Notice>
@@ -395,7 +395,7 @@ function DisableDialog({
           <ErrorLine id="tf-disable-err" text={error} />
           <QuietAction onClick={toggle}>{backup ? "Use your authenticator app" : "Use a backup code"}</QuietAction>
         </div>
-        <div className="tf-dialog__foot">
+        <div className="ah-dialog__foot">
           <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
             Cancel
           </button>
@@ -484,7 +484,7 @@ function RegenerateDialog({
   return (
     <Dialog title="Make new backup codes" onClose={onClose}>
       <form onSubmit={submit} noValidate>
-        <div className="tf-dialog__body tf-stack">
+        <div className="ah-dialog__body tf-stack">
           <Notice tone="warn" dismissible>
             Your current codes stop working as soon as you make new ones, used or not.
           </Notice>
@@ -538,7 +538,7 @@ function RegenerateDialog({
           {/* With none left there is no backup code to use. */}
           {codesLeft > 0 || backup ? <QuietAction onClick={toggle}>{backup ? "Use your authenticator app" : "Use a backup code"}</QuietAction> : null}
         </div>
-        <div className="tf-dialog__foot">
+        <div className="ah-dialog__foot">
           <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
             Cancel
           </button>

@@ -34,7 +34,7 @@ export function ResourcesPicker({
       <label htmlFor={id}>{label}</label>
       <select
         id={id}
-        className="tr-select"
+        className="ah-field tr-select"
         value={current}
         onChange={(e) => {
           const next = { ...state, [field]: e.target.value };

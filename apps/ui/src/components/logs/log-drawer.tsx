@@ -67,7 +67,7 @@ export function LogDrawer({ project, query: q, apps }: { project: string; query:
   const level = d ? levelKey(d.log.level) : "info";
   return (
     <AppNamesProvider apps={apps}>
-    <div className="exd-sheet lg-sheet" role="dialog" aria-modal="false" aria-labelledby={titleId}>
+    <div className="ah-drawer exd-sheet lg-sheet" role="dialog" aria-modal="false" aria-labelledby={titleId}>
       <section className="exd">
         <header className="exd-head">
           <h2 id={titleId} className="exd-title">

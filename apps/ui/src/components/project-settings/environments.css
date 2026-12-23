@@ -11,7 +11,6 @@
 .env-row__head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .env-name { margin: 0; min-width: 0; font: 500 13px/20px var(--font-sans); color: var(--ink); }
 .env-name code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/20px var(--font-mono); }
-.env-prod { display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink); font: 600 11px/1 var(--font-sans); white-space: nowrap; }
 .env-meta { margin: var(--space-1) 0 0 18px; font: 400 13px/20px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
 
 .env-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--env-c, transparent); }
@@ -35,15 +34,13 @@
 .env-notify { grid-column: 5; }
 .env-hide { grid-column: 6; }
 .env-remove { grid-column: 7; }
-.env-pick select { width: 100%; height: 30px; border: 1px solid var(--border); border-radius: var(--radius-md); background-color: var(--surface-1); color: var(--ink); font: 400 12.5px/1 var(--font-sans); }
-.env-pick select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.env-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-3) 0 0 18px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.env-pick select { width: 100%; }
+.env-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-3) 0 0 18px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-2); font: 400 13px/20px var(--font-sans); color: var(--ink); }
 .env-confirm > span { flex: 1 1 240px; }
 .env-refused { border-color: var(--warn); background: var(--warn-soft); }
 
 .env-hidden { margin-top: var(--space-4); border-top: 1px solid var(--border); padding-top: var(--space-3); }
 .env-hidden summary { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; cursor: pointer; font: 500 13px/20px var(--font-sans); color: var(--ink); }
-.env-count { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink-muted); font: 500 11px/1 var(--font-sans); }
 .env-hidden__note { margin: var(--space-1) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 
 .env-add { max-width: 360px; margin-top: var(--space-2); }

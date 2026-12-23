@@ -22,7 +22,7 @@ export function ScopeSelect({ label, value, options }: { label: string; value: s
       <label htmlFor={id}>{label}</label>
       <select
         id={id}
-        className="tr-select"
+        className="ah-field tr-select"
         value={value}
         onChange={(e) => {
           const picked = options.find((o) => o.value === e.target.value);

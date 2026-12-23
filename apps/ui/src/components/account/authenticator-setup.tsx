@@ -105,11 +105,11 @@ export function AuthenticatorSetup({
   if (preparing || (!enrollment && !startError)) {
     return (
       <Dialog title={copy.title} onClose={onClose}>
-        <div className="tf-dialog__body tf-loading" aria-busy="true">
+        <div className="ah-dialog__body tf-loading" aria-busy="true">
           <span className="tf-spin" aria-hidden="true" />
           Preparing your QR code…
         </div>
-        <div className="tf-dialog__foot">
+        <div className="ah-dialog__foot">
           <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
             Cancel
           </button>
@@ -121,10 +121,10 @@ export function AuthenticatorSetup({
   if (!enrollment && (startError?.code === "already_enabled" || startError?.code === "not_enabled")) {
     return (
       <Dialog title={copy.title} onClose={onAlreadyOn}>
-        <div className="tf-dialog__body">
+        <div className="ah-dialog__body">
           <Notice tone="info">{startError.text}</Notice>
         </div>
-        <div className="tf-dialog__foot">
+        <div className="ah-dialog__foot">
           <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={onAlreadyOn} autoFocus>
             Close
           </button>
@@ -136,12 +136,12 @@ export function AuthenticatorSetup({
   if (!enrollment) {
     return (
       <Dialog title={copy.title} onClose={onClose}>
-        <div className="tf-dialog__body">
+        <div className="ah-dialog__body">
           <Notice tone="error" key={startError?.text}>
             {startError?.text}
           </Notice>
         </div>
-        <div className="tf-dialog__foot">
+        <div className="ah-dialog__foot">
           <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
             Cancel
           </button>
@@ -168,7 +168,7 @@ export function AuthenticatorSetup({
             </Notice>
           ) : null}
         </ScanStep>
-        <div className="tf-dialog__foot">
+        <div className="ah-dialog__foot">
           <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
             Cancel
           </button>
@@ -208,7 +208,7 @@ export function ScanStep({
   children?: ReactNode;
 }) {
   return (
-    <div className="tf-dialog__body tf-stack">
+    <div className="ah-dialog__body tf-stack">
       <p className="tf-lead">{lead}</p>
       {children}
       <EnrollKey enrollment={enrollment} email={email} />
@@ -333,7 +333,7 @@ export function CodeStep({
 
   return (
     <form onSubmit={submit} noValidate>
-      <div className={layout === "page" ? "tf-stack" : "tf-dialog__body tf-stack"}>
+      <div className={layout === "page" ? "tf-stack" : "ah-dialog__body tf-stack"}>
         {layout === "page" ? null : <p className="tf-lead">{lead}</p>}
         <CodeBoxes
           value={code}
@@ -377,7 +377,7 @@ export function CodeStep({
           )}
         </div>
       ) : (
-      <div className="tf-dialog__foot">
+      <div className="ah-dialog__foot">
         {final ? (
           <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={notice?.already && onAlreadyOn ? onAlreadyOn : onClose} autoFocus>
             Close

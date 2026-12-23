@@ -1,12 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type FormEvent, type KeyboardEvent, type ReactNode, type SyntheticEvent, createContext, useCallback, useContext, useEffect, useId, useRef, useState, useTransition } from "react";
+import { type FormEvent, type ReactNode, createContext, useContext, useEffect, useId, useRef, useState, useTransition } from "react";
 import { type AppActionResult, acknowledgeApp, archiveApp, deleteApp, mergeApp, renameApp, restoreApp } from "@/app/project/[project]/apps/actions";
 import { MAX_APP_NAME, STATE_LABEL, canDelete, canRestore, checkAppName, doneText, mergeExplainer, mergeTargets, originText, stateText } from "@/lib/app-manage";
 import type { ManagedApp } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
-import { PopMenu } from "../pop-menu";
+import { Dialog } from "../dialog";
+import { RowMenu } from "../row-menu";
 import { Notice } from "../notice";
 import { useTimeZone } from "@/lib/time-zone-context";
 import "../org-settings/org-settings.css";
@@ -81,101 +82,32 @@ function useWrite() {
   return { pending, run };
 }
 
-function Dots() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <circle cx="3.5" cy="8" r="1.25" />
-      <circle cx="8" cy="8" r="1.25" />
-      <circle cx="12.5" cy="8" r="1.25" />
-    </svg>
-  );
-}
-
-/** Puts focus on a menu's first item as it mounts, so the keyboard lands in the menu. */
-function focusFirst(el: HTMLDivElement | null) {
-  el?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
-}
-
-/** Arrow keys, Home and End move between a menu's items. */
-function menuKeys(e: KeyboardEvent<HTMLDivElement>) {
-  const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')];
-  if (items.length === 0) return;
-  const at = items.indexOf(document.activeElement as HTMLElement);
-  let next: number | null = null;
-  if (e.key === "ArrowDown") next = at < 0 ? 0 : (at + 1) % items.length;
-  else if (e.key === "ArrowUp") next = at < 0 ? items.length - 1 : (at - 1 + items.length) % items.length;
-  else if (e.key === "Home") next = 0;
-  else if (e.key === "End") next = items.length - 1;
-  if (next === null) return;
-  e.preventDefault();
-  items[next].focus();
-}
-
 /**
  * The actions menu on an active app's card: Rename, Merge into… and Archive (not for the default
  * app, which receives data that names no app). Rendered only for readers who may manage apps.
  */
 export function AppActionsMenu({ app }: { app: ManagedApp }) {
   const { project, apps, canManage, rename, merge } = useManage();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const menuId = useId();
   const { pending, run } = useWrite();
-  const close = useCallback(() => setOpen(false), []);
-
 
   if (!canManage) return null;
   const targets = mergeTargets(apps, app);
-  const pick = (fn: () => void) => {
-    close();
-    fn();
-  };
-
   return (
-    <>
-      <button
-        ref={trigger}
-        type="button"
-        className={`ap-menu${open ? " is-open" : ""}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        aria-label={`Actions for ${app.name}`}
-        disabled={pending}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Dots />
-      </button>
-      <PopMenu open={open} onClose={close} triggerRef={trigger} label={`Actions for ${app.name}`} align="end" id={menuId}>
-        <div ref={focusFirst} onKeyDown={menuKeys}>
-          <button type="button" role="menuitem" className="cp-sitem" onClick={() => pick(() => rename(app))}>
-            <span className="lb">Rename…</span>
-          </button>
-          {app.is_default ? (
-            <p className="ap-menu__note">The default app receives data that names no app, so it can’t be merged or archived.</p>
-          ) : (
-            <>
-              <button type="button" role="menuitem" className="cp-sitem" disabled={targets.length === 0} onClick={() => pick(() => merge(app))}>
-                <span className="lb">Merge into…</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="cp-sitem"
-                onClick={() =>
-                  pick(() => {
-                    trigger.current?.focus();
-                    run(() => archiveApp(project, app.id), doneText("archive", app));
-                  })
-                }
-              >
-                <span className="lb">Archive</span>
-              </button>
-            </>
-          )}
-        </div>
-      </PopMenu>
-    </>
+    <RowMenu
+      label={`Actions for ${app.name}`}
+      className="ap-menu"
+      disabled={pending}
+      actions={[
+        { label: "Rename…", onSelect: () => rename(app) },
+        ...(app.is_default
+          ? []
+          : [
+              { label: "Merge into…", disabled: targets.length === 0, onSelect: () => merge(app) },
+              { label: "Archive", onSelect: () => run(() => archiveApp(project, app.id), doneText("archive", app)) },
+            ]),
+      ]}
+      note={app.is_default ? "The default app receives data that names no app, so it can’t be merged or archived." : undefined}
+    />
   );
 }
 
@@ -229,7 +161,7 @@ export function ArchivedApps({ apps, now }: { apps: readonly ManagedApp[]; now: 
   return (
     <details className="ap-archived">
       <summary>
-        Archived <span className="ap-count">{apps.length}</span>
+        Archived <span className="ah-badge">{apps.length}</span>
       </summary>
       <p className="ap-muted ap-archived__lead">Archived apps come back on their own when their SDK sends data. Merged apps send new data to their target; deleted apps reject data for 30 days.</p>
       <ul className="ap-archived__list" aria-label="Archived, merged and deleted apps">
@@ -259,7 +191,7 @@ function ArchivedRow({ app, now }: { app: ManagedApp; now: number }) {
         <p className="ap-arow__name">
           <b>{app.name}</b>
           {app.slug !== app.name ? <code>{app.slug}</code> : null}
-          <span className={`ap-state ap-state--${app.state}`}>{STATE_LABEL[app.state]}</span>
+          <span className={`ah-badge ah-badge--${app.state}`}>{STATE_LABEL[app.state]}</span>
         </p>
         <p className="ap-muted">{stateText(app, tz, now)}</p>
       </div>
@@ -308,30 +240,12 @@ function ArchivedRow({ app, now }: { app: ManagedApp; now: number }) {
   );
 }
 
-/** A modal dialog that opens on mount; Escape closes it unless a write is running. */
-function useModal(onClose: () => void, pending: boolean) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    return () => {
-      if (d?.open) d.close();
-    };
-  }, []);
-  const onCancel = (e: SyntheticEvent<HTMLDialogElement>) => {
-    e.preventDefault();
-    if (!pending) onClose();
-  };
-  return { ref, onCancel };
-}
-
 function RenameDialog({ app, onClose }: { app: ManagedApp; onClose: () => void }) {
   const { project, announce } = useManage();
   const router = useRouter();
   const [name, setName] = useState(app.name);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const modal = useModal(onClose, pending);
   const ids = { title: useId(), input: useId(), hint: useId(), err: useId() };
 
   const submit = (e: FormEvent) => {
@@ -356,13 +270,13 @@ function RenameDialog({ app, onClose }: { app: ManagedApp; onClose: () => void }
   };
 
   return (
-    <dialog ref={modal.ref} className="ak-dialog" aria-labelledby={ids.title} onCancel={modal.onCancel}>
+    <Dialog onClose={onClose} locked={pending} labelledBy={ids.title}>
       <form onSubmit={submit} noValidate>
-        <div className="ak-dialog__head">
+        <div className="ah-dialog__head">
           <h2 id={ids.title}>Rename {app.name}</h2>
           <p>The display name changes everywhere in APILens.</p>
         </div>
-        <div className="ak-dialog__body">
+        <div className="ah-dialog__body">
           <div className="ob-f">
             <label className="ob-l" htmlFor={ids.input}>
               Name
@@ -394,7 +308,7 @@ function RenameDialog({ app, onClose }: { app: ManagedApp; onClose: () => void }
             ) : null}
           </div>
         </div>
-        <div className="ak-dialog__foot">
+        <div className="ah-dialog__foot">
           <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose} disabled={pending}>
             Cancel
           </button>
@@ -403,7 +317,7 @@ function RenameDialog({ app, onClose }: { app: ManagedApp; onClose: () => void }
           </button>
         </div>
       </form>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -414,7 +328,6 @@ function MergeDialog({ app, onClose }: { app: ManagedApp; onClose: () => void })
   const [into, setInto] = useState(targets[0]?.id ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const modal = useModal(onClose, pending);
   const ids = { title: useId(), select: useId(), explain: useId() };
   const target = targets.find((t) => t.id === into) ?? null;
 
@@ -434,12 +347,12 @@ function MergeDialog({ app, onClose }: { app: ManagedApp; onClose: () => void })
   };
 
   return (
-    <dialog ref={modal.ref} className="ak-dialog" aria-labelledby={ids.title} aria-describedby={ids.explain} onCancel={modal.onCancel}>
+    <Dialog onClose={onClose} locked={pending} labelledBy={ids.title} describedBy={ids.explain}>
       <form onSubmit={submit} noValidate>
-        <div className="ak-dialog__head">
+        <div className="ah-dialog__head">
           <h2 id={ids.title}>Merge {app.name} into another app</h2>
         </div>
-        <div className="ak-dialog__body">
+        <div className="ah-dialog__body">
           {targets.length === 0 ? (
             <p className="ak-hint">There’s no other active app to merge into yet.</p>
           ) : (
@@ -476,7 +389,7 @@ function MergeDialog({ app, onClose }: { app: ManagedApp; onClose: () => void })
             </p>
           ) : null}
         </div>
-        <div className="ak-dialog__foot">
+        <div className="ah-dialog__foot">
           <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose} disabled={pending}>
             Cancel
           </button>
@@ -485,7 +398,7 @@ function MergeDialog({ app, onClose }: { app: ManagedApp; onClose: () => void })
           </button>
         </div>
       </form>
-    </dialog>
+    </Dialog>
   );
 }
 

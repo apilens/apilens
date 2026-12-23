@@ -94,7 +94,7 @@ export function SpanDetail({ span }: { span: TraceSpan }) {
         <span className="inc-actor">
           {[span.service_name, span.kind, formatLatency(span.duration_ms)].filter(Boolean).join(" · ")}
         </span>
-        {spanFailed(span) ? <span className="inc-sev inc-sev--critical">{span.status_message || "Error"}</span> : null}
+        {spanFailed(span) ? <span className="ah-badge ah-badge--critical">{span.status_message || "Error"}</span> : null}
       </p>
       {events.map((e, i) => {
         const a = e.attributes ?? {};
@@ -181,7 +181,7 @@ export function ExceptionBlockView({ block, outerFirst }: { block: ExceptionBloc
               ) : (
                 <>
                   <span className="inc-frames__loc">{frameLocation(f)}</span>
-                  {f.inApp ? <span className="inc-frames__tag">In app</span> : null}
+                  {f.inApp ? <span className="ah-badge ah-badge--accent">In app</span> : null}
                   {f.code ? <code className="inc-frames__code">{f.code}</code> : null}
                 </>
               )}
@@ -328,7 +328,7 @@ export function FailingRequests({ project, samples, apps, environment, tz, logs:
         <h3 className="inc-sr">{SAMPLE_LABEL[sample.role]}</h3>
         <div className="inc-sample__top">
           <p className="inc-sample__line">
-            <span className={`inc-status inc-status--${failed}`} title={statusText(r.status_code)}>
+            <span className={`ah-badge ah-badge--mono ah-badge--${failed}`} title={statusText(r.status_code)}>
               {r.status_code}
             </span>
             <span className="inc-sample__method">{r.method}</span>

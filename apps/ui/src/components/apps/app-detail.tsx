@@ -193,8 +193,7 @@ function AppFacts({
         <dt>Status</dt>
         <dd>
           {status ? (
-            <span className={`ap-pill ap-pill--${reportingTone(status.status)}`} title={REPORTING_HINT[status.status]}>
-              <span className="ap-dot" aria-hidden="true" />
+            <span className={`ah-badge ah-badge--dot ap-pill ah-badge--${reportingTone(status.status)}`} title={REPORTING_HINT[status.status]}>
               {REPORTING_LABEL[status.status]}
             </span>
           ) : (
@@ -239,8 +238,7 @@ function AppFacts({
           {envs.length > 0 ? (
             <ul className="ap-envs" aria-label="Environments">
               {envs.map((e) => (
-                <li key={e.environment} className={`ap-pill ap-pill--${reportingTone(e.status)}`} title={REPORTING_HINT[e.status]}>
-                  <span className="ap-dot" aria-hidden="true" />
+                <li key={e.environment} className={`ah-badge ah-badge--dot ap-pill ah-badge--${reportingTone(e.status)}`} title={REPORTING_HINT[e.status]}>
                   {e.environment}
                 </li>
               ))}

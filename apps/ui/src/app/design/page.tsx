@@ -1,3 +1,4 @@
+import { Icon } from "@/components/icons";
 import type { Metadata } from "next";
 import Link from "next/link";
 import tokens from "../../../design/tokens.json";
@@ -26,20 +27,31 @@ export default function Design() {
           <a className="ah-btn ah-btn--ghost" href="#">Skip for now</a>
           <a className="ah-btn ah-btn--primary is-loading" href="#">Continue</a>
           <a className="ah-btn ah-btn--primary is-disabled" href="#">Disabled</a>
-          <a className="ah-btn ah-btn--primary ah-btn--sm" href="#">Small · 32</a>
-          <a className="ah-btn ah-btn--primary" href="#">Medium · 40</a>
-          <a className="ah-btn ah-btn--primary ah-btn--lg" href="#">Large · 44</a>
+          <a className="ah-btn ah-btn--primary ah-btn--sm" href="#">Small · 28</a>
+          <a className="ah-btn ah-btn--primary" href="#">Default · 32</a>
+          <a className="ah-btn ah-btn--primary ah-btn--lg" href="#">Large · 36</a>
         </div>
       </section>
 
       <section className="cp-sec"><h2 className="cp-h">Status</h2>
         <div className="demo">
-          <span className="ah-badge ah-badge--ok">200 OK</span>
+          <span className="ah-badge ah-badge--mono ah-badge--2xx">200 OK</span>
           <span className="ah-badge ah-badge--warn">Slow</span>
-          <span className="ah-badge ah-badge--error">503</span>
+          <span className="ah-badge ah-badge--mono ah-badge--5xx">503</span>
+          <span className="ah-badge ah-badge--dot ah-badge--ok">Active</span>
           <span className="ah-chip"><span className="ah-dot" /><b>All systems operational</b></span>
           {(["ok", "warn", "error", "info", "none"] as const).map((s) => <span key={s} style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><span className={`ah-sev ah-sev--${s}`} />{s}</span>)}
           <span className="ah-kbd">⌘K</span>
+        </div>
+      </section>
+
+      <section className="cp-sec"><h2 className="cp-h">Field</h2>
+        <div className="demo">
+          <select className="ah-field" aria-label="Sample select"><option>Last 24 hours</option><option>Last 7 days</option></select>
+          <input className="ah-field" aria-label="Sample input" placeholder="Name" />
+          <label className="ah-search"><Icon name="search" /><input type="search" aria-label="Sample search" placeholder="Search" /></label>
+          <input type="checkbox" aria-label="Sample checkbox" defaultChecked />
+          <input type="checkbox" aria-label="Sample checkbox, off" />
         </div>
       </section>
 
@@ -73,7 +85,7 @@ export default function Design() {
           {tokens.spacing.tokens.map((s) => (
             <div key={s.name} className="list-row" style={{ gridTemplateColumns: "100px 60px minmax(0,1fr)", border: 0, minHeight: 32 }}>
               <span className="mono">{s.name}</span><span className="mono muted">{s.value}</span>
-              <span style={{ display: "block", height: 8, width: s.value, background: "var(--accent)", borderRadius: 2 }} />
+              <span style={{ display: "block", height: 8, width: s.value, background: "var(--accent)", borderRadius: "var(--radius-mark)" }} />
             </div>
           ))}
         </div>

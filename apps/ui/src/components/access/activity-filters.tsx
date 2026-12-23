@@ -51,7 +51,7 @@ export function ActivityFilters({
       {projects ? (
         <div className="acl-field">
           <label htmlFor={`${id}-project`}>Project</label>
-          <select id={`${id}-project`} className="acl-select" value={filters.project ?? ""} onChange={(e) => go({ project: e.target.value })}>
+          <select id={`${id}-project`} className="ah-field acl-select" value={filters.project ?? ""} onChange={(e) => go({ project: e.target.value })}>
             <option value="">All projects</option>
             {projects.map((p) => (
               <option key={p.slug} value={p.slug}>
@@ -63,7 +63,7 @@ export function ActivityFilters({
       ) : null}
       <div className="acl-field">
         <label htmlFor={`${id}-who`}>Person</label>
-        <select id={`${id}-who`} className="acl-select" value={filters.who ?? ""} onChange={(e) => go({ who: e.target.value })}>
+        <select id={`${id}-who`} className="ah-field acl-select" value={filters.who ?? ""} onChange={(e) => go({ who: e.target.value })}>
           <option value="">Everyone</option>
           {people.map((p) => (
             <option key={p.id} value={p.id}>
@@ -75,7 +75,7 @@ export function ActivityFilters({
       </div>
       <div className="acl-field">
         <label htmlFor={`${id}-group`}>Action</label>
-        <select id={`${id}-group`} className="acl-select" value={filters.group ?? ""} onChange={(e) => go({ group: e.target.value })}>
+        <select id={`${id}-group`} className="ah-field acl-select" value={filters.group ?? ""} onChange={(e) => go({ group: e.target.value })}>
           <option value="">All actions</option>
           {groups.map((g) => (
             <option key={g.slug} value={g.slug}>
@@ -87,11 +87,11 @@ export function ActivityFilters({
       </div>
       <div className="acl-field">
         <label htmlFor={`${id}-from`}>From</label>
-        <input id={`${id}-from`} type="date" className="acl-select acl-date" value={filters.from ?? ""} max={filters.to} onChange={(e) => go({ from: e.target.value })} />
+        <input id={`${id}-from`} type="date" className="ah-field acl-select acl-date" value={filters.from ?? ""} max={filters.to} onChange={(e) => go({ from: e.target.value })} />
       </div>
       <div className="acl-field">
         <label htmlFor={`${id}-to`}>To</label>
-        <input id={`${id}-to`} type="date" className="acl-select acl-date" value={filters.to ?? ""} min={filters.from} onChange={(e) => go({ to: e.target.value })} />
+        <input id={`${id}-to`} type="date" className="ah-field acl-select acl-date" value={filters.to ?? ""} min={filters.from} onChange={(e) => go({ to: e.target.value })} />
       </div>
       {any ? (
         <Link className="cp-link acl-clear" href={pathname} scroll={false}>

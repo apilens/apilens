@@ -4,11 +4,10 @@
 .pg-range { margin: 0; margin-right: auto; font-variant-numeric: tabular-nums; }
 .pg-size { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; }
 .pg-size label { color: var(--ink-muted); }
-.pg-select { height: 30px; padding: 0 24px 0 var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background-color: var(--surface-1); color: var(--ink); font: 400 13px/1 var(--font-sans); font-variant-numeric: tabular-nums; }
-.pg-select:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.pg-select { font-variant-numeric: tabular-nums; }
 
 .pg-pages { display: flex; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.pg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 32px; height: 32px; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--ink); font: 500 13px/1 var(--font-sans); font-variant-numeric: tabular-nums; text-decoration: none; cursor: pointer; }
+.pg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 32px; height: 32px; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-control); background: none; color: var(--ink); font: 500 13px/1 var(--font-sans); font-variant-numeric: tabular-nums; text-decoration: none; cursor: pointer; }
 .pg-btn:hover { background: var(--surface-2); }
 .pg-btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .pg-btn[aria-current="page"] { border-color: var(--border-strong); background: var(--surface-2); font-weight: 600; }

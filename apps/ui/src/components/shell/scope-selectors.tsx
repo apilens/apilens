@@ -129,7 +129,7 @@ export function OrgSelector({ orgs, org }: { orgs: ContextOrg[]; org: ContextOrg
         <>
           <Icon name="boxes" />
           <span className="tb-name">{org.name}</span>
-          <span className="tb-badge">{roleLabel(org.role)}</span>
+          <span className="ah-badge ah-badge--accent tb-badge">{roleLabel(org.role)}</span>
         </>
       }
       footer={(close) => (

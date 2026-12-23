@@ -169,7 +169,7 @@ export function RuleEditor({
     </div>
   );
   const select = (key: RuleField, options: { value: string; label: string }[], disabled = locked) => (
-    <select id={`${id}-${key}`} className="om-select" value={draft[key] as string} disabled={disabled} aria-invalid={errors[key] ? true : undefined} aria-describedby={described(key)} onChange={(e) => set(key, e.target.value as never)}>
+    <select id={`${id}-${key}`} className="ah-field ah-field--lg" value={draft[key] as string} disabled={disabled} aria-invalid={errors[key] ? true : undefined} aria-describedby={described(key)} onChange={(e) => set(key, e.target.value as never)}>
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
@@ -213,7 +213,7 @@ export function RuleEditor({
               <label className="ob-l" htmlFor={`${id}-description`}>
                 Description <small>Optional</small>
               </label>
-              <textarea id={`${id}-description`} value={draft.description} disabled={locked} aria-invalid={errors.description ? true : undefined} onChange={(e) => set("description", e.target.value)} />
+              <textarea className="ah-field ah-field--lg" id={`${id}-description`} value={draft.description} disabled={locked} aria-invalid={errors.description ? true : undefined} onChange={(e) => set("description", e.target.value)} />
               {errors.description ? <p className="ob-err">{errors.description}</p> : null}
             </div>
             <div className="al-grid">

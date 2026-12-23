@@ -157,7 +157,7 @@ function Editor({ project, initial, manage }: { project: string; initial: Enviro
           {hidden.length > 0 ? (
             <details className="env-hidden">
               <summary id="env-hidden-summary">
-                Hidden environments <span className="env-count">{hidden.length}</span>
+                Hidden environments <span className="ah-badge">{hidden.length}</span>
               </summary>
               <p className="env-hidden__note">Hidden environments still receive data. Pickers and filters leave them out.</p>
               <ul className="env-rows" aria-label="Hidden environments">
@@ -205,7 +205,7 @@ function Row({ env: e, first, last, manage, busy, pending, actions }: { env: Env
             <h3 id={titleId} className="env-name">
               <code>{e.name}</code>
             </h3>
-            {e.is_production ? <span className="env-prod">Production</span> : null}
+            {e.is_production ? <span className="ah-badge">Production</span> : null}
           </div>
           <p className="env-meta">
             {sourceLabel(e.source)} · {e.last_seen_at ? <time dateTime={e.last_seen_at}>{lastSeenText(e.last_seen_at, tz)}</time> : lastSeenText(null, tz)} · {keysText(e.api_keys)}
@@ -228,7 +228,7 @@ function Row({ env: e, first, last, manage, busy, pending, actions }: { env: Env
             )}
             <label className="env-pick">
               <span className="sr-only">Colour of {e.name}</span>
-              <select
+              <select className="ah-field"
                 value={e.color ?? "none"}
                 disabled={busy}
                 onChange={(ev) => {

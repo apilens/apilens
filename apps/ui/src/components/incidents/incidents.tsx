@@ -19,7 +19,7 @@ import "./incidents.css";
 
 /** The state as a small tag: Open, Acknowledged or Resolved. */
 function StateTag({ state }: { state: IncidentState }) {
-  return <span className={`inc-state inc-state--${state}`}>{STATE_LABEL[state]}</span>;
+  return <span className={`ah-badge ah-badge--${state}`}>{STATE_LABEL[state]}</span>;
 }
 
 const sourceHref = (project: string, a: IncidentAlert) => alertSourceHref(project, a.source);
@@ -184,7 +184,7 @@ function AlertsBlock({ project, alerts, now, tz }: { project: string; alerts: In
                 </span>
               </td>
               <td className="inc-alerts__state">
-                <span className={firing > 0 ? "inc-sev inc-sev--high" : "inc-sev"}>{firing > 0 ? (count > 1 ? `${firing} firing` : "Firing") : "Resolved"}</span>
+                <span className={firing > 0 ? "ah-badge ah-badge--high" : "ah-badge"}>{firing > 0 ? (count > 1 ? `${firing} firing` : "Firing") : "Resolved"}</span>
                 <span className="inc-actor inc-alerts__sub" title={formatExact(a.started_at, tz)}>
                   {formatAgo(a.started_at, now)}
                 </span>
@@ -241,7 +241,7 @@ export function IncidentView({
         <p className="inc-head__ref">
           <span className="inc-ref">{incident.reference}</span>
           <StateTag state={incident.state} />
-          {incident.muted ? <span className="inc-sev">Muted</span> : null}
+          {incident.muted ? <span className="ah-badge">Muted</span> : null}
           <span className="inc-actor" title={formatExact(incident.started_at, tz)}>
             started {formatAgo(incident.started_at, now)}
           </span>

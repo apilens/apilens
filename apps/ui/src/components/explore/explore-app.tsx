@@ -754,7 +754,7 @@ function SelectionPanel({
             </button>
           </Tip>
           <Tip label="Clear selection" keys={["Esc"]}>
-            <button type="button" className="exd-close" aria-label="Clear selection" aria-keyshortcuts="Escape" onClick={onClear}>
+            <button type="button" className="ah-x" aria-label="Clear selection" aria-keyshortcuts="Escape" onClick={onClear}>
               <Icon name="x" />
             </button>
           </Tip>
@@ -796,7 +796,7 @@ function SelectionPanel({
             <li key={rowKey(r, i)}>
               <button type="button" onClick={() => onOpen(r)} disabled={!r.id} aria-label={r.id ? `Open ${r.method.toUpperCase()} ${shownPath(r)}, ${r.status_code}` : undefined}>
                 <span className="exd-sel__t">{when(Date.parse(r.timestamp))}</span>
-                <span className={`exl-status exl-status--${statusClass(r.status_code)}`}>{r.status_code}</span>
+                <span className={`ah-badge ah-badge--mono exl-status ah-badge--${statusClass(r.status_code)}`}>{r.status_code}</span>
                 <span className="exd-sel__m">{r.method.toUpperCase()}</span>
                 <span className="exd-sel__p">
                   <bdi>{shownPath(r)}</bdi>

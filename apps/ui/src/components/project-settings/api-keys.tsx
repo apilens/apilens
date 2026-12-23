@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import { createApiKey, revokeApiKey, rotateApiKey, updateApiKeyAccess } from "@/app/project/[project]/settings/actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { type RowAction, RowMenu } from "@/components/row-menu";
+import { Dialog } from "@/components/dialog";
 import { useReauth } from "@/components/reauth-dialog";
 import {
   DEFAULT_OVERLAP,
@@ -346,6 +348,10 @@ function KeyRow({ apiKey: k, info, now, canEdit, canRevoke, onEdit, onRotate, on
       : k.expires_at && state !== "active"
         ? `${state === "expired" ? "Expired" : "Stops working"} ${formatExact(k.expires_at, tz)}`
         : undefined;
+  const actions: RowAction[] = [];
+  if (canEdit && ingest && state !== "expired" && state !== "revoked") actions.push({ label: "Edit access", onSelect: onEdit });
+  if (canEdit && state !== "revoked" && canRotate(k, now)) actions.push({ label: "Rotate", onSelect: onRotate });
+  if (canRevoke && state !== "revoked") actions.push({ label: "Revoke", danger: true, onSelect: onRevoke });
   return (
     <tr className={`pk-row${isInactive(state) ? ` is-inactive is-${state}` : ""}`}>
       <td className="pk-name" data-label="Name">
@@ -390,30 +396,12 @@ function KeyRow({ apiKey: k, info, now, canEdit, canRevoke, onEdit, onRotate, on
         )}
       </td>
       <td data-label="State">
-        <span className={`ak-status ak-status--${state}`} title={stateTitle}>
+        <span className={`ah-badge ak-status ah-badge--${state}`} title={stateTitle}>
           {keyStateLabel(k, tz, now)}
         </span>
       </td>
       <td className="pk-actions">
-        {state === "revoked" ? null : (
-          <span className="ak-actions">
-            {canEdit && ingest && state !== "expired" ? (
-              <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onEdit} aria-label={`Edit access of ${k.name}`} aria-haspopup="dialog">
-                Edit access
-              </button>
-            ) : null}
-            {canEdit && canRotate(k, now) ? (
-              <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onRotate} aria-label={`Rotate ${k.name}`} aria-haspopup="dialog">
-                Rotate
-              </button>
-            ) : null}
-            {canRevoke ? (
-              <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm pk-remove" onClick={onRevoke} aria-label={`Revoke ${k.name}`} aria-haspopup="dialog">
-                Revoke
-              </button>
-            ) : null}
-          </span>
-        )}
+        {actions.length > 0 ? <RowMenu label={`Actions for ${k.name}`} actions={actions} /> : null}
       </td>
     </tr>
   );
@@ -480,15 +468,7 @@ function CreateKeyDialog({
   onClose: () => void;
   onCreated: (key: CreatedApiKey) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [revealed, setRevealed] = useState<CreatedApiKey | null>(null);
-
-  useEffect(() => {
-    const d = dialog.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
-  }, [open]);
 
   const close = () => {
     setRevealed(null);
@@ -496,19 +476,8 @@ function CreateKeyDialog({
   };
 
   return (
-    <dialog
-      ref={dialog}
-      className="ak-dialog"
-      aria-labelledby="ak-dialog-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!revealed) close();
-      }}
-      onClose={() => {
-        if (open) close();
-      }}
-    >
-      {!open ? null : revealed ? (
+    <Dialog open={open} onClose={close} locked={revealed !== null} labelledBy="ak-dialog-title">
+      {revealed ? (
         <RevealKey apiKey={revealed} slugs={info.slugs} onDone={close} />
       ) : (
         <CreateForm
@@ -522,7 +491,7 @@ function CreateKeyDialog({
           }}
         />
       )}
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -611,11 +580,11 @@ function CreateForm({
   return (
     <>
       <form className="ak-form" onSubmit={submit} noValidate>
-        <div className="ak-dialog__head">
+        <div className="ah-dialog__head">
           <h2 id="ak-dialog-title">Create API key</h2>
           <p>The full key is shown once, right after you create it.</p>
         </div>
-        <div className="ak-dialog__body">
+        <div className="ah-dialog__body">
           <div className="ob-f">
             <label className="ob-l" htmlFor="ak-name">
               Name<small>so you can tell keys apart</small>
@@ -724,7 +693,7 @@ function CreateForm({
             </p>
           ) : null}
         </div>
-        <div className="ak-dialog__foot">
+        <div className="ah-dialog__foot">
           <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onCancel} disabled={pending}>
             Cancel
           </button>
@@ -759,14 +728,14 @@ function RevealKey({ apiKey, slugs, onDone, acknowledge = false }: { apiKey: Cre
 
   return (
     <div className="ak-reveal">
-      <div className="ak-dialog__head">
+      <div className="ah-dialog__head">
         <h2 id="ak-dialog-title">Copy your new key</h2>
         <p>
           <b>{apiKey.name}</b> · {ingest ? permissionSummary(apiKey) : scopesLabel(apiKey.scopes)}
           {apiKey.expires_at ? ` · expires ${formatDay(apiKey.expires_at, tz)}` : ""}
         </p>
       </div>
-      <div className="ak-dialog__body">
+      <div className="ah-dialog__body">
         <Notice tone="warn" role="note" className="ak-warn">
           This is the only time the full key is shown. Store it somewhere safe, like your secret manager, before you close this.
         </Notice>
@@ -822,7 +791,7 @@ function RevealKey({ apiKey, slugs, onDone, acknowledge = false }: { apiKey: Cre
           </div>
         ) : null}
       </div>
-      <div className="ak-dialog__foot">
+      <div className="ah-dialog__foot">
         <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={onDone} disabled={acknowledge && !stored}>
           Done
         </button>
@@ -833,19 +802,10 @@ function RevealKey({ apiKey, slugs, onDone, acknowledge = false }: { apiKey: Cre
 
 /** "Edit access": a modal to change an ingest key's app access (`PUT .../access`). Escape cancels. */
 function AccessDialog({ project, apiKey, info, onClose, onSaved }: { project: string; apiKey: ApiKey; info: AppsInfo; onClose: () => void; onSaved: (key: ApiKey) => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [access, setAccess] = useState<KeyAccess>(() => accessOf(apiKey));
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const titleId = useId();
-
-  useEffect(() => {
-    const d = dialog.current;
-    if (d && !d.open) d.showModal();
-    return () => {
-      if (d?.open) d.close();
-    };
-  }, []);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -863,23 +823,15 @@ function AccessDialog({ project, apiKey, info, onClose, onSaved }: { project: st
   };
 
   return (
-    <dialog
-      ref={dialog}
-      className="ak-dialog"
-      aria-labelledby={titleId}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!pending) onClose();
-      }}
-    >
+    <Dialog onClose={onClose} locked={pending} labelledBy={titleId}>
       <form className="ak-form" onSubmit={submit} noValidate>
-        <div className="ak-dialog__head">
+        <div className="ah-dialog__head">
           <h2 id={titleId}>Edit access of {apiKey.name}</h2>
           <p>
             <code>{maskedKey(apiKey.prefix)}</code> · changes apply to the next data the key sends, within a minute.
           </p>
         </div>
-        <div className="ak-dialog__body">
+        <div className="ah-dialog__body">
           <AccessFields
             value={access}
             pickable={info.pickable}
@@ -895,7 +847,7 @@ function AccessDialog({ project, apiKey, info, onClose, onSaved }: { project: st
             </p>
           ) : null}
         </div>
-        <div className="ak-dialog__foot">
+        <div className="ah-dialog__foot">
           <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose} disabled={pending}>
             Cancel
           </button>
@@ -904,7 +856,7 @@ function AccessDialog({ project, apiKey, info, onClose, onSaved }: { project: st
           </button>
         </div>
       </form>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -965,7 +917,6 @@ function EnvironmentFields({ value, options, onChange }: { value: string[] | nul
  * this key". Focus goes back to the control that opened it when that is still on the page.
  */
 function RotateDialog({ project, apiKey, info, onClose, onRotated }: { project: string; apiKey: ApiKey; info: AppsInfo; onClose: () => void; onRotated: (key: RotatedApiKey) => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const tz = useTimeZone();
   const [overlap, setOverlap] = useState<RotateOverlap>(DEFAULT_OVERLAP);
@@ -975,17 +926,6 @@ function RotateDialog({ project, apiKey, info, onClose, onRotated }: { project: 
   const { withReauth, dialog: reauthDialog } = useReauth();
   const titleId = useId();
   const helpId = useId();
-
-  useEffect(() => {
-    const d = dialog.current;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (d && !d.open) d.showModal();
-    cancel.current?.focus();
-    return () => {
-      if (d?.open) d.close();
-      if (opener?.isConnected) opener.focus();
-    };
-  }, []);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -1001,26 +941,18 @@ function RotateDialog({ project, apiKey, info, onClose, onRotated }: { project: 
   };
 
   return (
-    <dialog
-      ref={dialog}
-      className="ak-dialog"
-      aria-labelledby={revealed ? "ak-dialog-title" : titleId}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!revealed && !pending) onClose();
-      }}
-    >
+    <Dialog onClose={onClose} locked={pending || revealed !== null} labelledBy={revealed ? "ak-dialog-title" : titleId} initialFocus={cancel}>
       {revealed ? (
         <RevealKey apiKey={revealed} slugs={info.slugs} onDone={onClose} acknowledge />
       ) : (
         <form className="ak-form" onSubmit={submit} noValidate>
-          <div className="ak-dialog__head">
+          <div className="ah-dialog__head">
             <h2 id={titleId}>Rotate {apiKey.name}?</h2>
             <p>
               A new key with the same access replaces <code>{maskedKey(apiKey.prefix)}</code>. Put the new key in your services before the old one stops working.
             </p>
           </div>
-          <div className="ak-dialog__body">
+          <div className="ah-dialog__body">
             <fieldset className="ob-f ak-scopes" disabled={pending} aria-describedby={helpId}>
               <legend className="ob-l">How long the old key keeps working</legend>
               {ROTATE_OVERLAPS.map((o) => (
@@ -1051,7 +983,7 @@ function RotateDialog({ project, apiKey, info, onClose, onRotated }: { project: 
               </p>
             ) : null}
           </div>
-          <div className="ak-dialog__foot">
+          <div className="ah-dialog__foot">
             <button ref={cancel} type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose} disabled={pending}>
               Cancel
             </button>
@@ -1062,6 +994,6 @@ function RotateDialog({ project, apiKey, info, onClose, onRotated }: { project: 
         </form>
       )}
       {reauthDialog}
-    </dialog>
+    </Dialog>
   );
 }

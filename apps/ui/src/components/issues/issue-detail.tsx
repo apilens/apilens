@@ -198,9 +198,9 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
               Errors
             </Link>
             <span aria-hidden="true">/</span>
-            <span className="inc-sev">{kind}</span>
-            <span className={`isd-state isd-state--${state}`}>{STATE_TEXT[state]}</span>
-            {issue.server_caused ? <span className="inc-sev inc-sev--medium">{serverCausedLabel(issue.server_caused)}</span> : null}
+            <span className="ah-badge">{kind}</span>
+            <span className={`ah-badge ah-badge--${state}`}>{STATE_TEXT[state]}</span>
+            {issue.server_caused ? <span className="ah-badge ah-badge--medium">{serverCausedLabel(issue.server_caused)}</span> : null}
           </p>
           <h1 className="isd-head__title">{issue.title}</h1>
           <p className="isd-head__culprit">

@@ -213,13 +213,13 @@ function LogSearchForm({ project, query: q }: { project: string; query: LogsQuer
       ))}
       <label className="lg-find__f">
         <span>Search</span>
-        <span className="ob-in lg-find__in">
+        <span className="ah-search lg-find__in">
           <input type="search" name="q" defaultValue={q.q} maxLength={LOG_SEARCH_MAX} autoComplete="off" spellCheck={false} placeholder="Text in a message or attribute" />
         </span>
       </label>
       <label className="lg-find__f lg-find__f--level">
         <span>Level</span>
-        <select name="level" className="lg-find__select" defaultValue={q.level}>
+        <select name="level" className="ah-field" defaultValue={q.level}>
           <option value="">All</option>
           {LOG_LEVELS.map((l) => (
             <option key={l} value={l}>

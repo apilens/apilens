@@ -262,7 +262,7 @@ export function Plot({
         {select && sel?.done && picked ? (
           <div
             ref={menuRef}
-            className="tr-selmenu"
+            className="ah-pop tr-selmenu"
             role="menu"
             aria-label="Selected window"
             style={{ left: `${Math.min(88, Math.max(0, (((lo + hi + 1) / 2) / (hover?.count ?? 1)) * 100))}%` }}

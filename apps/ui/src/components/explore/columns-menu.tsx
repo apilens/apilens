@@ -57,7 +57,7 @@ export function ColumnsMenu({ prefs, auto, onPrefs }: { prefs: ColumnPrefs; auto
         {/* Figma 5.1 Explore, Popover/Explore/Columns (63:3978): find, the columns to tick and
             drag, Density, Reset columns. */}
         <div className="exm-cols">
-          <label className="exm-cols__find">
+          <label className="ah-search exm-cols__find">
             <Icon name="explore" />
             <input type="search" aria-label="Find a column" placeholder="Find a column…" value={search} autoComplete="off" onChange={(e) => setSearch(e.target.value)} />
           </label>
@@ -89,15 +89,12 @@ export function ColumnsMenu({ prefs, auto, onPrefs }: { prefs: ColumnPrefs; auto
                     ⋮⋮
                   </span>
                   <label className="exm-cols__label">
-                    <span className="exm-cols__check">
-                      <input
+                    <input
                         type="checkbox"
                         checked={on}
                         disabled={fixed}
                         onChange={(e) => onPrefs({ ...prefs, shown: { ...prefs.shown, [c]: e.target.checked } })}
                       />
-                      <Icon name="check" />
-                    </span>
                     <span className="exm-cols__name">{def.label}</span>
                   </label>
                   {fixed ? (

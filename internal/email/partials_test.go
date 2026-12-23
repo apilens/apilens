@@ -52,7 +52,7 @@ func assertContains(t *testing.T, what, body string, wants ...string) {
 func TestShellLayout(t *testing.T) {
 	msg := renderPage(t, `{{define "content"}}<p>Body</p>{{end}}`, `{{define "content"}}Body{{end}}`, nil)
 	assertContains(t, "html", msg.HTML,
-		`max-width:600px`, `border-radius:12px`, `border:1px solid #dde2e9`, `padding:32px 32px 8px 32px;`, // the last block's margin makes up the bottom
+		`max-width:600px`, `border-radius:8px`, `border:1px solid #dde2e9`, `padding:32px 32px 8px 32px;`, // the last block's margin makes up the bottom
 		`background:#eef1f5`,                     // the grey page
 		`opacity:0;mso-hide:all`, "The key fact", // hidden preheader
 		"You're getting this because of a test.",
@@ -129,7 +129,7 @@ func TestPartials(t *testing.T) {
 		// code, spaced
 		`class="ap-code"`, `font-size:28px;line-height:32px;`, ">482 913</td>",
 		// buttons
-		`<td class="ap-btn-primary" style="border-radius:8px;background:#5b4bff;border:1px solid #5b4bff;">`,
+		`<td class="ap-btn-primary" style="border-radius:6px;background:#5b4bff;border:1px solid #5b4bff;">`,
 		`href="https://app.example.com/verify?token=t1"`, `>Sign in to APILens</a>`,
 		`class="ap-btn-danger"`, `background:#c0362c`,
 		// details: the empty Location row is left out

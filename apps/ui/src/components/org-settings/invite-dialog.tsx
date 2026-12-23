@@ -9,7 +9,8 @@ import type { InviteRole } from "@/lib/identity";
 import { INVITE_ROLES, type InviteChip, addInviteChips, inviteChipsError, inviteEntries, sendInvitesLabel } from "@/lib/invite-input";
 import { ROLE_SUMMARY } from "@/lib/org-members";
 import { roleLabel } from "@/lib/scope";
-import { DialogError, Modal, type OrgRef, type Status, statusOf } from "./controls";
+import { Dialog } from "@/components/dialog";
+import { DialogError, type OrgRef, type Status, statusOf } from "./controls";
 
 export function InviteDialog({ org, open, onClose, onDone }: { org: OrgRef; open: boolean; onClose: () => void; onDone: (s: Status) => void }) {
   const [chips, setChips] = useState<InviteChip[]>([]);
@@ -44,7 +45,7 @@ export function InviteDialog({ org, open, onClose, onDone }: { org: OrgRef; open
     });
   };
   return (
-    <Modal open={open} onClose={close} title={`Invite people to ${org.name}`}>
+    <Dialog dismissable open={open} onClose={close} title={`Invite people to ${org.name}`}>
       <form onSubmit={submit}>
         <div className="ob-f">
           <label className="ob-l" htmlFor="om-invite-emails">
@@ -73,7 +74,7 @@ export function InviteDialog({ org, open, onClose, onDone }: { org: OrgRef; open
           <label className="ob-l" htmlFor="om-invite-role">
             Default role<small>for addresses you add next</small>
           </label>
-          <select id="om-invite-role" className="om-select om-select--wide" value={role} onChange={(e) => setRole(e.target.value as InviteRole)}>
+          <select id="om-invite-role" className="ah-field ah-field--lg" value={role} onChange={(e) => setRole(e.target.value as InviteRole)}>
             {INVITE_ROLES.map((r) => (
               <option key={r} value={r}>
                 {roleLabel(r)}
@@ -83,7 +84,7 @@ export function InviteDialog({ org, open, onClose, onDone }: { org: OrgRef; open
           <p className="os-help">{ROLE_SUMMARY[role]} Change one person’s role on their chip.</p>
         </div>
         <DialogError error={error} id="om-invite-err" />
-        <div className="om-dialog__row">
+        <div className="ah-dialog__foot">
           <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={close} disabled={pending}>
             Cancel
           </button>
@@ -92,6 +93,6 @@ export function InviteDialog({ org, open, onClose, onDone }: { org: OrgRef; open
           </button>
         </div>
       </form>
-    </Modal>
+    </Dialog>
   );
 }

@@ -13,7 +13,7 @@ export function EnvPicker({ project, query, environments }: { project: string; q
   return (
     <div className="tr-env">
       <label htmlFor={id}>Environment</label>
-      <select id={id} className="tr-select" value={query.env} onChange={(e) => router.push(trafficHref(project, { ...query, env: e.target.value }))}>
+      <select id={id} className="ah-field tr-select" value={query.env} onChange={(e) => router.push(trafficHref(project, { ...query, env: e.target.value }))}>
         <option value="">All environments</option>
         {options.map((env) => (
           <option key={env} value={env}>

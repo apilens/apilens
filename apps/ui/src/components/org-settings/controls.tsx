@@ -1,8 +1,8 @@
 "use client";
 
 // Pieces the organization members and invitations pages (#345, #346) share: a control gated with
-// its reason, a modal dialog and a dialog's error line. Styled by members.css.
-import { type ReactNode, useEffect, useId, useRef } from "react";
+// its reason and a dialog's error line. Styled by members.css.
+import { type ReactNode, useId } from "react";
 import type { Gate } from "@/lib/org-members";
 
 export type Status = { tone: "ok" | "err"; text: string } | null;
@@ -24,40 +24,10 @@ export function Gated({ gate, children }: { gate: Gate; children: (describedBy: 
     // Focusable so keyboard users reach the reason of a control they cannot use.
     <span className="om-gate" tabIndex={0}>
       {children(id, true)}
-      <span id={id} role="tooltip" className="om-tip">
+      <span id={id} role="tooltip" className="ah-tip om-tip">
         {gate.reason}
       </span>
     </span>
-  );
-}
-
-/** A modal `<dialog>`: Esc and a click on the backdrop close it. */
-export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    else if (!open && d.open) d.close();
-  }, [open]);
-  return (
-    <dialog
-      ref={ref}
-      className="om-dialog"
-      aria-labelledby={titleId}
-      onClose={onClose}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {open ? (
-        <div className="om-dialog__in">
-          <h2 id={titleId}>{title}</h2>
-          {children}
-        </div>
-      ) : null}
-    </dialog>
   );
 }
 

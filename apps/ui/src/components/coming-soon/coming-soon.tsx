@@ -30,7 +30,7 @@ export function ComingSoonCard({ project, title, blurb, heading = "h1" }: { proj
   const H = heading === "none" ? null : heading;
   return (
     <section className="cs-soon__card" {...(H ? { "aria-labelledby": "cs-soon-title" } : { "aria-label": title })}>
-      <span className="cs-soon__tag">Coming soon</span>
+      <span className="ah-badge ah-badge--accent ah-badge--md">Coming soon</span>
       {H ? <H id="cs-soon-title">{title}</H> : null}
       <p>{blurb}</p>
       <p className="cs-soon__meanwhile">

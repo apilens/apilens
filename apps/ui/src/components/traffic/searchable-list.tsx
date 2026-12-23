@@ -26,7 +26,7 @@ export function SearchableList({ label, rows, codes = false }: { label: string; 
     ) : undefined;
   return (
     <>
-      <div className="exf-search">
+      <div className="ah-search">
         <Icon name="search" />
         <input
           type="search"

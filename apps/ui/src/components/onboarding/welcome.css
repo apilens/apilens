@@ -1,5 +1,5 @@
 /* The organization step (welcome.tsx). Lists reuse the frame's .sx-choose/.sx-pick; tokens only. */
-.wc-mark { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 8px; font: 600 14px/1 var(--font-sans); }
+.wc-mark { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--radius-control); font: 600 14px/1 var(--font-sans); }
 .wc-check { display: grid; place-items: center; width: 20px; height: 20px; flex: none; color: var(--accent-ink); opacity: 0; transition: opacity 0.15s; }
 .wc-pick[aria-checked="true"] { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .wc-pick[aria-checked="true"] .wc-check { opacity: 1; }
@@ -17,7 +17,7 @@
 .wc-lrow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .wc-lrow .cp-link { padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); cursor: pointer; }
 /* A callout under the address (O7 colleagues already here, O8 restore yours): icon, title, text. */
-.wc-callout { display: flex; gap: 12px; margin-top: var(--sx-gap-next); padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--sx-r, 6px); background: color-mix(in srgb, var(--accent) 6%, var(--surface-1)); }
+.wc-callout { display: flex; gap: 12px; margin-top: var(--sx-gap-next); padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: color-mix(in srgb, var(--accent) 6%, var(--surface-1)); }
 .wc-callout > .ob-ic { flex: none; margin-top: 2px; color: var(--accent-ink); }
 .wc-callout .t { display: grid; gap: 2px; min-width: 0; }
 .wc-callout b { font: 500 14px/20px var(--font-sans); color: var(--ink); }

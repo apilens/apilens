@@ -32,10 +32,7 @@
 .rp-find { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--page-gutter); border-bottom: 1px solid var(--border); }
 .rp-find__f { display: flex; flex-direction: column; gap: 4px; flex: 0 1 260px; min-width: 0; font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
 .rp-find__f--level { flex: 0 0 auto; }
-.rp-find .ob-in.rp-find__in { height: 32px; padding: 0 var(--space-3); font: 400 13px/1 var(--font-sans); color: var(--ink); }
 .rp-find__in input::-webkit-search-cancel-button { cursor: pointer; }
-.rp-find__select { height: 32px; border: 1px solid var(--border-strong); border-radius: 7px; background-color: var(--surface-1); color: var(--ink); font: 400 13px/1 var(--font-sans); }
-.rp-find__select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .rp-find .ah-btn { height: 32px; }
 .rp-find__clear { align-self: center; margin-top: 20px; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .rp-find__clear:hover { color: var(--ink); }
@@ -56,7 +53,7 @@
 .rp-made dt { color: var(--ink-muted); }
 .rp-made dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .rp-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
-.rp-player { min-width: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); overflow: hidden; }
+.rp-player { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); overflow: hidden; }
 /* The stage takes the recorded page's proportions once the player knows them (`--rp-w`, `--rp-h`, in the page's pixels),
    and is never taller than the page drawn at 1.5 times its size. */
 .rp-stage { position: relative; aspect-ratio: var(--rp-w, 16) / var(--rp-h, 10); max-height: min(62vh, calc(var(--rp-h, 10000) * 1.5px)); width: 100%; overflow: hidden; background: var(--surface-2, var(--surface-1)); }
@@ -95,14 +92,14 @@
 .rp-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .rp-note--flat { position: static; display: block; padding: 12px 14px; text-align: left; }
 /* Over the recording: what the player is doing, the control a click landed on, and a problem that did not stop it. */
-.rp-skip { position: absolute; top: 10px; right: 10px; z-index: 2; padding: 2px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-1); font: 500 12px/18px var(--font-sans); color: var(--ink-muted); pointer-events: none; }
-.rp-hl { position: absolute; z-index: 1; box-sizing: border-box; border: 2px solid var(--accent, var(--ink)); border-radius: 3px; background: color-mix(in srgb, var(--accent, var(--ink)) 16%, transparent); box-shadow: 0 0 0 1.5px var(--rp-edge), inset 0 0 0 1px var(--rp-edge); pointer-events: none; }
-.rp-trouble { position: absolute; left: 50%; bottom: 10px; z-index: 2; max-width: calc(100% - 20px); margin: 0; padding: 4px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); font: 400 12px/18px var(--font-sans); color: var(--ink); transform: translateX(-50%); pointer-events: none; }
+.rp-skip { position: absolute; top: 10px; right: 10px; z-index: 2; padding: 2px 10px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--surface-1); font: 500 12px/18px var(--font-sans); color: var(--ink-muted); pointer-events: none; }
+.rp-hl { position: absolute; z-index: 1; box-sizing: border-box; border: 2px solid var(--accent, var(--ink)); border-radius: var(--radius-label); background: color-mix(in srgb, var(--accent, var(--ink)) 16%, transparent); box-shadow: 0 0 0 1.5px var(--rp-edge), inset 0 0 0 1px var(--rp-edge); pointer-events: none; }
+.rp-trouble { position: absolute; left: 50%; bottom: 10px; z-index: 2; max-width: calc(100% - 20px); margin: 0; padding: 4px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); font: 400 12px/18px var(--font-sans); color: var(--ink); transform: translateX(-50%); pointer-events: none; }
 .rp-privacy { margin: 0; padding: 10px 12px; border-top: 1px solid var(--border); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .rp-privacy strong { font-weight: 500; color: var(--ink); }
 .rp-privacy code { font: 400 12px/18px var(--font-mono); color: var(--ink); }
 .rp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-top: 1px solid var(--border); }
-.rp-btn { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
+.rp-btn { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: var(--radius-control); background: transparent; color: var(--ink); cursor: pointer; }
 .rp-btn:disabled, .rp-btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .rp-btn--text { width: auto; padding: 0 10px; font: 400 12px/16px var(--font-sans); white-space: nowrap; }
 .rp-track { position: relative; flex: 1; min-width: 80px; height: 32px; display: flex; align-items: center; }
@@ -117,7 +114,7 @@
 .rp-marks { position: absolute; left: 8px; right: 8px; top: 2px; height: 6px; pointer-events: none; }
 .rp-marks .rp-mark { position: absolute; top: 0; margin-left: -3px; padding: 0; border: 0; appearance: none; cursor: pointer; pointer-events: auto; }
 .rp-marks .rp-mark:disabled { cursor: default; }
-.rp-tip { position: absolute; bottom: 100%; z-index: 2; padding: 2px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-1); font: 400 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; transform: translateX(-50%); pointer-events: none; }
+.rp-tip { position: absolute; bottom: 100%; z-index: 2; padding: 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--surface-1); font: 400 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; transform: translateX(-50%); pointer-events: none; }
 .rp-mark { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-muted); }
 .rp-mark--view { background: var(--accent, var(--ink)); }
 .rp-mark--call { background: var(--border); }
@@ -125,8 +122,7 @@
 .rp-mark--error { background: var(--error); }
 .rp-clock { flex: none; font: 400 12px/16px var(--font-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .rp-opt { flex: none; display: inline-flex; align-items: center; gap: 6px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); white-space: nowrap; }
-.rp-opt select { height: 28px; border: 1px solid var(--border); border-radius: 6px; background-color: transparent; color: var(--ink); font: inherit; padding: 0 24px 0 8px; }
-.rp-events { min-width: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); }
+.rp-events { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
 .rp-events__title { display: grid; gap: 2px; margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--border); font: 500 13px/20px var(--font-sans); color: var(--ink); }
 .rp-events__count { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .rp-list { margin: 0; padding: 4px 0; list-style: none; max-height: 70vh; overflow-y: auto; }
@@ -147,24 +143,22 @@
 .rp-tabs button:hover { color: var(--ink); }
 .rp-tabs button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .rp-tabs button[aria-selected="true"] { color: var(--ink); font-weight: 500; }
-.rp-tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 5px; right: 5px; bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: var(--ink); }
-.rp-tabs__n { padding: 0 5px; border-radius: var(--radius-pill); background: var(--surface-2, rgba(127, 127, 127, 0.12)); font: 500 11px/16px var(--font-mono); color: var(--ink-muted); }
+.rp-tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 5px; right: 5px; bottom: -1px; height: 2px; border-radius: var(--radius-mark) var(--radius-mark) 0 0; background: var(--ink); }
+.rp-tabs__n { padding: 0 5px; border-radius: var(--radius-label); background: var(--surface-2, rgba(127, 127, 127, 0.12)); font: 500 11px/16px var(--font-mono); color: var(--ink-muted); }
 .rp-note code { font: 400 12px/18px var(--font-mono); overflow-wrap: anywhere; }
 /* A click is a ring, so it reads apart from the filled dots of views and errors. */
 .rp-mark--click { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink); }
 /* A click that did nothing, and one repeated in frustration: the ring takes the colour. A pause of the recorder is a square. */
 .rp-mark--dead { box-shadow: inset 0 0 0 1.5px var(--warn); }
 .rp-mark--rage { box-shadow: inset 0 0 0 1.5px var(--error); }
-.rp-mark--pause { border-radius: 1px; background: var(--ink-muted); }
-.rp-kind { flex: none; align-self: center; margin-left: auto; padding: 0 8px; border-radius: var(--radius-pill); font: 500 11px/18px var(--font-sans); white-space: nowrap; }
-.rp-kind--dead { background: var(--warn-soft, transparent); color: var(--warn); }
-.rp-kind--rage { background: var(--error-soft, transparent); color: var(--error); }
+.rp-mark--pause { border-radius: var(--radius-mark); background: var(--ink-muted); }
+.rp-kind { align-self: center; margin-left: auto; }
 .rp-ev--pause .rp-ev__title { font-family: var(--font-sans); color: var(--ink-muted); }
 .rp-mark--end { border-radius: 0; background: var(--ink); }
 .rp-ev--end .rp-ev__title { font-family: var(--font-sans); }
 .rp-ev--end .rp-ev__meta { white-space: normal; }
 .rp-follow { position: relative; }
-.rp-jump { position: absolute; left: 50%; bottom: 10px; height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-1); color: var(--ink); font: 500 12px/16px var(--font-sans); cursor: pointer; transform: translateX(-50%); }
+.rp-jump { position: absolute; left: 50%; bottom: 10px; height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-1); color: var(--ink); font: 500 12px/16px var(--font-sans); cursor: pointer; transform: translateX(-50%); }
 .rp-jump:hover { background: var(--surface-2, var(--surface-1)); }
 .rp-log .rp-ev__go { align-items: flex-start; }
 .rp-log__level { flex: none; width: 38px; font: 500 11px/18px var(--font-mono); text-transform: uppercase; color: var(--ink-muted); }
@@ -174,7 +168,7 @@
 .rp-call.on > .rp-ev { background: var(--surface-2, rgba(127, 127, 127, 0.12)); }
 .rp-call__status { flex: none; width: 30px; font: 500 12px/18px var(--font-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .rp-call__status.is-failed { color: var(--error); }
-.rp-call__more { flex: none; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.rp-call__more { flex: none; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-control); background: transparent; color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .rp-call__detail { display: grid; gap: 12px; padding: 4px 14px 12px; border-bottom: 1px solid var(--border); }
 .rp-part { min-width: 0; }
 .rp-part__title { margin: 0 0 4px; font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
@@ -182,17 +176,12 @@
 .rp-part__headers > div { display: flex; gap: 8px; min-width: 0; }
 .rp-part__headers dt { flex: none; color: var(--ink-muted); }
 .rp-part__headers dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
-.rp-part__body { margin: 0; max-height: 240px; overflow: auto; padding: 8px; border: 1px solid var(--border); border-radius: 6px; font: 400 12px/18px var(--font-mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rp-part__body { margin: 0; max-height: 240px; overflow: auto; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-card); font: 400 12px/18px var(--font-mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .rp-part__none { margin: 4px 0 0; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 /* The replayed page's HTML at one moment: a modal dialog over the player. */
-.rp-html { width: min(960px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-1); color: var(--ink); box-shadow: var(--shadow-frame); overflow: hidden; }
-.rp-html::backdrop { background: color-mix(in srgb, #000 45%, transparent); }
-.rp-html__in { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2); max-height: calc(100vh - 34px); padding: var(--space-6); }
-.rp-html__title { margin: 0; font: 600 16px/22px var(--font-sans); color: var(--ink); }
-.rp-html__note { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
-.rp-html__code { flex: 1; min-height: 120px; margin: var(--space-2) 0 0; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2, var(--surface-1)); font: 400 12px/18px var(--font-mono); color: var(--ink); white-space: pre; tab-size: 2; }
+.rp-html__in { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2); max-height: calc(100vh - 34px); }
+.rp-html__code { flex: 1; min-height: 120px; margin: var(--space-2) 0 0; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-2, var(--surface-1)); font: 400 12px/18px var(--font-mono); color: var(--ink); white-space: pre; tab-size: 2; }
 .rp-html__code:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
-.rp-html__row { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 
 @media (max-width: 1100px) {
   .rp-grid { grid-template-columns: minmax(0, 1fr); }

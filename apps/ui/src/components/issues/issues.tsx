@@ -31,13 +31,13 @@ const STATUS_LABEL = ISSUE_STATUS_LABEL;
 function Badges({ issue }: { issue: Pick<IssueSummary, "status" | "regressed" | "regressed_at" | "server_caused"> }) {
   return (
     <>
-      {issue.server_caused ? <span className={`is-badge is-badge--server-${issue.server_caused}`}>{serverCausedLabel(issue.server_caused)}</span> : null}
+      {issue.server_caused ? <span className={`ah-badge is-badge ah-badge--server-${issue.server_caused}`}>{serverCausedLabel(issue.server_caused)}</span> : null}
       {issue.regressed ? (
-        <span className="is-badge is-badge--regression" title={issue.regressed_at ? `Came back ${issue.regressed_at}` : undefined}>
+        <span className="ah-badge is-badge ah-badge--regression" title={issue.regressed_at ? `Came back ${issue.regressed_at}` : undefined}>
           Regression
         </span>
       ) : null}
-      {issue.status !== "unresolved" ? <span className={`is-badge is-badge--${issue.status}`}>{STATUS_LABEL[issue.status]}</span> : null}
+      {issue.status !== "unresolved" ? <span className={`ah-badge is-badge ah-badge--${issue.status}`}>{STATUS_LABEL[issue.status]}</span> : null}
     </>
   );
 }

@@ -377,7 +377,6 @@ const LogRow = memo(function LogRow({
             onClick={checkClick}
             onChange={() => {}}
           />
-            <Icon name="check" />
           </span>
         ) : null}
       </div>
@@ -385,7 +384,7 @@ const LogRow = memo(function LogRow({
         <div role="gridcell" className="exl-cell exl-cell--stack">
           <PathText row={r} />
           <span className="exl-sub">
-            <TimeText row={r} now={now} tz={tz} /> · <span className={`exl-status exl-status--${cls}`}>{r.status_code}</span> · {formatLatency(r.response_time_ms)}
+            <TimeText row={r} now={now} tz={tz} /> · <span className={`ah-badge ah-badge--mono exl-status ah-badge--${cls}`}>{r.status_code}</span> · {formatLatency(r.response_time_ms)}
           </span>
         </div>
       ) : (
@@ -422,7 +421,7 @@ function Cell({ id, row: r, now, tz, menu }: { id: ColumnId; row: RequestRow; no
         return <TimeText row={r} now={now} tz={tz} />;
       case "status":
         return (
-          <span className={`exl-status exl-status--${cls}`} title={statusText(r.status_code)}>
+          <span className={`ah-badge ah-badge--mono exl-status ah-badge--${cls}`} title={statusText(r.status_code)}>
             {r.status_code}
           </span>
         );
@@ -433,7 +432,7 @@ function Cell({ id, row: r, now, tz, menu }: { id: ColumnId; row: RequestRow; no
           <>
             <PathText row={r} />
             {isSampledOut(r) ? (
-              <span className="exl-tag" title="Sampled out: the SDK kept a base record without headers or bodies.">
+              <span className="ah-badge exl-tag" title="Sampled out: the SDK kept a base record without headers or bodies.">
                 Sampled out
               </span>
             ) : null}

@@ -5,18 +5,12 @@
 .tf-rows > .tf-row { padding-top: var(--space-4); border-top: 1px solid var(--border); }
 .tf-rows > .ob-notice { margin: 0; }
 .tf-row { display: flex; align-items: flex-start; gap: var(--space-3); }
-.tf-row__ic { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink-muted); }
+.tf-row__ic { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--radius-control); background: var(--surface-2); color: var(--ink-muted); }
 .tf-row__ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .tf-row__t { flex: 1; min-width: 0; }
 .tf-row__t h3 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font: 500 14px/20px var(--font-sans); color: var(--ink); }
 .tf-row__t p { margin: 4px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .tf-row__act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); flex: none; }
-.tf-pill { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-2); border-radius: var(--radius-pill); font: 500 11px/1 var(--font-sans); white-space: nowrap; }
-.tf-pill--neutral { background: var(--surface-2); color: var(--ink-muted); }
-.tf-pill--ok { background: var(--ok-soft); color: var(--ok); }
-.tf-pill--warn { background: var(--warn-soft); color: var(--warn); }
-.tf-pill--error { background: var(--error-soft); color: var(--error); }
-.tf-pill--info { background: color-mix(in srgb, var(--info) 12%, transparent); color: var(--info); }
 .tf-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .tf-why { margin: calc(var(--space-2) - var(--space-4)) 0 0 48px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .tf-btn-locked { opacity: .45; cursor: not-allowed; }
@@ -27,19 +21,8 @@
 .tf-btn-danger:hover { background: color-mix(in srgb, var(--error-fill) 88%, var(--ink)); }
 .tf-btn-outline-danger { background: transparent; border-color: color-mix(in srgb, var(--error) 55%, var(--border)); color: var(--error); }
 .tf-btn-outline-danger:hover { background: var(--error-soft); }
-.tf-card .ah-btn:disabled, .tf-dialog .ah-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; filter: none; }
+.tf-card .ah-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; filter: none; }
 
-/* Modal dialog */
-.tf-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); color: var(--ink); box-shadow: 0 24px 64px rgb(0 0 0 / .28); }
-.tf-dialog::backdrop { background: color-mix(in srgb, var(--bg) 72%, transparent); }
-.tf-dialog__head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-6) 0; }
-.tf-dialog__head h2 { flex: 1; margin: 0; font: 600 16px/24px var(--font-sans); }
-.tf-x { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: pointer; }
-.tf-x:hover { background: var(--surface-2); color: var(--ink); }
-.tf-x:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
-.tf-x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-.tf-dialog__body { padding: var(--space-3) var(--space-6) var(--space-6); }
-.tf-dialog__foot { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-6); border-top: 1px solid var(--border); background: var(--surface-2); }
 .tf-lead { margin: 0; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); }
 .tf-loading { display: flex; align-items: center; gap: var(--space-3); min-height: 120px; font: 400 14px/20px var(--font-sans); color: var(--ink-muted); }
 .tf-spin { width: 16px; height: 16px; border: 2px solid var(--border-strong); border-right-color: transparent; border-radius: 50%; animation: tfSpin .8s linear infinite; }
@@ -49,15 +32,15 @@
 .tf-steps { display: grid; gap: var(--space-6); margin: 0; padding: 0 0 0 20px; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); }
 .tf-steps b { color: var(--ink); font-weight: 600; }
 .tf-enroll { display: flex; align-items: flex-start; gap: var(--space-4); }
-.tf-qr { flex: none; width: 152px; height: 152px; border-radius: var(--radius-md); border: 1px solid var(--border); }
+.tf-qr { flex: none; width: 152px; height: 152px; border-radius: var(--radius-card); border: 1px solid var(--border); }
 .tf-secret { display: grid; flex: 1; justify-items: start; gap: var(--space-2); min-width: 0; }
 .tf-secret .ob-l { margin: 0; }
-.tf-secret code { justify-self: stretch; padding: var(--space-2) 10px; border-radius: var(--radius-sm); background: var(--surface-2); font: 500 13px/20px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; user-select: all; }
+.tf-secret code { justify-self: stretch; padding: var(--space-2) 10px; border-radius: var(--radius-label); background: var(--surface-2); font: 500 13px/20px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; user-select: all; }
 .tf-secret .ob-err { margin: 0; }
 
-.tf-dialog .ob-code6 { margin-top: var(--space-3); }
-.tf-dialog .ob-code6 span { width: 52px; height: 60px; border-radius: 10px; font-size: 26px; }
-.tf-dialog .ob-code6.bad span, .tf-dialog .ob-code6.is-error span { border-color: var(--error); }
+.ah-dialog .ob-code6 { margin-top: var(--space-3); }
+.ah-dialog .ob-code6 span { width: 52px; height: 60px; border-radius: var(--radius-control); font-size: 26px; }
+.ah-dialog .ob-code6.bad span, .ah-dialog .ob-code6.is-error span { border-color: var(--error); }
 .tf-stack .ob-code6 { margin-top: 0; }
 .tf-stack .ob-code6 span { width: 44px; height: 48px; font-size: 20px; }
 
@@ -68,13 +51,11 @@
 .tf-stack > div[aria-live] { margin-top: calc(var(--space-2) - var(--space-4)); }
 .tf-stack .ob-notice { margin: 0; }
 .tf-acct { margin: var(--space-1) 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
-.tf-dialog .ob-f { margin-top: var(--space-4); }
-.tf-dialog .ob-in { height: 40px; font-size: 14px; }
 .tf-switch { margin-top: var(--space-4); padding: 0; border: 0; background: none; font: 500 13px/18px var(--font-sans); cursor: pointer; }
 
 .tf-once { display: flex; gap: 8px; align-items: flex-start; margin: var(--space-3) 0 0; font: 500 13px/20px var(--font-sans); color: var(--warn); }
 .tf-once > .ob-ic { margin-top: 2px; }
-.tf-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(5, auto); grid-auto-flow: column; gap: 6px var(--space-6); margin: 0; padding: var(--space-4) var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); list-style: none; font: 500 14px/22px var(--font-mono); color: var(--ink); letter-spacing: .02em; }
+.tf-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(5, auto); grid-auto-flow: column; gap: 6px var(--space-6); margin: 0; padding: var(--space-4) var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-2); list-style: none; font: 500 14px/22px var(--font-mono); color: var(--ink); letter-spacing: .02em; }
 .tf-codes li { display: flex; gap: var(--space-3); }
 .tf-codes__n { min-width: 2.5ch; text-align: right; color: var(--ink-muted); font-weight: 400; }
 .tf-codes__act { display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -85,17 +66,16 @@
   .tf-row__act { width: 100%; justify-content: flex-start; padding-left: 48px; }
 }
 @media (max-width: 520px) {
-  .tf-dialog__head, .tf-dialog__body, .tf-dialog__foot { padding-left: var(--space-4); padding-right: var(--space-4); }
   .tf-enroll { flex-direction: column; align-items: flex-start; }
-  .tf-dialog .ob-code6 { gap: 6px; }
-  .tf-dialog .ob-code6 span { width: calc((100% - 30px) / 6); height: 52px; }
-  .tf-dialog .ob-code6 .gap { display: none; }
+  .ah-dialog .ob-code6 { gap: 6px; }
+  .ah-dialog .ob-code6 span { width: calc((100% - 30px) / 6); height: 52px; }
+  .ah-dialog .ob-code6 .gap { display: none; }
   .tf-codes { padding: var(--space-3); gap: 6px var(--space-3); font-size: 13px; }
   .tf-stack .ob-code6 span { width: calc((100% - 40px) / 6); }
 }
 
 /* Required two-step setup (Figma 115:4481): who requires it, in a quiet card. */
-.tf-req { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); }
+.tf-req { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
 .tf-req__ic { flex: none; width: 16px; height: 16px; margin-top: 2px; fill: none; stroke: var(--ink-muted); stroke-width: 1.5; stroke-linejoin: round; }
 .tf-req b { display: block; font: 500 13px/20px var(--font-sans); color: var(--ink); }
 .tf-req span { display: block; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }

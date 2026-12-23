@@ -218,7 +218,7 @@ function PasskeyRow(props: RowProps) {
           <span className="pk-name__v">
             <b>{p.name}</b>
             {p.backup_state ? (
-              <span className="pk-badge" title="Synced across your devices by your password manager or platform">
+              <span className="ah-badge ah-badge--ok" title="Synced across your devices by your password manager or platform">
                 Synced
               </span>
             ) : null}

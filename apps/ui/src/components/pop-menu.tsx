@@ -74,7 +74,7 @@ export function PopMenu({
   return createPortal(
     <div
       ref={menu}
-      className={`ah cp-orgmenu org-pop${className ? ` ${className}` : ""}`}
+      className={`ah ah-pop cp-orgmenu org-pop${className ? ` ${className}` : ""}`}
       id={id}
       role={role}
       aria-label={label}

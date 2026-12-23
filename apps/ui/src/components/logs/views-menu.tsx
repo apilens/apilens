@@ -42,7 +42,7 @@ export function ViewsMenu({ project, views, query, userId }: { project: string; 
         <span className="st-menu__label">Views</span>
         <span className="st-menu__value">{list.length}</span>
       </summary>
-      <div className="lg-views__pop">
+      <div className="ah-pop ah-pop--panel lg-views__pop">
         {views === null ? <p className="lg-views__note">The saved views couldn’t be loaded.</p> : null}
         {list.length ? (
           <ul className="lg-views__list">

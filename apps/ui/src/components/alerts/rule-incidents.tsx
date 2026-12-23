@@ -31,7 +31,7 @@ export function RuleIncidents({ project, incidents }: { project: string; inciden
               <Link className="al-name" href={incidentHref(project, i.ref)}>
                 <span className="al-mono">{i.reference}</span> {i.title}
               </Link>
-              <span className={`al-state al-state--${i.state}`}>{STATE_LABEL[i.state]}</span>
+              <span className={`ah-badge al-state ah-badge--${i.state}`}>{STATE_LABEL[i.state]}</span>
               <span className="al-meta">started {formatExact(i.started_at, tz)}</span>
             </li>
           ))}
@@ -53,7 +53,7 @@ export function RuleOverview({ rule: r, app, channels }: { rule: AlertRule; app:
   return (
     <section className="al-overview" aria-label="Rule overview">
       <div className="al-overview__state">
-        {!r.enabled ? <span className="ah-badge al-badge--none">Disabled</span> : r.state ? <StatusBadge status={r.state.status} /> : <span className="ah-badge al-badge--none">Not evaluated yet</span>}
+        {!r.enabled ? <span className="ah-badge ah-badge--dot">Disabled</span> : r.state ? <StatusBadge status={r.state.status} /> : <span className="ah-badge ah-badge--dot">Not evaluated yet</span>}
         {r.enabled && r.state ? (
           <span className="al-meta">
             Now <span className="al-mono">{formatMetric(r.metric, r.state.value)}</span> · checked {formatAgo(r.state.evaluated_at, now)}

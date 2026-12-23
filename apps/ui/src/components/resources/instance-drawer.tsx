@@ -3,7 +3,7 @@
 import { zoned } from "@/lib/time-zone";
 import { useTimeZone } from "@/lib/time-zone-context";
 
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, useId } from "react";
 import { formatLastSeen, instanceRelease, instanceSdk } from "@/lib/apps";
 import { formatBucket } from "@/lib/consumers";
 import { formatBytes } from "@/lib/format";
@@ -20,6 +20,7 @@ import {
   resourcesHref,
 } from "@/lib/resources";
 import { CopyValue } from "../copy-value";
+import { CloseButton, Dialog } from "../dialog";
 
 const TIME = zoned("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }, "UTC");
 const at = (iso: string | null | undefined) => {
@@ -56,15 +57,8 @@ export function InstanceDrawer({
   now: number;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const tz = useTimeZone();
   const titleId = useId();
-  useEffect(() => {
-    const d = ref.current;
-    const back = document.activeElement as HTMLElement | null;
-    if (d && !d.open) d.showModal();
-    return () => back?.focus?.();
-  }, []);
   const r = i.resources ?? null;
   const where = instanceWhere(i);
   const mine = (events ?? []).filter((e) => e.instance_id === i.instance_id || (!!i.container_id && e.container_id === i.container_id));
@@ -87,7 +81,7 @@ export function InstanceDrawer({
       <>
         <code>{i.hostname}</code>
         {i.hostname_guess ? (
-          <span className="rs-badge rs-badge--muted" title="No platform file or Downward API named the host; this is the process's own hostname.">
+          <span className="ah-badge" title="No platform file or Downward API named the host; this is the process's own hostname.">
             Guess
           </span>
         ) : null}
@@ -121,38 +115,25 @@ export function InstanceDrawer({
   }
 
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: a click on the backdrop closes it; Escape is the dialog's own.
-    <dialog
-      ref={ref}
-      className="rs-drawer"
-      aria-labelledby={titleId}
-      onClose={onClose}
-      onClick={(e) => {
-        if (e.target === ref.current) ref.current?.close();
-      }}
-    >
-      <div className="rs-drawer__in">
-        <header className="rs-drawer__head">
+    <Dialog drawer onClose={onClose} labelledBy={titleId}>
+      <div className="ah-drawer__in">
+        <header className="ah-drawer__head">
           <div>
-            <h2 id={titleId} className="rs-drawer__title">
+            <h2 id={titleId} className="ah-drawer__title ah-drawer__title--mono">
               {where || i.instance_id}
             </h2>
-            <p className="rs-drawer__sub">
+            <p className="ah-drawer__sub">
               {where ? <code>{i.instance_id}</code> : null}
               {instanceBadges(i).map((b) => (
-                <span key={b.key} className={`rs-badge rs-badge--${b.tone}`} title={b.title}>
+                <span key={b.key} className={`ah-badge ah-badge--${b.tone}`} title={b.title}>
                   {b.label}
                 </span>
               ))}
             </p>
           </div>
-          <button type="button" className="rs-close" aria-label="Close instance details" onClick={() => ref.current?.close()}>
-            <svg viewBox="0 0 14 14" aria-hidden="true">
-              <path d="M2 2l10 10M12 2L2 12" />
-            </svg>
-          </button>
+          <CloseButton onClick={onClose} label="Close instance details" />
         </header>
-        <div className="rs-drawer__body">
+        <div className="ah-drawer__body">
           <p className="rs-drawer__link">
             <a className="cp-link" href={resourcesHref(project, app, { instance: i.instance_id, env: i.environment })}>
               Show this instance on the Resources tab
@@ -251,6 +232,6 @@ export function InstanceDrawer({
           </section>
         </div>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

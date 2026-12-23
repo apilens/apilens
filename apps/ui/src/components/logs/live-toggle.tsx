@@ -69,7 +69,7 @@ export function LiveToggle({ on, onHref, offHref, blocked, rate }: { on: boolean
         Live
       </Link>
       {stopped && !on ? (
-        <span className="lg-live-note" role="status">
+        <span className="ah-pop ah-pop--tip lg-live-note" role="status">
           {stopped}
         </span>
       ) : null}

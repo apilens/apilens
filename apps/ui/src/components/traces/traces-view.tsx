@@ -120,7 +120,7 @@ function SpanSearchForm({ project, query: q }: { project: string; query: TracesQ
       {searchFields(project, q).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
-      <label className="exf-search">
+      <label className="ah-search">
         <input type="search" name="span" defaultValue={q.span} maxLength={256} autoComplete="off" placeholder="Find traces by a span’s name, e.g. SELECT orders" aria-label="Span name" />
       </label>
       <button type="submit" className="ah-btn ah-btn--secondary ah-btn--sm">
@@ -540,7 +540,7 @@ function SpansTab({ project, query: q, stats }: { project: string; query: Traces
       {spanQueryFields(project, q).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
-      <label className="exf-search">
+      <label className="ah-search">
         <input type="search" name="q" defaultValue={q.spanQuery} maxLength={256} autoComplete="off" placeholder="Filter by span name, e.g. SELECT orders" aria-label="Span name" />
       </label>
       <button type="submit" className="ah-btn ah-btn--secondary ah-btn--sm">

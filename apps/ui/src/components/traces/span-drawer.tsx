@@ -164,7 +164,7 @@ export function SpanDrawer({
         <Section title="Attributes" count={attrs.length}>
           {attrs.length ? (
             <>
-              <label className="sd-filter">
+              <label className="ah-search sd-filter">
                 <Icon name="search" />
                 <span className="sr-only">Search attributes</span>
                 <input type="search" placeholder="Search attributes" value={filter} onChange={(e) => setFilter(e.target.value)} />

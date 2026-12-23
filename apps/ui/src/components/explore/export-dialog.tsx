@@ -172,7 +172,7 @@ export function ExportMenu({
             </div>
             <label className="exe-field" htmlFor={`${id}-limit`}>
               <span>Rows, newest first</span>
-              <select id={`${id}-limit`} className="ex-input" value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
+              <select id={`${id}-limit`} className="ah-field" value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
                 {EXPORT_LIMITS.map((n) => (
                   <option key={n} value={n}>
                     {n.toLocaleString("en-US")}
