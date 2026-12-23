@@ -404,7 +404,7 @@ describe("what the player reads from the recorder stream", () => {
 
   it("reads how the page was recorded when the SDK also says what it unmasked", () => {
     const x = replayExtras([custom(1, "apilens.options", { mask_all_text: true, mask_all_inputs: true, block_all_media: false, unmask: true, unblock: false })]);
-    expect(x.privacy).toEqual({ maskAllText: true, maskAllInputs: true, blockAllMedia: false });
+    expect(x.privacy).toEqual({ maskAllText: true, maskAllInputs: true, blockAllMedia: false, unmask: true });
   });
 });
 

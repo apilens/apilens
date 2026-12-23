@@ -44,8 +44,10 @@ export interface AttributeRules {
   text: boolean;
   /** Media is blocked: so are the images CSS names. */
   media: boolean;
-  /** Elements whose text stays readable, as a CSS selector. */
-  unmask?: string;
+  /** Whether the element's text was asked to stay readable. */
+  unmasked?(el: Element): boolean;
+  /** Masks what the app's patterns match in text that stays readable. */
+  scrub?(text: string): string;
   /** The page's element behind a recorded id, when the recorder can tell. */
   element?(id: number): Element | undefined;
   /** Whether the recorded id is the text of a `<style>` element. */
@@ -57,6 +59,39 @@ const BUTTON_TYPE = /^(submit|button|reset)$/i;
 const CSS_URL = /url\((?:[^)"']|"[^"]*"|'[^']*')*\)/gi;
 
 export const stars = (text: string): string => text.replace(/\S/g, "*");
+
+/** Masks whatever one of the patterns matches; nothing when there are none. */
+export function scrubber(patterns: RegExp[] | undefined): ((text: string) => string) | undefined {
+  if (!patterns || !patterns.length) return undefined;
+  // Every match, from the start of the text, whatever flags the app gave.
+  const all = patterns.map((p) => new RegExp(p.source, p.flags.replace(/[gy]/g, "") + "g"));
+  return (text) => all.reduce((out, p) => out.replace(p, stars), text);
+}
+
+/** Whether the element, or one above it, matches. A shadow root counts as inside its host. */
+export function isWithin(el: Element, selector: string): boolean {
+  for (let at: Element | undefined = el; at; at = (at.getRootNode() as ShadowRoot).host) {
+    if (at.closest(selector)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the element's text was asked to stay readable. The closest mark
+ * wins: what is marked private inside an unmasked element stays masked, and so
+ * does an element that is marked both ways. A selector that is not one unmasks
+ * nothing.
+ */
+export function isUnmasked(el: Element | null, unmask: string | undefined, mask: string): boolean {
+  if (!unmask || !el) return false;
+  try {
+    const open = el.closest(unmask);
+    const shut = el.closest(mask);
+    return !!open && (!shut || (shut !== open && shut.contains(open)));
+  } catch {
+    return false;
+  }
+}
 
 /** What CSS keeps of its URLs: fonts, imported stylesheets and references into the page itself. */
 const CSS_KEPT = /@font-face\s*\{[^}]*\}|@import\b[^;]*;/gi;
@@ -106,19 +141,14 @@ function maskElement(tag: string, type: unknown, attributes: Record<string, unkn
       attributes.style = noUrl(style);
     }
   }
-  if (!rules.text) return;
-  if (rules.unmask && el) {
-    try {
-      if (el.closest(rules.unmask)) return;
-    } catch {
-      // not a selector: nothing is unmasked
-    }
-  }
+  const readable = !rules.text || !!(el && rules.unmasked && rules.unmasked(el));
+  const mask = readable ? rules.scrub : stars;
+  if (!mask) return;
   for (const name of TEXT_ATTRIBUTES) {
-    if (typeof attributes[name] === "string") attributes[name] = stars(attributes[name] as string);
+    if (typeof attributes[name] === "string") attributes[name] = mask(attributes[name] as string);
   }
   // A button made of an input shows its value as its label.
-  if (input && BUTTON_TYPE.test(String(type)) && typeof attributes.value === "string") attributes.value = stars(attributes.value);
+  if (input && BUTTON_TYPE.test(String(type)) && typeof attributes.value === "string") attributes.value = mask(attributes.value);
 }
 
 function maskTree(root: unknown, rules: AttributeRules): void {

@@ -290,9 +290,10 @@ With script tags (the global is `ApiLensReplay`):
 | `maskAllText` | `true` | Every text on the page is recorded as asterisks of the same length. So are the attributes that carry text (`placeholder`, `title`, `aria-label`) and the label of an `input` button. |
 | `maskAllInputs` | `true` | Every input value is recorded as asterisks. Password inputs are masked whatever this says. |
 | `blockAllMedia` | `true` | `img`, `video`, `audio`, `picture`, `svg`, `canvas`, `object`, `embed`, `iframe`, `map` and icon links are recorded as empty boxes of the same size. Images named in CSS are left out too, in an inline `style`, in a stylesheet and in rules added from script: every `url()` is recorded as `none`, except fonts, imported stylesheets and references into the page such as `url(#clip)`. |
-| `mask` | none | CSS selector of elements whose text is masked when `maskAllText` is off. |
+| `mask` | none | CSS selector of elements whose text is masked when `maskAllText` is off, or inside an `unmask` element. |
 | `block` | none | CSS selector of more elements to record as empty boxes. |
-| `unmask` | none | CSS selector of elements whose text, labels and input values stay readable while the rest is masked. Passwords are masked whatever this says. |
+| `unmask` | none | CSS selector of elements whose text, labels and input values stay readable while the rest is masked, for example `.menu, .btn`. The closest mark wins: what `mask` or `apilens-mask` marks inside such an element stays masked. Passwords are masked whatever this says. |
+| `maskPatterns` | none | RegExps, for example `[/EMP-\d+/]`. What they match is recorded as asterisks in text that is otherwise readable: page text, labels, input values, clicks, console lines, and the headers and bodies of listed calls. |
 | `unblock` | none | CSS selector of media elements that are recorded while the rest is blocked, for example `.logo`. |
 | `recordCanvas` | `false` | Record what the page draws on `<canvas>` elements, as two pictures a second, also while media is blocked. A canvas cannot be masked, so turn this on only where the drawings show nothing private, and keep single ones out with `block`. A WebGL canvas is read between frames and may record as blank. |
 | `flushIntervalMs` | `5000` | How often a segment of the recording is sent. At least 100. |
@@ -318,9 +319,18 @@ What to know before you turn it on:
 - Masking happens in the browser. Unmasked text never leaves the page, so the
   first recording you watch is rows of asterisks and empty boxes, and does
   not look like your page. The recording says how it was made, so the player
-  tells whoever watches it why. To record the page as people see it, set
+  tells whoever watches it why. To show only the parts that are safe, such
+  as menus and buttons, name them in `unmask` and mark what is private inside
+  them with `apilens-mask`. To record the page as people see it, set
   `maskAllText: false` and `blockAllMedia: false`, after you have marked what
   is sensitive with `apilens-mask`, `apilens-block`, `mask` or `block`.
+- `maskPatterns` is a second line of defence for text with a fixed shape,
+  such as an ID or an email address. It cannot recognise a name, so it does
+  not replace masking. It sees one piece of text at a time: a match that the
+  page splits over two elements, and the first characters of a value while
+  it is being typed, are recorded. URLs, link targets, element ids and class
+  names are not searched. The patterns run on the page's main thread, so
+  keep them simple.
 - Stylesheets and fonts the page loads are recorded with it, so the replay
   is drawn with the page's own styles and typefaces.
 - The page URL in the recording has no query string and no fragment. Link

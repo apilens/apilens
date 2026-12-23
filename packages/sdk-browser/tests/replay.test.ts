@@ -232,6 +232,32 @@ describe("session replay", () => {
     expect(runs[0].blockSelector).toContain("img:not(.logo),video:not(.logo)");
   });
 
+  it("keeps what is marked private masked inside an unmasked element: the closest mark wins", async () => {
+    document.body.innerHTML =
+      '<nav class="open"><b id="menu">Settings</b><i id="name" class="apilens-mask" title="Jane Doe"><u id="deep">Jane</u></i><i id="extra" class="pii">Doe</i><input id="field" class="pii"></nav>' +
+      '<div class="apilens-mask"><p id="shown" class="open">Plans</p></div><p id="both" class="open apilens-mask">Card</p>';
+    const { recorder, runs, emit, flushed } = record({ sessionSampleRate: 1, unmask: ".open", mask: ".pii" });
+    const el = (id: string): Element => document.getElementById(id)!;
+    expect(runs[0].maskTextFn("Settings", el("menu"))).toBe("Settings");
+    expect(runs[0].maskTextFn("Jane", el("deep"))).toBe("****");
+    expect(runs[0].maskTextFn("Doe", el("extra"))).toBe("***");
+    expect(runs[0].maskInputFn("Doe", el("field"))).toBe("***");
+    expect(runs[0].maskTextFn("Plans", el("shown"))).toBe("Plans");
+    expect(runs[0].maskTextFn("Card", el("both"))).toBe("****");
+    recorder.mirror = { getId: () => -1, getNode: (id) => (id === 7 ? el("name") : el("menu")) };
+    emit({ data: { source: 0, attributes: [{ id: 7, attributes: { title: "Jane Doe" } }, { id: 8, attributes: { title: "Open settings" } }] } });
+    const text = JSON.stringify((await flushed(1))[0].events);
+    expect(text).toContain('"title":"**** ***"');
+    expect(text).toContain('"title":"Open settings"');
+  });
+
+  it("masks a password that the page shows as text", () => {
+    // The recorder leaves this attribute on a password input whose type changes.
+    document.body.innerHTML = '<input id="pw" class="open" type="text" data-rr-is-password="true">';
+    const { runs } = record({ sessionSampleRate: 1, unmask: ".open" });
+    expect(runs[0].maskInputFn("hunter2", document.getElementById("pw"))).toBe("*******");
+  });
+
   it("does not throw the recorder's own errors into the page", () => {
     const { runs } = record({ sessionSampleRate: 1 });
     expect(runs[0].errorHandler(new Error("observer"))).toBe(true);
@@ -598,6 +624,18 @@ describe("clicks in a recording", () => {
     ]);
   });
 
+  it("leaves out the text of a readable control that holds something private", async () => {
+    page('<div class="open"><button id="assign">Assign to <b class="apilens-mask">Jane</b></button></div>');
+    for (const options of [{ unmask: ".open" }, { maskAllText: false }]) {
+      const { flushed, rum } = record({ sessionSampleRate: 1, ...options });
+      document.querySelector("b")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(tagged(await flushed(1), "apilens.click")).toEqual([{ selector: "button#assign", tag: "button", id: "assign" }]);
+      rum.shutdown();
+      await wait(30);
+      sessionStorage.clear();
+    }
+  });
+
   it("can be turned off, and stops with the recording", async () => {
     page("<button>Go</button>");
     const off = record({ sessionSampleRate: 1, clicks: false });
@@ -791,5 +829,60 @@ describe("network details in a recording", () => {
     expect(window.fetch).not.toBe(pageFetch);
     rum.shutdown();
     expect(window.fetch).toBe(pageFetch);
+  });
+});
+
+describe("patterns masked in a recording", () => {
+  const maskPatterns = [/EMP-\d+/, /\S+@example\.com/gi];
+
+  it("masks what matches in text, labels and inputs that are readable", async () => {
+    document.body.innerHTML =
+      '<nav class="open"><b id="who"></b><input id="field"><input id="pw" type="password"></nav><p id="body"></p><p class="apilens-mask"><b id="private"></b></p><div id="host" class="apilens-mask"></div>';
+    const inner = document.getElementById("host")!.attachShadow({ mode: "open" }).appendChild(document.createElement("i"));
+    const el = (id: string): Element => document.getElementById(id)!;
+
+    const some = record({ sessionSampleRate: 1, unmask: ".open", maskPatterns });
+    expect(some.runs[0].maskTextFn("Assign EMP-4821 or emp-1", el("who"))).toBe("Assign ******** or emp-1");
+    expect(some.runs[0].maskTextFn("Assign EMP-4821", el("who"))).toBe("Assign ********");
+    expect(some.runs[0].maskTextFn("Plain text", el("body"))).toBe("***** ****");
+    expect(some.runs[0].maskInputFn("to Jo@Example.com", el("field"))).toBe("to **************");
+    expect(some.runs[0].maskInputFn("hunter2", el("pw"))).toBe("*******");
+    some.recorder.mirror = { getId: () => -1, getNode: () => el("who") };
+    some.emit({ data: { source: 0, attributes: [{ id: 7, attributes: { title: "Open EMP-4821" } }] } });
+    expect(JSON.stringify((await some.flushed(1))[0].events)).toContain('"title":"Open ********"');
+    some.rum.shutdown();
+    await wait(30);
+    sessionStorage.clear();
+
+    // Nothing is masked as a whole here, so every text and input goes through the patterns.
+    const all = record({ sessionSampleRate: 1, maskAllText: false, maskAllInputs: false, maskPatterns });
+    expect(all.runs[0]).toMatchObject({ maskTextSelector: "*", maskAllInputs: true });
+    expect(all.runs[0].maskTextFn("Plain EMP-1", el("body"))).toBe("Plain *****");
+    expect(all.runs[0].maskTextFn("Jane", el("private"))).toBe("****");
+    expect(all.runs[0].maskTextFn("Jane", inner)).toBe("****");
+    expect(all.runs[0].maskInputFn("note EMP-1", el("field"))).toBe("note *****");
+    expect(all.runs[0].maskInputFn("hunter2", el("pw"))).toBe("*******");
+    all.recorder.mirror = { getId: () => -1, getNode: () => el("body") };
+    all.emit({ data: { source: 0, attributes: [{ id: 7, attributes: { "aria-label": "Call EMP-4821" } }] } });
+    expect(JSON.stringify((await all.flushed(1))[0].events)).toContain('"aria-label":"Call ********"');
+  });
+
+  it("masks what matches in clicks, console lines and calls, before they are cut", async () => {
+    page('<button aria-label="Open EMP-4821">EMP-4821 today</button>');
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { flushed, app } = record({ sessionSampleRate: 1, maskAllText: false, console: ["warn"], networkDetailUrls: ["https://api.example.com"], networkResponseHeaders: ["x-owner"], maskPatterns });
+    document.querySelector("button")!.click();
+    console.warn("saved EMP-4821");
+    console.warn("x".repeat(996) + " EMP-4821");
+    app.mockResolvedValueOnce(new Response(JSON.stringify({ owner: "jo@example.com" }), { headers: { "Content-Type": "application/json", "X-Owner": "EMP-4821" } }));
+    await fetch("https://api.example.com/v1/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: "EMP-4821" }) });
+    await wait(10);
+    const segments = await flushed(1);
+    expect(tagged(segments, "apilens.click")[0]).toMatchObject({ label: "Open ********", text: "******** today" });
+    expect(tagged(segments, "apilens.console").map((l) => String(l.message).slice(-8))).toEqual(["********", "xxxx ***"]);
+    const [call] = tagged(segments, "apilens.network") as unknown as Array<{ request: { body: string }; response: { body: string; headers: Record<string, string> } }>;
+    expect(call.request.body).toBe('{"to":"********"}');
+    expect(call.response.headers["x-owner"]).toBe("********");
+    expect(call.response.body).toBe('{"owner":"**************"}');
   });
 });
