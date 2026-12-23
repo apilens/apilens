@@ -26,13 +26,13 @@
 .os-copy { margin-right: -8px; }
 
 /* Allowed domains: chips and the entry share one field that grows. */
-.os-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 40px; padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-1); cursor: text; }
+.os-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 40px; padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface-1); cursor: text; }
 .os-chips:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .os-chips.bad { border-color: var(--error); }
 .os-chips.ro { background: var(--surface-2); cursor: default; }
 .os-chips input { flex: 1; min-width: 140px; height: 28px; padding: 0 4px; border: 0; outline: 0; background: none; color: var(--ink); font: 400 14px/1 var(--font-sans); }
-.os-chip { display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 2px 0 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-2); font: 400 13px/1 var(--font-mono); color: var(--ink); }
-.os-chip button { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-muted); font: 400 15px/1 var(--font-sans); cursor: pointer; }
+.os-chip { display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 2px 0 10px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--surface-2); font: 400 13px/1 var(--font-mono); color: var(--ink); }
+.os-chip button { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-label); background: none; color: var(--ink-muted); font: 400 15px/1 var(--font-sans); cursor: pointer; }
 .os-chip button:hover { background: var(--border); color: var(--ink); }
 .os-chip button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .os-empty { padding: 0 4px; font: 400 13px/28px var(--font-sans); color: var(--ink-muted); }
@@ -42,7 +42,7 @@
 .os-toggle { display: flex; align-items: flex-start; gap: var(--space-4); width: 100%; margin-top: var(--space-6); padding: 0; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .os-toggle:disabled { cursor: not-allowed; }
 .os-toggle:disabled .ob-sw { opacity: .45; }
-.os-toggle:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 4px; border-radius: var(--radius-sm); }
+.os-toggle:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 4px; border-radius: var(--radius-control); }
 .os-toggle .t { flex: 1; min-width: 0; }
 .os-toggle .t b { display: block; font: 500 13px/18px var(--font-sans); color: var(--ink); }
 .os-toggle .t span { display: block; margin-top: 2px; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
@@ -58,9 +58,9 @@
 .os-btn-danger:disabled { opacity: .5; cursor: not-allowed; filter: none; }
 .os-btn-outline-danger { background: transparent; border-color: color-mix(in srgb, var(--error) 55%, var(--border)); color: var(--error); }
 .os-btn-outline-danger:hover { background: var(--error-soft); }
-.os-confirm { margin-top: var(--space-4); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+.os-confirm { margin-top: var(--space-4); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--bg); }
 .os-confirm p { margin: 0 0 var(--space-3); font: 400 13px/20px var(--font-sans); color: var(--ink); }
-.os-confirm code { padding: 1px 6px; border-radius: var(--radius-sm); background: var(--surface-2); font: 500 12.5px/1 var(--font-mono); }
+.os-confirm code { padding: 1px 6px; border-radius: var(--radius-label); background: var(--surface-2); font: 500 12.5px/1 var(--font-mono); }
 .os-confirm .row { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); }
 .os .ah-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 

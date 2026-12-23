@@ -38,7 +38,7 @@
 .sx-links { display: flex; align-items: center; gap: var(--space-6); }
 .sx-links a { font: 500 13px/20px var(--font-sans); color: var(--ink-muted); text-decoration: none; transition: color 0.15s; }
 .sx-links a:hover { color: var(--ink); }
-.sx-links a:focus-visible, .sx-logo:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 4px; border-radius: var(--radius-sm); }
+.sx-links a:focus-visible, .sx-logo:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 4px; border-radius: var(--radius-control); }
 
 /* ── Stage: the column at a fixed height (not centred, so errors never move the heading) ── */
 .sx-stage { flex: 1 0 auto; display: flex; justify-content: center; padding: clamp(48px, 16vh, 152px) 24px 96px; }
@@ -50,7 +50,7 @@
 .sx-h { margin: 0; font: var(--font-display-weight) 24px/32px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
 .sx-p { margin: var(--sx-gap-lead) 0 0; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); }
 .sx-p b { color: var(--ink); font-weight: 500; }
-.sx-acct { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin-top: var(--sx-gap-next); padding: 4px 12px 4px 4px; border: 1px solid var(--border); border-radius: var(--radius-pill); font: 500 13px/20px var(--font-sans); color: var(--ink); }
+.sx-acct { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin-top: var(--sx-gap-next); padding: 4px 12px 4px 4px; border: 1px solid var(--border); border-radius: var(--radius-control); font: 500 13px/20px var(--font-sans); color: var(--ink); }
 .sx-acct .cp-av { flex: none; }
 .sx-acct-e { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sx-acct .cp-link { flex: none; margin-left: 4px; font-size: 13px; font-weight: 500; }
@@ -102,12 +102,12 @@
 @keyframes sxBar { to { left: 100%; } }
 
 /* ── Skeleton for (auth)/loading.tsx: the column's own shapes ── */
-.sx-sk { display: block; border-radius: var(--radius-sm); background: var(--surface-2); animation: obSk 1.4s ease-in-out infinite; }
+.sx-sk { display: block; border-radius: var(--radius-label); background: var(--surface-2); animation: obSk 1.4s ease-in-out infinite; }
 .sx-sk--h { width: 55%; height: 32px; }
 .sx-sk--p { width: 80%; height: 16px; margin-top: 12px; }
 .sx-sk--l { width: 28%; height: 12px; margin-top: 40px; }
-.sx-sk--f { height: 40px; margin-top: 12px; border-radius: 10px; }
-.sx-sk--btn { height: 38px; margin-top: 24px; border-radius: 9px; }
+.sx-sk--f { height: 40px; margin-top: 12px; border-radius: var(--radius-control); }
+.sx-sk--btn { height: 38px; margin-top: 24px; border-radius: var(--radius-control); }
 .sx-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ── Phones: the same column on a 20px gutter, the bar on the same gutter ── */
@@ -140,9 +140,9 @@
 
 /* ── Corners: 6px for fields, the shared radius for buttons ── */
 .sx { --sx-r: 6px; }
-.sx .ob-in, .sx .ob-code6 span, .sx-choose, .sx-ways { border-radius: var(--sx-r); }
-.sx .sx-actions .ah-btn--primary, .sx .sx-body .au-btn-full { border-radius: var(--radius-button); }
-.sx-sk--f, .sx-sk--btn { border-radius: var(--sx-r); }
+.sx .ob-in, .sx .ob-code6 span { border-radius: var(--radius-control); }
+.sx .sx-actions .ah-btn--primary, .sx .sx-body .au-btn-full { border-radius: var(--radius-control); }
+.sx-sk--f, .sx-sk--btn { border-radius: var(--radius-control); }
 
 /* ── Primary button: the plain accent fill with the product's hover; no rim, no sweep ── */
 .sx .sx-actions .ah-btn--primary, .sx .sx-body .ah-btn--primary.au-btn-full {
@@ -184,7 +184,7 @@
 
 /* Help under a field; and the chip input at the column's control scale. */
 .sx-help { margin: var(--sx-gap-helper) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
-.sx .ii { min-height: 40px; border-radius: var(--sx-r); background: color-mix(in srgb, var(--surface-1) 88%, transparent); }
+.sx .ii { min-height: 40px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--surface-1) 88%, transparent); }
 .sx .ii:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), 0 0 28px -6px color-mix(in srgb, var(--accent) 60%, transparent); }
 
 /* The code boxes show the active box and its blinking cursor only while the field has focus;
@@ -219,7 +219,7 @@
 
 /* Sign in (78:557): "or" and the provider button sit in the actions, under Continue. */
 .sx-actions .sx-or { margin: 0; }
-.sx-actions .sx-provider { display: flex; width: 100%; height: 36px; border-radius: var(--radius-button); }
+.sx-actions .sx-provider { display: flex; width: 100%; height: 36px; border-radius: var(--radius-control); }
 
 
 /* The account chooser (76:134, E1): a tinted avatar, the account, a chevron. */
@@ -246,7 +246,7 @@
 .sx .sx-actions .ah-btn--secondary { display: flex; justify-content: center; width: 100%; }
 /* Invitation states (Figma I7–I16): a status row's icon and hint take its tone; the outlined
    button (mail the inviter) spans the column like the primary one. */
-.sx .ob-card { margin: 0; background: color-mix(in srgb, var(--surface-1) 88%, transparent); border-radius: var(--sx-r); }
+.sx .ob-card { margin: 0; background: color-mix(in srgb, var(--surface-1) 88%, transparent); border-radius: var(--radius-card); }
 .ob-row.iv-row--ok > .ob-ic, .ob-row.iv-row--ok small { color: var(--ok); }
 .ob-row.iv-row--warn > .ob-ic, .ob-row.iv-row--warn small { color: var(--warn); }
 .sx-actions .iv-secondary { width: 100%; justify-content: center; gap: 8px; }

@@ -118,7 +118,7 @@ function PagesPagination({ pathname, params, total, sizes = PAGE_SIZES, defaultP
         <select
           id={`${id}-per`}
           name={PER_PARAM}
-          className="pg-select"
+          className="ah-field pg-select"
           value={w.per}
           onChange={(e) => {
             const per = Number(e.currentTarget.value);

@@ -8,7 +8,7 @@
 .us-meter { margin: var(--space-4) 0 0; }
 .us-meter__head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); font: 500 13px/20px var(--font-sans); color: var(--ink); }
 .us-meter__v { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
-.us-meter__track { position: relative; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.us-meter__track { position: relative; height: 8px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
 .us-meter__fill { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .us-meter--warn .us-meter__fill { background: var(--warn); }
 .us-meter--over .us-meter__fill { background: var(--error); }

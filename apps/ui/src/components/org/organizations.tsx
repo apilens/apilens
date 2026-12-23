@@ -34,7 +34,7 @@ export function Organizations({ orgs }: { orgs: ContextOrg[] }) {
       <div className="org-tools">
         <label className="org-search" htmlFor={searchId}>
           <span className="org-sr">Search for an organization</span>
-          <input id={searchId} type="search" placeholder="Search for an organization" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+          <input id={searchId} type="search" className="ah-field ah-field--full" placeholder="Search for an organization" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
         </label>
         <Link className="ah-btn ah-btn--primary ah-btn--sm" href={newOrgHref()}>
           New organization

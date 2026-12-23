@@ -5,4 +5,3 @@
 .pt-end { margin-left: auto; }
 /* One height for what sits in it: selects and buttons (the range picker has them already). */
 .pt .ah-btn, .pt select { height: var(--control-h); }
-.pt select { border-radius: var(--radius-control); }

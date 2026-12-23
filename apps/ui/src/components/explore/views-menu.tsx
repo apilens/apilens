@@ -89,7 +89,7 @@ export function ViewTitle({
         <Icon name="chevronDown" />
       </button>
       <PopMenu open={menu} onClose={() => setMenu(false)} triggerRef={trigger} label="Saved views" width={300} className="exv" id={`${id}-menu`}>
-        <label className="exv-find">
+        <label className="ah-search exv-find">
           <Icon name="explore" />
           <input type="search" aria-label="Find a view" placeholder="Find a view…" value={find} autoComplete="off" onChange={(e) => setFind(e.target.value)} />
         </label>
@@ -193,7 +193,7 @@ function SaveForm({ project, query, onSaved }: { project: string; query: Explore
       </label>
       <input
         id={`${id}-name`}
-        className="exv-form__input"
+        className="ah-field"
         value={name}
         onChange={(e) => setName(e.target.value)}
         maxLength={VIEW_NAME_MAX}

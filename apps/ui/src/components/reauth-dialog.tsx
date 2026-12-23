@@ -6,9 +6,9 @@
 // the session cookie gets an access token with a fresh sign-in time, and the action runs again
 // once. Closing it changes nothing.
 //
-// A native modal `<dialog>` like ConfirmDialog: labelled, focus trapped, Escape cancels, focus
+// Built on Dialog like ConfirmDialog: labelled, focus trapped, Escape cancels, focus
 // returns to the opener. The code field allows paste and password managers. Styled by
-// confirm-dialog.css (shared dialog frame) and reauth-dialog.css.
+// .ah-dialog (styles/components.css) and reauth-dialog.css.
 import { type FormEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   type ActionResult,
@@ -21,8 +21,8 @@ import {
   withReauthRetry,
 } from "@/lib/reauth";
 import { useRetryAfter } from "@/lib/retry-after";
+import { CloseButton, Dialog } from "./dialog";
 import { Notice } from "./notice";
-import "./confirm-dialog.css";
 import "./reauth-dialog.css";
 
 export interface ReauthDialogProps {
@@ -38,8 +38,6 @@ export interface ReauthDialogProps {
 type Load = { state: "loading" } | { state: "ready"; options: ReauthOptions } | { state: "error"; message: string };
 
 export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDialogProps) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [code, setCode] = useState("");
   const [emailSent, setEmailSent] = useState(false);
@@ -67,26 +65,8 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
   };
 
   useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) {
-      opener.current = returnFocus?.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-      d.showModal();
-    } else if (!open && d.open) {
-      d.close();
-      reset();
-      const back = opener.current;
-      opener.current = null;
-      // The opener may still be disabled while its action settles: try again for up to two seconds.
-      let tries = 40;
-      const restore = () => {
-        if (!back?.isConnected || document.activeElement === back) return;
-        back.focus();
-        if (document.activeElement !== back && --tries > 0) setTimeout(restore, 50);
-      };
-      restore();
-    }
-  }, [open, returnFocus]);
+    if (!open) reset();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -203,8 +183,8 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
           </button>
         ) : null}
         {codeMethod ? (
-          <div className="cd__field">
-            <label htmlFor={fieldId} className="cd__label">
+          <div className="ah-dialog__field">
+            <label htmlFor={fieldId} className="ah-dialog__label">
               {codeMethod === "totp"
                 ? has("passkey")
                   ? "Or enter a code from your authenticator app"
@@ -240,45 +220,27 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
   }
 
   return (
-    <dialog
-      ref={ref}
-      className="cd ra"
-      aria-labelledby={titleId}
-      aria-describedby={bodyId}
-      onCancel={(e) => {
-        // React dispatches cancel and close up the component tree: keep them from reaching a
-        // dialog this one was opened from (the Create API key dialog closes on them).
-        e.preventDefault();
-        e.stopPropagation();
-        onCancel();
-      }}
-      onClose={(e) => e.stopPropagation()}
-    >
-      {open ? (
-        <form className="cd__in" onSubmit={submit} noValidate>
-          <div className="ra__head">
-            <h2 id={titleId} className="cd__title">
+    <Dialog open={open} onClose={onCancel} labelledBy={titleId} describedBy={bodyId} returnFocus={returnFocus} className="ra">
+        <form className="ah-dialog__in" onSubmit={submit} noValidate>
+          <div className="ah-dialog__top">
+            <h2 id={titleId}>
               Confirm it’s you
             </h2>
-            <button type="button" className="ra__x" onClick={onCancel} aria-label="Close">
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M4 4l8 8M12 4l-8 8" />
-              </svg>
-            </button>
+            <CloseButton onClick={onCancel} />
           </div>
-          <div id={bodyId} className="cd__body">
+          <div id={bodyId} className="ah-dialog__p">
             <p>This change needs a recent sign-in. Confirm who you are to continue; you stay signed in.</p>
           </div>
           <div className="ra__methods">{content}</div>
           {error || wait > 0 ? (
-            <p id={errId} className="ob-err cd__err" role="alert">
+            <p id={errId} className="ob-err" role="alert">
               {wait > 0 ? `Too many attempts. Try again in ${wait} ${wait === 1 ? "second" : "seconds"}.` : error}
             </p>
           ) : null}
           <p className="ra__muted" role="status" aria-live="polite">
             {status}
           </p>
-          <div className="cd__row">
+          <div className="ah-dialog__foot">
             <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onCancel}>
               Cancel
             </button>
@@ -293,8 +255,7 @@ export function ReauthDialog({ open, onDone, onCancel, returnFocus }: ReauthDial
             ) : null}
           </div>
         </form>
-      ) : null}
-    </dialog>
+    </Dialog>
   );
 }
 

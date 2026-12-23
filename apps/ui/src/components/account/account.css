@@ -6,7 +6,7 @@
 .ac-who { display: flex; align-items: flex-end; gap: var(--space-4); margin-top: var(--space-4); }
 .ac-who .ob-f { flex: 1; min-width: 0; }
 .os-card__body .ac-who .ob-f:first-child, .os-card__body .ac-who .ob-f { margin-top: 0; }
-.ac-avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 10px; background: color-mix(in srgb, var(--border) 70%, var(--surface-2)); box-shadow: inset 0 0 0 1px var(--border); font: 600 15px/1 var(--font-sans); color: var(--ink); letter-spacing: .02em; }
+.ac-avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--border) 70%, var(--surface-2)); box-shadow: inset 0 0 0 1px var(--border); font: 600 15px/1 var(--font-sans); color: var(--ink); letter-spacing: .02em; }
 
 .acct-os .ob-in .ac-val { font-family: var(--font-sans); font-size: 14px; }
 .acct-os .os-card__body > .os-status { display: block; margin-top: var(--space-3); font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
@@ -17,7 +17,7 @@
 .acct-os .os-confirm .ac-left { margin-right: auto; }
 
 /* owner_transfer_required: what blocks the deletion and where to settle it. */
-.ac-blocked { margin-top: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid color-mix(in srgb, var(--error) 35%, var(--border)); border-radius: var(--radius-md); background: var(--error-soft); }
+.ac-blocked { margin-top: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid color-mix(in srgb, var(--error) 35%, var(--border)); border-radius: var(--radius-card); background: var(--error-soft); }
 .ac-blocked p { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink); }
 .ac-blocked ul { display: grid; gap: 4px; margin: var(--space-3) 0 0; padding: 0; list-style: none; }
 .ac-blocked li { display: flex; align-items: baseline; gap: var(--space-2); font: 400 13px/20px var(--font-sans); }
@@ -31,8 +31,8 @@
 /* Time zone (#1046): the current zone's clock, quick picks, and the searchable list. */
 .acct-os .ac-tz-now { margin-left: auto; padding-right: var(--space-2); font: 500 12px/1 var(--font-mono); color: var(--ink-muted); white-space: nowrap; }
 .ac-tz-quick { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
-.ac-tz-list { max-height: 280px; overflow-y: auto; margin: var(--space-3) 0 0; padding: 4px; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); }
-.ac-tz-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "city off" "region off"; column-gap: var(--space-3); padding: 6px var(--space-3); border-radius: var(--radius-sm); cursor: pointer; }
+.ac-tz-list { max-height: 280px; overflow-y: auto; margin: var(--space-3) 0 0; padding: 4px; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
+.ac-tz-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "city off" "region off"; column-gap: var(--space-3); padding: 6px var(--space-3); border-radius: var(--radius-control); cursor: pointer; }
 .ac-tz-list li.is-active { background: var(--surface-2); }
 .ac-tz-list li.is-current .ac-tz-city { font-weight: 600; }
 .ac-tz-list li.is-current .ac-tz-city::after { content: " ✓"; color: var(--accent-ink); }
@@ -44,7 +44,7 @@
 /* Home screen (#994): the view a project opens on. */
 .ac-home { min-width: 0; margin: 0; padding: 0; border: 0; }
 .ac-home .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.ac-home__choice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); cursor: pointer; }
+.ac-home__choice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); cursor: pointer; }
 .ac-home__choice + .ac-home__choice { margin-top: var(--space-2); }
 .ac-home__choice.on { border-color: var(--accent); background: var(--accent-soft); }
 .ac-home__choice input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }

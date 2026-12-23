@@ -248,7 +248,7 @@ function Popover({ id, anchor, onClose, children }: { id: string; anchor: RefObj
     <div
       ref={box}
       id={id}
-      className="ah ext-pop"
+      className="ah ah-pop ext-pop"
       role="dialog"
       aria-modal="true"
       aria-label="Time range"

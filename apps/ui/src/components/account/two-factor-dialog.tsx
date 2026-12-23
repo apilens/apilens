@@ -2,53 +2,24 @@
 
 // The pieces every Security → Two-factor dialog shares: the modal frame, the QR code, copying,
 // and the backup codes shown once (copy, download, print, "I saved them").
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { encode } from "uqr";
 import { BACKUP_CODES_FILE, backupCodesPrintHtml, backupCodesText } from "@/lib/two-factor-settings";
 import { BusyButton } from "../onboarding/auth-primitives";
 import { Notice } from "../notice";
 import { CopyAction } from "../copy-action";
+import { CloseButton, Dialog as BaseDialog } from "../dialog";
 
-/**
- * A native modal `<dialog>`: focus moves into it and stays there, Escape and the close button
- * call `onClose` unless `locked` (the backup codes must be acknowledged first).
- */
+/** The two-factor dialogs' frame: a heading with ×, which is gone while `locked` (the backup codes must be acknowledged first). */
 export function Dialog({ title, children, onClose, locked = false }: { title: string; children: ReactNode; onClose: () => void; locked?: boolean }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const latest = useRef({ locked, onClose });
-  useEffect(() => {
-    latest.current = { locked, onClose };
-  });
-
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (!d.open) d.showModal();
-    const cancel = (e: Event) => {
-      e.preventDefault();
-      if (!latest.current.locked) latest.current.onClose();
-    };
-    d.addEventListener("cancel", cancel);
-    return () => {
-      d.removeEventListener("cancel", cancel);
-      if (d.open) d.close();
-    };
-  }, []);
-
   return (
-    <dialog ref={ref} className="tf-dialog" aria-labelledby="tf-dialog-title">
-      <div className="tf-dialog__head">
+    <BaseDialog onClose={onClose} locked={locked} labelledBy="tf-dialog-title">
+      <div className="ah-dialog__head">
         <h2 id="tf-dialog-title">{title}</h2>
-        {locked ? null : (
-          <button type="button" className="tf-x" onClick={onClose} aria-label="Close">
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M4 4l8 8M12 4l-8 8" />
-            </svg>
-          </button>
-        )}
+        {locked ? null : <CloseButton onClick={onClose} />}
       </div>
       {children}
-    </dialog>
+    </BaseDialog>
   );
 }
 
@@ -56,8 +27,8 @@ export function Dialog({ title, children, onClose, locked = false }: { title: st
 export function MessageBody({ notice, children }: { notice: ReactNode; children: ReactNode }) {
   return (
     <>
-      <div className="tf-dialog__body">{notice}</div>
-      <div className="tf-dialog__foot">{children}</div>
+      <div className="ah-dialog__body">{notice}</div>
+      <div className="ah-dialog__foot">{children}</div>
     </>
   );
 }
@@ -150,7 +121,7 @@ export function BackupCodesStep({
 
   return (
     <>
-      <div className={layout === "page" ? "tf-stack" : "tf-dialog__body tf-stack"}>
+      <div className={layout === "page" ? "tf-stack" : "ah-dialog__body tf-stack"}>
         {layout === "page" ? null : (
           <>
             <p className="tf-lead">{lead}</p>
@@ -202,7 +173,7 @@ export function BackupCodesStep({
           </BusyButton>
         </div>
       ) : (
-        <div className="tf-dialog__foot">
+        <div className="ah-dialog__foot">
           <button ref={done} type="button" className="ah-btn ah-btn--primary ah-btn--sm" disabled={!saved} onClick={onDone}>
             {doneLabel}
           </button>

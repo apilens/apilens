@@ -129,11 +129,11 @@ export function RulesView({
                       <span className="al-meta">Every app and environment{(d.apps ?? []).length > 0 ? ` · ${(d.apps ?? []).length} app overrides` : ""}</span>
                     </td>
                     <td data-label="Type">
-                      <span className="al-type">Detector</span>
+                      <span className="ah-badge">Detector</span>
                     </td>
                     <td data-label="Watches">{d.description}</td>
                     <td data-label="Notifies">All channels</td>
-                    <td data-label="Status">{d.enabled ? <span className="ah-badge ah-badge--ok">On</span> : <span className="ah-badge al-badge--none">Off</span>}</td>
+                    <td data-label="Status">{d.enabled ? <span className="ah-badge ah-badge--dot ah-badge--ok">On</span> : <span className="ah-badge ah-badge--dot">Off</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -163,7 +163,7 @@ function RuleRow({ project, rule: r, app, channels, last, now }: { project: stri
         </span>
       </td>
       <td data-label="Type">
-        <span className="al-type">Alert rule</span>
+        <span className="ah-badge">Alert rule</span>
         <span className="al-meta">{metricLabel(r.metric)}</span>
       </td>
       <td data-label="Last incident">
@@ -192,7 +192,7 @@ function RuleRow({ project, rule: r, app, channels, last, now }: { project: stri
       </td>
       <td data-label="Status">
         {!r.enabled ? (
-          <span className="ah-badge al-badge--none">Disabled</span>
+          <span className="ah-badge ah-badge--dot">Disabled</span>
         ) : r.state ? (
           <>
             <StatusBadge status={r.state.status} />

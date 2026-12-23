@@ -191,10 +191,13 @@ test("Members by keyboard: the tabs, Add people opens a dialog that Escape close
   await expect(add).toBeFocused();
 });
 
-test("API keys by keyboard: Revoke opens on Cancel, Escape returns focus to the row's button", async ({ page }) => {
+test("API keys by keyboard: Revoke opens on Cancel, Escape returns focus to the row's menu", async ({ page }) => {
   await signIn(page, "/project/shop/access/keys");
-  const revoke = page.getByRole("button", { name: "Revoke Staging worker" });
-  await revoke.focus();
+  const actions = page.getByRole("button", { name: "Actions for Staging worker" });
+  await actions.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Edit access" })).toBeFocused();
+  await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
@@ -202,7 +205,7 @@ test("API keys by keyboard: Revoke opens on Cancel, Escape returns focus to the 
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await expect(revoke).toBeFocused();
+  await expect(actions).toBeFocused();
 });
 
 test("Activity by keyboard: an event opens its detail panel and Escape returns focus to the row", async ({ page }) => {

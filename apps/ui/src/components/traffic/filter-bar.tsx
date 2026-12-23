@@ -293,7 +293,7 @@ export function TrafficFilterBar({
           onKeyDown={onKeyDown}
         />
         {showMenu ? (
-          <ul className="exp-menu" id={`${id}-menu`} role="listbox" aria-label={fieldDef ? `${fieldDef.label} values` : "Fields"}>
+          <ul className="ah-pop exp-menu" id={`${id}-menu`} role="listbox" aria-label={fieldDef ? `${fieldDef.label} values` : "Fields"}>
             {fieldDef ? (
               <li className="exp-menu__head" role="presentation">
                 {isMetric(fieldDef.key) ? `Endpoints where ${fieldDef.label} is` : `${fieldDef.label} is`}

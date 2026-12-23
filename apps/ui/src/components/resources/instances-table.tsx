@@ -116,7 +116,7 @@ export function InstancesTable({
           <label className="tr-env" htmlFor={envId}>
             Environment
           </label>
-          <select id={envId} className="tr-select" value={env} onChange={(e) => setEnv(e.target.value)}>
+          <select id={envId} className="ah-field tr-select" value={env} onChange={(e) => setEnv(e.target.value)}>
             <option value="">All environments</option>
             {envs.map((e) => (
               <option key={e} value={e}>
@@ -136,7 +136,7 @@ export function InstancesTable({
       {endedRows.length > 0 ? (
         <details className="rs-ended">
           <summary>
-            Ended in the last 24 h <span className="ap-count">{formatCount(endedRows.length)}</span>
+            Ended in the last 24 h <span className="ah-badge">{formatCount(endedRows.length)}</span>
           </summary>
           {table(endedRows, "Instances that ended in the last 24 hours", false)}
         </details>
@@ -167,7 +167,7 @@ function Row({ i, now, onOpen }: { i: AppInstance; now: number; onOpen: () => vo
         {badges.length > 0 ? (
           <span className="rs-badges">
             {badges.map((b) => (
-              <span key={b.key} className={`rs-badge rs-badge--${b.tone}`} title={b.title}>
+              <span key={b.key} className={`ah-badge ah-badge--${b.tone}`} title={b.title}>
                 {b.label}
               </span>
             ))}

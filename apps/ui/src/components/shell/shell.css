@@ -28,7 +28,7 @@ a.tb-trail:hover { color: var(--ink); }
 a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .tb-trail.tb-here { color: var(--ink); }
 .tb-trail--mono { font: 400 13px/20px var(--font-mono); }
-.tb-incidents { flex: none; align-items: center; height: 22px; padding: 0 8px; margin-left: 4px; border-radius: 11px; background: var(--warn-soft); color: var(--warn); font: 500 12px/1 var(--font-mono); text-decoration: none; }
+.tb-incidents { flex: none; align-items: center; height: 22px; padding: 0 8px; margin-left: 4px; border-radius: var(--radius-label); background: var(--warn-soft); color: var(--warn); font: 500 12px/1 var(--font-mono); text-decoration: none; }
 .tb-incidents:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-ink); }
 /* LayoutHeaderDivider.tsx:5-18: pr-2, a 16px svg, stroke 1, text-border-stronger. */
 .tb-slash { width: 16px; height: 16px; flex: none; margin-right: 8px; fill: none; stroke: var(--border-strong); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
@@ -51,7 +51,6 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 .tb-crumb--project .tb-name { max-width: 256px; }
 @media (max-width: 1023px) { .tb-name { max-width: 128px; } .tb-crumb--project .tb-name { max-width: 128px; } }
 /* Badge variant default (packages/ui/src/components/shadcn/ui/badge.tsx:7,11). */
-.tb-badge { flex: none; display: inline-flex; align-items: center; padding: 2px 6px; border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-ink); font: 500 11px/14px var(--font-sans); white-space: nowrap; }
 /* The header title: a plain text-foreground span (LayoutHeader.tsx:184). */
 .tb-here { padding: 0; color: var(--ink); white-space: nowrap; }
 /* Right side: gap-x-2 outside, gap-2 inside (LayoutHeader.tsx:209,215). */
@@ -59,16 +58,16 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 /* CommandMenuTriggerInput (packages/ui-patterns/src/CommandMenu/api/CommandMenu.tsx:205-232) with
    LayoutHeader.tsx:219-226: h-[30px] rounded-full, md:min-w-32, pl-2 pr-1, border-strong, transparent;
    hover bg-popover. Search icon 16px stroke 1.5, space-x-1.5; placeholder text-xs pr-2 foreground-muted. */
-.tb-search { display: flex; align-items: center; gap: 6px; box-sizing: border-box; height: 30px; min-width: 128px; padding: 0 4px 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: transparent; color: var(--ink-muted); cursor: pointer; transition: background-color .15s, border-color .15s; }
+.tb-search { display: flex; align-items: center; gap: 6px; box-sizing: border-box; height: 30px; min-width: 128px; padding: 0 4px 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: transparent; color: var(--ink-muted); cursor: pointer; transition: background-color .15s, border-color .15s; }
 .tb-search:hover { background: var(--surface-1); border-color: var(--ink-muted); }
 .tb-search .cp-ic { width: 16px; height: 16px; stroke-width: 1.5; }
 .tb-search:hover .cp-ic { color: var(--ink); }
 .tb-search span { padding-right: 8px; font: 450 12px/16px var(--font-sans); color: var(--ink-muted); }
 /* KeyboardShortcut pill (KeyboardShortcut.tsx:74) with the header's overrides: no border, pr-2, transparent. */
-.tb-search kbd { margin-left: auto; padding: 3px 8px 3px 5px; border: 0; border-radius: 4px; background: transparent; box-shadow: none; font: 450 11px/1 var(--font-sans); letter-spacing: -0.025em; color: var(--ink-muted); }
+.tb-search kbd { margin-left: auto; padding: 3px 8px 3px 5px; border: 0; border-radius: var(--radius-label); background: transparent; box-shadow: none; font: 450 11px/1 var(--font-sans); letter-spacing: -0.025em; color: var(--ink-muted); }
 /* HelpButton.tsx:17-34: tiny outline Button, rounded-full 32x32, p-0; icon 16px stroke 1.5
    foreground-light. Outline: border-strong, hover border-foreground-muted (Button.tsx:51-56). */
-.tb-icon { display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; background: transparent; color: var(--ink-muted); cursor: pointer; transition: border-color .2s, color .2s; }
+.tb-icon { display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: transparent; color: var(--ink-muted); cursor: pointer; transition: border-color .2s, color .2s; }
 .tb-icon:hover { border-color: var(--ink-muted); color: var(--ink); }
 .tb-icon .cp-ic { width: 16px; height: 16px; stroke-width: 1.5; }
 .tb-menu { display: none; }
@@ -89,7 +88,7 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 .tb [data-tip], .rl--collapsed [data-tip] { position: relative; }
 .tb [data-tip]::after, .rl--collapsed [data-tip]::after {
   content: attr(data-tip); position: absolute; z-index: 60; pointer-events: none; white-space: nowrap; opacity: 0;
-  padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--ink); font: 500 12px/16px var(--font-sans);
+  padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--surface-2); color: var(--ink); font: 500 12px/16px var(--font-sans);
   transition: opacity .12s;
 }
 .tb [data-tip]::after { top: calc(100% + 8px); right: 0; }
@@ -131,7 +130,7 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 /* Supabase's ActiveDot (Sidebar.tsx:261): 8px at top-2 left-4.5 of the row, i.e. 2px/12px into the icon box. */
 .rl-dot { position: absolute; top: 2px; left: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .rl-lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .1s; }
-.rl-ct { padding: 0 6px; border-radius: 999px; background: var(--surface-2); font: 500 11px/18px var(--font-mono); color: var(--ink); opacity: 0; }
+.rl-ct { padding: 0 6px; border-radius: var(--radius-label); background: var(--surface-2); font: 500 11px/18px var(--font-mono); color: var(--ink); opacity: 0; }
 .rl-item.on .rl-ct { background: var(--bg); }
 .rl--expanded .rl-lb, .rl--expanded .rl-ct, .rl--drawer .rl-lb, .rl--drawer .rl-ct,
 .rl--hover .rl-panel:hover .rl-lb, .rl--hover .rl-panel:hover .rl-ct,
@@ -198,12 +197,12 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 .sm-item--danger:not(.on) { color: var(--error); }
 .sm-lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* ProductMenuItem.tsx:45-49 puts a Badge (variant warning) after the label: badge.tsx:7,12. */
-.sm-ct { flex: none; display: inline-flex; align-items: center; padding: 3px 5.5px; border: 1px solid var(--warn); border-radius: var(--radius-pill); background: var(--warn-soft); color: var(--warn); font: 500 9px/1 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; }
+.sm-ct { flex: none; display: inline-flex; align-items: center; padding: 3px 5.5px; border: 1px solid var(--warn); border-radius: var(--radius-label); background: var(--warn-soft); color: var(--warn); font: 500 9px/1 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; }
 
 /* ---------------------------------------------------------------- phones: drawer */
 @media (max-width: 860px) {
   .tb { padding: 0 12px 0 8px; }
-  .tb-menu { display: grid; border-color: transparent; border-radius: var(--radius-control); }
+  .tb-menu { display: grid; border-color: transparent; border-radius: var(--radius-card); }
   .tb-crumbs { padding-left: 4px; }
   .tb-crumb--view, .tb-incidents { display: flex; }
   .tb-crumb--trail { display: none; }

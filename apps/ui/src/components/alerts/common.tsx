@@ -20,7 +20,7 @@ export function AlertsHeader({ section, lead, children }: { section: string; lea
 export function StatusBadge({ status, label }: { status: AlertStatus; label?: string }) {
   const tone = statusTone(status);
   return (
-    <span className={`ah-badge ${tone === "none" ? "al-badge--none" : `ah-badge--${tone}`}`} data-status={status}>
+    <span className={`ah-badge ah-badge--dot ah-badge--${tone}`} data-status={status}>
       {label ?? STATUS_LABEL[status]}
     </span>
   );

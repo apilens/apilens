@@ -59,7 +59,7 @@ export function ChartTooltip({
   return (
     <div
       ref={ref}
-      className={`ct-tip ct-tip--${placement}`}
+      className={`ah-pop ah-pop--tip ct-tip ct-tip--${placement}`}
       aria-hidden="true"
       style={{ left: left ?? 0, visibility: left === null ? "hidden" : undefined }}
     >

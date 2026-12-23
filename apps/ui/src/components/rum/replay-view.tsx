@@ -72,6 +72,7 @@ import {
   zoomWindow,
 } from "@/lib/replays";
 import { traceHref } from "@/lib/traces";
+import { Dialog } from "@/components/dialog";
 import { CallTime } from "../when";
 import { CopyValue } from "../copy-value";
 import { PageHeader } from "../page-header";
@@ -912,7 +913,7 @@ function ReplayPlayer({ ref, project, replay, startMs, load, time, span, url, ma
         </span>
         <label className="rp-opt">
           <span className="st-sr-text">Speed</span>
-          <select value={speed} onChange={(e) => changeSpeed(Number(e.target.value) as ReplaySpeed)} disabled={!ready}>
+          <select className="ah-field" value={speed} onChange={(e) => changeSpeed(Number(e.target.value) as ReplaySpeed)} disabled={!ready}>
             {REPLAY_SPEEDS.map((s) => (
               <option key={s} value={s}>
                 {s}×
@@ -946,14 +947,9 @@ function ReplayPlayer({ ref, project, replay, startMs, load, time, span, url, ma
  * focus stays inside it, Escape closes it, and focus goes back to the control that opened it.
  */
 function HtmlDialog({ html, at, onClose }: { html: string; at: number; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const [said, setSaid] = useState("");
   const titleId = useId();
   const noteId = useId();
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-  }, []);
   useEffect(() => {
     if (!said) return;
     const id = setTimeout(() => setSaid(""), COPIED_MS);
@@ -968,12 +964,12 @@ function HtmlDialog({ html, at, onClose }: { html: string; at: number; onClose: 
     }
   };
   return (
-    <dialog ref={ref} className="rp-html" aria-labelledby={titleId} aria-describedby={noteId} onClose={onClose}>
-      <div className="rp-html__in">
-        <h2 id={titleId} className="rp-html__title">
+    <Dialog className="ah-dialog--wide" labelledBy={titleId} describedBy={noteId} onClose={onClose}>
+      <div className="ah-dialog__in rp-html__in">
+        <h2 id={titleId}>
           Page HTML at {formatClock(at)}
         </h2>
-        <p id={noteId} className="rp-html__note">
+        <p id={noteId} className="ah-dialog__p">
           Text and inputs appear as they were recorded, so masked content stays masked.
         </p>
         {html ? (
@@ -982,21 +978,21 @@ function HtmlDialog({ html, at, onClose }: { html: string; at: number; onClose: 
             {html}
           </pre>
         ) : (
-          <p className="rp-html__note">The page’s HTML could not be read at this moment.</p>
+          <p className="ah-dialog__p">The page’s HTML could not be read at this moment.</p>
         )}
-        <div className="rp-html__row">
+        <div className="ah-dialog__foot">
           <span className="st-sr-text" role="status">
             {said}
           </span>
           <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={copy} disabled={!html}>
             {said || "Copy"}
           </button>
-          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => ref.current?.close()}>
+          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
             Close
           </button>
         </div>
       </div>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -1096,7 +1092,7 @@ function ClickRow({ click, kind, item, ready, on, onSeek, onPoint }: { click: Re
           <span className="rp-ev__title">{title}</span>
           <span className="rp-ev__meta">{click.selector && title !== click.selector ? `Click · ${click.selector}` : "Click"}</span>
         </span>
-        {kind ? <span className={`rp-kind rp-kind--${kind}`}>{CLICK_KIND_LABEL[kind]}</span> : null}
+        {kind ? <span className={`ah-badge rp-kind ah-badge--${kind}`}>{CLICK_KIND_LABEL[kind]}</span> : null}
       </button>
     </li>
   );

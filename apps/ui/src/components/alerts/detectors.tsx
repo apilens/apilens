@@ -199,7 +199,7 @@ function ExclusionsCard({ project, detectors, apps, exclusions, manage }: { proj
           }}
         >
           <Field label="Detector">
-            <select className="om-select" aria-label="Detector to exclude from" value={detector} onChange={(e) => {
+            <select className="ah-field om-select" aria-label="Detector to exclude from" value={detector} onChange={(e) => {
               setDetector(e.target.value as typeof detector);
               if (!["error_burn", "client_error_burst", "latency_regression"].includes(e.target.value) || (e.target.value === "latency_regression" && kind === "status_code")) setKind("app");
             }}>
@@ -211,14 +211,14 @@ function ExclusionsCard({ project, detectors, apps, exclusions, manage }: { proj
             </select>
           </Field>
           <Field label="Exclude">
-            <select className="om-select" aria-label="Exclude" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+            <select className="ah-field om-select" aria-label="Exclude" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
               <option value="app">An app</option>
               {endpointKinds ? <option value="endpoint">An endpoint</option> : null}
               {statusKinds ? <option value="status_code">A status code</option> : null}
             </select>
           </Field>
           <Field label={kind === "app" ? "App" : "In app"}>
-            <select className="om-select" aria-label={kind === "app" ? "App to exclude" : "Exclude in app"} value={app} onChange={(e) => setApp(e.target.value)}>
+            <select className="ah-field om-select" aria-label={kind === "app" ? "App to exclude" : "Exclude in app"} value={app} onChange={(e) => setApp(e.target.value)}>
               {kind === "app" ? null : <option value="">Any app</option>}
               {kind === "app" && app === "" ? <option value="">Choose an app</option> : null}
               {apps.map((a) => (
@@ -293,7 +293,7 @@ function MutesCard({ project, detectors, apps, rules, mutes, manage }: { project
           }}
         >
           <Field label="Mute">
-            <select className="om-select" aria-label="Detector or rule to mute" value={target} onChange={(e) => setTarget(e.target.value)}>
+            <select className="ah-field om-select" aria-label="Detector or rule to mute" value={target} onChange={(e) => setTarget(e.target.value)}>
               <optgroup label="Detectors">
                 {detectors.map((d) => (
                   <option key={d.key} value={`detector:${d.key}`}>
@@ -315,7 +315,7 @@ function MutesCard({ project, detectors, apps, rules, mutes, manage }: { project
           {isDetector ? (
             <>
               <Field label="Only app">
-                <select className="om-select" aria-label="Mute only app" value={app} onChange={(e) => setApp(e.target.value)}>
+                <select className="ah-field om-select" aria-label="Mute only app" value={app} onChange={(e) => setApp(e.target.value)}>
                   <option value="">Any app</option>
                   {apps.map((a) => (
                     <option key={a.id} value={a.id}>
@@ -332,7 +332,7 @@ function MutesCard({ project, detectors, apps, rules, mutes, manage }: { project
             </>
           ) : null}
           <Field label="For">
-            <select className="om-select" aria-label="Mute for" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+            <select className="ah-field om-select" aria-label="Mute for" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
               {DURATIONS.map((d) => (
                 <option key={d.minutes} value={d.minutes}>
                   {d.label}
@@ -380,20 +380,20 @@ function DetectorRow({ project, detector: d, manage, apps }: { project: string; 
     <li className="al-channel al-detector">
       <div className="al-channel__who">
         <span className="al-name">
-          {d.name} <span className="al-type">Detector</span>
+          {d.name} <span className="ah-badge">Detector</span>
         </span>
         <span className="al-meta">{d.description}</span>
         <span className="al-meta">
           Notifies every notification channel{(d.apps ?? []).length > 0 ? ` · overridden for ${(d.apps ?? []).length === 1 ? "1 app" : `${(d.apps ?? []).length} apps`}` : ""}.
         </span>
       </div>
-      <span className={`ah-badge ${d.enabled ? "ah-badge--ok" : "al-badge--none"}`}>{d.enabled ? "On" : "Off"}</span>
+      <span className={`ah-badge ah-badge--dot${d.enabled ? " ah-badge--ok" : ""}`}>{d.enabled ? "On" : "Off"}</span>
       {d.has_sensitivity ? (
         manage ? (
           <span className="al-meta">
             Sensitivity
             <select
-              className="om-select"
+              className="ah-field om-select"
               aria-label={`Sensitivity of ${d.name}`}
               value={d.sensitivity ?? "medium"}
               disabled={pending}
@@ -475,7 +475,7 @@ function AppOverrides({ project, detector: d, manage, apps }: { project: string;
           }}
         >
           <Field label="Override for app">
-            <select className="om-select" aria-label={`App to override for ${d.name}`} value={app} onChange={(e) => setApp(e.target.value)}>
+            <select className="ah-field om-select" aria-label={`App to override for ${d.name}`} value={app} onChange={(e) => setApp(e.target.value)}>
               <option value="">Choose an app</option>
               {apps.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -485,7 +485,7 @@ function AppOverrides({ project, detector: d, manage, apps }: { project: string;
             </select>
           </Field>
           <Field label="Detector">
-            <select className="om-select" aria-label={`${d.name} for the app`} value={enabled} onChange={(e) => setEnabled(e.target.value)}>
+            <select className="ah-field om-select" aria-label={`${d.name} for the app`} value={enabled} onChange={(e) => setEnabled(e.target.value)}>
               <option value="follow">Follow the project</option>
               <option value="on">On</option>
               <option value="off">Off</option>
@@ -493,7 +493,7 @@ function AppOverrides({ project, detector: d, manage, apps }: { project: string;
           </Field>
           {d.has_sensitivity ? (
             <Field label="Sensitivity">
-              <select className="om-select" aria-label={`Sensitivity of ${d.name} for the app`} value={level} onChange={(e) => setLevel(e.target.value)}>
+              <select className="ah-field om-select" aria-label={`Sensitivity of ${d.name} for the app`} value={level} onChange={(e) => setLevel(e.target.value)}>
                 <option value="follow">Follow the project</option>
                 {(Object.keys(SENSITIVITY_LABEL) as Sensitivity[]).map((s) => (
                   <option key={s} value={s}>

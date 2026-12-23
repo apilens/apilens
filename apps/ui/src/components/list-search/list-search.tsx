@@ -92,7 +92,7 @@ export function ListSearch({ value, onChange, label, placeholder, controls }: { 
       <label htmlFor={id} className="ls-label">
         {label}
       </label>
-      <span className="ob-in ls-in">
+      <span className="ah-search ls-in">
         <svg className="ls-ic" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
           <circle cx="7" cy="7" r="4.5" />
           <path d="m10.5 10.5 3 3" />

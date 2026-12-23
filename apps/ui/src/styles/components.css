@@ -1,0 +1,113 @@
+/* The shared parts every page uses, matching the Figma library. A page's own rule only places them
+   (width, margin, grid cell); size, colour and corners live here. Corners: --radius-label 4,
+   --radius-control 6, --radius-card 8 (design/tokens.json). */
+
+/* ── Badge: ah-badge + a tone or a state. --md is 24px, --mono is for codes, --dot carries a status dot. ── */
+.ah-badge { flex: none; display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 20px; padding: 0 6px; border: 0; border-radius: var(--radius-label); background: var(--surface-2); color: var(--ink-muted); font: 500 12px/1 var(--font-sans); vertical-align: middle; white-space: nowrap; }
+.ah-badge--md { height: 24px; padding: 0 8px; }
+.ah-badge--mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+/* Every state the product names maps to one tone here, so a state looks the same on every page. */
+.ah-badge:is(.ah-badge--accent, .ah-badge--admin, .ah-badge--new, .ah-badge--acknowledged, .ah-badge--medium, .ah-badge--regression, .ah-badge--server-suggested, .ah-badge--server-confirmed) { background: var(--accent-soft); color: var(--accent-ink); }
+.ah-badge:is(.ah-badge--ok, .ah-badge--up, .ah-badge--active) { background: var(--ok-soft); color: var(--ok); }
+.ah-badge:is(.ah-badge--warn, .ah-badge--high, .ah-badge--expired, .ah-badge--expiring, .ah-badge--dead, .ah-badge--4xx) { background: var(--warn-soft); color: var(--warn); }
+.ah-badge:is(.ah-badge--error, .ah-badge--critical, .ah-badge--open, .ah-badge--down, .ah-badge--deleted, .ah-badge--regressed, .ah-badge--rage, .ah-badge--5xx) { background: var(--error-soft); color: var(--error); }
+.ah-badge:is(.ah-badge--info, .ah-badge--rotating) { background: color-mix(in srgb, var(--info) 14%, transparent); color: color-mix(in srgb, var(--info) 80%, var(--ink)); }
+.ah-badge--dot { height: 22px; padding: 0 8px; border: 1px solid var(--border); }
+.ah-badge--dot::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+/* ── Field: every bare select, input and textarea. --lg is the 40px size used in forms. ── */
+.ah-field, .ah-search { box-sizing: border-box; height: var(--control-h); padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background-color: var(--surface-1); color: var(--ink); font: 400 13px/20px var(--font-sans); }
+select.ah-field { padding-right: 28px; }
+.ah-field--lg { width: 100%; height: 40px; padding: 0 12px; font-size: 14px; }
+textarea.ah-field { display: block; width: 100%; height: auto; padding: 8px 12px; line-height: 20px; resize: vertical; }
+.ah-field--full { width: 100%; }
+.ah-field--mono { font-family: var(--font-mono); }
+.ah-field::placeholder, .ah-search input::placeholder { color: var(--ink-muted); opacity: 1; }
+.ah-field:focus-visible, .ah-search:focus-within { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ah-field[aria-invalid="true"], .ah-field.bad { border-color: var(--error); }
+.ah-field:disabled { background-color: var(--surface-2); color: var(--ink-muted); cursor: not-allowed; }
+
+/* ── Search: a frame around an icon and an input. ── */
+.ah-search { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ah-search > svg { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-muted); }
+.ah-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+
+/* ── Checkbox: the native input, or .ah-checkbox for a box drawn inside a link. ── */
+input[type="checkbox"], .ah-checkbox { appearance: none; flex: none; display: inline-block; box-sizing: border-box; width: 16px; height: 16px; margin: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-label); background: transparent center / 12px no-repeat; cursor: pointer; }
+input[type="checkbox"]:is(:checked, :indeterminate), .ah-checkbox.is-on { border-color: var(--accent); background-color: var(--accent); }
+input[type="checkbox"]:checked, .ah-checkbox.is-on { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M2.5 6.2 5 8.5l4.5-5'/%3E%3C/svg%3E"); }
+input[type="checkbox"]:indeterminate, .ah-checkbox.is-partial { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M3 6h6'/%3E%3C/svg%3E"); }
+input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ── Floating surfaces: dialog, drawer, popover. One background, border and shadow; a page's own
+   class only says where it sits and how wide it is. ── */
+.ah-dialog, .ah-drawer, .ah-pop { box-sizing: border-box; border: 1px solid var(--border); background: var(--surface-1); color: var(--ink); box-shadow: var(--shadow-frame); }
+.ah-dialog, .ah-pop { border-radius: var(--radius-card); }
+.ah-dialog::backdrop, .ah-drawer::backdrop { background: color-mix(in srgb, #000 45%, transparent); }
+.scrim { background: color-mix(in srgb, #000 45%, transparent); }
+
+/* Close button of a dialog or drawer. */
+.ah-x { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-muted); cursor: pointer; }
+.ah-x:hover { background: var(--surface-2); color: var(--ink); }
+.ah-x:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.ah-x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+
+/* ── Dialog: either __in around everything, or __head, __body and __foot. --wide is for documents. ── */
+.ah-dialog { --dialog-pad: var(--space-6); width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; }
+.ah-dialog--wide { width: min(960px, calc(100vw - 32px)); }
+.ah-dialog__in { padding: var(--dialog-pad); }
+.ah-dialog__head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--space-3); padding: var(--dialog-pad) var(--dialog-pad) 0; }
+.ah-dialog__top { display: flex; align-items: flex-start; gap: var(--space-3); }
+.ah-dialog :is(.ah-dialog__head, .ah-dialog__top) h2 { flex: 1; }
+.ah-dialog h2 { margin: 0 0 var(--space-2); font: 600 16px/24px var(--font-sans); color: var(--ink); overflow-wrap: anywhere; }
+.ah-dialog__p, .ah-dialog__head p { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
+.ah-dialog__head p { flex-basis: 100%; }
+.ah-dialog__p + *, .ah-dialog__p p + p { margin-top: var(--space-4); }
+.ah-dialog__p p { margin: 0; }
+.ah-dialog__head p b { font-weight: 500; color: var(--ink); }
+.ah-dialog__body { padding: var(--space-4) var(--dialog-pad) 0; }
+.ah-dialog .ah-dialog__body > :first-child { margin-top: 0; }
+.ah-dialog__body:last-child { padding-bottom: var(--dialog-pad); }
+.ah-dialog__body > * + .ob-f, .ah-dialog__body > .ob-err, .ah-dialog .ob-f + .ob-f, .ah-dialog__field { margin-top: var(--space-4); }
+.ah-dialog__body .ob-in { height: 40px; font-size: 14px; }
+.ah-dialog__label { display: block; margin-bottom: var(--space-2); font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.ah-dialog__label code { padding: 1px 6px; border-radius: var(--radius-label); background: var(--surface-2); font: 500 12.5px/1 var(--font-mono); overflow-wrap: anywhere; }
+.ah-dialog__foot { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-6) var(--dialog-pad) var(--dialog-pad); }
+.ah-dialog__in .ah-dialog__foot { padding: var(--space-6) 0 0; margin-top: 0; }
+.ah-dialog .ah-btn:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 520px) {
+  .ah-dialog { --dialog-pad: var(--space-4); }
+  .ah-dialog__foot { flex-direction: column-reverse; align-items: stretch; }
+}
+
+/* ── Drawer: a panel from the right. On a <dialog> it is modal and full height; otherwise the page places it. ── */
+.ah-drawer { max-width: 100vw; border-width: 0 0 0 1px; animation: ah-drawer-in .2s cubic-bezier(.22, 1, .36, 1); }
+dialog.ah-drawer { width: min(560px, 100vw); height: 100dvh; max-height: 100dvh; margin: 0 0 0 auto; padding: 0; }
+.ah-drawer__in { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.ah-drawer__head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding: var(--space-4); border-bottom: 1px solid var(--border); }
+.ah-drawer__title { margin: 0; font: 600 16px/24px var(--font-sans); color: var(--ink); overflow-wrap: anywhere; }
+.ah-drawer__title--mono { font-family: var(--font-mono); }
+.ah-drawer__sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); margin: 4px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.ah-drawer__sub code { font: 400 12px/18px var(--font-mono); }
+.ah-drawer__body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-4); font: 400 13px/20px var(--font-sans); }
+@keyframes ah-drawer-in { from { transform: translateX(16px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ah-drawer { animation: none; } }
+
+/* ── Popover: menus by default; --panel holds a small form or card, --tip is a chart's readout. ── */
+.ah-pop { padding: 4px; }
+.ah-pop--panel { padding: 12px; font: 400 13px/20px var(--font-sans); }
+.ah-pop--tip { padding: 8px 10px; font: 400 12px/18px var(--font-sans); font-variant-numeric: tabular-nums; pointer-events: none; }
+
+/* ── Tooltip: a short label on hover or focus. ── */
+.ah-tip { padding: 4px 8px; border-radius: var(--radius-label); background: var(--ink); color: var(--bg); font: 400 12px/16px var(--font-sans); pointer-events: none; }
+
+/* The "…" button that opens a row's actions (components/row-menu.tsx). */
+.ah-more { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--ink-muted); cursor: pointer; }
+.ah-more svg { width: 16px; height: 16px; fill: currentColor; }
+.ah-more:hover, .ah-more[aria-expanded="true"] { border-color: var(--border-strong); background: var(--surface-1); color: var(--ink); }
+.ah-more:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.ah-more__note { margin: 4px 8px; max-width: 250px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.ah-more:disabled { opacity: .45; cursor: not-allowed; }
+.ah-more__danger:not(:disabled) { color: var(--error); }
+.cp-sitem:disabled { opacity: .55; cursor: not-allowed; }

@@ -392,7 +392,7 @@ function ConnectionCard({ org, conn, onSaved }: { org: OrgRef; conn: SSOConnecti
           </label>
           <select
             id="sso-role"
-            className="sso-select"
+            className="ah-field ah-field--lg"
             value={defaultRole}
             onChange={(e) => {
               setDefaultRole(e.target.value);
@@ -424,10 +424,10 @@ function ConnectionCard({ org, conn, onSaved }: { org: OrgRef; conn: SSOConnecti
 
 function ConnectionBadge({ conn }: { conn: SSOConnection | null }) {
   const tz = useTimeZone();
-  if (!conn) return <span className="sso-badge">Not set up</span>;
-  if (conn.enforce) return <span className="sso-badge on">Required</span>;
-  if (conn.last_login_at) return <span className="sso-badge ok">Active · last sign-in {formatJoined(conn.last_login_at, tz)}</span>;
-  return <span className="sso-badge warn">Untested</span>;
+  if (!conn) return <span className="ah-badge">Not set up</span>;
+  if (conn.enforce) return <span className="ah-badge ah-badge--accent">Required</span>;
+  if (conn.last_login_at) return <span className="ah-badge ah-badge--ok">Active · last sign-in {formatJoined(conn.last_login_at, tz)}</span>;
+  return <span className="ah-badge ah-badge--warn">Untested</span>;
 }
 
 function TestOutcome({ test }: { test: { result: SSOTestResult } | { error: string } }) {

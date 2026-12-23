@@ -107,7 +107,7 @@ export function InviteToProject({
 
   return (
     <form onSubmit={submit} noValidate>
-      <p className="om-dialog__p">
+      <p className="ah-dialog__p">
         They join {org.name} and get a role on {projectName} when they accept. The link in the email works for 7 days.
       </p>
       <div className="ob-f">
@@ -150,7 +150,7 @@ export function InviteToProject({
           {error}
         </p>
       ) : null}
-      <div className="om-dialog__row">
+      <div className="ah-dialog__foot">
         <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onBack} disabled={pending}>
           Back
         </button>
@@ -273,7 +273,7 @@ export function PendingInvitations({
                     <th scope="row" className="oi-email">
                       {inv.email}
                     </th>
-                    <td data-label={`Role on ${projectName}`}>{grant ? <span className={`am-role am-role--${grant}`}>{ROLE_LABELS[grant]}</span> : "—"}</td>
+                    <td data-label={`Role on ${projectName}`}>{grant ? <span className={`ah-badge am-role ah-badge--${grant}`}>{ROLE_LABELS[grant]}</span> : "—"}</td>
                     <td data-label="Organization role">{roleLabel(inv.role)}</td>
                     <td data-label="Invited by">{inviterName(inv)}</td>
                     <td data-label="Expires">

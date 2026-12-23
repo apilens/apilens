@@ -10,7 +10,8 @@ import { ListSearch, useCanonicalPage, useListSearch } from "@/components/list-s
 import { Pagination } from "@/components/pagination/pagination";
 import { countLine, searchRows } from "@/lib/list-search";
 import { type SearchParams, parsePage, slicePage } from "@/lib/pagination";
-import { DialogError, Gated, Modal, type OrgRef, type Status, statusOf } from "./controls";
+import { Dialog } from "@/components/dialog";
+import { DialogError, Gated, type OrgRef, type Status, statusOf } from "./controls";
 import { useTimeZone } from "@/lib/time-zone-context";
 import "./org-settings.css";
 import "./members.css";
@@ -212,12 +213,12 @@ function RevokeDialog({ org, invitation, onClose, onDone }: { org: OrgRef; invit
     });
   };
   return (
-    <Modal open={invitation !== null} onClose={close} title="Revoke invitation?">
-      <p className="om-dialog__p">
+    <Dialog dismissable open={invitation !== null} onClose={close} title="Revoke invitation?">
+      <p className="ah-dialog__p">
         The link sent to {invitation?.email} stops working right away. You can invite them to {org.name} again later.
       </p>
       <DialogError error={error} id="oi-revoke-err" />
-      <div className="om-dialog__row">
+      <div className="ah-dialog__foot">
         <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={close} disabled={pending}>
           Cancel
         </button>
@@ -225,6 +226,6 @@ function RevokeDialog({ org, invitation, onClose, onDone }: { org: OrgRef; invit
           Revoke invitation
         </button>
       </div>
-    </Modal>
+    </Dialog>
   );
 }

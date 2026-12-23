@@ -106,19 +106,19 @@ function ReplaySearchForm({ project, query: q }: { project: string; query: Repla
       ))}
       <label className="rp-find__f">
         <span>Clicked</span>
-        <span className="ob-in rp-find__in">
+        <span className="ah-search rp-find__in">
           <input type="search" name="click" defaultValue={q.click} minLength={REPLAY_SEARCH_MIN} maxLength={REPLAY_SEARCH_MAX} autoComplete="off" spellCheck={false} placeholder="button#pay or its text" />
         </span>
       </label>
       <label className="rp-find__f">
         <span>Console</span>
-        <span className="ob-in rp-find__in">
+        <span className="ah-search rp-find__in">
           <input type="search" name="console" defaultValue={q.console} minLength={REPLAY_SEARCH_MIN} maxLength={REPLAY_SEARCH_MAX} autoComplete="off" spellCheck={false} placeholder="Text of a console line" />
         </span>
       </label>
       <label className="rp-find__f rp-find__f--level">
         <span>Level</span>
-        <select name="level" className="rp-find__select" defaultValue={q.level}>
+        <select name="level" className="ah-field" defaultValue={q.level}>
           <option value="">Any</option>
           {REPLAY_CONSOLE_LEVELS.map((l) => (
             <option key={l} value={l}>

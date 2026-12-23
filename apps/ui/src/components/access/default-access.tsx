@@ -174,7 +174,7 @@ export function DefaultAccessCard({
                   <span>
                     <b>
                       {choiceTitle(def, orgName)}
-                      {current === def ? <span className="da-current">Current</span> : null}
+                      {current === def ? <span className="ah-badge">Current</span> : null}
                     </b>
                     <span id={`${id}-${def}-help`}>{CHOICE_HELP[def]}</span>
                   </span>
@@ -262,5 +262,5 @@ function ImpactText({ confirm, projectName }: { confirm: Confirm; projectName: s
 
 /** The label next to the project's name on this page when it is restricted (default access none). */
 export function RestrictedLabel({ defaultAccess }: { defaultAccess: DefaultAccess | null }) {
-  return defaultAccess === "none" ? <span className="da-restricted">Restricted</span> : null;
+  return defaultAccess === "none" ? <span className="ah-badge ah-badge--warn da-restricted">Restricted</span> : null;
 }

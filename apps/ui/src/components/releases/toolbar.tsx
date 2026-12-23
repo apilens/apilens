@@ -35,7 +35,7 @@ export function ToolbarMenu({ icon, text, label, groups }: { icon: IconName; tex
         <Icon name={icon} />
         {text}
       </summary>
-      <nav className="rel-menu__list" aria-label={label}>
+      <nav className="ah-pop rel-menu__list" aria-label={label}>
         {groups.map((g, i) => (
           <div key={g.label ?? i}>
             {g.label ? <p className="rel-menu__group">{g.label}</p> : null}

@@ -138,7 +138,7 @@ export function ScopeSwitcher({ orgs: allOrgs, open, onClose, orgSlug, projectSl
 
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="ah ah-switch" role="dialog" aria-modal="true" aria-label="Switch scope" onKeyDown={onKey}>
+      <div className="ah ah-dialog ah-switch" role="dialog" aria-modal="true" aria-label="Switch scope" onKeyDown={onKey}>
         <div className="ah-switch__search">
           <Icon name="search" />
           <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setCur((c) => ({ ...c, i: 0 })); }} placeholder="Search organizations, projects and services" aria-label="Search scope" />

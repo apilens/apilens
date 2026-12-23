@@ -24,7 +24,8 @@ import { ListSearch, useCanonicalPage, useListSearch } from "@/components/list-s
 import { Pagination } from "@/components/pagination/pagination";
 import { countLine, searchRows } from "@/lib/list-search";
 import { type SearchParams, parsePage, slicePage } from "@/lib/pagination";
-import { DialogError, Gated, Modal, type OrgRef, type Status, statusOf } from "./controls";
+import { Dialog } from "@/components/dialog";
+import { DialogError, Gated, type OrgRef, type Status, statusOf } from "./controls";
 import { InviteDialog } from "./invite-dialog";
 import { useTimeZone } from "@/lib/time-zone-context";
 import "./org-settings.css";
@@ -138,7 +139,7 @@ export function OrgMembersSettings({ org, members, viewer, search = {} }: { org:
                     <span className="om-who__t">
                       <span className="om-name">
                         {name}
-                        {self ? <span className="om-you">You</span> : null}
+                        {self ? <span className="ah-badge">You</span> : null}
                       </span>
                       {name !== m.user.email ? <span className="om-email">{m.user.email}</span> : null}
                     </span>
@@ -147,7 +148,7 @@ export function OrgMembersSettings({ org, members, viewer, search = {} }: { org:
                     <Gated gate={role}>
                       {(describedBy, disabled) => (
                         <select
-                          className={`om-select${busy === `role:${m.user.id}` ? " is-busy" : ""}`}
+                          className={`ah-field om-select${busy === `role:${m.user.id}` ? " is-busy" : ""}`}
                           value={shown}
                           disabled={disabled || pending}
                           onChange={(e) => changeRole(m, e.target.value as OrgRole)}
@@ -228,12 +229,12 @@ function RemoveDialog({ org, member, onClose, onDone }: { org: OrgRef; member: M
     });
   };
   return (
-    <Modal open={member !== null} onClose={close} title={`Remove ${name}?`}>
-      <p className="om-dialog__p">
+    <Dialog dismissable open={member !== null} onClose={close} title={`Remove ${name}?`}>
+      <p className="ah-dialog__p">
         {name} loses access to {org.name} and its projects right away. You can invite them again later.
       </p>
       <DialogError error={error} id="om-remove-err" />
-      <div className="om-dialog__row">
+      <div className="ah-dialog__foot">
         <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={close} disabled={pending}>
           Cancel
         </button>
@@ -241,7 +242,7 @@ function RemoveDialog({ org, member, onClose, onDone }: { org: OrgRef; member: M
           Remove member
         </button>
       </div>
-    </Modal>
+    </Dialog>
   );
 }
 
@@ -267,16 +268,16 @@ function TransferDialog({ org, open, candidates, onClose, onDone }: { org: OrgRe
     });
   };
   return (
-    <Modal open={open} onClose={close} title="Transfer ownership">
+    <Dialog dismissable open={open} onClose={close} title="Transfer ownership">
       <form onSubmit={submit}>
-        <p className="om-dialog__p">
+        <p className="ah-dialog__p">
           The person you choose becomes an owner of {org.name}. You become an admin and can no longer delete the organization or transfer it again.
         </p>
         <div className="ob-f">
           <label className="ob-l" htmlFor="om-transfer-to">
             New owner
           </label>
-          <select id="om-transfer-to" className="om-select om-select--wide" value={to} onChange={(e) => { setTo(e.target.value); setError(null); }} aria-describedby={error ? "om-transfer-err" : undefined}>
+          <select id="om-transfer-to" className="ah-field ah-field--lg" value={to} onChange={(e) => { setTo(e.target.value); setError(null); }} aria-describedby={error ? "om-transfer-err" : undefined}>
             <option value="">Choose a member</option>
             {candidates.map((m) => (
               <option key={m.user.id} value={m.user.id}>
@@ -286,7 +287,7 @@ function TransferDialog({ org, open, candidates, onClose, onDone }: { org: OrgRe
           </select>
         </div>
         <DialogError error={error} id="om-transfer-err" />
-        <div className="om-dialog__row">
+        <div className="ah-dialog__foot">
           <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={close} disabled={pending}>
             Cancel
           </button>
@@ -295,6 +296,6 @@ function TransferDialog({ org, open, candidates, onClose, onDone }: { org: OrgRe
           </button>
         </div>
       </form>
-    </Modal>
+    </Dialog>
   );
 }

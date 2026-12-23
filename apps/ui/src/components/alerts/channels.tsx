@@ -246,7 +246,7 @@ function ChannelForm({ project, channel, onDone }: { project: string; channel: N
           <label className="ob-l" htmlFor={`${id}-type`}>
             Type
           </label>
-          <select id={`${id}-type`} className="om-select" value={draft.type} disabled={pending || editing} onChange={(e) => set("type", e.target.value as ChannelType)}>
+          <select id={`${id}-type`} className="ah-field ah-field--lg" value={draft.type} disabled={pending || editing} onChange={(e) => set("type", e.target.value as ChannelType)}>
             {CHANNEL_TYPES.map((t) => (
               <option key={t.value} value={t.value}>
                 {t.label}

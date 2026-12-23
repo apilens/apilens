@@ -32,7 +32,7 @@
 
 /* Body size cap presets: segmented chips above the custom value. */
 .cps-presets { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-2); }
-.cps-preset { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); color: var(--ink); font: 450 13px/1 var(--font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.cps-preset { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-1); color: var(--ink); font: 450 13px/1 var(--font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
 .cps-preset:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border-strong); }
 .cps-preset[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 .cps-preset:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }

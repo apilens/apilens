@@ -313,7 +313,7 @@ export function ConsumersFilterBar({
           onKeyDown={onKeyDown}
         />
         {showMenu ? (
-          <ul className="exp-menu" id={`${id}-menu`} role="listbox" aria-label={fieldDef ? `${fieldDef.label} values` : "Fields"}>
+          <ul className="ah-pop exp-menu" id={`${id}-menu`} role="listbox" aria-label={fieldDef ? `${fieldDef.label} values` : "Fields"}>
             {fieldDef ? (
               <li className="exp-menu__head" role="presentation">
                 {fieldDef.label} {fieldDef.op === "=" ? "is" : fieldDef.op}

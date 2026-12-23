@@ -68,7 +68,7 @@ export function IncidentRespond({
         <span className="inc-bar__spacer" />
         <span className="inc-chip">
           <span className="inc-chip__label">Severity</span>
-          <span className={`inc-sev inc-sev--${severity}`}>{cap(severity)}</span>
+          <span className={`ah-badge ah-badge--${severity}`}>{cap(severity)}</span>
         </span>
         <span className="inc-chip">
           <span className="inc-chip__label">Assignee</span>
@@ -111,7 +111,7 @@ export function IncidentRespond({
           <label className="inc-chip__label" htmlFor={`${id}-severity`}>
             Severity
           </label>
-          <select id={`${id}-severity`} className={`inc-chip__select inc-sev--${severity}`} value={severity} disabled={pending} onChange={(e) => run(() => setIncidentSeverity(project, incidentRef, e.target.value))}>
+          <select id={`${id}-severity`} className="inc-chip__select" value={severity} disabled={pending} onChange={(e) => run(() => setIncidentSeverity(project, incidentRef, e.target.value))}>
             {SEVERITIES.map((s) => (
               <option key={s} value={s}>
                 {cap(s)}
@@ -183,7 +183,7 @@ export function IncidentComment({ project, incidentRef }: { project: string; inc
       <label className="inc-sr" htmlFor={`${id}-comment`}>
         Comment
       </label>
-      <textarea id={`${id}-comment`} className="inc-respond__text" rows={comment ? 3 : 1} maxLength={4000} value={comment} placeholder="Add a comment…" disabled={pending} onChange={(e) => setComment(e.target.value)} />
+      <textarea id={`${id}-comment`} className="ah-field inc-respond__text" rows={comment ? 3 : 1} maxLength={4000} value={comment} placeholder="Add a comment…" disabled={pending} onChange={(e) => setComment(e.target.value)} />
       {comment.trim() ? (
         <button type="submit" className="ah-btn ah-btn--secondary ah-btn--sm" disabled={pending}>
           Add comment

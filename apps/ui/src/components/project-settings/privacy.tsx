@@ -294,7 +294,7 @@ function Tester({ defaults, draft, hasErrors }: { defaults: RedactorDefaults; dr
       </label>
       <textarea
         id={`prv-t-${key}`}
-        className="prv-textarea"
+        className="ah-field ah-field--mono"
         rows={rows}
         spellCheck={false}
         value={sample[key]}

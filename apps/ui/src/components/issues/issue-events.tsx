@@ -64,7 +64,7 @@ export function IssueEvents({ project, samples, apps, now, tz, logs }: { project
       <section className="inc-sample isd-event" aria-label="Event">
         <div className="inc-sample__top">
           <p className="inc-sample__line">
-            <span className={`inc-status inc-status--${failed}`} title={statusText(r.status_code)}>
+            <span className={`ah-badge ah-badge--mono ah-badge--${failed}`} title={statusText(r.status_code)}>
               {r.status_code}
             </span>
             <span className="inc-sample__method">{r.method}</span>

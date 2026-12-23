@@ -506,7 +506,7 @@ export function PillBar({
           // The add-filter popover (Figma 5.1 Explore, Popover/Explore/Add filter · 1 Field, 2 Operator,
           // 3 Value): what is typed (or the stage's prompt) behind a filter icon, the stage's label,
           // its rows, then the keys of the stage.
-          <ul className="exp-menu exp-menu--x" id={`${id}-menu`} ref={menuRef} role="listbox" aria-label={stage === "field" ? "Fields" : stage === "op" ? "Operators" : "Values"}>
+          <ul className="ah-pop exp-menu exp-menu--x" id={`${id}-menu`} ref={menuRef} role="listbox" aria-label={stage === "field" ? "Fields" : stage === "op" ? "Operators" : "Values"}>
             <li className="exp-menu__input" role="presentation" aria-hidden="true">
               <FilterIcon name="filter" />
               <span className={text ? `exp-menu__typed${def?.mono && stage === "value" ? " is-mono" : ""}` : "exp-menu__prompt"}>{text || (stage === "field" ? "Filter by Time range, Level, Status, Endpoint…" : placeholder)}</span>

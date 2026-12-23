@@ -74,7 +74,7 @@ function TimeCard({ at, tz, anchor, onEnter, onLeave }: { at: number; tz: string
     // biome-ignore lint/a11y/noStaticElementInteractions: hover keeps the card open; the rows are buttons.
     <div
       ref={box}
-      className="ah exl-tcard"
+      className="ah ah-pop exl-tcard"
       role="tooltip"
       style={pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: "hidden" }}
       onMouseEnter={onEnter}

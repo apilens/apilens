@@ -138,7 +138,7 @@ export function AccessMembers({
           <label className="am-filter__l" htmlFor="am-role">
             Role
           </label>
-          <select id="am-role" className="om-select" value={filters.role ?? ""} onChange={(e) => setFilter(ROLE_PARAM, e.target.value)}>
+          <select id="am-role" className="ah-field om-select" value={filters.role ?? ""} onChange={(e) => setFilter(ROLE_PARAM, e.target.value)}>
             <option value="">All roles</option>
             {PROJECT_ROLES.map((r) => (
               <option key={r} value={r}>
@@ -151,7 +151,7 @@ export function AccessMembers({
           <label className="am-filter__l" htmlFor="am-source">
             Source
           </label>
-          <select id="am-source" className="om-select" value={filters.source ?? ""} onChange={(e) => setFilter(SOURCE_PARAM, e.target.value)}>
+          <select id="am-source" className="ah-field om-select" value={filters.source ?? ""} onChange={(e) => setFilter(SOURCE_PARAM, e.target.value)}>
             <option value="">All sources</option>
             {SOURCE_KINDS.map((s) => (
               <option key={s} value={s}>
@@ -208,7 +208,7 @@ export function AccessMembers({
                     </span>
                   </th>
                   <td data-label="Role">
-                    <span className={`am-role am-role--${m.effective_role}`}>{ROLE_LABELS[m.effective_role]}</span>
+                    <span className={`ah-badge am-role ah-badge--${m.effective_role}`}>{ROLE_LABELS[m.effective_role]}</span>
                     {orgRoleNote(m) ? <span className="am-role-note"> {orgRoleNote(m)}</span> : null}
                   </td>
                   <td data-label="Source" className="am-src">

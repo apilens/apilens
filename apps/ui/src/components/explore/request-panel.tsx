@@ -92,7 +92,7 @@ export function RequestDrawer({ label, onClose, children }: { label: string; onC
     return () => document.removeEventListener("pointerdown", onDown);
   }, []);
   return (
-    <div ref={ref} className="exd-sheet" role="dialog" aria-modal="false" aria-label={label}>
+    <div ref={ref} className="ah-drawer exd-sheet" role="dialog" aria-modal="false" aria-label={label}>
       {children}
     </div>
   );
@@ -190,7 +190,7 @@ export function RequestPanel({
         <h2 id={titleId} className="exd-title">
           {r ? (
             <>
-              <span className={`exl-status exl-status--${cls} exd-code`} title={statusText(r.status_code)}>
+              <span className={`ah-badge ah-badge--mono exl-status ah-badge--${cls} exd-code`} title={statusText(r.status_code)}>
                 {r.status_code}
               </span>
               <span className="exd-method">{r.method.toUpperCase()}</span>
@@ -231,7 +231,7 @@ export function RequestPanel({
             />
           </Tip>
           <Tip label="Close" keys={["Esc"]}>
-            <button type="button" className="exd-close" aria-label="Close request details" aria-keyshortcuts="Escape" onClick={onClose}>
+            <button type="button" className="ah-x" aria-label="Close request details" aria-keyshortcuts="Escape" onClick={onClose}>
               <Icon name="x" />
             </button>
           </Tip>
@@ -1112,7 +1112,7 @@ function ConsumerHover({ project, r, api }: { project: string; r: RequestRow; ap
       </button>
       {at
         ? createPortal(
-            <div className="exd-ccard" id={cardId} role="dialog" aria-label={`Consumer ${name}`} style={{ top: at.top, left: at.left }} {...stay}>
+            <div className="ah-pop ah-pop--panel exd-ccard" id={cardId} role="dialog" aria-label={`Consumer ${name}`} style={{ top: at.top, left: at.left }} {...stay}>
               <p className="exd-ccard__name">{name}</p>
               {read?.kind === "error" ? <p className="rd-empty">We couldn’t load this consumer just now.</p> : null}
               <dl className="exd-ccard__dl">
@@ -1614,7 +1614,7 @@ function FrameLine({ frame: f }: { frame: StackFrame }) {
   return (
     <li className={`rd-frame${f.inApp ? " is-app" : ""}`}>
       <span className="rd-frame__loc">{frameLocation(f)}</span>
-      {f.inApp ? <span className="rd-frame__tag">app</span> : null}
+      {f.inApp ? <span className="ah-badge ah-badge--error">app</span> : null}
       {f.code ? <code className="rd-frame__code">{f.code}</code> : null}
     </li>
   );

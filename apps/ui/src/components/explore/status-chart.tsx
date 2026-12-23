@@ -277,7 +277,7 @@ export function StatusChart({
         {selWindow && sel ? (
           <div
             ref={menu}
-            className="exc-menu"
+            className="ah-pop exc-menu"
             role="menu"
             aria-label="Selected range"
             style={{ left: Math.max(0, Math.min(sel.at.x, w - 240)), top: sel.at.y }}
@@ -342,7 +342,7 @@ function Tip({ timeline, index, at, width, layers }: { timeline: RequestTimeline
   if (!b) return null;
   const span = bucketSpan(timeline, b);
   return (
-    <div ref={ref} className="exc-tip" aria-hidden="true" style={{ left: left ?? 0, top: at.y + 10, visibility: left === null ? "hidden" : undefined }}>
+    <div ref={ref} className="ah-pop ah-pop--tip exc-tip" aria-hidden="true" style={{ left: left ?? 0, top: at.y + 10, visibility: left === null ? "hidden" : undefined }}>
       <p className="exc-tip__when">{spanLabel(span.start, span.end, tz)}</p>
       <p className="exc-tip__row">
         <span className="exc-tip__lv">Requests</span>

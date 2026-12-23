@@ -113,7 +113,7 @@ function EnvSelect({ project, query: q, environments }: { project: string; query
   return (
     <label className="pf-env" htmlFor={id}>
       <span className="sr-only">Environment</span>
-      <select id={id} value={q.env} onChange={(e) => router.push(perfHref(project, { ...q, env: e.target.value }))}>
+      <select className="ah-field" id={id} value={q.env} onChange={(e) => router.push(perfHref(project, { ...q, env: e.target.value }))}>
         <option value="">All environments</option>
         {options.map((env) => (
           <option key={env} value={env}>

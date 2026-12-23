@@ -189,7 +189,7 @@ export function Waterfall({
   return (
     <section className="wf" aria-label="Waterfall">
       <div className="wf-toolbar">
-        <label className="wf-search">
+        <label className="ah-search wf-search">
           <Icon name="search" />
           <span className="sr-only">Search spans</span>
           <input
@@ -218,7 +218,7 @@ export function Waterfall({
             <Icon name="settings" />
           </button>
           {prefsOpen ? (
-            <div className="wf-prefs__menu" role="group" aria-label="Waterfall preferences">
+            <div className="ah-pop wf-prefs__menu" role="group" aria-label="Waterfall preferences">
               {PREF_TEXT.map((p) => (
                 <label key={p.key} className="wf-prefs__item">
                   <input type="checkbox" checked={prefs[p.key]} onChange={(e) => setPref(p.key, e.target.checked)} />

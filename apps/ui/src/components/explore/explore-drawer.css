@@ -3,7 +3,7 @@
    the older .exd-* rules in explore.css whichever file loads first. Tokens from tokens.css only. */
 
 /* The sheet: under the 48px top bar, from the right; 640px for a request, 420px for a selection. */
-.exd-sheet.exd-sheet { top: 48px; width: min(100vw, 640px); background: var(--surface-1); box-shadow: var(--shadow-frame); }
+.exd-sheet.exd-sheet { top: 48px; width: min(100vw, 640px); }
 .exd-sheet.exd-sheet:has(> .exd-sel) { width: min(100vw, 420px); }
 
 /* Header (111:8496): 44px, 16px left and 12px right, 10px gaps: the status pill (code only), the
@@ -14,10 +14,8 @@
 .exd-sheet .exd-method { font: 400 12px/16px var(--font-mono); color: var(--ink-soft); }
 .exd-sheet .exd-path { font: 400 13px/20px var(--font-mono); color: var(--ink); }
 .exd-sheet .exd-actions { gap: 10px; height: 26px; margin-right: 0; }
-.exd-sheet .exd-act { height: 26px; padding: 0 10px; gap: 6px; border-color: var(--control-border); border-radius: 6px; font: 400 12px/16px var(--font-sans); color: var(--ink); }
+.exd-sheet .exd-act { height: 26px; padding: 0 10px; gap: 6px; border-color: var(--control-border); border-radius: var(--radius-control); font: 400 12px/16px var(--font-sans); color: var(--ink); }
 .exd-sheet .exd-act .cp-ic { width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink); }
-.exd-sheet .exd-close { width: 24px; height: 24px; border-radius: 6px; color: var(--ink-soft); }
-.exd-sheet .exd-close .cp-ic { width: 16px; height: 16px; stroke-width: 1.5; }
 
 /* Tabs (111:8505): 16px left, 20px between; 13/20 secondary ink, 10px above and 9px below; the
    open one 13 medium ink on a 2px accent rule; counts a subtle pill (mono 12/16). */
@@ -26,7 +24,7 @@
 .exd-sheet .exd-menu button:hover { color: var(--ink); }
 .exd-sheet .exd-menu button[aria-selected="true"] { color: var(--ink); font-weight: 500; }
 .exd-sheet .exd-menu button[aria-selected="true"]::after { left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 0; background: var(--accent); }
-.exd-sheet .exd-menu__n { padding: 0 6px; border-radius: var(--radius-pill); background: var(--surface-2); font: 400 12px/16px var(--font-mono); color: var(--ink-soft); }
+.exd-sheet .exd-menu__n { padding: 0 6px; border-radius: var(--radius-label); background: var(--surface-2); font: 400 12px/16px var(--font-mono); color: var(--ink-soft); }
 
 /* Facts (111:8517): 196px on the subtle surface with a hairline after it, 16px inside, 14px between
    facts; labels 12/16 muted 2px above values; values 13/20 text, or 12/16 mono for times, sizes
@@ -49,13 +47,13 @@
 
 /* The error card (111:8543): error-soft, 8px radius, 10px 12px; the title 13 medium in the error
    colour, the detail mono 12/16 in ink, 4px apart. */
-.exd-sheet .exd-error { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 0; border-radius: 8px; background: var(--error-soft); }
+.exd-sheet .exd-error { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 0; border-radius: var(--radius-card); background: var(--error-soft); }
 .exd-sheet .exd-error__title { font: 500 13px/16px var(--font-sans); color: var(--error); }
 .exd-sheet .exd-error__detail { font: 400 12px/16px var(--font-mono); color: var(--ink); }
 
 /* The overview table (111:8546): bordered, 8px radius; 33px rows (8px 12px) under hairlines; the
    label 100px, 12/16 muted; the value mono 12/16. */
-.exd-sheet .exd-dl { grid-template-columns: 100px minmax(0, 1fr); border-radius: 8px; }
+.exd-sheet .exd-dl { grid-template-columns: 100px minmax(0, 1fr); border-radius: var(--radius-card); }
 .exd-sheet .exd-field dt, .exd-sheet .exd-field dd { padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .exd-sheet .exd-field dt { padding-right: 0; font: 400 12px/16px var(--font-sans); }
 .exd-sheet .exd-field dd { padding-left: 0; font: 400 12px/16px var(--font-mono); color: var(--ink); }
@@ -67,7 +65,7 @@
    10px 12px, mono 12/16, 6px between lines); the type in the error colour. */
 .exd-sheet .exd-xsec { display: flex; flex-direction: column; gap: 14px; }
 .exd-sheet .exd-sec__h { margin: 0; font: 500 13px/16px var(--font-sans); color: var(--ink); }
-.exd-sheet .exd-xsec .rd-xcard { padding: 10px 12px; border: 0; border-radius: 8px; background: var(--surface-2); font: 400 12px/16px var(--font-mono); }
+.exd-sheet .exd-xsec .rd-xcard { padding: 10px 12px; border: 0; border-radius: var(--radius-card); background: var(--surface-2); font: 400 12px/16px var(--font-mono); }
 .exd-sheet .exd-xsec .rd-xcard__type { color: var(--error); font: 400 12px/16px var(--font-mono); }
 .exd-sheet .exd-xsec .rd-xcard__msg { font: 400 12px/16px var(--font-mono); color: var(--ink); }
 .exd-sheet .exd-xsec .rd-xcard__h { padding: 0; background: none; border-bottom: 0; }
@@ -90,12 +88,12 @@
 .exd-sheet .exd-subtabs .exd-menu__n { padding: 0; background: none; font: inherit; color: inherit; }
 .exd-sheet .exd-subsec { gap: 14px; }
 /* The JSON block (111:8565): bordered, 8px radius, on the page's surface. */
-.exd-sheet .rd-json { border-radius: 8px; background: var(--surface-1); }
+.exd-sheet .rd-json { border-radius: var(--radius-card); background: var(--surface-1); }
 .exd-sheet .rd-json__bar { border-bottom-color: var(--border); }
 
 /* Footer (219:13375): 40px, 16px sides; the keys 12/16 muted, then 24px bordered ↑ ↓. */
 .exd-sheet .exd-foot { gap: 6px; height: 40px; box-sizing: border-box; padding: 0 16px; }
-.exd-sheet .exd-nav { width: 24px; height: 24px; border: 1px solid var(--control-border); border-radius: 6px; color: var(--ink); }
+.exd-sheet .exd-nav { width: 24px; height: 24px; border: 1px solid var(--control-border); border-radius: var(--radius-control); color: var(--ink); }
 .exd-sheet .exd-nav .cp-ic { width: 14px; height: 14px; stroke-width: 1.5; }
 
 /* Selected requests (64:3265): the header 10px 12px 10px 16px, 8px gaps, title 13 medium; the
@@ -110,7 +108,7 @@
 .exd-sheet .exd-sel__stats dt { flex: none; width: 110px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exd-sheet .exd-sel__stats dd { margin: 0; font: 400 12px/16px var(--font-mono); color: var(--ink); }
 .exd-sheet .exd-sel__list { padding: 6px 8px 8px; }
-.exd-sheet .exd-sel__list button { display: flex; gap: 12px; height: auto; padding: 5px 8px; border-radius: 4px; font: 400 12px/16px var(--font-mono); }
+.exd-sheet .exd-sel__list button { display: flex; gap: 12px; height: auto; padding: 5px 8px; border-radius: var(--radius-control); font: 400 12px/16px var(--font-mono); }
 .exd-sheet .exd-sel__list .exl-status { flex: none; }
 .exd-sheet .exd-sel__t, .exd-sheet .exd-sel__m { flex: none; color: var(--ink-soft); }
 .exd-sheet .exd-sel__p { color: var(--ink); }

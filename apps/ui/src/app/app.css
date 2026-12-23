@@ -5,8 +5,8 @@
 
 .pop { position: relative; }
 .pop-menu { position: absolute; z-index: 40; top: 52px; left: 0; }
-.scrim { position: fixed; inset: 0; z-index: 50; display: grid; place-items: start center; padding-top: 12vh; background: color-mix(in srgb, var(--bg) 72%, transparent); }
-.scrim .ah-switch { width: min(760px, calc(100vw - 32px)); }
+.scrim { position: fixed; inset: 0; z-index: 50; display: grid; place-items: start center; padding-top: 12vh; }
+.scrim .ah-switch { margin: 0; width: min(760px, calc(100vw - 32px)); }
 .ah-switch__search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; }
 .ah-switch__item { cursor: pointer; }
 .ah-switch__item b.hit { background: var(--warn-soft); color: var(--ink); font-weight: 600; }
@@ -14,7 +14,7 @@
 
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
 .stack { display: grid; gap: var(--space-4); }
-.list { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); overflow: hidden; }
+.list { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); overflow: hidden; }
 .list-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-3); min-height: 48px; padding: 0 var(--space-4); border-bottom: 1px solid var(--border); font: 400 14px/20px var(--font-sans); }
 .list-row:last-child { border-bottom: 0; }
 .list-row .mono { font: 400 13px/20px var(--font-mono); }
@@ -24,11 +24,11 @@
 .empty { padding: var(--space-12) var(--space-6); text-align: center; color: var(--ink-muted); font: 400 14px/22px var(--font-sans); }
 
 .sw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3); }
-.sw { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; background: var(--surface-1); }
+.sw { border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; background: var(--surface-1); }
 .sw i { display: block; height: 56px; border-bottom: 1px solid var(--border); }
 .sw div { padding: var(--space-3); font: 400 12px/18px var(--font-mono); color: var(--ink-muted); }
 .sw b { display: block; color: var(--ink); font-weight: 500; }
-.demo { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); }
+.demo { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
 
 @media (max-width: 860px) {
   .app-side { position: fixed; z-index: 45; inset: 0 auto 0 0; transform: translateX(-100%); transition: transform .15s ease-out; }
@@ -86,7 +86,7 @@
 .ob-notice--warn > .ob-ic { color: var(--warn); }
 .ob-notice--error { border-color: var(--error); background: var(--error-soft); }
 .ob-notice--error > .ob-ic { color: var(--error); }
-.ob-notice-x { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -2px -4px -2px 0; flex: none; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: pointer; }
+.ob-notice-x { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -2px -4px -2px 0; flex: none; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-muted); cursor: pointer; }
 .ob-notice-x:hover { color: var(--ink); }
 .ob-notice-x:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .ob-notice-x .ob-ic { width: 14px; height: 14px; }
@@ -136,16 +136,16 @@ button.ah-btn { cursor: pointer; }
 .ob2 .ob-h + .ob-p + form > :first-child { margin-top: 0; }
 .ob2 .ob-l { font-weight: 400; font-size: 12px; color: var(--ink-soft); margin-bottom: 6px; }
 /* No leading icon in an auth field, as Supabase has none; 14px of inset was drawn around one. */
-.ob2 .ob-in { height: 36px; border-radius: 6px; font-size: 13px; padding: 0 10px; }
+.ob2 .ob-in { height: 36px; border-radius: var(--radius-control); font-size: 13px; padding: 0 10px; }
 .ob2 .ob-or { margin: 16px 0; font-size: 11px; }
 .ob2 .ob-note { margin-top: 10px; font-size: 12px; line-height: 18px; }
 .ob2 .ob-code6 { justify-content: center; gap: 6px; margin-top: 18px; }
-.ob2 .ob-code6 span { width: 40px; height: 44px; border-radius: 6px; font-size: 17px; }
+.ob2 .ob-code6 span { width: 40px; height: 44px; border-radius: var(--radius-control); font-size: 17px; }
 /* The trailing link under the actions ("Back to sign-in", "Use a passkey instead") is inline-flex,
    so it sat hard left under a space-between row. Centre it with the rest of the column. */
 .ob2 .au-pk { display: flex; justify-content: center; }
 /* The stacked full-width actions (primary, providers, SSO). Docs/Help keep their --sm height. */
-.ob2 .au-btn-full, .ob2 .ah-btn--primary, .ob2 .ah-btn--secondary { height: 36px; border-radius: var(--radius-button); font-size: 14px; }
+.ob2 .au-btn-full, .ob2 .ah-btn--primary, .ob2 .ah-btn--secondary { height: 36px; border-radius: var(--radius-control); font-size: 14px; }
 
 @media (max-width: 1100px) {
   .ob2 { grid-template-columns: 1fr; }
@@ -196,7 +196,7 @@ button.ah-btn { cursor: pointer; }
 .cp-side.is-collapsed { padding-top: 0; }
 .cp-side.is-collapsed .cp-brand { width: 64px; margin: 0 0 12px; padding: 0; }
 .cp-brand .cp-home { align-items: center; }
-.cp-brand .cp-sbtn { border-radius: 7px; }
+.cp-brand .cp-sbtn { border-radius: var(--radius-control); }
 
 /* Org menu: portalled to <body>, fixed to the viewport, above the sidebar, top bar and dialogs' scrim. */
 .org-pop { position: fixed; z-index: 90; } /* above the request drawer (80), with the date picker */
@@ -286,7 +286,7 @@ button.cp-av--btn:active { background: var(--border-strong); }
 
 /* ── Navbar: panel toggle · org / project / view · env · live · avatar ── */
 .app-menu { display: none; }
-.cp-orgmark--sm { width: 20px; height: 20px; border-radius: 5px; font: 600 11px/1 var(--font-sans); background: var(--surface-2); color: var(--ink); border: 1px solid var(--border-strong); }
+.cp-orgmark--sm { width: 20px; height: 20px; border-radius: var(--radius-control); font: 600 11px/1 var(--font-sans); background: var(--surface-2); color: var(--ink); border: 1px solid var(--border-strong); }
 .ah-scope__seg .cp-ic { width: 14px; height: 14px; color: var(--ink-muted); }
 .ah-scope { min-width: 0; }
 .ah-scope__seg { min-width: 0; }
@@ -320,13 +320,13 @@ button.cp-av--btn:active { background: var(--border-strong); }
 
 
 /* ── Sidebar v5: project header, labelled sections, unmistakable active row, icon toggle ── */
-.side-project { width: 100%; height: 48px; margin: 0 0 4px; padding: 0 8px; border-radius: 6px; }
+.side-project { width: 100%; height: 48px; margin: 0 0 4px; padding: 0 8px; border-radius: var(--radius-control); }
 .cp-side.is-collapsed .side-project { display: none; }
 
 .side-nav { display: flex; flex-direction: column; gap: 14px; margin-top: 10px; min-height: 0; overflow-y: auto; }
 .side-group .cp-sh { margin: 0; padding: 0 8px 4px; font: 500 11.5px/16px var(--font-sans); letter-spacing: .01em; color: var(--ink-muted); }
 .cp-side .cp-snav { gap: 1px; }
-.cp-side .cp-sitem { border-radius: 6px; }
+.cp-side .cp-sitem { border-radius: var(--radius-control); }
 .cp-side .cp-sitem.on { background: var(--surface-2); color: var(--ink); font-weight: 500; }
 .cp-side .cp-sitem.on .cp-ic { color: var(--ink); }
 .cp-side .cp-sitem.on:hover { background: var(--border); }
@@ -339,7 +339,7 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .cp-side.is-collapsed .cp-sitem.on { box-shadow: inset 0 0 0 1px var(--border-strong); }
 
 .cp-side .cp-sfoot--toggle { padding: 8px 10px; }
-.cp-side .side-toggle { width: 32px; height: 32px; border-radius: 6px; }
+.cp-side .side-toggle { width: 32px; height: 32px; border-radius: var(--radius-control); }
 .cp-side.is-collapsed .cp-sfoot--toggle { padding: 8px 0; }
 .cp-side.is-collapsed .side-toggle { width: 40px; height: 36px; }
 
@@ -357,8 +357,8 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .side-usage { flex: 1; min-width: 0; padding: 0 8px; }
 .side-usage .r { display: flex; justify-content: space-between; align-items: baseline; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .side-usage .v { font: 500 11.5px/16px var(--font-mono); color: var(--ink); }
-.side-usage .b { margin-top: 6px; height: 3px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
-.side-usage .b i { display: block; height: 100%; border-radius: 2px; background: var(--ink-muted); }
+.side-usage .b { margin-top: 6px; height: 3px; border-radius: var(--radius-mark); background: var(--surface-2); overflow: hidden; }
+.side-usage .b i { display: block; height: 100%; border-radius: var(--radius-mark); background: var(--ink-muted); }
 .cp-side.is-collapsed .side-usage { display: none; }
 .cp-side.is-collapsed .side-foot { justify-content: center; }
 
@@ -371,7 +371,7 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .cp-side:not(.is-collapsed) .cp-brand { padding: 0 20px; }
 
 /* project header */
-.cp-side .side-project { height: 44px; padding: 0 10px; margin: 0 0 2px; border-radius: 6px; }
+.cp-side .side-project { height: 44px; padding: 0 10px; margin: 0 0 2px; border-radius: var(--radius-control); }
 .cp-side .side-project b { font: 600 13.5px/18px var(--font-sans); letter-spacing: -.01em; color: var(--ink); }
 .cp-side .side-project small { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .cp-side .side-project > .cp-ic { width: 14px; height: 14px; color: var(--ink-muted); }
@@ -383,7 +383,7 @@ button.cp-av--btn:active { background: var(--border-strong); }
 
 /* rows */
 .cp-side .cp-sitem {
-  height: 30px; padding: 0 10px; gap: 10px; border-radius: 6px;
+  height: 30px; padding: 0 10px; gap: 10px; border-radius: var(--radius-control);
   font: 500 13.5px/18px var(--font-sans); letter-spacing: -.005em;
   color: color-mix(in srgb, var(--ink) 72%, var(--surface-1));
   transition: background-color 80ms ease, color 80ms ease;
@@ -407,7 +407,7 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .cp-side .cp-sitem:focus-visible, .cp-side .side-project:focus-visible, .cp-side .side-toggle:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-ink); }
 
 /* collapsed rail: 36px tiles, same quiet language */
-.cp-side.is-collapsed .cp-sitem { width: 36px; height: 36px; padding: 0; border-radius: 8px; }
+.cp-side.is-collapsed .cp-sitem { width: 36px; height: 36px; padding: 0; border-radius: var(--radius-control); }
 .cp-side.is-collapsed .cp-snav { gap: 2px; }
 .cp-side.is-collapsed .side-group { width: 36px; }
 .cp-side.is-collapsed .cp-sitem.on { box-shadow: none; }
@@ -417,10 +417,10 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .cp-side .side-toggle .cp-ic { width: 16px; height: 16px; stroke-width: 1.5; }
 
 /* ───────── Sidebar top: organization cell, then project row ───────── */
-.st-mark { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 6px; background: var(--surface-2); color: var(--ink); font: 600 12px/1 var(--font-sans); box-shadow: inset 0 0 0 1px var(--border); }
+.st-mark { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: var(--radius-control); background: var(--surface-2); color: var(--ink); font: 600 12px/1 var(--font-sans); box-shadow: inset 0 0 0 1px var(--border); }
 
 .cp-side .side-orgcell { padding: 0 8px; justify-content: stretch; }
-.oh { display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; transition: background-color 80ms ease; }
+.oh { display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0 10px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink); text-align: left; cursor: pointer; transition: background-color 80ms ease; }
 .oh:hover, .oh.is-open { background: var(--surface-2); }
 .oh:active { background: color-mix(in srgb, var(--border) 60%, var(--surface-2)); }
 .oh:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-ink); }
@@ -433,7 +433,7 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .cp-side.is-collapsed .oh { width: 40px; height: 40px; padding: 0; justify-content: center; }
 .cp-side.is-collapsed .oh-txt, .cp-side.is-collapsed .oh > .cp-ic { display: none; }
 
-.pr { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; margin: 0 0 6px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--ink); text-align: left; cursor: pointer; transition: background-color 80ms ease, border-color 80ms ease; }
+.pr { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; margin: 0 0 6px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg); color: var(--ink); text-align: left; cursor: pointer; transition: background-color 80ms ease, border-color 80ms ease; }
 .pr > .cp-ic:first-child { width: 16px; height: 16px; stroke-width: 1.5; color: var(--ink-muted); }
 .pr-nm { flex: 1; min-width: 0; font: 500 13.5px/18px var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pr-meta { font: 400 12px/1 var(--font-sans); color: var(--ink-muted); white-space: nowrap; }
@@ -452,7 +452,7 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .cp-side .cp-sitem:hover .nav-ic, .cp-side .cp-sitem.on .nav-ic { color: var(--ink); }
 .cp-side.is-collapsed .cp-sitem .sl { width: 22px; height: 22px; }
 .cp-side.is-collapsed .nav-ic { width: 22px; height: 22px; }
-.cp-side.is-collapsed .cp-sitem { width: 40px; height: 40px; border-radius: 9px; }
+.cp-side.is-collapsed .cp-sitem { width: 40px; height: 40px; border-radius: var(--radius-control); }
 
 /* No section titles: main pages up top, settings pages grouped at the bottom, separated by space. */
 .cp-side .side-nav--main { margin-top: 10px; }
@@ -507,7 +507,7 @@ button.cp-av--btn:active { background: var(--border-strong); }
 
 /* ───────── Sidebar foot: account (opens upward) + collapse ───────── */
 .side-foot { gap: 8px; }
-.me-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; transition: background-color 80ms ease; }
+.me-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink); text-align: left; cursor: pointer; transition: background-color 80ms ease; }
 .me-btn:hover, .me-btn.is-open { background: var(--surface-2); }
 .me-btn:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-ink); }
 .me-btn .cp-av { width: 26px; height: 26px; font: 600 10.5px/1 var(--font-sans); }
@@ -521,17 +521,17 @@ button.cp-av--btn:active { background: var(--border-strong); }
 /* ───────── Collapse control matches the nav icons ─────────
    Expanded: 19px icon in a 32px button (nav row height). Collapsed: 21px icon in a 40px tile,
    above the avatar so the avatar sits at the very bottom. Stroke 1.5 to match Phosphor's weight. */
-.cp-side .side-toggle { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--ink-muted); cursor: pointer; transition: background-color 80ms ease, color 80ms ease; }
+.cp-side .side-toggle { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-muted); cursor: pointer; transition: background-color 80ms ease, color 80ms ease; }
 .cp-side .side-toggle .cp-ic { width: 19px; height: 19px; stroke-width: 1.5; }
 .cp-side .side-toggle:hover { background: var(--surface-2); color: var(--ink); }
 .cp-side.is-collapsed .side-foot { flex-direction: column-reverse; align-items: center; gap: 4px; }
-.cp-side.is-collapsed .side-toggle { width: 40px; height: 40px; border-radius: 9px; }
+.cp-side.is-collapsed .side-toggle { width: 40px; height: 40px; border-radius: var(--radius-control); }
 .cp-side.is-collapsed .side-toggle .cp-ic { width: 21px; height: 21px; }
 
 /* ───────── Project row: folder icon matches the nav icons; visible in the rail too ───────── */
 .pr .nav-ic { width: 19px; height: 19px; color: var(--ink-muted); }
 .pr:hover .nav-ic, .pr.is-open .nav-ic { color: var(--ink); }
-.cp-side.is-collapsed .pr { width: 40px; height: 40px; margin: 0 0 6px; padding: 0; justify-content: center; border-radius: 9px; }
+.cp-side.is-collapsed .pr { width: 40px; height: 40px; margin: 0 0 6px; padding: 0; justify-content: center; border-radius: var(--radius-control); }
 .cp-side.is-collapsed .pr .nav-ic { width: 21px; height: 21px; }
 .cp-side.is-collapsed .pr-nm, .cp-side.is-collapsed .pr-meta, .cp-side.is-collapsed .pr > .cp-ic { display: none; }
 
@@ -539,10 +539,10 @@ button.cp-av--btn:active { background: var(--border-strong); }
    Expanded 19px, collapsed 21px (same as nav/project icons), centred on the icon column.
    Rows keep their own height; the slot is a 19/21px box like the icons'. */
 .oh .st-mark, .me-btn .cp-av { width: 19px; height: 19px; flex: none; font: 600 9.5px/1 var(--font-sans); letter-spacing: 0; }
-.oh .st-mark { border-radius: 5px; }
+.oh .st-mark { border-radius: var(--radius-control); }
 .me-btn .cp-av { border-radius: 50%; border-width: 1px; }
 .cp-side.is-collapsed .oh .st-mark, .cp-side.is-collapsed .me-btn .cp-av { width: 21px; height: 21px; font-size: 10.5px; }
-.cp-side.is-collapsed .oh .st-mark { border-radius: 6px; }
+.cp-side.is-collapsed .oh .st-mark { border-radius: var(--radius-control); }
 /* identical left inset to nav rows so every icon shares one centre line */
 .cp-side:not(.is-collapsed) .oh, .cp-side:not(.is-collapsed) .me-btn { padding-left: 10px; gap: 10px; }
 .cp-side:not(.is-collapsed) .side-orgcell { padding: 0 10px; }
@@ -555,8 +555,8 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .cp-side.is-collapsed [data-tip]::after {
   content: attr(data-tip); position: absolute; left: calc(100% + 12px); top: 50%; z-index: 60;
   transform: translate(-4px, -50%); opacity: 0; pointer-events: none; white-space: nowrap;
-  padding: 6px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface-2);
-  box-shadow: var(--shadow-frame); color: var(--ink); font: 500 12.5px/1 var(--font-sans); letter-spacing: 0;
+  padding: 4px 8px; border-radius: var(--radius-label); background: var(--ink);
+  color: var(--bg); font: 400 12px/16px var(--font-sans); letter-spacing: 0;
   transition: opacity 100ms ease, transform 100ms ease;
 }
 .cp-side.is-collapsed [data-tip]:hover::after, .cp-side.is-collapsed [data-tip]:focus-visible::after { opacity: 1; transform: translate(0, -50%); transition-delay: 250ms; }
@@ -573,7 +573,7 @@ button.cp-av--btn:active { background: var(--border-strong); }
 /* ───────── Org and project menus share one row design ─────────
    44px rows: 24px mark tile · bold name over a one-line detail · check. Same insets, same widths. */
 .org-pop .cp-org--row { height: 44px; gap: 10px; padding: 0 8px; }
-.org-pop .cp-org--row .st-mark { width: 24px; height: 24px; border-radius: 6px; font: 600 12px/1 var(--font-sans); }
+.org-pop .cp-org--row .st-mark { width: 24px; height: 24px; border-radius: var(--radius-control); font: 600 12px/1 var(--font-sans); }
 .org-pop .cp-org--row .t b { font: 600 13.5px/18px var(--font-sans); letter-spacing: -.005em; }
 .org-pop .cp-org--row .t small { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .org-pop .cp-org--row .chk { margin-left: auto; color: var(--ink); }
@@ -586,15 +586,14 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .org-pop .cp-sitem .sl { width: 24px; height: 24px; display: grid; place-items: center; }
 
 /* Clearer edges: popup outline and the org/project mark tiles. */
-.org-pop { border: 1px solid var(--border); }
 .st-mark { box-shadow: inset 0 0 0 1px var(--border); }
 .org-pop hr { border-top-color: var(--border); }
 /* Popups, mark tiles and the sidebar partitions all use the same edge colour: var(--border). */
 
 /* Org mark: optically match the line icons. A letter in a tile reads smaller than a glyph that
    fills its box, so the tile is 3px larger than the icon box (22 / 24) with a bigger letter. */
-.oh .st-mark { width: 22px; height: 22px; border-radius: 6px; font: 600 11.5px/1 var(--font-sans); }
-.cp-side.is-collapsed .oh .st-mark { width: 24px; height: 24px; border-radius: 6px; font-size: 12.5px; }
+.oh .st-mark { width: 22px; height: 22px; border-radius: var(--radius-control); font: 600 11.5px/1 var(--font-sans); }
+.cp-side.is-collapsed .oh .st-mark { width: 24px; height: 24px; border-radius: var(--radius-control); font-size: 12.5px; }
 .cp-side:not(.is-collapsed) .oh { padding-left: 9px; gap: 9px; }
 
 /* ───────── /design/nav: sidebar link style comparison ───────── */
@@ -607,14 +606,14 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .nvx-col figcaption b { display: block; font: 600 14px/20px var(--font-sans); color: var(--ink); }
 .nvx-col figcaption small { display: block; min-height: 32px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 
-.nvx { width: 248px; height: 520px; display: flex; flex-direction: column; padding: 0 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); overflow: hidden; }
+.nvx { width: 248px; height: 520px; display: flex; flex-direction: column; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); overflow: hidden; }
 .nvx-org { display: flex; align-items: center; gap: 9px; height: 56px; margin: 0 -10px 12px; padding: 0 19px; border-bottom: 1px solid var(--border); color: var(--ink-muted); }
 .nvx-org .st-mark { width: 22px; height: 22px; font-size: 11.5px; }
 .nvx-orgtxt { flex: 1; display: grid; gap: 1px; }
 .nvx-orgtxt b { font: 600 13.5px/18px var(--font-sans); color: var(--ink); }
 .nvx-orgtxt small, .nvx-me small { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .nvx-org > .cp-ic, .nvx-proj > .cp-ic, .nvx-foot > .cp-ic { width: 14px; height: 14px; }
-.nvx-proj { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--ink-muted); }
+.nvx-proj { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg); color: var(--ink-muted); }
 .nvx-proj .nav-ic { width: 19px; height: 19px; }
 .nvx-proj .nm { flex: 1; font: 500 13.5px/18px var(--font-sans); color: var(--ink); }
 .nvx-proj .meta { font: 400 12px/1 var(--font-sans); }
@@ -625,7 +624,7 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .nvx-me b { font: 500 13.5px/18px var(--font-sans); color: var(--ink); }
 
 /* base link */
-.nvx-link { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; cursor: pointer; font: 500 13.5px/18px var(--font-sans); letter-spacing: -.005em; color: color-mix(in srgb, var(--ink) 72%, var(--surface-1)); transition: background-color 80ms ease, color 80ms ease; }
+.nvx-link { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius-control); background: transparent; text-align: left; cursor: pointer; font: 500 13.5px/18px var(--font-sans); letter-spacing: -.005em; color: color-mix(in srgb, var(--ink) 72%, var(--surface-1)); transition: background-color 80ms ease, color 80ms ease; }
 .nvx-link .ic { display: grid; place-items: center; }
 .nvx-link .nav-ic { width: 19px; height: 19px; color: var(--ink-muted); }
 .nvx-link .lb { flex: 1; }
@@ -640,7 +639,7 @@ button.cp-av--btn:active { background: var(--border-strong); }
 
 /* B · accent bar */
 .nvx-b .nvx-link.on { background: transparent; color: var(--ink); }
-.nvx-b .nvx-link.on::before { content: ""; position: absolute; left: -10px; top: 7px; bottom: 7px; width: 2px; border-radius: 0 2px 2px 0; background: var(--accent); }
+.nvx-b .nvx-link.on::before { content: ""; position: absolute; left: -10px; top: 7px; bottom: 7px; width: 2px; border-radius: 0 var(--radius-mark) var(--radius-mark) 0; background: var(--accent); }
 .nvx-b .nvx-link.on .nav-ic { color: var(--accent-ink); }
 .nvx-b .nvx-link.on:hover { background: var(--surface-2); }
 
@@ -649,13 +648,13 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .nvx-c .nvx-link.on .nav-ic { color: var(--accent-ink); }
 
 /* D · dense */
-.nvx-d .nvx-link { height: 28px; gap: 9px; padding: 0 8px; font-size: 13px; border-radius: 5px; }
+.nvx-d .nvx-link { height: 28px; gap: 9px; padding: 0 8px; font-size: 13px; border-radius: var(--radius-control); }
 .nvx-d .nvx-link .nav-ic { width: 16px; height: 16px; }
 .nvx-d .nvx-links { gap: 0; }
 .nvx-d .nvx-link.on { background: var(--surface-2); color: var(--ink); }
 
 /* E · roomy */
-.nvx-e .nvx-link { height: 36px; gap: 12px; padding: 0 12px; font-size: 14px; border-radius: 10px; }
+.nvx-e .nvx-link { height: 36px; gap: 12px; padding: 0 12px; font-size: 14px; border-radius: var(--radius-control); }
 .nvx-e .nvx-link .nav-ic { width: 20px; height: 20px; }
 .nvx-e .nvx-links { gap: 3px; }
 .nvx-e .nvx-link.on { background: color-mix(in srgb, var(--border) 85%, var(--surface-2)); color: var(--ink); font-weight: 600; }
@@ -674,15 +673,15 @@ button.cp-av--btn:active { background: var(--border-strong); }
 
 /* No circles: org and project tiles share the same square tile; the second line names the kind
    ("Organization · Owner", "Project · 5 apps"). The account avatar is a square tile too. */
-.me-btn .cp-av, .cp-side.is-collapsed .me-btn .cp-av { border-radius: 5px; }
-.cp-side.is-collapsed .me-btn .cp-av { border-radius: 6px; }
+.me-btn .cp-av, .cp-side.is-collapsed .me-btn .cp-av { border-radius: var(--radius-control); }
+.cp-side.is-collapsed .me-btn .cp-av { border-radius: var(--radius-control); }
 
 /* ───────── Identity tiles: org, project, account ─────────
    Letter tiles read smaller than line icons, so they are larger than the icon box:
    24px expanded (icons 19), 28px collapsed (icons 21), with a brighter fill so the tile edge reads.
    The account row uses the same row metrics as the org/project rows so all three tiles align. */
-.oh .st-mark, .me-btn .cp-av { width: 24px; height: 24px; border-radius: 6px; font: 600 12px/1 var(--font-sans); background: color-mix(in srgb, var(--border) 70%, var(--surface-2)); color: var(--ink); box-shadow: inset 0 0 0 1px var(--border); border: 0; }
-.cp-side.is-collapsed .oh .st-mark, .cp-side.is-collapsed .me-btn .cp-av { width: 28px; height: 28px; border-radius: 7px; font-size: 13.5px; }
+.oh .st-mark, .me-btn .cp-av { width: 24px; height: 24px; border-radius: var(--radius-control); font: 600 12px/1 var(--font-sans); background: color-mix(in srgb, var(--border) 70%, var(--surface-2)); color: var(--ink); box-shadow: inset 0 0 0 1px var(--border); border: 0; }
+.cp-side.is-collapsed .oh .st-mark, .cp-side.is-collapsed .me-btn .cp-av { width: 28px; height: 28px; border-radius: var(--radius-control); font-size: 13.5px; }
 .cp-side:not(.is-collapsed) .oh, .cp-side:not(.is-collapsed) .me-btn { height: 44px; padding: 0 8px; gap: 10px; }
 .cp-side:not(.is-collapsed) .side-foot { padding: 8px 10px; }
 
@@ -694,6 +693,9 @@ button.cp-av--btn:active { background: var(--border-strong); }
 .tbl-num { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tbl-even { table-layout: fixed; }
 .tbl-even thead th:first-child { width: 28%; }
+/* A table wider than its card scrolls inside it, never past its edge. Relative, so the hidden
+   labels in its cells are clipped with it. Traffic's table is left out: its headings stick to the page. */
+:has(> :is(.pk-table, .om-table, .ss-table, .st-table, .al-table, .is-table, .ap-table, .rel-table, .rs-table, .pf-table, .isd-evidence)) { position: relative; min-width: 0; overflow-x: auto; }
 
 /* ── Dropdowns: every <select> draws the same arrow, with room for it. A page's own rule sets the
    size and colours with background-color; the background shorthand would remove the arrow. ── */
@@ -710,10 +712,10 @@ select:disabled { cursor: not-allowed; }
   select::picker-icon { display: none; }
   select::picker(select) {
     margin: 4px 0; padding: var(--space-1); max-height: min(320px, 60vh);
-    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); color: var(--ink);
-    box-shadow: 0 8px 24px rgb(0 0 0 / .14);
+    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); color: var(--ink);
+    box-shadow: var(--shadow-frame);
   }
-  option { gap: 8px; min-height: 32px; padding: 0 8px; border-radius: var(--radius-sm); font: 400 13px/20px var(--font-sans); color: var(--ink); }
+  option { gap: 8px; min-height: 32px; padding: 0 8px; border-radius: var(--radius-control); font: 400 13px/20px var(--font-sans); color: var(--ink); }
   option:hover, option:focus-visible { outline: none; background: var(--surface-2); }
   option:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
   option:disabled { background: none; color: var(--ink-muted); }

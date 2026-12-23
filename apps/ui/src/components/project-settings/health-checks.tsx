@@ -118,7 +118,7 @@ function CheckItem({ project, check: c, app, events }: { project: string; check:
   return (
     <li className="hc-check" aria-labelledby={titleId}>
       <div className="hc-check__head">
-        <span className={`hc-status hc-status--${status.tone}`}>{status.label}</span>
+        <span className={`ah-badge ah-badge--${status.tone}`}>{status.label}</span>
         <h3 id={titleId} className="hc-url">
           <span className="hc-method">GET</span>
           <code>{c.url}</code>

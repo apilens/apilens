@@ -7,8 +7,8 @@
 .pk-body { padding-top: var(--space-4); }
 
 /* Empty state: what a passkey is, and the one thing to do about it. */
-.pk-empty { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-8) var(--space-4); border: 1px dashed var(--border); border-radius: var(--radius-md); text-align: center; }
-.pk-empty__ic { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--accent-ink); }
+.pk-empty { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-8) var(--space-4); border: 1px dashed var(--border); border-radius: var(--radius-card); text-align: center; }
+.pk-empty__ic { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-2); color: var(--accent-ink); }
 .pk-empty__ic .ob-ic { width: 20px; height: 20px; }
 .pk-empty h3 { margin: var(--space-2) 0 0; font: 600 14px/20px var(--font-sans); color: var(--ink); }
 .pk-empty p { max-width: 440px; margin: 0 0 var(--space-3); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
@@ -16,8 +16,8 @@
 
 /* Table */
 .pk-table { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--ink); }
-.pk-table th { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); font: 500 12px/16px var(--font-sans); color: var(--ink-muted); white-space: nowrap; }
-.pk-table td { padding: var(--space-3); border-bottom: 1px solid var(--border); }
+.pk-table th { padding: var(--space-2); border-bottom: 1px solid var(--border); font: 500 12px/16px var(--font-sans); color: var(--ink-muted); white-space: nowrap; }
+.pk-table td { padding: var(--space-3) var(--space-2); border-bottom: 1px solid var(--border); }
 .pk-table th:first-child, .pk-table td:first-child { padding-left: 0; }
 .pk-table th:last-child, .pk-table td:last-child { padding-right: 0; }
 .pk-table tbody tr:last-child td { border-bottom: 0; }
@@ -27,7 +27,6 @@
 .pk-name { width: 36%; }
 .pk-name__v { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
 .pk-name__v b { font-weight: 500; overflow-wrap: anywhere; }
-.pk-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--ok-soft); color: var(--ok); font: 500 11px/1 var(--font-sans); white-space: nowrap; }
 .pk-actions { text-align: right; white-space: nowrap; }
 .pk-actions .ah-btn + .ah-btn { margin-left: 2px; }
 .pk-remove:hover { background: var(--error-soft); color: var(--error); }
@@ -35,7 +34,7 @@
 
 /* Rename and remove open in a panel under their row. */
 .pk-confirm-row td { padding-top: 0; }
-.pk-panel { padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); }
+.pk-panel { padding: var(--space-3); border-radius: var(--radius-card); background: var(--surface-2); }
 .pk-panel--warn { background: var(--warn-soft); }
 .pk-rename { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .pk-rename .ob-l { flex-basis: 100%; margin: 0; }

@@ -8,11 +8,12 @@
 // Sensitive (D12): a `reauth_required` answer opens the re-authentication dialog and retries once.
 // Results go to the page's status line, never a toast.
 import { useRouter } from "next/navigation";
-import { type FormEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
+import { type FormEvent, useId, useRef, useState, useTransition } from "react";
 import { addProjectMembers, changeProjectRole, removeProjectMember } from "@/app/project/[project]/access/actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Dialog } from "@/components/dialog";
 import { Gated } from "@/components/org-settings/controls";
-import { PopMenu } from "@/components/pop-menu";
+import { RowMenu } from "@/components/row-menu";
 import { useReauth } from "@/components/reauth-dialog";
 import { type Candidate, MAX_ADD, changeConsequence, personName, removeConsequence, removedMessage } from "@/lib/access-changes";
 import type { AccessMember, ProjectRole } from "@/lib/identity";
@@ -28,56 +29,6 @@ import "./manage.css";
 export type Announce = (status: { tone: "ok" | "err"; text: string }) => void;
 
 const gateOf = (allowed: boolean, reason: string | undefined): Gate => (allowed ? { allowed: true } : { allowed: false, reason: reason ?? "You can’t change this." });
-
-/**
- * A modal `<dialog>`: labelled by its title, focus moves into it, Escape cancels (not while it
- * saves), and focus returns to `returnTo` when it closes.
- */
-function AccessDialog({
-  open,
-  title,
-  onClose,
-  pending,
-  returnTo,
-  children,
-}: {
-  open: boolean;
-  title: string;
-  onClose: () => void;
-  pending: boolean;
-  returnTo: RefObject<HTMLElement | null>;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    else if (!open && d.open) {
-      d.close();
-      returnTo.current?.focus();
-    }
-  }, [open, returnTo]);
-  return (
-    <dialog
-      ref={ref}
-      className="om-dialog am-dialog"
-      aria-labelledby={titleId}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!pending) onClose();
-      }}
-    >
-      {open ? (
-        <div className="om-dialog__in">
-          <h2 id={titleId}>{title}</h2>
-          {children}
-        </div>
-      ) : null}
-    </dialog>
-  );
-}
 
 /** The role picker: one radio per role with its one-line description (ROLE_DESCRIPTIONS). */
 export function RolePicker({ value, onChange, name, disabled, legend = "Role" }: { value: ProjectRole; onChange: (r: ProjectRole) => void; name: string; disabled: boolean; legend?: string }) {
@@ -171,15 +122,15 @@ export function AddPeople({ project, projectName, org, candidates, announce }: {
           </button>
         )}
       </Gated>
-      <AccessDialog open={open} title={inviting ? `Invite to ${org.name} and ${projectName}` : `Add people to ${projectName}`} onClose={close} pending={pending || invitePending} returnTo={button}>
+      <Dialog className="am-dialog" open={open} title={inviting ? `Invite to ${org.name} and ${projectName}` : `Add people to ${projectName}`} onClose={close} locked={pending || invitePending} returnFocus={button}>
         {inviting ? (
           <InviteToProject project={project} projectName={projectName} org={org} emails={inviting} announce={announce} onBack={() => setInviting(null)} onDone={close} onPending={setInvitePending} />
         ) : candidates === null ? (
           <>
-            <p className="om-dialog__p" role="alert">
+            <p className="ah-dialog__p" role="alert">
               Couldn’t load the organization’s members. Reload the page to try again.
             </p>
-            <div className="om-dialog__row">
+            <div className="ah-dialog__foot">
               <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={close} autoFocus>
                 Close
               </button>
@@ -187,7 +138,7 @@ export function AddPeople({ project, projectName, org, candidates, announce }: {
           </>
         ) : (
           <form onSubmit={submit} noValidate>
-            <p className="om-dialog__p">Give organization members a role on {projectName}. Their highest role from any source applies.</p>
+            <p className="ah-dialog__p">Give organization members a role on {projectName}. Their highest role from any source applies.</p>
             <div className="ob-f">
               <label className="ob-l" htmlFor={ids.search}>
                 Search organization members
@@ -253,7 +204,7 @@ export function AddPeople({ project, projectName, org, candidates, announce }: {
                 {error}
               </p>
             ) : null}
-            <div className="om-dialog__row">
+            <div className="ah-dialog__foot">
               <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={close} disabled={pending}>
                 Cancel
               </button>
@@ -263,7 +214,7 @@ export function AddPeople({ project, projectName, org, candidates, announce }: {
             </div>
           </form>
         )}
-      </AccessDialog>
+      </Dialog>
       {reauthDialog}
     </>
   );
@@ -277,9 +228,6 @@ export function MemberRowMenu({ project, projectName, member, announce }: { proj
   const can = useCan("access.manage");
   const change = memberChange(member, can.allowed);
   const router = useRouter();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
-  const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [role, setRole] = useState<ProjectRole>(member.direct_role ?? member.effective_role);
@@ -287,19 +235,8 @@ export function MemberRowMenu({ project, projectName, member, announce }: { proj
   const [pending, start] = useTransition();
   const { withReauth, dialog: reauthDialog } = useReauth();
   const name = personName(member);
-  const closeMenu = useCallback(() => setMenu(false), []);
-
-  // Keyboard users land on the first item when the menu opens.
-  useEffect(() => {
-    if (!menu) return;
-    const frame = requestAnimationFrame(() => document.getElementById(menuId)?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [menu, menuId]);
-
-  const pick = (open: () => void) => {
-    setMenu(false);
+  const pick = (open: () => void) => () => {
     setError(null);
-    trigger.current?.focus();
     open();
   };
 
@@ -356,34 +293,21 @@ export function MemberRowMenu({ project, projectName, member, announce }: { proj
     <>
       <Gated gate={gateOf(change.changeRole || change.remove, change.reason)}>
         {(describedBy, disabled) => (
-          <button
-            ref={trigger}
-            type="button"
-            className="ah-btn ah-btn--ghost ah-btn--sm am-menu-btn"
-            aria-label={`Change access for ${name}`}
-            aria-haspopup="menu"
-            aria-expanded={menu}
-            aria-controls={menu ? menuId : undefined}
-            aria-describedby={describedBy}
+          <RowMenu
+            label={`Change access for ${name}`}
+            describedBy={describedBy}
             disabled={disabled || pending}
-            onClick={() => setMenu((v) => !v)}
-          >
-            <span aria-hidden="true">•••</span>
-          </button>
+            actions={[
+              { label: "Change role", onSelect: pick(() => setEditing(true)) },
+              { label: "Remove from project", danger: true, disabled: !change.remove, title: change.remove ? undefined : `${name} has no role of their own on ${projectName}.`, onSelect: pick(() => setRemoving(true)) },
+            ]}
+          />
         )}
       </Gated>
-      <PopMenu open={menu} onClose={closeMenu} triggerRef={trigger} label={`Access of ${name}`} align="end" id={menuId}>
-        <button type="button" role="menuitem" className="cp-sitem" onClick={() => pick(() => setEditing(true))}>
-          Change role
-        </button>
-        <button type="button" role="menuitem" className="cp-sitem am-menu-danger" disabled={!change.remove} title={change.remove ? undefined : `${name} has no role of their own on ${projectName}.`} onClick={() => pick(() => setRemoving(true))}>
-          Remove from project
-        </button>
-      </PopMenu>
 
-      <AccessDialog open={editing} title={`Change ${name}’s role`} onClose={closeEdit} pending={pending} returnTo={trigger}>
+      <Dialog className="am-dialog" open={editing} title={`Change ${name}’s role`} onClose={closeEdit} locked={pending}>
         <form onSubmit={save} noValidate>
-          <p className="om-dialog__p">The role {name} gets on {projectName} directly. Their highest role from any source applies.</p>
+          <p className="ah-dialog__p">The role {name} gets on {projectName} directly. Their highest role from any source applies.</p>
           <RolePicker value={role} onChange={(r) => { setRole(r); setError(null); }} name={`am-role-${member.user_id}`} disabled={pending} />
           <p className="am-consequence" aria-live="polite">
             {consequence ?? ""}
@@ -393,7 +317,7 @@ export function MemberRowMenu({ project, projectName, member, announce }: { proj
               {error}
             </p>
           ) : null}
-          <div className="om-dialog__row">
+          <div className="ah-dialog__foot">
             <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={closeEdit} disabled={pending}>
               Cancel
             </button>
@@ -402,7 +326,7 @@ export function MemberRowMenu({ project, projectName, member, announce }: { proj
             </button>
           </div>
         </form>
-      </AccessDialog>
+      </Dialog>
 
       <ConfirmDialog
         open={removing}

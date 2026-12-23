@@ -55,7 +55,7 @@ export function ScopeSelect({ project, query: q, field, onChange, refresh }: { p
       </button>
       <PopMenu open={open} onClose={() => setOpen(false)} triggerRef={trigger} label={field === "app" ? "Apps" : "Environments"} role="dialog" width={260} className="exv exs" id={`${id}-pop`}>
         {values.length > SEARCH_FROM ? (
-          <label className="exv-find">
+          <label className="ah-search exv-find">
             <Icon name="explore" />
             <input type="search" aria-label={`Find ${words.one === "app" ? "an app" : "an environment"}`} placeholder={`Find ${words.one === "app" ? "an app" : "an environment"}…`} value={find} autoComplete="off" onChange={(e) => setFind(e.target.value)} />
           </label>
@@ -86,10 +86,7 @@ export function ScopeSelect({ project, query: q, field, onChange, refresh }: { p
               return (
                 <li key={v.value} className="exs-item">
                   <label className="exs-pick">
-                    <span className="exs-check">
-                      <input type="checkbox" checked={on} onChange={(e) => onChange(toggleValue(q.conds, field, v.value, e.target.checked))} />
-                      <Icon name="check" />
-                    </span>
+                    <input type="checkbox" checked={on} onChange={(e) => onChange(toggleValue(q.conds, field, v.value, e.target.checked))} />
                     <span className="exs-name" title={name}>
                       {name}
                     </span>

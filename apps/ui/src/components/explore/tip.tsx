@@ -76,7 +76,7 @@ export function Tip({ label, keys, children }: { label: string; keys?: string[];
       {children}
       {at
         ? createPortal(
-            <div ref={tip} className="ex-tip" role="tooltip" aria-hidden="true" style={{ top: at.top, left: at.left, visibility: "hidden" }}>
+            <div ref={tip} className="ah-tip ex-tip" role="tooltip" aria-hidden="true" style={{ top: at.top, left: at.left, visibility: "hidden" }}>
               <span>{label}</span>
               {keys?.length ? (
                 <span className="ex-tip__keys">

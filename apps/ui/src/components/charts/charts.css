@@ -2,9 +2,9 @@
    surface; series color appears only as each row's swatch, next to the series name, so a value is
    never told apart by color alone. */
 .ct-box { position: relative; touch-action: pan-y; outline: none; }
-.ct-box:focus-visible { box-shadow: 0 0 0 2px var(--accent-ink); border-radius: var(--radius-sm); }
+.ct-box:focus-visible { box-shadow: 0 0 0 2px var(--accent-ink); border-radius: var(--radius-control); }
 
-.ct-tip { position: absolute; z-index: 5; width: max-content; max-width: min(280px, 100%); padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18); font: 400 12px/18px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink); pointer-events: none; }
+.ct-tip { position: absolute; z-index: 5; width: max-content; max-width: min(280px, 100%); }
 .ct-tip--above { bottom: calc(100% + 6px); }
 .ct-tip--inside { top: 4px; }
 .ct-tip__title { margin: 0; color: var(--ink-muted); white-space: nowrap; }
@@ -13,7 +13,7 @@
 .ct-tip__row dt { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-muted); white-space: nowrap; }
 .ct-tip__row dd { margin: 0; font-weight: 600; color: var(--ink); white-space: nowrap; }
 .ct-tip__hint { margin: 4px 0 0; color: var(--ink-muted); white-space: nowrap; }
-.ct-tip__swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
+.ct-tip__swatch { display: inline-block; width: 8px; height: 8px; border-radius: var(--radius-mark); }
 
 /* SVG marks: the line chart crosshair and the hovered point. */
 .ct-cross { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }

@@ -51,7 +51,7 @@ export function UniqueChart({ project, query: q, points, bucketSeconds }: { proj
   const at = points.map((p) => Date.parse(p.ts));
   const period = chartPeriod(Math.abs(at[at.length - 1] - at[0]));
   const top = Math.max(1, ...points.map((p) => p.consumers));
-  const ticks = Array.from({ length: TICKS }, (_, k) => Math.round(((k + 0.5) * (points.length - 1)) / TICKS));
+  const ticks = [...new Set(Array.from({ length: TICKS }, (_, k) => Math.round(((k + 0.5) * (points.length - 1)) / TICKS)))];
   // A bucket's width: as the API reports it, else the gap between the first two points, else a minute.
   const step = bucketSeconds > 0 ? bucketSeconds * 1000 : at.length > 1 && at[1] > at[0] ? at[1] - at[0] : 60_000;
 
@@ -147,7 +147,7 @@ export function UniqueChart({ project, query: q, points, bucketSeconds }: { proj
       {picked ? (
         <div
           ref={menu}
-          className="tr-selmenu"
+          className="ah-pop tr-selmenu"
           role="menu"
           aria-label="Selected window"
           style={{ left: `${Math.min(88, Math.max(12, ((lo + hi + 1) / 2 / points.length) * 100))}%` }}

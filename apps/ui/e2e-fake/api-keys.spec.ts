@@ -1,7 +1,7 @@
 // Access › API keys (#350, #801, #810) against the fake identity (e2e-fake/fake-identity.ts), which
 // serves `GET|POST|DELETE /projects/shop/api-keys` (and PUT .../access) and answers 403 to a user without the
 // `api_keys.create` / `api_keys.revoke` capability. No email is sent by any test here.
-import { type Page, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
 const KEYS = "/project/shop/access/keys";
@@ -20,6 +20,8 @@ async function signIn(page: Page, opts: { capabilities?: string[]; apiKeys?: Rec
 
 const card = (page: Page) => page.getByRole("region", { name: "API keys" });
 const rows = (page: Page) => card(page).locator("tbody tr.pk-row");
+/** The "…" button of a row. */
+const actions = (row: Locator) => row.getByRole("button", { name: /^Actions for/ });
 const dialog = (page: Page) => page.getByRole("dialog");
 const inactive = (page: Page) => card(page).getByRole("checkbox", { name: /Show inactive/ });
 const stateFilter = (page: Page) => card(page).getByRole("combobox", { name: "State" });
@@ -73,7 +75,7 @@ test("lists keys with what they can do, creator, last use, expiry and state; ina
     "6 minutes agoapilenss 0.5.0",
     "Never",
     "Active",
-    "Edit accessRotateRevoke",
+    "",
   ]);
   // Last use: relative time, the SDK and version, the exact time on hover.
   await expect(rows(page).nth(0).locator("td[data-label='Last used'] time")).toHaveAttribute("title", /UTC$/);
@@ -89,7 +91,9 @@ test("lists keys with what they can do, creator, last use, expiry and state; ina
   await expect(rows(page)).toHaveCount(5);
   await expect(rows(page).nth(3).getByRole("cell").nth(5)).toHaveText("Jul 31, 2026");
   await expect(rows(page).nth(3).getByRole("cell").nth(6)).toHaveText("Expired");
-  await expect(rows(page).nth(3).getByRole("button", { name: "Revoke Trial" })).toBeEnabled();
+  await actions(rows(page).nth(3)).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Revoke"]);
+  await page.keyboard.press("Escape");
   // A revoked key cannot be revoked again.
   await expect(rows(page).nth(4).getByRole("cell")).toHaveText(["Old analytics export", "apl_live_k3Vn7Ws…", "Read", "Jun 1, 2026", "Never", "Never", "Revoked", ""]);
 
@@ -186,8 +190,10 @@ test("cancelling the dialog creates nothing", async ({ page }) => {
 test("revokes a key after typing its name in the shared dialog", async ({ page }) => {
   await signIn(page, { apiKeys: SEEDED.slice(0, 2) });
 
-  const opener = rows(page).nth(1).getByRole("button", { name: "Revoke Analytics script" });
+  const opener = actions(rows(page).nth(1));
+  const revoke = page.getByRole("menuitem", { name: "Revoke" });
   await opener.click();
+  await revoke.click();
   const confirm = page.getByRole("dialog", { name: "Revoke Analytics script?" });
   await expect(confirm).toContainText("apl_live_r8Lm0Pq…");
   await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
@@ -197,6 +203,7 @@ test("revokes a key after typing its name in the shared dialog", async ({ page }
   await expect(opener).toBeFocused();
 
   await opener.click();
+  await revoke.click();
   const typed = confirm.getByRole("textbox", { name: /To confirm, type/ });
   const action = confirm.getByRole("button", { name: "Revoke key" });
   await expect(action).toBeDisabled();
@@ -227,7 +234,8 @@ test("without api_keys.create/revoke the list is read-only and says why", async 
 
 test("limits a key to apps, which turns off creating apps, and back", async ({ page }) => {
   await signIn(page, { apiKeys: SEEDED.slice(0, 1) });
-  await rows(page).first().getByRole("button", { name: "Edit access of Production backend" }).click();
+  await actions(rows(page).first()).click();
+  await page.getByRole("menuitem", { name: "Edit access" }).click();
   const create = dialog(page).getByRole("checkbox", { name: /Can create apps/ });
   await expect(create).toBeChecked();
   await dialog(page).getByRole("radio", { name: /Limit to apps/ }).check();
@@ -240,7 +248,8 @@ test("limits a key to apps, which turns off creating apps, and back", async ({ p
   await expect(dialog(page)).toHaveCount(0);
   await expect(rows(page).first().getByRole("cell").nth(2)).toHaveText("IngestOnly Shop · All environments");
 
-  await rows(page).first().getByRole("button", { name: "Edit access of Production backend" }).click();
+  await actions(rows(page).first()).click();
+  await page.getByRole("menuitem", { name: "Edit access" }).click();
   await dialog(page).getByRole("radio", { name: /All apps/ }).check();
   await expect(create).toBeEnabled();
   await dialog(page).getByRole("button", { name: "Save access" }).click();
@@ -255,8 +264,9 @@ for (const overlap of [
 ]) {
   test(`rotates a key with "${overlap.label}"; the new key is shown once and gone after reload`, async ({ page }) => {
     await signIn(page, { apiKeys: SEEDED.slice(0, 1) });
-    const opener = rows(page).first().getByRole("button", { name: "Rotate Production backend" });
+    const opener = actions(rows(page).first());
     await opener.click();
+    await page.getByRole("menuitem", { name: "Rotate" }).click();
     const rotate = page.getByRole("dialog", { name: "Rotate Production backend?" });
     await expect(rotate).toContainText("A new key with the same access replaces apl_live_Q2x9aZ1…");
     await expect(rotate.getByRole("button", { name: "Cancel" })).toBeFocused();
@@ -268,6 +278,7 @@ for (const overlap of [
     await expect(rows(page)).toHaveCount(1);
 
     await opener.click();
+    await page.getByRole("menuitem", { name: "Rotate" }).click();
     await rotate.getByRole("radio", { name: new RegExp(overlap.label) }).check();
     await expect(rotate.getByRole("group", { name: "How long the old key keeps working" })).toHaveAccessibleDescription(overlap.hint);
     await rotate.getByRole("button", { name: "Rotate key" }).click();
@@ -298,7 +309,8 @@ for (const overlap of [
       const days = overlap.label === "7 days" ? 7 : 1;
       await expect(rows(page).nth(1).getByRole("cell").nth(6)).toHaveText(`Rotating until ${dayMonth(iso(days * 24))}`);
       // A key in its overlap is not rotated again.
-      await expect(rows(page).nth(1).getByRole("button", { name: "Rotate Production backend" })).toHaveCount(0);
+      await actions(rows(page).nth(1)).click();
+      await expect(page.getByRole("menuitem")).toHaveText(["Edit access", "Revoke"]);
     }
 
     // Never shown again: not on the page, in the DOM or after a reload.
@@ -379,11 +391,13 @@ test("screenshots", async ({ page }) => {
         await page.goto(label === "list" ? `${KEYS}?inactive=1` : KEYS);
         await expect(card(page)).toBeVisible();
         if (label === "revoke") {
-          await rows(page).nth(2).getByRole("button", { name: /^Revoke/ }).click();
+          await actions(rows(page).nth(2)).click();
+          await page.getByRole("menuitem", { name: "Revoke" }).click();
           await page.getByRole("dialog").getByRole("textbox").fill("Staging worker");
         }
         if (label === "rotate") {
-          await rows(page).nth(0).getByRole("button", { name: /^Rotate/ }).click();
+          await actions(rows(page).nth(0)).click();
+          await page.getByRole("menuitem", { name: "Rotate" }).click();
           await expect(page.getByRole("dialog", { name: /^Rotate/ })).toBeVisible();
         }
         if (label === "reveal") {

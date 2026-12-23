@@ -17,7 +17,7 @@
 .dp-empty { margin: var(--space-4) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .dp-load-err { margin: var(--space-4) 0 0; font: 400 13px/20px var(--font-sans); color: var(--error); }
 .dp-link { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
-.dp-link:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 2px; }
+.dp-link:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
 
 @media (max-width: 560px) {
   .dp-row { flex-direction: column; align-items: stretch; }

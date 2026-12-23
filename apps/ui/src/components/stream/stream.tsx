@@ -58,7 +58,7 @@ export function StreamChoice({ label, options }: { label: string; options: Optio
           <path d="M3 4.5 6 7.5 9 4.5" />
         </svg>
       </summary>
-      <nav className="st-menu__list" aria-label={label}>
+      <nav className="ah-pop st-menu__list" aria-label={label}>
         {options.map((o) => (
           <Link key={o.key} href={o.href} aria-current={o.current ? "true" : undefined}>
             {o.text}

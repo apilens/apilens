@@ -105,7 +105,7 @@ function FieldValue({ project, query: q, field: f, value: v }: { project: string
         aria-checked={on}
         title={on ? `Stop filtering by ${text}` : `Show logs where ${f.label.toLowerCase()} is ${text}`}
       >
-        <span className="lg-fv__box" aria-hidden="true" />
+        <span className="ah-checkbox lg-fv__box" aria-hidden="true" />
         <span className={`lg-fv__text${f.field === "level" ? ` lg-level lg-level--${levelKey(v.value)}` : ""}`}>{text}</span>
         <span className="lg-fv__n">{v.count === null ? "" : formatCount(v.count)}</span>
       </Link>
@@ -139,7 +139,7 @@ function FieldPicker({ project, query: q, keys, shown }: { project: string; quer
           return (
             <li key={k.field}>
               <Link className={`lg-fv${on ? " lg-fv--on" : ""}`} href={logsHref(project, q, { facets: toggleFacet(q, shown, k.field), more: "", fsearch: "" })} scroll={false} role="checkbox" aria-checked={on}>
-                <span className="lg-fv__box" aria-hidden="true" />
+                <span className="ah-checkbox lg-fv__box" aria-hidden="true" />
                 <span className="lg-fv__text">{k.field.slice("attr.".length)}</span>
                 <span className="lg-fv__n">{k.type === "number" ? "#" : ""}</span>
               </Link>

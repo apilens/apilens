@@ -192,7 +192,7 @@ function DetailsCard({ project, current, edit, onSaved }: { project: string; cur
             <textarea
               id="pgen-description"
               name="description"
-              className={`pgen-textarea${errors.description || over ? " bad" : ""}`}
+              className={`ah-field ah-field--lg${errors.description || over ? " bad" : ""}`}
               rows={3}
               placeholder="What this project monitors, for example: Storefront API: catalogue, cart and checkout."
               value={draft.description}

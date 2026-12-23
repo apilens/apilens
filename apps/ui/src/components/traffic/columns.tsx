@@ -95,7 +95,7 @@ export function TrafficColumnsMenu() {
       </Tip>
       <PopMenu open={open} onClose={() => setOpen(false)} triggerRef={trigger} label="Columns" role="dialog" align="end">
         <div className="exm-cols">
-          <input type="search" className="exf-search" aria-label="Find a column" placeholder="Find a column…" value={search} autoComplete="off" onChange={(e) => setSearch(e.target.value)} />
+          <input type="search" className="ah-field ah-field--full" aria-label="Find a column" placeholder="Find a column…" value={search} autoComplete="off" onChange={(e) => setSearch(e.target.value)} />
           <ul className="exm-cols__list" aria-label="Columns">
             <li className="exm-cols__item">
               <label className="exm-cols__label">

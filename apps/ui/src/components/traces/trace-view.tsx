@@ -88,8 +88,8 @@ export function TraceView({ project, trace, focusSpanId = "", logsHref }: { proj
           ) : (
             <span>{what?.name || what?.label || "Trace"}</span>
           )}
-          {lead && lead.status_code >= 400 ? <span className={`tp-badge${lead.status_code >= 500 ? " is-error" : ""}`}>{lead.status_code}</span> : null}
-          {what && trace.attribution?.kind !== "request" ? <span className="tp-badge">{what.label}</span> : null}
+          {lead && lead.status_code >= 400 ? <span className={`ah-badge ah-badge--mono ah-badge--${lead.status_code >= 500 ? "5xx" : "4xx"}`}>{lead.status_code}</span> : null}
+          {what && trace.attribution?.kind !== "request" ? <span className="ah-badge ah-badge--mono">{what.label}</span> : null}
         </h1>
         <div className="tp-facts">
           <dl className="tp-stats">

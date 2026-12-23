@@ -260,13 +260,13 @@ function UserRow({ project, q, c, now }: { project: string; q: ConsumersQuery; c
             {c.consumer_name.trim() && c.consumer_name.trim() !== c.consumer_id ? <span className="cs-user__id">{c.consumer_id}</span> : null}
           </Link>
           {c.new ? (
-            <span className="cs-new" title={`First seen ${formatAgo(c.first_seen, now)}: the app reported this username for the first time in this range`}>
+            <span className="ah-badge ah-badge--accent cs-new" title={`First seen ${formatAgo(c.first_seen, now)}: the app reported this username for the first time in this range`}>
               New
             </span>
           ) : null}
         </span>
       </td>
-      <td className="cs-group-cell">{c.consumer_group ? <span className="cs-tag">{c.consumer_group}</span> : <span className="tr-muted">—</span>}</td>
+      <td className="cs-group-cell">{c.consumer_group ? <span className="ah-badge cs-tag">{c.consumer_group}</span> : <span className="tr-muted">—</span>}</td>
       <td className="tbl-num">{formatCount(c.requests)}</td>
       <td className="tbl-num">
         <Split n={c.client_errors} requests={c.requests} />
@@ -302,13 +302,13 @@ function DepTimeCell({ ms, summaries, requests, what }: { ms?: number; summaries
 function Drawer({ project, q, detail, now }: { project: string; q: ConsumersQuery; detail: DetailState; now: number }) {
   const close = consumersHref(project, { ...q, consumer: null });
   return (
-    <aside className="cs-drawer" aria-label="User details">
+    <aside className="ah-drawer cs-drawer" aria-label="User details">
       {detail.kind !== "ok" ? (
         <>
           <DrawerHead close={close}>
-            <span className="cs-drawer__title">{q.consumer}</span>
+            <span className="ah-drawer__title ah-drawer__title--mono">{q.consumer}</span>
           </DrawerHead>
-          <div className="cs-drawer__body">
+          <div className="ah-drawer__body cs-drawer__body">
             {detail.kind === "missing" ? (
               <p className="tr-fnote">No requests from {q.consumer} in the last {RANGE_LABEL[q.range]}.</p>
             ) : (
@@ -326,9 +326,9 @@ function Drawer({ project, q, detail, now }: { project: string; q: ConsumersQuer
 /** A drawer's head (Consumers'): its title, then the close link. */
 export function DrawerHead({ close, children }: { close: string; children: ReactNode }) {
   return (
-    <div className="cs-drawer__head">
+    <div className="ah-drawer__head">
       {children}
-      <Link className="cs-drawer__close" href={close} scroll={false} prefetch={false} aria-label="Close">
+      <Link className="ah-x" href={close} scroll={false} prefetch={false} aria-label="Close">
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
         </svg>
@@ -349,15 +349,15 @@ function DrawerBody({ project, q, c, now, close }: { project: string; q: Consume
     <>
       <DrawerHead close={close}>
         <span className="cs-drawer__who">
-          <span className="cs-drawer__title">{label}</span>
-          <span className="cs-drawer__sub">
+          <span className="ah-drawer__title ah-drawer__title--mono">{label}</span>
+          <span className="ah-drawer__sub">
             {c.consumer_group ? c.consumer_group : "No group"}
             {label !== c.consumer_id ? <> · {c.consumer_id}</> : null}
-            {c.new ? <span className="cs-new">New</span> : null}
+            {c.new ? <span className="ah-badge ah-badge--accent cs-new">New</span> : null}
           </span>
         </span>
       </DrawerHead>
-      <div className="cs-drawer__body">
+      <div className="ah-drawer__body cs-drawer__body">
         <dl className="cs-facts">
           <div>
             <dt>Requests</dt>
