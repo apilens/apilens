@@ -64,7 +64,7 @@ without one the wordmark is text.
 <tr><td align="center" style="padding:28px 20px 32px 20px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;">
 <tr><td align="left" style="padding:0 0 16px 0;">{{template "lockup"}}</td></tr>
-<tr><td class="ap-card" style="background:#ffffff;border:1px solid #dde2e9;border-radius:12px;overflow:hidden;">
+<tr><td class="ap-card" style="background:#ffffff;border:1px solid #dde2e9;border-radius:8px;overflow:hidden;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
 {{- block "strip" .}}{{end}}
 <tr><td class="ap-ink" style="padding:32px 32px 8px 32px;{{template "font"}}font-size:14px;line-height:20px;color:#0d1117;">
@@ -102,7 +102,7 @@ without one the wordmark is text.
 {{- /* tag: dict "label" "tone" (neutral|accent|success|warning|danger|info). */ -}}
 {{define "tag" -}}
 {{- $t := tone .tone -}}
-<p style="margin:0 0 16px 0;"><span class="ap-tone-{{$t.Name}}" style="display:inline-block;padding:3px 8px;border-radius:999px;background:{{$t.Bg}};color:{{$t.Text}};{{template "font"}}font-size:12px;line-height:16px;font-weight:500;">{{.label}}</span></p>
+<p style="margin:0 0 16px 0;"><span class="ap-tone-{{$t.Name}}" style="display:inline-block;padding:3px 8px;border-radius:4px;background:{{$t.Bg}};color:{{$t.Text}};{{template "font"}}font-size:12px;line-height:16px;font-weight:500;">{{.label}}</span></p>
 {{- end}}
 
 {{- /* heading: the card's title. */ -}}
@@ -118,12 +118,12 @@ without one the wordmark is text.
 {{- /* button: dict "href" "label" "kind" (primary|secondary|danger). */ -}}
 {{define "button" -}}
 {{- $b := button .kind -}}
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;"><tr><td class="ap-btn-{{$b.Kind}}" style="border-radius:8px;background:{{$b.Bg}};border:1px solid {{$b.Border}};"><a class="ap-btn-{{$b.Kind}}" href="{{.href}}" style="display:inline-block;padding:10px 20px;border-radius:8px;{{template "font"}}font-size:14px;line-height:16px;font-weight:500;color:{{$b.Text}};text-decoration:none;">{{.label}}</a></td></tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;"><tr><td class="ap-btn-{{$b.Kind}}" style="border-radius:6px;background:{{$b.Bg}};border:1px solid {{$b.Border}};"><a class="ap-btn-{{$b.Kind}}" href="{{.href}}" style="display:inline-block;padding:10px 20px;border-radius:6px;{{template "font"}}font-size:14px;line-height:16px;font-weight:500;color:{{$b.Text}};text-decoration:none;">{{.label}}</a></td></tr></table>
 {{- end}}
 
 {{- /* code: a one-time code, shown as "482 913". */ -}}
 {{define "code" -}}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 20px 0;"><tr><td class="ap-code" align="center" style="padding:19px 16px;border-radius:10px;background:#eef1f5;border:1px solid #dde2e9;{{template "font"}}font-size:28px;line-height:32px;font-weight:600;letter-spacing:-1px;color:#0d1117;font-variant-numeric:tabular-nums;">{{spaced .}}</td></tr></table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 20px 0;"><tr><td class="ap-code" align="center" style="padding:19px 16px;border-radius:8px;background:#eef1f5;border:1px solid #dde2e9;{{template "font"}}font-size:28px;line-height:32px;font-weight:600;letter-spacing:-1px;color:#0d1117;font-variant-numeric:tabular-nums;">{{spaced .}}</td></tr></table>
 {{- end}}
 
 {{- /* details: label/value rows built with rows (empty values are left out). */ -}}
@@ -146,7 +146,7 @@ without one the wordmark is text.
 {{- /* metric: dict "value" "caption" "tone": the number that matters, coloured by severity. */ -}}
 {{define "metric" -}}
 {{- $t := tone .tone -}}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;"><tr><td class="ap-tone-{{$t.Name}}" style="padding:18px 20px;border-radius:10px;background:{{$t.Bg}};{{template "font"}}color:{{$t.Text}};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;"><tr><td class="ap-tone-{{$t.Name}}" style="padding:18px 20px;border-radius:8px;background:{{$t.Bg}};{{template "font"}}color:{{$t.Text}};">
 <p style="margin:0 0 4px 0;font-size:28px;line-height:32px;font-weight:600;letter-spacing:-1px;">{{.value}}</p>
 <p class="ap-ink-soft" style="margin:0;font-size:13px;line-height:20px;color:#3d4451;">{{.caption}}</p>
 </td></tr></table>
@@ -173,7 +173,7 @@ optional; code is a line to copy, such as an install command). */ -}}
 <p class="ap-ink-muted" style="margin:2px 0 0 0;color:#556070;">{{$s.Detail}}</p>
 {{- end}}
 {{- if $s.Code}}
-<p class="ap-code" style="margin:8px 0 0 0;padding:6px 10px;border-radius:6px;background:#eef1f5;border:1px solid #dde2e9;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:16px;color:#0d1117;">{{$s.Code}}</p>
+<p class="ap-code" style="margin:8px 0 0 0;padding:6px 10px;border-radius:8px;background:#eef1f5;border:1px solid #dde2e9;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:16px;color:#0d1117;">{{$s.Code}}</p>
 {{- end}}
 </td></tr>
 {{- end}}
@@ -195,7 +195,7 @@ request"). */ -}}
 {{- /* strip_bar: the 4 px severity bar on top of the card, for the "strip" block. */ -}}
 {{define "strip_bar" -}}
 {{- $t := tone . -}}
-<tr><td class="ap-strip-{{$t.Name}}" height="4" style="height:4px;line-height:4px;font-size:0;background:{{$t.Solid}};border-radius:12px 12px 0 0;">&nbsp;</td></tr>
+<tr><td class="ap-strip-{{$t.Name}}" height="4" style="height:4px;line-height:4px;font-size:0;background:{{$t.Solid}};border-radius:8px 8px 0 0;">&nbsp;</td></tr>
 {{- end}}
 
 {{- /* links: footer links, a list of dict "href" "label", for the "footer_links"
