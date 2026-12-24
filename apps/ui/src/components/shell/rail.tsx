@@ -103,7 +103,7 @@ export function Rail({
 
   const group = (section: string) =>
     project
-      ? VIEWS.filter((v) => v.section === section && viewOffered(v.slug, data, view)).map((v) => item(project, v.slug, v.label, v.slug as RailIconName, v.slug === "incidents" && open ? open : undefined))
+      ? VIEWS.filter((v) => v.section === section && viewOffered(v.slug, data, view)).map((v) => item(project, v.slug, v.label, v.slug as RailIconName, (v.slug as string) === "incidents" && open ? open : undefined))
       : null;
 
   const orgOn = orgSection === null ? null : orgNavActive(orgSection);
