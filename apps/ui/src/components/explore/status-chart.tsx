@@ -7,7 +7,6 @@ import { compactCount } from "@/lib/explore-query";
 import { type ChartPeriod, bucketAt, bucketSpan, chartPeriod, chartTick, chartTickIndices, formatInstant, isoSecond, moveBucket, selectionWindow, timelineTotals, windowText } from "@/lib/explore-timeline";
 import type { RequestTimeline } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
-import { type LinkedMarker, Markers } from "../releases/release-charts";
 
 // Geometry from the Figma (5.1 Final · Explore, Status timeline 219:7511): a legend row, then a
 // 60px plot of stacked bars 2px apart with square corners, then the time axis in its own row.
@@ -61,7 +60,6 @@ export function StatusChart({
   onRange,
   levels,
   onLevel,
-  markers = [],
 }: {
   timeline: RequestTimeline | null;
   shown: ReadonlySet<Layer>;
@@ -70,8 +68,6 @@ export function StatusChart({
   levels?: Record<"success" | "warning" | "error", LegendLevel>;
   /** Adds or removes a level from the filter, as the Level facet's checkbox does. */
   onLevel?: (level: "success" | "warning" | "error") => void;
-  /** Release markers (Traffic, ADR 0026): a dashed line and the version where each release arrived. */
-  markers?: readonly LinkedMarker[];
 }) {
   const tz = useTimeZone();
   const id = useId();
@@ -272,7 +268,6 @@ export function StatusChart({
           {sel ? <rect className="exc-sel" x={lo * slot} y={0} width={(hi - lo + 1) * slot} height={PLOT_H} /> : null}
           {focus !== null && focus < count ? <rect className="exc-focus" x={focus * slot + 1} y={1} width={Math.max(1, slot - 2)} height={PLOT_H - 2} /> : null}
         </svg>
-        {markers.length ? <Markers markers={markers} from={Date.parse(timeline.from)} to={Date.parse(timeline.to)} width={w} /> : null}
         {tipIndex !== null && tipAt && buckets[tipIndex] ? <Tip timeline={timeline} index={tipIndex} at={tipAt} width={w} layers={layers.map((l) => l.cls)} /> : null}
         {selWindow && sel ? (
           <div

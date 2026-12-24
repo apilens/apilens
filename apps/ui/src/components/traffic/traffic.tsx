@@ -32,7 +32,6 @@ import {
 import { type SearchParams, hrefWithoutPage, parsePage, slicePage } from "@/lib/pagination";
 import { Pagination } from "../pagination/pagination";
 import { TrafficTimeline } from "./timeline";
-import type { LinkedMarker } from "../releases/release-charts";
 import { meetsMetrics, metricText } from "@/lib/traffic-metrics";
 import { LiveNumber } from "./live";
 import { TrafficToolbar } from "./toolbar";
@@ -71,7 +70,6 @@ export function TrafficView({
   appCounts = null,
   audience = null,
   params = {},
-  markers = [],
 }: {
   project: string;
   projectName: string;
@@ -92,8 +90,6 @@ export function TrafficView({
   audience?: Audience | null;
   /** The page's search params as read, for the endpoints table's `?page=&per=` and `?chart=`. */
   params?: SearchParams;
-  /** Where each release arrived in the range (ADR 0026), flagged on the chart. */
-  markers?: readonly LinkedMarker[];
 }) {
   // Every endpoint the API listed, paged here; the range and environment links leave `page` out,
   // so they start again at page 1, and a page past the end (the list shrank while live) clamps.
@@ -141,7 +137,7 @@ export function TrafficView({
           {points === null ? (
             <ErrorState text={TIMESERIES_LOAD_FAILED} href={trafficHref(project, q)} />
           ) : (
-            <RedCharts summary={summary} points={points} select={select} audience={audience} markers={markers} />
+            <RedCharts summary={summary} points={points} select={select} audience={audience} />
           )}
 
 
@@ -213,19 +209,17 @@ function RedCharts({
   points,
   select,
   audience,
-  markers,
 }: {
   summary: TrafficSummary;
   points: TrafficPoint[];
   select: { page: string; explore: string };
   audience: Audience | null;
-  markers: readonly LinkedMarker[];
 }) {
   const errors = s.client_errors + s.server_errors;
   return (
     <section className="tr-over" aria-label="Requests, errors, response time and consumers">
       {/* First under the toolbar, edge to edge, as in Explore: the chart doesn't move between pages. */}
-      <TrafficTimeline points={points} page={select.page} markers={markers} />
+      <TrafficTimeline points={points} page={select.page} />
       <dl className="tr-strip">
         <div className="tr-strip__item">
           <dt>Requests</dt>
