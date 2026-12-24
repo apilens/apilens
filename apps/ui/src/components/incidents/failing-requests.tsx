@@ -406,7 +406,6 @@ export function FailingRequests({ project, samples, apps, environment, tz, logs:
               canPrev={false}
               canNext={false}
               onShowInList={(at) => router.push(exploreUrl(project, { range: "24h", ...(windowAround(at, 5) ?? {}), conds: [], id: drawer }))}
-              logs={logsReleased}
             />
           </RequestDrawer>
         </AppNamesProvider>
