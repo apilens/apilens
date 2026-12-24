@@ -576,7 +576,7 @@ public class ApiLensClient implements AutoCloseable {
     return ok;
   }
 
-  /** The {@code POST /v1/heartbeat} body for one app (see {@code apps/docs/ingest/heartbeat.mdx}). */
+  /** The {@code POST /v1/heartbeat} body for one app (see {@code apps/docs/content/(docs)/ingest/heartbeat.mdx}). */
   public Map<String, Object> heartbeatPayload(String appId, String environment, boolean finalBeat) {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("app_id", appId);

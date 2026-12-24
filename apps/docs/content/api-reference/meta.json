@@ -1,0 +1,6 @@
+{
+  "title": "API Reference",
+  "description": "The ingest endpoints the SDKs call",
+  "root": true,
+  "pages": ["index", "..."]
+}

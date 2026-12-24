@@ -1,6 +1,6 @@
 """Every log line the SDK runbook quotes exists in the SDK code (issue #616).
 
-``apps/docs/guides/sdk-runbook.mdx`` quotes log lines in fenced blocks whose
+``apps/docs/content/(docs)/guides/sdk-runbook.mdx`` quotes log lines in fenced blocks whose
 info string is ``log <SDK>`` (``Python``, ``TypeScript`` or ``Java``), with
 ``<…>`` for the parts that vary. Each literal fragment between placeholders
 must appear in that SDK's source, so a reworded log message fails here until
@@ -15,14 +15,15 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[3]
-RUNBOOK = REPO / "apps" / "docs" / "guides" / "sdk-runbook.mdx"
+RUNBOOK = REPO / "apps" / "docs" / "content" / "(docs)" / "guides" / "sdk-runbook.mdx"
 SOURCES = {
     "Python": (REPO / "packages" / "sdk-python" / "apilens", "*.py"),
     "TypeScript": (REPO / "packages" / "sdk-typescript" / "src", "*.ts"),
     "Java": (REPO / "packages" / "sdk-java" / "src" / "main", "*.java"),
 }
 
-_BLOCK = re.compile(r"^```log (\w+)\n(.*?)^```", re.MULTILINE | re.DOTALL)
+# ```log tab="Python" / title="Python" (Fumadocs) or the older ```log Python.
+_BLOCK = re.compile(r'^```log (?:(?:tab|title)=")?(\w+)"?[^\n]*\n(.*?)^```', re.MULTILINE | re.DOTALL)
 _PLACEHOLDER = re.compile(r"<[^<>]+>")
 # A string literal continued on the next line: Python implicit concatenation
 # ("a "\n "b"), Java and TypeScript "+" ("a " +\n "b", "a "\n + `b`).

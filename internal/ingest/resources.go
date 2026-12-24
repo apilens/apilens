@@ -12,7 +12,7 @@ import (
 
 // Runtime resources (M7): every SDK samples its process and container every
 // 15 s and sends the window's aggregate in the heartbeat's `resources` block.
-// The contract is versioned (`v`), documented in apps/docs/ingest/heartbeat.mdx
+// The contract is versioned (`v`), documented in apps/docs/content/(docs)/ingest/heartbeat.mdx
 // and pinned by testdata/resources/heartbeat_v1*.json, which the SDK tests
 // share. A null (absent) value means "could not measure"; 0 is a measured
 // zero, so nothing here ever fills a missing value with 0.

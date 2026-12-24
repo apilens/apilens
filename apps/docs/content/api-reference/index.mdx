@@ -1,0 +1,11 @@
+---
+title: Ingest API reference
+description: Endpoints the apiLens SDKs call on the ingest host, generated from the OpenAPI spec.
+---
+
+Every endpoint here is served on `https://ingest.apilens.ai` (or your self-hosted ingest
+URL) and is authenticated with a project API key in the `X-API-Key` header. Failures
+return `{"error": code, "detail": ...}`.
+
+Request, trace and log delivery (`POST /v1/requests`, `/v1/traces` and `/v1/logs`) is
+described in [Ingest API](/ingest/ingest-api) and [Request schema](/ingest/request-schema).

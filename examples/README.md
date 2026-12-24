@@ -107,7 +107,7 @@ as the `resources-smoke` job of `.github/workflows/examples-bench.yml`.
 
 `test/kind/drill.sh` (`task test:kind:drill`) runs the FastAPI app on a kind
 cluster and drives `/leak` into an OOM kill, see the
-[Kubernetes guide](../apps/docs/guides/kubernetes.mdx).
+[Kubernetes guide](<../apps/docs/content/(docs)/guides/kubernetes.mdx>).
 
 ## e2e
 

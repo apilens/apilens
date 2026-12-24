@@ -1,0 +1,10 @@
+/node_modules
+/.next/
+/out/
+*.tsbuildinfo
+next-env.d.ts
+# Fumadocs MDX output
+.source
+# Ingest-only OpenAPI spec, written from api/openapi by scripts/openapi.mjs
+/openapi/
+.vercel
