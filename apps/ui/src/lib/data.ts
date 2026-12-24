@@ -40,8 +40,6 @@ export const SERVICES: Service[] = [
 export const VIEWS = [
   { slug: "explore", label: "Explore", section: "Monitor" },
   { slug: "traffic", label: "Traffic", section: "Monitor" },
-  // Stored traces and what the requests call (ADR 0012).
-  { slug: "traces", label: "Traces", section: "Monitor" },
   // Application logs linked to their request (ADR 0025); offered once the install releases the section (sections.logs).
   { slug: "logs", label: "Logs", section: "Monitor" },
   { slug: "consumers", label: "Consumers", section: "Monitor" },

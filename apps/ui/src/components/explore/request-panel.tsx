@@ -9,7 +9,6 @@ import { TIMELINE_FIRST, errorSummary, leadSection, offsetText, queryPairs, same
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
 import { releasedTraceLogsHref } from "@/lib/logs";
-import { isTraceId, traceHref } from "@/lib/traces";
 import type { RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
 import {
   type Body,
@@ -299,7 +298,6 @@ export function RequestPanel({
               at={load.data.request.timestamp}
               requestSpanId={load.data.request.span_id}
               traced={Boolean(load.data.request.trace_id)}
-              openHref={isTraceId(load.data.request.trace_id) ? traceHref(project, load.data.request.trace_id) : undefined}
               />
             </>
           ) : tab === "services" ? (
