@@ -4,3 +4,6 @@
 .ins-code pre:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .ins-snippets { display: grid; gap: 10px; }
 .ins-snippets > .ob-l { margin-bottom: 0; }
+/* "Show key" sits before Copy; only the first action pushes to the right. */
+.ins-code .hd .ins-reveal + .ah-btn { margin-left: 0; }
+.ins-code .hd .ins-reveal .ob-ic { width: 14px; height: 14px; }

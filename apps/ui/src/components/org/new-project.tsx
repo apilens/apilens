@@ -13,7 +13,7 @@ offeredSuggestions,
   slugify,
 } from "@/lib/org-slug";
 import { DEFAULT_ENVIRONMENTS, type CreateProjectResult, addEnvironments, createProjectError, envError } from "@/lib/project-create";
-import { sdkSetupPath } from "@/lib/landing";
+import { connectPath } from "@/lib/landing";
 import { newProjectHref } from "@/lib/routes";
 import { ObIcon } from "../onboarding/ob";
 import { PageHeader } from "../page-header";
@@ -76,8 +76,8 @@ export function NewProject({ org, orgs }: { org: string; orgs: readonly { slug: 
       setProblem(null);
       const res = await createProject(org, name, target, envs).catch(() => FAILED);
       if (res.ok) {
-        // A new project has no data: open its SDK setup, as landing does.
-        router.push(sdkSetupPath(res.slug));
+        // A new project has no data: open Connect an app, as landing does.
+        router.push(connectPath(res.slug));
         return;
       }
       if ("suggestions" in res) {

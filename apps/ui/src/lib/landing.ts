@@ -4,7 +4,7 @@ import { HOME_VIEW, type ViewSlug } from "./data";
 import type { ContextOrg, HomeScreen, UserContext } from "./identity";
 import { parseHome } from "./onboarding-save";
 import { projectSectionHref } from "./project-settings";
-import { ORGANIZATIONS_PATH } from "./routes";
+import { ORGANIZATIONS_PATH, projectHref } from "./routes";
 import { findProject, orgHome } from "./scope";
 
 /** The one onboarding page. */
@@ -37,9 +37,14 @@ export function homeView(ctx: UserContext): string {
   return home ? HOME_SCREEN_VIEW[home] : HOME_VIEW;
 }
 
-/** Where a project without any ingested data opens: Settings > SDK setup (#994). */
+/** Settings > SDK setup: the install steps for every SDK, and each app's last report (#817). */
 export function sdkSetupPath(project: string): string {
   return projectSectionHref(project, { slug: "sdk" });
+}
+
+/** Where a project without any ingested data opens: the Connect an app wizard. */
+export function connectPath(project: string): string {
+  return projectHref(project, "connect");
 }
 
 /** The organization the shell falls back to: the last project's when still visible, else the first one. */

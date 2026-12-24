@@ -11,7 +11,7 @@ import { TimeZoneProvider } from "@/lib/time-zone-context";
 import { PausedBanner } from "./paused-banner";
 import { homeView } from "@/lib/landing";
 import { ScopeSwitcher } from "./scope-switcher";
-import { Rail, useRailMode } from "./shell/rail";
+import { Rail, type RailMode, useRailMode } from "./shell/rail";
 import { hadPanel, notePanel, panelWidth } from "./shell/side-panel";
 import { type Crumb, TopBar } from "./shell/top-bar";
 import "./shell/shell.css";
@@ -45,6 +45,7 @@ export function AppShell({
   view,
   menu,
   trail,
+  rail,
   fold = false,
   children,
 }: {
@@ -56,6 +57,8 @@ export function AppShell({
   menu?: ReactNode;
   /** A detail page's breadcrumb after the project crumb (TopBar's `trail`). */
   trail?: Crumb[];
+  /** The sidebar mode while the user has not picked one (see useRailMode). */
+  rail?: RailMode;
   /** A section with its own navigation menu (settings, Access): the sidebar folds to icons beside it; hover still opens it. */
   fold?: boolean;
   children?: ReactNode;
@@ -73,7 +76,7 @@ export function AppShell({
   // so no phone menu button either).
   const sideless = account && !menu;
   const path = usePathname() ?? "";
-  const [mode, setMode] = useRailMode();
+  const [mode, setMode] = useRailMode(rail);
   const [drawer, setDrawer] = useState(false);
   const [switcher, setSwitcher] = useState(false);
   // Leaving a section with a menu for a page without one: the menu's width folds to 0 once (120ms).
