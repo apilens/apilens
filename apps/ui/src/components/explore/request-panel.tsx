@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyText } from "@/lib/clipboard";
@@ -8,7 +7,6 @@ import { consumerOf, formatBytes, isSampledOut, latencyTone, logTime, stampText,
 import { TIMELINE_FIRST, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
-import { releasedTraceLogsHref } from "@/lib/logs";
 import type { RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
 import {
   type Body,
@@ -49,7 +47,6 @@ import { ObIcon } from "../onboarding/ob";
 import { capturePath } from "@/lib/capture-policy";
 import { useAppName, useAppSlug } from "./app-names";
 import { ServicesTab } from "./service-map";
-import { DepsSummary } from "../traces/deps-summary";
 import { CopyAction } from "../copy-action";
 import { SseEvents } from "./sse-view";
 import { type FilterApi, filterActions } from "./field-actions";
@@ -106,8 +103,7 @@ export function RequestDrawer({ label, onClose, children }: { label: string; onC
  * failure first, then status, headers and body), Timeline, Consumer and Raw. It opens on Response
  * when the request failed (#988). The footer (`border-t py-1.5 pl-4 pr-3 text-xs`) holds the keys
  * and previous / next. `row` is the loaded row when the request is in the list; `inList` false
- * says it is outside it, with "Show it in the list". `logs` says this install has released Logs,
- * for the header's Logs button.
+ * says it is outside it, with "Show it in the list".
  */
 export function RequestPanel({
   project,
@@ -121,7 +117,6 @@ export function RequestPanel({
   canPrev,
   canNext,
   onShowInList,
-  logs,
 }: {
   project: string;
   id: string;
@@ -135,7 +130,6 @@ export function RequestPanel({
   canPrev: boolean;
   canNext: boolean;
   onShowInList: (at: string) => void;
-  logs: boolean;
 }) {
   const tz = useTimeZone();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -179,7 +173,6 @@ export function RequestPanel({
   };
 
   const path = r ? shownPath(r) : "";
-  const logsHref = releasedTraceLogsHref(logs, project, r?.trace_id);
   const counts: Partial<Record<DrawerTab, number>> = detail ? { timeline: (detail.spans?.length ?? 0) + (detail.logs?.length ?? 0) } : {};
 
   return (
@@ -210,14 +203,6 @@ export function RequestPanel({
               text={() => `${window.location.origin}${link}`}
             />
           </Tip>
-          {logsHref ? (
-            <Tip label="Every log of this request's trace, on the Logs page">
-              <Link className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" href={logsHref} prefetch={false}>
-                <Icon name="explore" />
-                Logs
-              </Link>
-            </Tip>
-          ) : null}
           <Tip label="Copy as a cURL command; redacted values stay [redacted]">
             <CopyAction
               className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act"
@@ -289,16 +274,13 @@ export function RequestPanel({
           ) : tab === "response" ? (
             <ResponseTab key={id} data={load.data} project={project} api={api} />
           ) : tab === "timeline" ? (
-            <>
-              <DepsSummary deps={load.data.deps} />
-              <Timeline
+            <Timeline
               spans={load.data.spans ?? []}
               logs={load.data.logs ?? []}
               at={load.data.request.timestamp}
               requestSpanId={load.data.request.span_id}
               traced={Boolean(load.data.request.trace_id)}
-              />
-            </>
+            />
           ) : tab === "services" ? (
             <ServicesTab key={id} project={project} request={load.data.request} spans={load.data.spans ?? []} />
           ) : (

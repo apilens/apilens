@@ -74,7 +74,6 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
         userId={context.user.id}
         view={viewParam(sp[VIEW_PARAM])}
         notice={later ? <SetupReminder project={project} /> : null}
-        logs={false}
       />
     </AppShell>
   );

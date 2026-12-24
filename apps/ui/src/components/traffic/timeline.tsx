@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import type { RequestTimeline, TrafficPoint } from "@/lib/identity";
 import { StatusChart } from "../explore/status-chart";
-import type { LinkedMarker } from "../releases/release-charts";
 
 const ALL = new Set(["2xx", "4xx", "5xx"] as const);
 
@@ -28,13 +27,13 @@ export function asTimeline(points: readonly TrafficPoint[]): RequestTimeline {
 /**
  * Explore's bar chart (StatusChart: 60px, full width, stacked by status class) over Traffic's
  * requests. Dragging across bars offers that window; picking it narrows this page (`page`, a link
- * template with `__FROM__` and `__TO__`). `markers` flag where each release arrived (ADR 0026).
+ * template with `__FROM__` and `__TO__`).
  */
-export function TrafficTimeline({ points, page, markers = [] }: { points: readonly TrafficPoint[]; page: string; markers?: readonly LinkedMarker[] }) {
+export function TrafficTimeline({ points, page }: { points: readonly TrafficPoint[]; page: string }) {
   const router = useRouter();
   // No buckets (nothing reported in the window yet): an empty plot of the chart's size, so the
   // rows under it don't move and the chart never reads a window without ends.
   if (points.length === 0) return <section className="exc" aria-label="No requests over time" />;
   const onRange = (from: string, to: string) => router.push(page.replace("__FROM__", encodeURIComponent(from)).replace("__TO__", encodeURIComponent(to)));
-  return <StatusChart timeline={asTimeline(points)} shown={ALL} onRange={onRange} markers={markers} />;
+  return <StatusChart timeline={asTimeline(points)} shown={ALL} onRange={onRange} />;
 }

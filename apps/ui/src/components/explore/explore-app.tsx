@@ -105,7 +105,6 @@ export function ExploreApp({
   userId,
   view: initialView,
   notice,
-  logs,
 }: {
   project: string;
   apps: NamedApp[] | null;
@@ -119,8 +118,6 @@ export function ExploreApp({
   /** The saved view the URL names (`?view=`); null on a fresh visit. */
   view: string | null;
   notice?: ReactNode;
-  /** Whether this install has released Logs, for the request drawer's Logs button. */
-  logs: boolean;
 }) {
   const router = useRouter();
   const tz = useTimeZone();
@@ -687,7 +684,6 @@ export function ExploreApp({
               setLive(false);
               update({ ...q, ...w, conds: [] });
             }}
-            logs={logs}
           />
         </RequestDrawer>
       ) : null}

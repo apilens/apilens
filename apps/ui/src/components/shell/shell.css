@@ -21,15 +21,13 @@
 .tb-crumbs { display: flex; align-items: center; min-width: 0; gap: 0; padding-left: 8px; }
 .tb-crumb { display: flex; align-items: center; min-width: 0; }
 /* The page crumb and the open-incident count belong to the phone bar (#998); the rail has them on desktop. */
-.tb-crumb--view, .tb-incidents { display: none; }
+.tb-crumb--view { display: none; }
 /* A detail page's trail (Traffic / GET /orders): parents muted links, the page itself in ink. */
 .tb-trail { overflow: hidden; max-width: 320px; padding: 0 4px; border-radius: var(--radius-control); color: var(--ink-muted); font: 400 14px/20px var(--font-sans); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 a.tb-trail:hover { color: var(--ink); }
 a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .tb-trail.tb-here { color: var(--ink); }
 .tb-trail--mono { font: 400 13px/20px var(--font-mono); }
-.tb-incidents { flex: none; align-items: center; height: 22px; padding: 0 8px; margin-left: 4px; border-radius: var(--radius-label); background: var(--warn-soft); color: var(--warn); font: 500 12px/1 var(--font-mono); text-decoration: none; }
-.tb-incidents:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-ink); }
 /* LayoutHeaderDivider.tsx:5-18: pr-2, a 16px svg, stroke 1, text-border-stronger. */
 .tb-slash { width: 16px; height: 16px; flex: none; margin-right: 8px; fill: none; stroke: var(--border-strong); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
 /* A crumb is two targets, as in Supabase (AppLayoutDropdown.tsx:59-63): the name links to the
@@ -204,7 +202,7 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
   .tb { padding: 0 12px 0 8px; }
   .tb-menu { display: grid; border-color: transparent; border-radius: var(--radius-card); }
   .tb-crumbs { padding-left: 4px; }
-  .tb-crumb--view, .tb-incidents { display: flex; }
+  .tb-crumb--view { display: flex; }
   .tb-crumb--trail { display: none; }
   /* Room for project / page: the project crumb stands for its organization, as v2's mobile bar did. */
   .tb-crumbs:has(.tb-crumb--project) .tb-crumb--org, .tb-crumb--project > .tb-slash { display: none; }

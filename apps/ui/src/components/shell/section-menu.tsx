@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { type KeyboardEvent, type MouseEvent, useId, useState } from "react";
-import { type SectionMenuSpec, activeHref, incidentsMenu } from "@/lib/section-menus";
-import { useShellOpenIncidents } from "./shell-context";
+import { type SectionMenuSpec, activeHref } from "@/lib/section-menus";
 import { SidePanel } from "./side-panel";
 
 /**
@@ -85,12 +84,4 @@ export function SectionMenu({ title, groups }: SectionMenuProps) {
       </nav>
     </SidePanel>
   );
-}
-
-/** Incidents' menu: the list's views (Unresolved badged with the open count the shell keeps) and Alert rules. */
-export function IncidentsMenu({ project }: { project: string }) {
-  const open = useShellOpenIncidents();
-  const path = usePathname() ?? "";
-  const view = useSearchParams()?.get("view") ?? "";
-  return <SectionMenu {...incidentsMenu(project, open, { path, view })} />;
 }
