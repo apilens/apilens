@@ -40,9 +40,6 @@ export const SERVICES: Service[] = [
 export const VIEWS = [
   { slug: "explore", label: "Explore", section: "Monitor" },
   { slug: "traffic", label: "Traffic", section: "Monitor" },
-  // The browser app as its users saw it (ADR 0019): an overview, and the recordings of sessions
-  // (ADR 0020) under it at /replays. Offered once the install releases the section (sections.rum).
-  { slug: "rum", label: "Real users", section: "Monitor" },
   { slug: "apps", label: "Apps", section: "Catalog" },
   // Releases (ADR 0026): every version an app reports, its health, deploys, commits and issues.
   { slug: "releases", label: "Releases", section: "Catalog" },

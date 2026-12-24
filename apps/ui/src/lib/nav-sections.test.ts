@@ -5,7 +5,7 @@ import { navGroups, viewLabel, viewOffered } from "./nav-sections";
 describe("navGroups", () => {
   it("puts every page under Monitor, Catalog or Configure, in that order", () => {
     expect(navGroups().map((g) => [g.section, g.views.map((v) => v.label)])).toEqual([
-      ["Monitor", ["Explore", "Traffic", "Real users"]],
+      ["Monitor", ["Explore", "Traffic"]],
       ["Catalog", ["Apps", "Releases"]],
       ["Configure", ["Access"]],
     ]);
@@ -21,8 +21,6 @@ describe("viewLabel", () => {
   it("is the nav label of a project page", () => {
     expect(viewLabel("traffic", project)).toBe("Traffic");
     expect(viewLabel("settings", project)).toBe("Project settings");
-    // Every Real users page (the overview, Session replay, a recording) is the section's view.
-    expect(viewLabel("rum", project)).toBe("Real users");
   });
 
   it("names the account scope, and nothing after the org crumb in org scope", () => {
