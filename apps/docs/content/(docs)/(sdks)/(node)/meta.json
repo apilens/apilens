@@ -1,0 +1,11 @@
+{
+  "title": "Node.js",
+  "icon": "node",
+  "pages": [
+    "./setup-guides/express",
+    "./setup-guides/fastify",
+    "./setup-guides/nestjs",
+    "./setup-guides/koa",
+    "./setup-guides/hono"
+  ]
+}

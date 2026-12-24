@@ -1,9 +1,9 @@
 "use server";
 
 // Server Actions of Explore's saved views (Figma 5.1 Final · Explore, Views): save the page's
-// state as a new view, and save changes to one. Each re-checks its input (a Server Action is a
-// public POST endpoint), calls the API as the signed-in user and answers a sentence to show,
-// never a raw error.
+// state as a new view, save changes to one (its filters, name or who sees it), and delete one.
+// Each re-checks its input (a Server Action is a public POST endpoint), calls the API as the
+// signed-in user and answers a sentence to show, never a raw error.
 import { revalidatePath } from "next/cache";
 import { isProjectSlug } from "@/lib/api-keys";
 import { exploreUrl, readExploreUrl } from "@/lib/explore-query";
@@ -60,7 +60,22 @@ export async function updateExploreView(project: unknown, id: unknown, name: unk
       return { ok: true, id: v.id };
     } catch (err) {
       if (!isApiError(err)) throw err;
-      return { ok: false, error: err.status === 403 ? "Only its creator can change this view." : said(err.status) };
+      return { ok: false, error: err.status === 403 ? "Only its creator or a project admin can change this view." : said(err.status) };
+    }
+  });
+}
+
+export async function deleteExploreView(project: unknown, id: unknown): Promise<ExploreViewResult> {
+  if (!isProjectSlug(project) || typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, error: said(404) };
+  return withActionSession(async (s) => {
+    try {
+      await s.call((o) => identity().deleteSavedView(project, id, o));
+      revalidatePath(exploreUrl(project, {}));
+      return { ok: true, id };
+    } catch (err) {
+      if (!isApiError(err)) throw err;
+      if (err.status === 404) return { ok: true, id };
+      return { ok: false, error: err.status === 403 ? "Only its creator or a project admin can delete this view." : "The view couldn’t be deleted just now. Try again." };
     }
   });
 }

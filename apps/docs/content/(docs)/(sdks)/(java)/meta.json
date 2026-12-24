@@ -1,0 +1,5 @@
+{
+  "title": "Java",
+  "icon": "java",
+  "pages": ["./setup-guides/spring-mvc", "./setup-guides/spring-webflux"]
+}

@@ -103,6 +103,7 @@ export function ExploreApp({
   now: serverNow,
   views,
   userId,
+  admin = false,
   view: initialView,
   notice,
 }: {
@@ -115,6 +116,8 @@ export function ExploreApp({
   now: number;
   views: SavedView[] | null;
   userId: string;
+  /** A project admin, who may change and delete views shared with the project. */
+  admin?: boolean;
   /** The saved view the URL names (`?view=`); null on a fresh visit. */
   view: string | null;
   notice?: ReactNode;
@@ -506,6 +509,7 @@ export function ExploreApp({
                 query={q}
                 views={views}
                 userId={userId}
+                admin={admin}
                 current={currentView}
                 onCurrent={setCurrentView}
                 onSaveNew={() => setSaveOpen(true)}
@@ -516,7 +520,6 @@ export function ExploreApp({
               <ScopeSelect project={project} query={q} field="app" onChange={setConds} refresh={refresh} />
               <ScopeSelect project={project} query={q} field="env" onChange={setConds} refresh={refresh} />
             </div>
-            <span className="exr-summary">{exploreSummary(timeline ? timelineTotals(timeline) : null, isCustom(q) ? rangeText(q, tz) : rangeSentence(q, tz).replace(/^the /, ""))}</span>
             <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Explore actions">
               <SaveView
                 project={project}
@@ -603,6 +606,7 @@ export function ExploreApp({
               onRange={(from, to) => setRange({ range: q.range, from, to })}
               levels={legendLevels}
               onLevel={(l) => setConds(toggleLevel(q.conds, l))}
+              summary={exploreSummary(timeline ? timelineTotals(timeline) : null, isCustom(q) ? rangeText(q, tz) : rangeSentence(q, tz).replace(/^the /, ""))}
             />
             {rows === null && !stale ? (
               <Notice tone="error" className="ex-notice">

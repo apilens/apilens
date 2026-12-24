@@ -1,0 +1,14 @@
+{
+  "title": "Python",
+  "icon": "python",
+  "defaultOpen": true,
+  "pages": [
+    "./setup-guides/fastapi",
+    "./setup-guides/django",
+    "./setup-guides/flask",
+    "./setup-guides/starlette",
+    "./setup-guides/litestar",
+    "./setup-guides/blacksheep",
+    "./sdk-reference/python-configuration"
+  ]
+}

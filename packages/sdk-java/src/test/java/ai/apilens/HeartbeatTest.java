@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Heartbeat, remote capture policy and app metadata (#557). Contract:
- * apps/docs/ingest/heartbeat.mdx and the ingest handlers' OpenAPI schemas.
+ * apps/docs/content/(docs)/(api)/ingest/heartbeat.mdx and the ingest handlers' OpenAPI schemas.
  */
 class HeartbeatTest {
   private static final ObjectMapper MAPPER = new ObjectMapper();

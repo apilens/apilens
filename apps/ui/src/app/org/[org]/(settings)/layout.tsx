@@ -20,7 +20,7 @@ export default async function OrgSettingsLayout({ children, params }: { children
   if (!org) return children;
   // Every settings page turns the rail's Organization settings item on, so the view is one of them.
   return (
-    <AppShell context={context} org={slug} view="general" menu={<SectionMenu {...orgSettingsMenu(org.slug, org.role)} />}>
+    <AppShell context={context} org={slug} view="general" fold menu={<SectionMenu {...orgSettingsMenu(org.slug, org.role)} />}>
       {children}
     </AppShell>
   );

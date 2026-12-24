@@ -1,0 +1,80 @@
+---
+title: "Introduction"
+description: "apiLens gives you traffic metrics and a searchable log of every request, across every API in your project, from a few lines of code."
+full: true
+---
+
+apiLens is an API observability platform built around one idea: **you run more than one service**. Group all the APIs that belong to a product into a single project, monitor them side by side, and go from a traffic spike to the exact request, with its headers, body, timeline and stack trace, in a couple of clicks.
+
+## Explore
+
+<CardGroup cols={3}>
+  <Card title="How it works" icon="diagram-project" href="/getting-started/how-it-works">
+    A lightweight middleware batches telemetry in a background thread and ships it to our ingest service. No agents, no sidecars.
+  </Card>
+  <Card title="Dashboard tour" icon="chart-line" href="/dashboard/traffic">
+    Traffic for the health of every endpoint, and Explore for each request, down to its body and timeline.
+  </Card>
+  <Card title="Data privacy" icon="shield-halved" href="/getting-started/data-privacy">
+    What the SDK captures, what it redacts by default, and every switch to turn capture off.
+  </Card>
+</CardGroup>
+
+## What makes apiLens different
+
+- **Projects contain apps.** One project-level API key covers every service in your product. Each SDK sends its `app_id`, and the first data with a new name creates the app. Then filter Traffic and Explore by app.
+- **Client vs server errors are separate, everywhere.** A spike in `4xx` (someone misusing your API) is a different problem from a spike in `5xx` (your bug). apiLens never blends them into one "error rate".
+- **Tracing is automatic.** Every request gets a trace. Outbound `requests`/`httpx` calls become child spans. Unhandled exceptions and 5xx responses attach a stack trace to the request. You write no extra code, and Explore shows it all on the request.
+- **Consumers are explicit.** apiLens never guesses identity from auth headers. You tell it who the consumer is; it never reads your tokens.
+- **The dashboard is live.** Explore reads new requests every 10 seconds and Traffic every 30 seconds, so you don't have to keep pressing refresh during an incident.
+
+## Get started
+
+<Steps>
+  <Step title="Create a project">
+    Sign in at [app.apilens.ai](https://app.apilens.ai), create a project, and generate an API key in **Access → API keys**. You don't add apps: the SDK creates one for each service the first time it sends data.
+  </Step>
+  <Step title="Add the middleware">
+    Install the SDK and add two lines to your service. Pick your framework below for exact instructions.
+  </Step>
+  <Step title="Watch data arrive">
+    Deploy (or just run locally) and send a few requests. They show up in Traffic and Explore within seconds.
+  </Step>
+</Steps>
+
+## Setup guides
+
+<AccordionGroup>
+  <Accordion title="Python" icon="python" defaultOpen>
+    The Python SDK (`apilenss` on PyPI) has first-class integrations for:
+
+    <CardGroup cols={3}>
+      <Card title="FastAPI" href="/setup-guides/fastapi" icon="bolt" />
+      <Card title="Django" href="/setup-guides/django" icon="d" />
+      <Card title="Flask" href="/setup-guides/flask" icon="flask" />
+      <Card title="Starlette" href="/setup-guides/starlette" icon="star" />
+      <Card title="Litestar" href="/setup-guides/litestar" icon="feather" />
+      <Card title="BlackSheep" href="/setup-guides/blacksheep" icon="cloud" />
+    </CardGroup>
+
+    Any other ASGI or WSGI framework works via the [generic middleware](/setup-guides/other-frameworks).
+  </Accordion>
+  <Accordion title="JavaScript / TypeScript (beta)" icon="node-js">
+    The JS SDK (`apilens-js-sdk` on npm) supports **Express**, **Fastify**, **Hono**, **Koa** and **NestJS**.
+
+    <CardGroup cols={3}>
+      <Card title="Express" href="/setup-guides/express" icon="node-js" />
+      <Card title="Fastify" href="/setup-guides/fastify" icon="node-js" />
+      <Card title="Hono" href="/setup-guides/hono" icon="node-js" />
+      <Card title="Koa" href="/setup-guides/koa" icon="node-js" />
+      <Card title="NestJS" href="/setup-guides/nestjs" icon="node-js" />
+    </CardGroup>
+  </Accordion>
+  <Accordion title="Anything that speaks HTTP" icon="code">
+    No SDK for your stack yet? Send telemetry straight to the [Ingest API](/ingest/ingest-api) — three JSON endpoints and an `X-API-Key` header.
+  </Accordion>
+</AccordionGroup>
+
+<Note>
+Looking for alerts or uptime checks? They aren't in the app yet. See the [roadmap](/roadmap) for what's coming and what to use in the meantime.
+</Note>

@@ -1,0 +1,153 @@
+---
+title: Fastify
+description: Monitor a Fastify API with the apiLens JavaScript SDK.
+---
+
+The JavaScript SDK (`apilens-js-sdk` 0.1.1) is in beta. The Fastify plugin captures metrics, request logs, a server span per request and an error log for each 5xx.
+
+## Prerequisites
+
+- Node.js 18 or later and Fastify 4 or 5
+- A project API key (**Access → API keys** in your project)
+
+## Set up
+
+<Steps>
+<Step title="Install">
+
+<Warning>
+`apilens-js-sdk` is not on npm yet. Build it from source and install the tarball.
+</Warning>
+
+Build the package once, from the `main-sandbox` branch:
+
+```bash
+git clone -b main-sandbox https://github.com/apilens/apilens.git
+cd apilens
+pnpm install
+pnpm --filter apilens-js-sdk build
+cd packages/sdk-typescript
+npm pack    # writes apilens-js-sdk-0.1.1.tgz
+```
+
+Then install the tarball in your app:
+
+```bash tab="npm"
+npm install /path/to/apilens-js-sdk-0.1.1.tgz
+```
+
+```bash tab="pnpm"
+pnpm add /path/to/apilens-js-sdk-0.1.1.tgz
+```
+
+```bash tab="yarn"
+yarn add file:/path/to/apilens-js-sdk-0.1.1.tgz
+```
+
+Once the package is published, this step becomes `npm install apilens-js-sdk`.
+
+</Step>
+<Step title="Register the plugin">
+
+```javascript
+import Fastify from "fastify";
+import { apiLensFastify } from "apilens-js-sdk/fastify";
+
+const app = Fastify();
+
+await app.register(apiLensFastify, {
+  apiKey: process.env.APILENS_API_KEY,
+  appId: "storefront-api",   // your service's name; the app appears on first data
+  environment: "production",
+});
+
+app.get("/orders/:id", async (request) => {
+  return { id: request.params.id };
+});
+
+await app.listen({ port: 3000 });
+```
+
+Register the plugin at the root, **before** your routes. It skips Fastify's encapsulation, so it covers every route, including routes in plugins registered with a `prefix`. `instrumentFastify(app, config)` attaches the same hooks without `register` and returns the client.
+
+The plugin works on Fastify's own hooks: `onRequest` starts the capture, `onSend` reads the response payload, `onError` keeps a thrown error for the error log, and `onResponse` records the request. Requests are grouped by the matched route (`request.routeOptions.url`).
+
+</Step>
+<Step title="Check it works">
+
+Start the app and call an endpoint:
+
+```bash
+curl http://localhost:3000/orders/42
+```
+
+Open **Traffic** in your project. The request shows up within a few seconds, grouped as `GET /orders/{id}`.
+
+</Step>
+</Steps>
+
+## Identify consumers
+
+Set the consumer once your auth hook knows who is calling:
+
+```javascript
+import { setConsumer } from "apilens-js-sdk/fastify";
+
+app.addHook("preHandler", async (request) => {
+  if (request.user) {
+    setConsumer(request, { id: request.user.id, name: request.user.email, group: request.user.plan });
+  }
+});
+```
+
+A string works too: `setConsumer(request, "acme-corp")`. Or pass one `getConsumer(request, reply)` resolver in the config. See [Consumers](/sdk-reference/consumers).
+
+## Tune capture
+
+The plugin takes the same options as the [Express middleware](/setup-guides/express#options). That page also covers [database spans](/setup-guides/express#database-spans) and [app logs](/setup-guides/express#app-logs).
+
+`captureProfile` sets what leaves the process in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the default masking, 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics stay exact. Start a first production rollout on `metadata`:
+
+```javascript
+await app.register(apiLensFastify, {
+  apiKey: process.env.APILENS_API_KEY,
+  appId: "storefront-api",
+  captureProfile: "metadata",   // metadata | redacted | full
+});
+```
+
+`metadata` still sends the URL with its query string. Add a `redactQueryParams` pattern for any parameter that carries personal data. See [Capture profiles](/getting-started/data-privacy#capture-profiles).
+
+The client flushes buffered records on `beforeExit`, `SIGTERM` and `SIGINT` by default (`flushOnShutdown`). To flush when Fastify closes, add a hook:
+
+```javascript
+app.addHook("onClose", async () => {
+  await app.apilensClient?.handleShutdown({ flush: true });
+});
+```
+
+## Environment variables
+
+Only some options can be set from the environment. Precedence is **explicit option > env var > default**. A typical deployment:
+
+```bash
+APILENS_API_KEY=apilens_...          # project key, from your secret store
+APILENS_APP_ID=storefront-api
+APILENS_ENVIRONMENT=production
+APILENS_CAPTURE_PROFILE=metadata     # metadata | redacted | full
+APILENS_REDACT_QUERY_PARAMS=^email$,token
+# Kill switch. Wins over code, in the direction that captures less:
+# APILENS_CAPTURE_SPANS=false        # no spans or error-trace logs
+```
+
+The full list of variables is in the [Express guide](/setup-guides/express#environment-variables). `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)).
+
+## Next steps
+
+<Cards>
+<Card title="Masking" href="/sdk-reference/masking">Keep secrets and personal data out of captured requests.</Card>
+<Card title="Sampling" href="/sdk-reference/sampling">Keep fewer bodies without losing metrics.</Card>
+<Card title="Delivery" href="/sdk-reference/delivery">Batching, retries and shutdown.</Card>
+<Card title="Exceptions" href="/sdk-reference/exceptions">How errors reach the dashboard.</Card>
+<Card title="Troubleshooting" href="/support/troubleshooting">Nothing in Traffic? Start here.</Card>
+</Cards>

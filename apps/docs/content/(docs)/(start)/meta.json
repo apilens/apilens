@@ -1,0 +1,12 @@
+{
+  "title": "Get Started",
+  "description": "What apiLens is and your first request",
+  "root": true,
+  "pages": [
+    "./getting-started/introduction",
+    "./getting-started/quickstart",
+    "./getting-started/how-it-works",
+    "./getting-started/data-privacy",
+    "./roadmap"
+  ]
+}
