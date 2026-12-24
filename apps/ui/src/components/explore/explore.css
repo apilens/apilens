@@ -19,7 +19,6 @@
    muted); the actions at the end: toolbar buttons, the "?" key and the Live pill. */
 .exr-head { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
 .exr-title { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; font: var(--font-display-weight) 15px/20px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
-.exr-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exr-head__end { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
 /* The title as the saved-views select: "API requests" or the open view's name at 15/20 semibold,
    an amber dot once the page moves away from the view, and a 14px chevron; a quiet hover. */
@@ -44,10 +43,21 @@
 .exv-err { margin: 4px 8px; font: 400 12px/16px var(--font-sans); color: var(--error); }
 .exv-form { display: flex; flex-direction: column; gap: 8px; padding: 6px; }
 .exv-form__label { font: 500 12px/16px var(--font-sans); color: var(--ink); }
-.exv-form__check { display: flex; align-items: center; gap: 8px; font: 400 13px/20px var(--font-sans); color: var(--ink); }
-.exv-form__check input { margin: 0; accent-color: var(--accent); }
+/* Save view / Edit view (Figma Popover/Explore/View form): name, who can see it, actions. */
+.exv-form__title { margin: 0 0 4px; font: 600 13px/18px var(--font-sans); color: var(--ink); }
+.exv-form__text { margin: 0; font: 400 12px/17px var(--font-sans); color: var(--ink-soft); }
+.exv-vis { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 0; padding: 0; border: 0; min-width: 0; }
+.exv-vis legend { padding: 0; margin-bottom: 8px; }
+.exv-vis__opt { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.exv-vis__opt input { margin: 3px 0 0; accent-color: var(--accent); }
+.exv-vis__opt > span { display: flex; flex-direction: column; min-width: 0; }
+.exv-vis__opt b { font: 500 13px/18px var(--font-sans); color: var(--ink); }
+.exv-vis__opt b + span { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exv-form .exv-err { margin: 0; }
-.exv-form__save { align-self: flex-end; }
+.exv-form__notice { margin: 0; }
+.exv-form__actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.exv-form__gap { flex: 1; }
+.exv-form__delete { color: var(--error); }
 /* App and Environment in the title row: 26px selects 6px apart, 12px after the title; a 14px icon,
    what is picked (12/16) and a chevron. Set, they turn accent-soft with the accent ink. */
 .exr-scopes { flex: none; display: flex; align-items: center; gap: 6px; margin-left: 4px; }
@@ -85,7 +95,6 @@
 .exr-live.is-on .exr-live__dot { background: var(--ok); animation: exr-pulse 2s ease-in-out infinite; }
 @keyframes exr-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .exr-live.is-on .exr-live__dot { animation: none; } }
-@media (max-width: 640px) { .exr-summary { display: none; } }
 
 /* The filter row (Figma 5.1 Final · Explore, 219:6911): 48px under a hairline, 16px sides, 8px
    gaps: the 26px sidebar toggle (16px panel icon), a 20px hairline, then the filter bar. */
@@ -258,7 +267,10 @@
 /* The legend: 14px between levels. As buttons (Explore) each level has 6px sides inside that 14px,
    so the dots and text sit where the Figma puts them; a picked level is accent-soft, the others dim. */
 .exc-legend { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.exc-legend[role="group"] { gap: 2px; height: 16px; margin-left: -6px; }
+/* Level filters on the left, the totals line centred over the bars, the zoom hint on the right (Figma 219:7094). */
+.exc-legend__levels { flex: 1 1 0; display: flex; align-items: center; gap: 14px; min-width: 0; }
+.exc-legend__levels[role="group"] { gap: 2px; height: 16px; margin-left: -6px; }
+.exc-legend__sum { flex: none; margin: 0; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exc-legend__item { display: flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
 button.exc-legend__item { height: 20px; margin: -2px 0; padding: 2px 6px; box-sizing: border-box; border: 0; border-radius: var(--radius-control); background: none; cursor: pointer; transition: background-color .12s, opacity .12s; }
 button.exc-legend__item:hover { background: var(--surface-2); }
@@ -267,8 +279,9 @@ button.exc-legend__item.is-off { opacity: .45; }
 button.exc-legend__item.is-off:hover { opacity: 1; }
 button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .exc-legend__n { font-family: var(--font-mono); color: var(--ink); }
-.exc-legend__hint { margin: 0 0 0 auto; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exc-legend__hint { flex: 1 1 0; margin: 0; text-align: right; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 @media (max-width: 520px) { .exc-legend__hint { display: none; } }
+@media (max-width: 760px) { .exc-legend__sum { display: none; } }
 .exc-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .exc-dot--2xx { background: var(--chart-accent); }
 .exc-dot--4xx { background: var(--chart-warn); }

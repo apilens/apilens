@@ -27,6 +27,8 @@ export function ExploreView(props: {
   /** The project's saved Explore views; null when they could not be read. */
   views: SavedView[] | null;
   userId: string;
+  /** A project admin, who may change and delete views shared with the project. */
+  admin?: boolean;
   /** The saved view the URL names (`?view=`); null on a fresh visit. */
   view: string | null;
   notice?: ReactNode;

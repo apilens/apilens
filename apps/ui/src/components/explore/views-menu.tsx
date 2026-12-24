@@ -2,11 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, useId, useRef, useState, useTransition } from "react";
-import { saveExploreView, updateExploreView } from "@/app/project/[project]/explore/actions";
+import { deleteExploreView, saveExploreView, updateExploreView } from "@/app/project/[project]/explore/actions";
 import { type ExploreQuery, exploreUrl } from "@/lib/explore-query";
 import { VIEW_NAME_MAX, sameView, viewGroups, viewHref, viewQuery } from "@/lib/explore-views";
 import type { SavedView } from "@/lib/identity";
 import { Icon } from "../icons";
+import { Notice } from "../notice";
 import { PopMenu } from "../pop-menu";
 import { Tip } from "./tip";
 
@@ -19,6 +20,9 @@ export const TITLE = "API requests";
  * with an amber dot when the page has moved away from it. The menu finds a view, lists the user's
  * own then the project's shared ones (picking the open one again leaves it), saves changes to the
  * open view, or opens Save view's form (`onSaveNew`). `views` is null when they could not be read.
+ * The open view's creator, and a project admin for a shared one (`admin`), get Edit view: its
+ * name, who sees it, and Delete (Figma Popover/Explore/View form). Anyone else sees who can change
+ * it and saves a copy instead.
  */
 export function ViewTitle({
   project,
@@ -26,6 +30,7 @@ export function ViewTitle({
   views,
   userId,
   current,
+  admin = false,
   onCurrent,
   onSaveNew,
 }: {
@@ -34,6 +39,8 @@ export function ViewTitle({
   views: readonly SavedView[] | null;
   userId: string;
   current: string | null;
+  /** Whether the user is a project admin, who may change and delete views shared with the project. */
+  admin?: boolean;
   onCurrent: (id: string | null) => void;
   onSaveNew: () => void;
 }) {
@@ -41,12 +48,14 @@ export function ViewTitle({
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [find, setFind] = useState("");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   const list = views ?? [];
   const active = current ? (list.find((v) => v.id === current) ?? null) : null;
   const edited = active !== null && !sameView(active, query);
+  const mayEdit = active !== null && (active.created_by === userId || (active.shared && admin));
   const groups = viewGroups(list, userId, find);
 
   const pick = (v: SavedView) => {
@@ -100,7 +109,7 @@ export function ViewTitle({
           <>
             <p className="exv-label">Your views</p>
             {groups.mine.map((v) => (
-              <ViewItem key={v.id} view={v} icon="bookmark" on={active?.id === v.id} onPick={pick} />
+              <ViewItem key={v.id} view={v} icon={v.shared ? "users" : "bookmark"} on={active?.id === v.id} onPick={pick} />
             ))}
           </>
         ) : null}
@@ -113,7 +122,7 @@ export function ViewTitle({
           </>
         ) : null}
         <hr />
-        {edited && active?.created_by === userId ? (
+        {edited && mayEdit ? (
           <button type="button" role="menuitem" className="cp-sitem exv-item" disabled={pending} onClick={saveChanges}>
             <Icon name="check" />
             <span className="exv-item__name">{pending ? "Saving…" : `Save changes to "${active.name}"`}</span>
@@ -131,10 +140,42 @@ export function ViewTitle({
           <Icon name="bookmark" />
           <span className="exv-item__name">Save as new view…</span>
         </button>
+        {active && mayEdit ? (
+          <button
+            type="button"
+            role="menuitem"
+            className="cp-sitem exv-item"
+            onClick={() => {
+              setMenu(false);
+              setEditing(true);
+            }}
+          >
+            <Icon name="settings" />
+            <span className="exv-item__name">Edit view…</span>
+          </button>
+        ) : null}
+        {active && !mayEdit ? <p className="exv-note">Shared by a teammate. Only they or a project admin can change it; save a copy as a new view.</p> : null}
         {error ? (
           <p className="exv-err" role="alert">
             {error}
           </p>
+        ) : null}
+      </PopMenu>
+      <PopMenu open={editing && active !== null} onClose={() => setEditing(false)} triggerRef={trigger} label="Edit view" role="dialog" width={300} className="exv" id={`${id}-edit`}>
+        {active ? (
+          <ViewForm
+            key={active.id}
+            project={project}
+            view={active}
+            onCancel={() => setEditing(false)}
+            onDone={(gone) => {
+              setEditing(false);
+              if (!gone) return router.refresh();
+              // The open view is gone: stay on its filters, as the page without a view.
+              onCurrent(null);
+              router.push(exploreUrl(project, query), { scroll: false });
+            }}
+          />
         ) : null}
       </PopMenu>
     </>
@@ -164,30 +205,89 @@ export function SaveView({ project, query, open, onOpen, onSaved }: { project: s
         </button>
       </Tip>
       <PopMenu open={open} onClose={() => onOpen(false)} triggerRef={trigger} label="Save view" role="dialog" width={300} className="exv" id={`${id}-save`} align="end">
-        <SaveForm project={project} query={query} onSaved={onSaved} />
+        <ViewForm project={project} query={query} onSaved={onSaved} onCancel={() => onOpen(false)} />
       </PopMenu>
     </>
   );
 }
 
-/** Save the page as a new view: its name and whether the project sees it. */
-function SaveForm({ project, query, onSaved }: { project: string; query: ExploreQuery; onSaved: (id: string) => void }) {
+/**
+ * Save view and Edit view (Figma Popover/Explore/View form): the view's name and who sees it, and
+ * for a saved view (`view`) Delete with a confirming step. Without `view` it saves the page
+ * (`query`) as a new view; with one it keeps that view's filters and changes only these settings.
+ * Making a shared view private warns that teammates lose it; deleting a shared one says it goes
+ * for everyone. `onDone(true)` once the view is deleted.
+ */
+function ViewForm({
+  project,
+  query,
+  view,
+  onSaved,
+  onCancel,
+  onDone,
+}: {
+  project: string;
+  query?: ExploreQuery;
+  view?: SavedView;
+  onSaved?: (id: string) => void;
+  onCancel?: () => void;
+  onDone?: (deleted: boolean) => void;
+}) {
   const id = useId();
-  const [name, setName] = useState("");
-  const [shared, setShared] = useState(false);
+  const [name, setName] = useState(view?.name ?? "");
+  const [shared, setShared] = useState(view?.shared ?? false);
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+  const run = (act: () => Promise<{ ok: true; id: string } | { ok: false; error: string }>, then: (id: string) => void) =>
     start(async () => {
-      const r = await saveExploreView(project, name, viewQuery(query), shared);
+      const r = await act();
       if (!r.ok) return setError(r.error);
       setError("");
-      onSaved(r.id);
+      then(r.id);
     });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!view) return run(() => saveExploreView(project, name, query ? viewQuery(query) : "", shared), (v) => onSaved?.(v));
+    const saved = typeof view.filter?.query === "string" ? view.filter.query : "";
+    run(() => updateExploreView(project, view.id, name, saved, shared), () => onDone?.(false));
   };
+  const err = error ? (
+    <p className="exv-err" id={`${id}-err`} role="alert">
+      {error}
+    </p>
+  ) : null;
+
+  if (view && confirming) {
+    return (
+      <div className="exv-form">
+        <p className="exv-form__title">
+          Delete “{view.name}”?
+        </p>
+        <p className="exv-form__text">{view.shared ? "It’s shared, so it goes for everyone in the project. This can’t be undone." : "This can’t be undone."}</p>
+        {err}
+        <div className="exv-form__actions">
+          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => setConfirming(false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="ah-btn ah-btn--danger ah-btn--sm"
+            disabled={pending}
+            // biome-ignore lint/a11y/noAutofocus: the confirming step has one decision; focus starts on it
+            autoFocus
+            onClick={() => run(() => deleteExploreView(project, view.id), () => onDone?.(true))}
+          >
+            {pending ? "Deleting…" : "Delete view"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <form className="exv-form" onSubmit={submit}>
+      <p className="exv-form__title">{view ? "Edit view" : "Save view"}</p>
       <label className="exv-form__label" htmlFor={`${id}-name`}>
         Name
       </label>
@@ -199,24 +299,53 @@ function SaveForm({ project, query, onSaved }: { project: string; query: Explore
         maxLength={VIEW_NAME_MAX}
         placeholder="Failed checkout calls"
         autoComplete="off"
-        // biome-ignore lint/a11y/noAutofocus: the dialog opens for this one field
+        // biome-ignore lint/a11y/noAutofocus: the dialog opens for this field
         autoFocus
         required
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-err` : undefined}
       />
-      <label className="exv-form__check">
-        <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
-        Share with the project
-      </label>
-      {error ? (
-        <p className="exv-err" id={`${id}-err`} role="alert">
-          {error}
-        </p>
+      <fieldset className="exv-vis">
+        <legend className="exv-form__label">Who can see it</legend>
+        <label className="exv-vis__opt">
+          <input type="radio" name={`${id}-vis`} checked={!shared} onChange={() => setShared(false)} />
+          <span>
+            <b>Only you</b>
+            <span>It shows under Your views.</span>
+          </span>
+        </label>
+        <label className="exv-vis__opt">
+          <input type="radio" name={`${id}-vis`} checked={shared} onChange={() => setShared(true)} />
+          <span>
+            <b>Everyone in the project</b>
+            <span>Your teammates can open it too.</span>
+          </span>
+        </label>
+      </fieldset>
+      {view?.shared && !shared ? (
+        <Notice tone="warn" className="exv-form__notice">
+          Teammates who open this view lose it.
+        </Notice>
       ) : null}
-      <button type="submit" className="ah-btn ah-btn--primary ah-btn--sm ex-tbtn exv-form__save" disabled={pending || !name.trim()}>
-        {pending ? "Saving…" : "Save view"}
-      </button>
+      {err}
+      <div className="exv-form__actions">
+        {view ? (
+          <>
+            <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm exv-form__delete" onClick={() => setConfirming(true)}>
+              Delete view
+            </button>
+            <span className="exv-form__gap" />
+          </>
+        ) : null}
+        {onCancel ? (
+          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onCancel}>
+            Cancel
+          </button>
+        ) : null}
+        <button type="submit" className="ah-btn ah-btn--primary ah-btn--sm" disabled={pending || !name.trim()}>
+          {pending ? "Saving…" : view ? "Save" : "Save view"}
+        </button>
+      </div>
     </form>
   );
 }

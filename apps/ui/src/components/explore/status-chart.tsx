@@ -60,6 +60,7 @@ export function StatusChart({
   onRange,
   levels,
   onLevel,
+  summary,
 }: {
   timeline: RequestTimeline | null;
   shown: ReadonlySet<Layer>;
@@ -68,6 +69,8 @@ export function StatusChart({
   levels?: Record<"success" | "warning" | "error", LegendLevel>;
   /** Adds or removes a level from the filter, as the Level facet's checkbox does. */
   onLevel?: (level: "success" | "warning" | "error") => void;
+  /** The totals line ("62,293 requests · 1.23% errors · last 24 hours"), centred over the bars. */
+  summary?: string;
 }) {
   const tz = useTimeZone();
   const id = useId();
@@ -187,7 +190,8 @@ export function StatusChart({
 
   return (
     <section className="exc" aria-label="Requests over time">
-      <div className="exc-legend" role={onLevel ? "group" : undefined} aria-label={onLevel ? "Filter by level" : undefined}>
+      <div className="exc-legend">
+        <div className="exc-legend__levels" role={onLevel ? "group" : undefined} aria-label={onLevel ? "Filter by level" : undefined}>
         {(onLevel ? LAYERS : layers).map((l) => {
           const n = levels?.[l.id].count ?? sums[l.key];
           const body = (
@@ -222,6 +226,8 @@ export function StatusChart({
             </button>
           );
         })}
+        </div>
+        {summary ? <p className="exc-legend__sum">{summary}</p> : null}
         <p className="exc-legend__hint" aria-hidden="true">
           Drag across the chart to zoom
         </p>
