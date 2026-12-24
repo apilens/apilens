@@ -25,7 +25,8 @@ export const source = loader(
 export const docsLlms = llms(source, {
   renderPage: async (page) => {
     if (page.type === "openapi") {
-      return `# ${page.data.title} (${page.url})\n\n${JSON.stringify(page.data.getSchema().bundled, null, 2)}`;
+      // One line per endpoint; the full schema would repeat the whole spec on every page.
+      return `# ${page.data.title} (${page.url})\n\n${page.data.description ?? ""}`;
     }
     return `# ${page.data.title} (${page.url})\n\n${await page.data.getText("processed")}`;
   },

@@ -5,6 +5,9 @@ const withMDX = createMDX();
 /** @type {import("next").NextConfig} */
 const config = {
   reactStrictMode: true,
+  // The search route builds the page tree at request time, which reads the generated
+  // OpenAPI file; ship it with every server function.
+  outputFileTracingIncludes: { "/**": ["./openapi/**"] },
   // Old Mintlify URLs, kept so existing links still land.
   async redirects() {
     return [
