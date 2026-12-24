@@ -1,15 +1,14 @@
 import { RootProvider } from "fumadocs-ui/provider/next";
 import type { Metadata } from "next";
-import { Chakra_Petch, Plus_Jakarta_Sans } from "next/font/google";
+import { Geist, Geist_Mono, Space_Grotesk } from "next/font/google";
 import { appName, siteUrl } from "@/lib/shared";
 import "./global.css";
 
-const sans = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta" });
-const wordmark = Chakra_Petch({
-  subsets: ["latin"],
-  weight: "700",
-  variable: "--font-chakra",
-});
+// The app's faces (apps/ui/src/app/layout.tsx): Geist for text, Geist Mono for code and
+// Space Grotesk Bold for the wordmark.
+const sans = Geist({ subsets: ["latin"], variable: "--f-sans", display: "swap" });
+const mono = Geist_Mono({ subsets: ["latin"], variable: "--f-mono", display: "swap" });
+const wordmark = Space_Grotesk({ subsets: ["latin"], weight: ["700"], variable: "--f-wordmark", display: "swap" });
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -27,7 +26,7 @@ export const metadata: Metadata = {
 
 export default function Layout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${sans.variable} ${wordmark.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${sans.variable} ${mono.variable} ${wordmark.variable}`} suppressHydrationWarning>
       <body className="flex min-h-screen flex-col">
         <RootProvider>{children}</RootProvider>
       </body>

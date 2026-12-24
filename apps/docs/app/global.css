@@ -4,8 +4,21 @@
 @import "fumadocs-openapi/css/preset.css";
 
 @theme inline {
-  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
-  --font-wordmark: var(--font-chakra), var(--font-jakarta);
+  --font-sans: var(--f-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--f-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-wordmark: var(--f-wordmark), var(--f-sans);
+}
+
+/* Headings as the app sets them: 600 with -0.02em tracking. */
+.prose :where(h1, h2, h3, h4), h1 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* The wordmark as the app draws it (.brand-word). */
+.font-wordmark {
+  letter-spacing: 0.03em;
+  line-height: 1;
 }
 
 html {
