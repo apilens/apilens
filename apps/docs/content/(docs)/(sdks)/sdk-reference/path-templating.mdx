@@ -34,7 +34,7 @@ GET /products/9000      ─┘      each request keeps raw_path = "/products/42"
 | Long hex, ≥ 24 chars (`659f1e0c...`) | `{hash}` |
 | Mixed alphanumeric with digits, ≥ 16 chars | `{id}` |
 
-**3. Your own resolver.** For URL schemes the heuristic can't know (e.g. `/files/report-2026-q2.pdf`), pass `route_resolver` to the middleware and return the template yourself.
+**3. Your own resolver.** For URL schemes the heuristic can't know (e.g. `/files/report-2026-q2.pdf`), pass `route_resolver` and return the template yourself. In Python it is an argument of the generic `ApiLensASGIMiddleware` (called with the ASGI `scope`) and `ApiLensWSGIMiddleware` (called with the WSGI `environ`), not of the framework entry points.
 
 ## The raw path is never lost
 
@@ -43,8 +43,15 @@ Every request record carries both fields: `path` (the template, used for groupin
 ## Controls
 
 ```python
-# per-app
-app.add_middleware(ApiLensMiddleware, ..., parametrize_paths=False)
+# Python: the generic middlewares take it in code
+from apilens.client.middleware import ApiLensASGIMiddleware
+
+app = ApiLensASGIMiddleware(app, client=client, app_id="custom-api", parametrize_paths=False)
+```
+
+```python
+# Django: settings.py
+APILENS_PARAMETRIZE_PATHS = False
 ```
 
 ```js
@@ -53,9 +60,11 @@ useApiLens(app, { ..., parametrizePaths: false });
 ```
 
 ```bash
-# deploy-time kill switch for the heuristic (overrides code)
+# Python, any framework: deploy-time kill switch for the heuristic (overrides code and the Django setting)
 APILENS_PARAMETRIZE_PATHS=false
 ```
+
+The Python framework entry points (`ApiLensMiddleware`, `instrument_app`, `instrument_flask`, `ApiLensPlugin`) take no `parametrize_paths` argument; use the environment variable with them.
 
 Turning it off affects only the **heuristic fallback** — templates that come from your framework's route table are always used, because they're exact.
 

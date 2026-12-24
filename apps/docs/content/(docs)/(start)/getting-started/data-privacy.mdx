@@ -357,7 +357,7 @@ See [Sampling](/sdk-reference/sampling) for every return value and the callbacks
 
 ## Dependency summary
 
-Every request record carries a summary of what the request called: one entry per dependency, with counts and durations. It is sent for every request, sampled or not, so the [Dependencies tab](/dashboard/traces#the-dependencies-tab) is exact. An entry contains:
+Every request record carries a summary of what the request called: one entry per dependency, with counts and durations. It is sent for every request, sampled or not, so the **DB time** and **Outbound time** columns in [Explore](/dashboard/explore) are exact. An entry contains:
 
 | Field | Value |
 |---|---|
@@ -376,7 +376,7 @@ The spans of the same calls are separate. They are sent only for sampled, failed
 
 ## Remote capture policy
 
-Each app has a capture policy you set in apiLens, under **Settings → Capture** or with `PUT /api/v1/apps/{id}/capture-policy`. The SDKs receive it on their [heartbeat](/ingest/heartbeat) and apply it from the next request, within about two minutes and without a redeploy:
+Each app has a capture policy you set in apiLens, under **Project settings → Capture** or with `PUT /api/v1/apps/{id}/capture-policy`. The SDKs receive it on their [heartbeat](/ingest/heartbeat) and apply it from the next request, within about two minutes and without a redeploy:
 
 | Field | Effect |
 |---|---|
@@ -464,7 +464,7 @@ Two things are kept on their own schedule:
 
 ## What apiLens never does
 
-- **Never reads or infers identity.** No decoding of `Authorization` headers, JWTs or sessions. The Consumers page shows only what your code passes to `set_consumer()`.
+- **Never reads or infers identity.** No decoding of `Authorization` headers, JWTs or sessions. apiLens shows only the consumer your code passes to `set_consumer()`.
 - **Never blocks or breaks a request.** Telemetry failures are retried and then dropped; nothing propagates into your handlers, and a throwing callback is contained.
 - **Never traces its own traffic.** The SDKs' calls to the ingest endpoints are excluded from spans.
 

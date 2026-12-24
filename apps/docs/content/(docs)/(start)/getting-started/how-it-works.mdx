@@ -39,11 +39,11 @@ The ingest service validates your API key (project-level, verified against our i
 
 If ClickHouse cannot take a batch, ingest retries the insert for 30 seconds before answering `503`, and the SDK then retries the batch itself, so a short storage outage delays data instead of losing it. Requests, spans and exception logs are all kept **90 days**, so a request's trace and exception stay available as long as the request itself.
 
-The dashboard itself stays current by polling: pages like Traffic re-query every ~5 seconds with a rolling time window while the tab is visible, so during an incident the chart moves without you touching anything.
+The dashboard stays current by polling while the tab is visible: Explore reads newer requests every 10 seconds, and Traffic reads the page again every 30 seconds. During an incident the chart moves without you touching anything.
 
 ## Endpoint discovery and path templating
 
-You never register endpoints. The SDK reports each request's path as its **route template** — `/products/{product_id}` rather than `/products/42` — using your framework's actual matched route where possible, and a heuristic fallback (numeric IDs, UUIDs, hashes) everywhere else. The exact URL is preserved separately as `raw_path` and shown in the request log. Details in [Path templating](/sdk-reference/path-templating).
+You never register endpoints. The SDK reports each request's path as its **route template** — `/products/{product_id}` rather than `/products/42` — using your framework's actual matched route where possible, and a heuristic fallback (numeric IDs, UUIDs, hashes) everywhere else. The exact URL is kept separately as `raw_path` and shown in the Explore request drawer. Details in [Path templating](/sdk-reference/path-templating).
 
 <Note>
 Sending telemetry from a stack without an SDK? The [Ingest API](/ingest/ingest-api) is three plain JSON endpoints — everything above still applies from ingest onward.

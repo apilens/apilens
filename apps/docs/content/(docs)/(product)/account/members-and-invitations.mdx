@@ -3,17 +3,13 @@ title: "Managing members and invitations"
 description: "Organization roles, inviting teammates, changing roles and sharing a single project."
 ---
 
-<Info>
-Organizations, members and invitations ship with apiLens v2 (milestone M2).
-</Info>
-
 An **organization** owns projects and the people who work on them. Each member has exactly one role in the organization. That role decides what they can do in the organization and, through each project's [default access](/platform/project-access#default-access), what they get on its projects.
 
 ## Roles
 
 | Role | Can do |
 |---|---|
-| **Owner** | Everything, including SSO and billing. Only an owner can transfer ownership. Admin on every project. |
+| **Owner** | Everything, including SSO. Only an owner can transfer ownership. Admin on every project. |
 | **Admin** | Manage organization settings, invite and remove members, change roles, restore deleted projects. Admin on every project. |
 | **Member** | Create projects. On existing projects, Editor by default, or what the project's default access and direct roles give. |
 | **Viewer** | Read-only. Viewer on projects by default, or what the project's default access and direct roles give. |
@@ -25,7 +21,7 @@ An **organization** owns projects and the people who work on them. Each member h
 | Restore deleted projects | ✓ | ✓ | | |
 | Invite members, change roles, remove members | ✓ | ✓ | | |
 | Organization settings and audit log | ✓ | ✓ | | |
-| SSO connection, billing | ✓ | | | |
+| SSO connection | ✓ | | | |
 
 What a member or viewer can do **on a project** depends on their project role (Admin, Editor or Viewer). With a project's default access left at **Follow organization role**, members are Editors and viewers are Viewers; a project admin can restrict the project or give someone a higher role directly. See [Project access](/platform/project-access) for the role matrix.
 
@@ -37,11 +33,11 @@ Project admins can give an **organization member** a role on one project (Admin,
 
 ## Invite your team
 
-Owners and admins invite people from **Organization settings → Members → Invite**.
+Members and invitations live on the organization's **Team** page (`/org/<org>/team`), in the sidebar. Owners and admins invite people with **Invite people**.
 
 <Steps>
   <Step title="Enter emails and roles">
-    Add up to 50 email addresses, each with a role: admin, member or viewer. Nobody can be invited as owner.
+    Add up to 50 email addresses. Pick a **Default role** for the addresses you add next, or change one person's role on their chip: admin, member or viewer. Nobody can be invited as owner.
   </Step>
   <Step title="Send">
     Each address gets an email with a link. You get a result for every address: existing members and entries that aren't email addresses are skipped and listed as such, and the rest still go. Inviting an address that already has a pending invitation replaces it.
@@ -72,7 +68,7 @@ When someone joins through your invitation, you get a short email saying so. Tur
 
 ### Pending invitations
 
-**Organization settings → Invitations** lists invitations that have not been accepted. You can:
+The **Invitations** list under the members on the **Team** page shows invitations that have not been accepted. You can:
 
 - **Resend** the email (once every 5 minutes per invitation). Resending gives the invitation a new link and another 7 days; the old link then says *There's a newer invitation*.
 - **Revoke** the invitation; its link then says *This invitation was withdrawn*.
@@ -81,13 +77,13 @@ Expired invitations stay in the list so you can resend them.
 
 ## Change a role or remove a member
 
-On **Organization settings → Members**, owners and admins can change a member's role or remove them. Changes apply within seconds. Removing someone ends their access to every project in the organization; their own account is not deleted.
+On the **Team** page, owners and admins can change a member's role or **Remove** them. You can search members by name, email or role. Changes apply within seconds. Removing someone ends their access to every project in the organization; their own account is not deleted.
 
-Members can leave an organization themselves. The last owner cannot leave or be removed; transfer ownership first.
+The last owner cannot be removed. Use **Transfer ownership** on the Team page first.
 
 ## Email domains
 
-People can't join an organization by email domain: an invitation is the only way in for someone who isn't a member. The domains in **Organization settings → General** are the ones your organization claims for [single sign-on](/self-host/sso-oidc). With SSO, people from those domains join automatically the first time they sign in.
+People can't join an organization by email domain: an invitation is the only way in for someone who isn't a member. The **Email domains** in **Organization settings → General** are the ones your organization claims for [single sign-on](/self-host/sso-oidc). With SSO, people from those domains join automatically the first time they sign in.
 
 ## Requiring two-factor authentication
 

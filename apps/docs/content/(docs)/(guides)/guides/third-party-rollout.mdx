@@ -65,8 +65,8 @@ Onboarding creates the organization and its first project; the app, the key and 
 
 **Checklist**
 
-- [ ] Project exists, or the service's app was added to the product's existing project ([Projects](/platform/projects-apps-keys#projects)).
-- [ ] App created with a slug that will be the `app_id` ([Apps](/platform/projects-apps-keys#apps)).
+- [ ] Project exists, or the service's app was added to the product's existing project ([Projects, apps and keys](/platform/projects-apps-keys)).
+- [ ] App name chosen. It is the `app_id`, and the SDK creates the app on its first data ([Apps come from the SDK](/platform/projects-apps-keys#apps-come-from-the-sdk)).
 - [ ] One **Ingest**-scoped key per environment, named after it, stored as `APILENS_API_KEY` in the service's secret manager ([API keys](/platform/api-keys)).
 - [ ] `GET /v1/health` returns `200` from the service's network in every environment to instrument ([Ingest API](/ingest/ingest-api)).
 - [ ] Proxy and custom CA settled, if the intake lists either ([Proxies and custom CAs](/sdk-reference/delivery#proxies-and-custom-cas)).
@@ -193,7 +193,7 @@ Know what the audit cannot see, and check those by hand:
 - [ ] The same patterns saved in the project's server-side policy and checked in the live tester ([Server-side policy](/sdk-reference/masking#server-side-policy)).
 - [ ] Service-specific identifiers written to `pii-patterns.txt` next to the manifest ([Adding patterns](/guides/pii-audit#adding-patterns)).
 - [ ] `apilens pii-audit` on staging traffic exits `0`, and the date is in the manifest's **Verified** column ([PII audit](/guides/pii-audit)).
-- [ ] Form bodies, error logs and IPs checked by hand in **Explore** request detail ([Request logs](/dashboard/request-logs#request-detail)).
+- [ ] Form bodies, error logs and IPs checked by hand in **Explore** request detail ([Explore](/dashboard/explore#the-request-drawer)).
 - [ ] Data protection reviewer has signed the manifest's review table ([Review](/guides/redaction-manifest#review)).
 
 ## Phase 4: Sizing
@@ -292,7 +292,7 @@ The example apps in the repository are wired exactly this way: one middleware li
 
 Deploy the pull request to staging with the phase 2 to 4 configuration, drive traffic through every route in the inventory, and collect evidence for each check.
 
-1. **The app is reporting.** On the project's **Apps** page the app shows **Reporting**, with the expected SDK version. **Stale** or **Never reported** means no heartbeats: check the key and egress.
+1. **The app is reporting.** Its requests show in **Explore** under the **App** filter, and **Project settings → Capture → What the SDKs run with** shows a fresh startup report for the environment. No report means the SDK never started or can't reach ingest: check the key and egress.
 2. **The SDK runs what you decided.** **Project settings → Capture → What the SDKs run with** shows the config each SDK reported at startup, per environment. Compare profile, patterns, exclusions, IP options, sample rate and queue sizes with the intake. In the review run, the example app's startup report (`POST /v1/metadata`) carried `max_payload_bytes: 16384` under `redacted`, the built-in masking and exclusion lists, and its queue and batch sizes: the same values this card shows.
 3. **Masking holds.** Open requests for each PII-tagged route in **Explore** and read the request detail: query strings, headers and bodies show `[redacted]` where the manifest says so, and the client IP matches the phase 2 decision.
 4. **Exclusions hold.** Excluded routes and health checks never appear in Explore.
@@ -303,14 +303,14 @@ Deploy the pull request to staging with the phase 2 to 4 configuration, drive tr
 
 **Checklist**
 
-- [ ] App shows **Reporting** on the Apps page with the expected SDK version ([Heartbeat](/ingest/heartbeat)).
+- [ ] The app's requests show in Explore and its startup report shows under **What the SDKs run with** ([Heartbeat](/ingest/heartbeat)).
 - [ ] **What the SDKs run with** matches the intake for every instrumented environment ([Narrow capture remotely](/guides/sdk-runbook#narrow-capture-remotely)).
-- [ ] Request detail in **Explore** shows the manifest's fields masked and the IP as decided ([Request logs](/dashboard/request-logs#request-detail)).
+- [ ] Request detail in **Explore** shows the manifest's fields masked and the IP as decided ([Explore](/dashboard/explore#the-request-drawer)).
 - [ ] Excluded routes and health checks absent from Explore ([Exclusions](/sdk-reference/exclusions)).
 - [ ] `apilens pii-audit` exits `0` on the verification traffic ([PII audit](/guides/pii-audit)).
 - [ ] **Ingest health** shows records accepted and nothing dropped ([Ingest health](/ingest/ingest-health)).
 - [ ] Remote kill switch and `APILENS_ENABLED=false` both tested ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)).
-- [ ] A failing request shows its error log, masked as decided in phase 2 ([Tracing](/dashboard/tracing)).
+- [ ] A failing request shows its error log, masked as decided in phase 2 (**Timeline** tab of the [Explore](/dashboard/explore#the-request-drawer) drawer).
 - [ ] Evidence (screenshots, audit output) attached to the rollout ticket; the audit's masked samples are safe to paste ([PII audit](/guides/pii-audit#running-it)).
 
 ## Phase 7: Canary rollout
@@ -319,10 +319,9 @@ Production gets the SDK in steps, with a way back at every step.
 
 1. **Start narrow.** Enable the SDK on one instance, one region or a small share of pods, using the deploy mechanism from the intake. Production starts with the posture from phase 2 (often `metadata`), even if staging ran `redacted`.
 2. **Watch for a day.** The service's own latency and error rate from its existing monitoring, unchanged. **Ingest health**: **Dropped** at zero, **Rejected** at zero (quota), **Masked** steady. Memory per instance within the phase 4 estimate.
-3. **Widen.** Roll out to the rest of the fleet. Each deploy appears on the **Changes** page with its release.
+3. **Widen.** Roll out to the rest of the fleet.
 4. **Promote the posture** only with evidence: run the PII audit against a production sample under the current posture first, then move from `metadata` to `redacted` (a change to `APILENS_CAPTURE_PROFILE`), and audit again.
-5. **Set up alerts.** Add a notification channel in **Project settings → Notification channels** and alert rules under **Incidents → Alert rules** (for example error rate, p95 response time). Uptime from heartbeats is automatic: an environment whose SDKs miss 3 one-minute heartbeats is marked down within about 4 minutes and opens an uptime event, resolved by the next heartbeat. Add an active **Health check** in project settings if the service has a public health endpoint.
-6. **Hand over.** Walk the owner through the [SDK runbook](/guides/sdk-runbook): kill switches, narrowing capture, reading drops, adding a pattern, and the 401, 422 and 429 cases.
+5. **Hand over.** Walk the owner through the [SDK runbook](/guides/sdk-runbook): kill switches, narrowing capture, reading drops, adding a pattern, and the 401, 422 and 429 cases.
 
 **Rollback**, fastest first: turn off **Capture requests** in **Project settings → Capture** (no deploy, about 2 minutes); set `APILENS_ENABLED=false` and redeploy, leaving `APILENS_API_KEY` in place; revert the phase 5 pull request.
 

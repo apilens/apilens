@@ -3,13 +3,13 @@ title: "Python configuration"
 description: "Every option, default, and environment variable of the apiLens Python SDK."
 ---
 
-The Python SDK splits configuration in two: **`ApiLensConfig`** controls the client (auth, delivery, resilience), and **middleware options** control what gets captured per request. Framework integrations pass both through.
+The Python SDK splits configuration in two: **`ApiLensConfig`** controls the client (auth, delivery, resilience), and **middleware options** control what gets captured per request. Each framework entry point takes a subset of the middleware options in code; the rest are read from [environment variables](#environment-variables) (see [Which entry point takes which option](#which-entry-point-takes-which-option)).
 
 ```bash
 pip install apilenss   # import as `apilens`
 ```
 
-Current version: **0.4.0** · Python ≥ 3.10 · Only two runtime dependencies (`opentelemetry-api`, `opentelemetry-sdk`).
+Current version: **0.5.0** · Python ≥ 3.10 · Only two runtime dependencies (`opentelemetry-api`, `opentelemetry-sdk`).
 
 ## ApiLensConfig (client)
 
@@ -21,7 +21,7 @@ client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
 
 | Option | Default | Description |
 |---|---|---|
-| `api_key` | — **(required)** | Project-level API key. Empty raises `ValueError`. |
+| `api_key` | — **(required)** | Project-level API key, or `APILENS_API_KEY`. Empty raises `ValueError`. |
 | `project_slug` | `""` | Optional — the key already identifies the project; set it only to assert they match. |
 | `base_url` | `"https://ingest.apilens.ai/v1"` | Ingest base URL. Point at your own host if self-hosting ingest. |
 | `environment` | `"production"` | Environment label attached to every record. |
@@ -43,7 +43,7 @@ client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
 | `enabled` | `True` | Master kill switch — `False` disables capture and the background worker. |
 | `capture_ip` | `True` | `False` sends no client IP at all. See [Client IP](/getting-started/data-privacy#client-ip). |
 | `anonymize_ip` | `False` | Truncate client IPs in-process: IPv4 to /24 (last octet zeroed), IPv6 to /48. |
-| `mask_log_record` | `None` | `(LogRecord) -> LogRecord \| None` run on every log record (auto error-trace logs) before it is queued: edit and return it, or return `None` to drop it. Built-in `key=value` masking runs afterwards; a callback that raises drops the record. See [Data privacy](/getting-started/data-privacy#masking-error-trace-logs). |
+| `mask_log_record` | `None` | `(LogRecord) -> LogRecord \| None` run on every log record (error-trace logs and app logs) before it is queued: edit and return it, or return `None` to drop it. Built-in `key=value` masking runs afterwards; a callback that raises drops the record. See [Data privacy](/getting-started/data-privacy#masking-error-trace-logs). |
 | `send_metadata` | `True` | Report framework, versions, route templates and the effective capture config once per process start. Env `APILENS_SEND_METADATA=false` also turns it off. |
 | `send_heartbeat` | `True` | Send a heartbeat on start, every `heartbeat_interval` and on shutdown; its response carries the remote capture policy. Env `APILENS_SEND_HEARTBEAT=false` also turns it off. |
 | `heartbeat_interval` | `60.0` | Seconds between heartbeats (minimum 10). |
@@ -53,7 +53,7 @@ client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
 | `capture_process_list` | `True` | Include the top 20 processes of the SDK's own container by RSS (`pid`, `ppid`, `comm`, CPU, RSS; never command lines or environments), every 60 s, Linux only. Env `APILENS_CAPTURE_PROCESS_LIST`. |
 | `capture_dependencies` | `True` | Count every database statement and outbound HTTP call a request makes, per dependency (system, database or host, operation), and send the counts and time on the request record. Never sampled, so time per dependency is exact at any `sample_rate`. Needs `capture_spans`. |
 | `keep_slow_traces` | `True` | A request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its spans even when `sample_rate` dropped its detail. Its headers and bodies stay dropped. |
-| `release` / `commit` | `""` | Release and commit stamped on every record. Empty auto-detects from `APILENS_RELEASE` / `APILENS_COMMIT`, then the commit SHA your CI or platform sets. See [Releases](/dashboard/releases#setting-the-release). |
+| `release` / `commit` | `""` | Release and commit stamped on every record. Empty auto-detects from `APILENS_RELEASE` / `APILENS_COMMIT`, then the commit SHA your CI or platform sets. |
 | `on_stats` | `None` | `(ClientStats) -> None`, called on the flush thread every `flush_interval` with a stats snapshot (e.g. to export to Prometheus). Exceptions are ignored. |
 | `user_agent` | `"apilenss/<version>"` | `User-Agent` header the SDK sends to ingest. |
 | `ingest_path` / `spans_path` / `logs_path` | `"/requests"` / `"/traces"` / `"/logs"` | Endpoint paths, relative to `base_url`. |
@@ -61,7 +61,7 @@ client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
 
 ## Middleware options (capture)
 
-Accepted by `ApiLensMiddleware` (FastAPI), `instrument_app`/`instrument_flask`, `ApiLensPlugin` (Litestar), and the generic `ApiLensASGIMiddleware`/`ApiLensWSGIMiddleware`:
+Every option below is an argument of the generic `ApiLensASGIMiddleware` and `ApiLensWSGIMiddleware` (`apilens.client.middleware`). The framework entry points take a subset; see [the next section](#which-entry-point-takes-which-option).
 
 | Option | Default | Description |
 |---|---|---|
@@ -90,7 +90,7 @@ Accepted by `ApiLensMiddleware` (FastAPI), `instrument_app`/`instrument_flask`, 
 | `continue_trace_sampling` | `True` | When the calling service sent its sample rate (`tracestate: apilens=r:<rate>`), decide with that rate in place of `sample_rate`, so every service on a trace keeps or drops it together. `False` always decides with this service's own `sample_rate`. See [Whole traces across services](/sdk-reference/sampling#whole-traces-across-services). |
 | `capture_spans` | `True` | Automatic tracing. Exception logs are sent even when it is off. |
 | `capture_db_spans` | `True` | Database statements (SQLAlchemy, Django ORM, psycopg, asyncpg) become `db` spans with literals replaced by `?`. Needs `capture_spans`. |
-| `capture_logs` | `"errors"` | Ship `ERROR` log records (with `logger.exception` stacks) to the trace; `"off"` disables. See [Logging integrations](/sdk-reference/exceptions#logging-integrations). |
+| `capture_logs` | `"errors"` | Lowest level of app log records shipped to the trace: `"errors"`, `"warning"`, `"info"`, `"debug"`, or `"off"` (`"error"` and `"warn"` are accepted too). A record with an exception becomes an `apilens.exception` log with the full stack. See [Logging integrations](/sdk-reference/exceptions#logging-integrations). |
 | `service_name` | `""` | Span service name (defaults to the app id). |
 | `get_consumer` | `None` | Centralized consumer resolver — see [Consumer identification](/sdk-reference/consumers). |
 | `route_resolver` | `None` | Custom callback returning the route template for a request. |
@@ -98,13 +98,44 @@ Accepted by `ApiLensMiddleware` (FastAPI), `instrument_app`/`instrument_flask`, 
 | `flush_on_shutdown` | `True` | Flush the queue on ASGI lifespan shutdown / process exit — see [Deployment shapes](#deployment-shapes). |
 | `shutdown_timeout` | `5.0` | Upper bound, in seconds, on how long the shutdown flush may block. |
 
+### Which entry point takes which option
+
+An option an entry point does not take as an argument still works through its
+environment variable (the inner middleware reads it), unless it is a callable or
+has no variable. ✓ means the entry point takes it in code; **env** means
+environment variable only; — means not available (use the generic middleware).
+
+| Option | FastAPI `ApiLensMiddleware` | Starlette `instrument_app` | Flask `instrument_flask` | Litestar `ApiLensPlugin` / `instrument_app`, BlackSheep `instrument_app` |
+|---|---|---|---|---|
+| `app_id`, `project_slug`, `environment`, `capture_profile`, `capture_spans`, `capture_db_spans`, `service_name`, `exclude_paths`, `exclude_user_agents`, `default_exclusions`, `sample_rate`, `sample_on_request`, `sample_on_response`, `continue_trace_sampling` | ✓ | ✓ | ✓ | ✓ |
+| `redact_query_params`, `redact_headers`, `redact_body_fields`, `capture_content_types`, `capture_locals` | ✓ | ✓ | ✓ | env |
+| `mask_request_body`, `mask_response_body`, `get_consumer` | ✓ | ✓ | ✓ | — |
+| `flush_on_shutdown` | ✓ | ✓ | ✓ | env (`APILENS_FLUSH_ON_SHUTDOWN`) |
+| `shutdown_timeout` | ✓ | ✓ | ✓ | — |
+| `enable_request_logging` | ✓ | — | — | — |
+| `log_request_body`, `log_response_body`, `max_payload_bytes`, `capture_logs` | ✓ | env | env | env |
+| `capture_headers`, `capture_payloads`, `capture_validation_errors` | env | env | env | env |
+| `parametrize_paths` | env (`APILENS_PARAMETRIZE_PATHS`) | env | env | env |
+| `route_resolver` | — | — | — | — |
+
+`ApiLensMiddleware` (FastAPI) takes `environment` as `env`. It also builds the
+client, so it takes `api_key`, `base_url`, `release`, `commit`, `verify_tls`,
+`ca_bundle_path` and `mode`; the other `ApiLensConfig` fields come from their
+environment variables or keep their defaults, or pass your own
+`client=ApiLensClient(ApiLensConfig(...))`. Without a code argument, `enable_request_logging` can be replaced by
+`capture_profile="metadata"` or by `APILENS_CAPTURE_HEADERS=false` plus
+`APILENS_CAPTURE_PAYLOADS=false`. Django takes every option as a setting; see the
+[Django guide](/setup-guides/django#tune-capture).
+
 ## Environment variables
 
-Every capture, masking, sampling and exclusion option can be set from the
-environment, on every framework, so a kill switch or a new redaction pattern
-never needs a code change. Precedence: **explicit keyword argument > env var >
-default**. Django reads the same names from settings first: a Django setting
-wins over the env var, the env var over the default.
+The options in the table below can be set from the environment, so a kill
+switch or a new redaction pattern never needs a code change. Callables
+(`get_consumer`, `mask_*`, `sample_on_*`, `on_stats`, `mask_log_record`) and the
+other `ApiLensConfig` fields have no variable; a few more variables are listed
+under [Other variables](#other-variables). Precedence: **explicit keyword
+argument > env var > default**. Django reads the same names from settings first:
+a Django setting wins over the env var, the env var over the default.
 
 Booleans accept `1`/`0`/`true`/`false` (also `yes`/`no`/`on`/`off`, any case).
 Lists are comma-separated (`APILENS_REDACT_BODY_FIELDS=^password$,^ssn$`); a
@@ -116,7 +147,7 @@ parsed values as a dict.
 | Variable | Option | Type | Default |
 |---|---|---|---|
 | `APILENS_API_KEY` | `api_key` | string | — (required) |
-| `APILENS_APP_ID` | `app_id` | string | `""` |
+| `APILENS_APP_ID` | `app_id` | string | `""` (then `OTEL_SERVICE_NAME`, then the project's default app) |
 | `APILENS_ENVIRONMENT` | `environment` | string | `"production"` |
 | `APILENS_BASE_URL` | `base_url` | string | `https://ingest.apilens.ai/v1` |
 | `APILENS_ENABLED` | `enabled` | bool | `true` |
@@ -140,7 +171,7 @@ parsed values as a dict.
 | `APILENS_ANONYMIZE_IP` | `anonymize_ip` | bool; `true` wins over code | `false` |
 | `APILENS_CAPTURE_SPANS` | `capture_spans` | bool; `false` wins over code | `true` |
 | `APILENS_CAPTURE_DB_SPANS` | `capture_db_spans` | bool | `true` |
-| `APILENS_CAPTURE_LOGS` | `capture_logs` | `errors` or `off` | `errors` |
+| `APILENS_CAPTURE_LOGS` | `capture_logs` | `off`, `errors`, `warning`, `info` or `debug` (also `error`, `warn`) | `errors` |
 | `APILENS_BATCH_SIZE` | `batch_size` | int | `200` |
 | `APILENS_FLUSH_INTERVAL` | `flush_interval` | float (seconds) | `3.0` |
 | `APILENS_MODE` | `mode` | `thread` or `inline` | `thread` |
@@ -156,18 +187,20 @@ passed in code. `APILENS_CAPTURE_SPANS=false`, `APILENS_CAPTURE_IP=false` and
 `APILENS_ANONYMIZE_IP=true` are kill switches: they win over code, but only in
 the direction that captures less.
 
-Other variables, outside this loader:
+### Other variables
+
+Read on their own, outside this loader:
 
 | Variable | Effect |
 |---|---|
-| `APILENS_PARAMETRIZE_PATHS` | `0`/`false`/`no`/`off` disables the heuristic templating fallback. |
+| `APILENS_PARAMETRIZE_PATHS` | `0`/`false`/`no`/`off` disables the heuristic templating fallback. Wins over `parametrize_paths=True` in code and over the Django setting. |
 | `APILENS_FLUSH_ON_SHUTDOWN` | `0`/`false`/`no`/`off` disables the automatic shutdown flush (lifespan and `atexit`). |
 | `APILENS_SEND_METADATA` | `false` never sends the startup app metadata report. |
 | `APILENS_SEND_HEARTBEAT` | `false` never sends heartbeats. |
 | `APILENS_PROXY` | Egress proxy for ingest traffic (`proxy_url`). |
-| `APILENS_RELEASE` / `APILENS_COMMIT` | Release and commit stamped on every record. Fallbacks: [Releases](/dashboard/releases#setting-the-release). |
+| `APILENS_RELEASE` / `APILENS_COMMIT` | Release and commit stamped on every record. When unset, the commit SHA your CI or platform sets is used. |
 
-Django reads `APILENS_API_KEY`, `APILENS_APP_ID` (both required, from settings or the environment) and the optional set listed in the [Django guide](/setup-guides/django).
+Django requires only `APILENS_API_KEY` (a setting or the environment); `APILENS_APP_ID` is optional. Every other setting it reads is listed in the [Django guide](/setup-guides/django#tune-capture). `APILENS_MODE`, `APILENS_CAPTURE_DEPENDENCIES` and `APILENS_KEEP_SLOW_TRACES` have no Django setting there: set them in the environment.
 
 ## Delivery semantics
 
@@ -175,7 +208,7 @@ Worth knowing when you reason about failure modes:
 
 - Capture only **enqueues**; a single daemon thread (`apilens-flush`) does all network I/O.
 - Three independent queues (requests, spans, logs) flush every `flush_interval` or as soon as `batch_size` accumulates.
-- Retries use exponential backoff; 4xx responses other than 429 are not retried.
+- Retries use full-jitter exponential backoff; 408, 429, 5xx and network errors are retried, any other 4xx is not.
 - On overflow the **oldest** record is dropped — your app's memory is bounded and never blocked.
 - The framework integrations drain the queues on shutdown, bounded by `shutdown_timeout`; with a bare client, `client.shutdown(flush=True)` (or using the client as a context manager) does it.
 

@@ -1,0 +1,58 @@
+---
+title: "Organization"
+description: "An organization's Projects list, Team page and settings, and how to create a project."
+---
+
+An organization holds projects and the people who work on them. Its pages live under `/org/<org>`. The sidebar has three items: **Projects**, **Team** and **Organization settings**.
+
+## Projects
+
+`/org/<org>` lists the projects in the organization that you can open. Each card shows the project's name, slug, number of apps and your role on it. Click a card to open the project.
+
+Owners, admins and members see **New project**. Viewers can't create projects; their list shows only the projects they were given access to.
+
+## Create a project
+
+**New project** opens **Create a project** (`/org/<org>/projects/new`). Use one project per API or service, with its own keys, environments and access.
+
+<Steps>
+  <Step title="Name it">
+    Pick the **Organization**, then enter a **Project name**.
+  </Step>
+  <Step title="Check the address">
+    The **Address** is the project's slug, made from the name. Addresses are unique across apiLens. The form says **Available** or **Taken**, and suggests free ones.
+  </Step>
+  <Step title="Set the environments">
+    **Environments** starts with `production` and `staging`. Remove them or add your own. A project needs at least one.
+  </Step>
+  <Step title="Create">
+    **Create project** opens the project's **SDK setup** page, ready for the first app.
+  </Step>
+</Steps>
+
+Apps are not created here. The SDK creates each app the first time it sends data. See [Projects, apps & API keys](/platform/projects-apps-keys).
+
+## Team
+
+`/org/<org>/team` lists the organization's **Members**, with **Member**, **Role** and **Joined**. Search by name, email or role. Owners and admins see **Invite people**, change roles, **Remove** members, and see the pending **Invitations** below. Owners also see **Transfer ownership**.
+
+Roles, invitations and what each role may do are in [Managing members and invitations](/account/members-and-invitations).
+
+## Organization settings
+
+Organization settings have three sections: **General**, **SSO** and **Audit log**. Owners and admins can change them. Others can read General.
+
+### General
+
+- **Name and address**: how the organization appears to its members and in links. The address is used in links and the CLI, and can't be changed yet.
+- **Email domains**: the domains the organization claims, for setting up single sign-on. Listing a domain doesn't let anyone join on its own.
+- **Deleted projects**: deleted projects can be restored with their members, API keys, apps and settings until their data is removed for good. See [Deleting and restoring a project](/platform/deleting-a-project).
+- **Danger zone**: **Delete organization** (owners only). Its projects, API keys and data stop being available to every member, and the address becomes free. You confirm by typing the organization's address.
+
+### SSO
+
+Only owners can set up or change single sign-on. See [SSO (OpenID Connect)](/self-host/sso-oidc).
+
+### Audit log
+
+Every change in the organization and its projects. Owners and admins can read it. See [Activity log](/platform/activity-log).

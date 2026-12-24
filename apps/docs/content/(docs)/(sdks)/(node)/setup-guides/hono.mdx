@@ -1,19 +1,53 @@
 ---
-title: "Hono"
-description: "Monitor a Hono API on Node, Bun, Deno, Cloudflare Workers or Vercel Edge with the apiLens JavaScript SDK (beta)."
+title: Hono
+description: Monitor a Hono API on Node, Bun, Deno, Cloudflare Workers or Vercel Edge with the apiLens JavaScript SDK.
 ---
 
+The JavaScript SDK (`apilens-js-sdk` 0.1.1) is in beta. The Hono middleware captures metrics, request logs, a server span per request and an error log for each 5xx. It runs on Node, Bun, Deno and edge runtimes.
+
+## Prerequisites
+
+- Node.js 18 or later (or Bun, Deno, Cloudflare Workers, Vercel Edge) and Hono 4
+- A project API key (**Access → API keys** in your project)
+
+## Set up
+
+<Steps>
+<Step title="Install">
+
 <Warning>
-The JavaScript SDK (`apilens-js-sdk`, v0.1.x) is **beta**. The Hono middleware is tested with Hono 4.
+`apilens-js-sdk` is not on npm yet. Build it from source and install the tarball.
 </Warning>
 
-## Install
+Build the package once, from the `main-sandbox` branch:
 
 ```bash
-npm install apilens-js-sdk
+git clone -b main-sandbox https://github.com/apilens/apilens.git
+cd apilens
+pnpm install
+pnpm --filter apilens-js-sdk build
+cd packages/sdk-typescript
+npm pack    # writes apilens-js-sdk-0.1.1.tgz
 ```
 
-## Add the middleware
+Then install the tarball in your app:
+
+```bash tab="npm"
+npm install /path/to/apilens-js-sdk-0.1.1.tgz
+```
+
+```bash tab="pnpm"
+pnpm add /path/to/apilens-js-sdk-0.1.1.tgz
+```
+
+```bash tab="yarn"
+yarn add file:/path/to/apilens-js-sdk-0.1.1.tgz
+```
+
+Once the package is published, this step becomes `npm install apilens-js-sdk`.
+
+</Step>
+<Step title="Add the middleware">
 
 ```typescript
 import { Hono } from "hono";
@@ -22,8 +56,8 @@ import { instrumentHono } from "apilens-js-sdk/hono";
 const app = new Hono();
 
 instrumentHono(app, {
-  apiKey: "<your API key>",      // e.g. from a Workers secret or process.env.APILENS_API_KEY
-  appId: "storefront-api",       // your service's name; the app appears on first data
+  apiKey: "<your API key>",   // e.g. from a Workers secret or process.env.APILENS_API_KEY
+  appId: "storefront-api",    // your service's name; the app appears on first data
   environment: "production",
 });
 
@@ -32,38 +66,23 @@ app.get("/orders/:id", (c) => c.json({ id: c.req.param("id") }));
 export default app;
 ```
 
-Call `instrumentHono` **before** your routes. It is `app.use("*", apiLensHono(config))` plus your app's routes in the app metadata report; use `apiLensHono(config)` directly if you prefer to mount the middleware yourself.
+Call `instrumentHono` **before** your routes. It runs `app.use("*", apiLensHono(config))` and lists your routes in the app metadata. Use `apiLensHono(config)` directly to mount the middleware yourself.
 
-Requests are grouped by the Hono route that answered (`c.req.routePath`, including the base path of apps mounted with `app.route()`), so `/orders/42` and `/orders/43` both count towards `/orders/{id}`; a regex constraint such as `:id{[0-9]+}` is dropped from the template. Requests that no route answered (404s, or a catch-all middleware such as auth answering itself) are grouped by their path, with id-looking segments replaced. Request and response bodies are read from clones of the Fetch `Request` and `Response`, and only when they are captured.
+Requests are grouped by the Hono route that answered, including the base path of apps mounted with `app.route()`. The route comes from `c.req.matchedRoutes` on Hono 4.3 and later, and from `c.req.routePath` before that. A regex constraint such as `:id{[0-9]+}` is dropped from the template. Requests no route answered (404s, or a catch-all middleware that answered itself) are grouped by their path, with id-looking segments replaced.
 
-## Edge runtimes
+</Step>
+<Step title="Check it works">
 
-The `apilens-js-sdk/hono` entry point imports no `node:` module. It uses Node APIs only where the runtime has them, found by feature detection, and Web APIs otherwise:
+Start the app and call an endpoint (adjust the port to your runtime):
 
-| Feature | With Node builtins | Without |
-|---|---|---|
-| Gzip of ingest requests | `node:zlib` | `CompressionStream` |
-| Trace and span ids | `node:crypto` | Web Crypto |
-| Trace context in handlers | `AsyncLocalStorage` | the synchronous part of the request only |
-| Outbound `http` / `fetch` spans | yes | no |
-
-<Note>
-On **Cloudflare Workers**, enable the `nodejs_compat` compatibility flag: the SDK's capture core uses `Buffer`. With the flag, Workers also provide `AsyncLocalStorage` and `node:zlib`.
-</Note>
-
-### Flush mode
-
-Edge runtimes do not run timers between requests, so on Cloudflare Workers, Vercel Edge and any runtime without Node's `process`, the middleware uses **inline flush mode**: the SDK starts no timer, and at the end of each request it sends that request's records, a heartbeat when one is due, and the app metadata report. That work is handed to `c.executionCtx.waitUntil()`, so the response is not held up.
-
-On runtimes that expose `waitUntil` somewhere else, pass it in:
-
-```typescript
-import { waitUntil } from "@vercel/functions";
-
-instrumentHono(app, { apiKey, appId: "storefront-api", waitUntil });
+```bash
+curl http://localhost:3000/orders/42
 ```
 
-Without any `waitUntil`, inline mode finishes the work before the response is returned. On Node (`@hono/node-server`), Bun and Deno the middleware batches records from timers, like the other Node adapters. Set `flushMode: "inline"` or `"background"` to choose yourself.
+Open **Traffic** in your project. The request shows up within a few seconds, grouped as `GET /orders/{id}`.
+
+</Step>
+</Steps>
 
 ## Identify consumers
 
@@ -81,33 +100,58 @@ app.use("*", async (c, next) => {
 });
 ```
 
-A string works too (`setConsumer(c, "acme-corp")`), or pass a centralized `getConsumer(c)` resolver in the config.
+A string works too: `setConsumer(c, "acme-corp")`. Or pass one `getConsumer(c)` resolver in the config. See [Consumers](/sdk-reference/consumers).
 
-## Errors
+## Tune capture
 
-An error thrown by a handler is caught by Hono (`app.onError`); the middleware reads it from `c.error` and sends it, with its stack, as the request's ERROR log.
+The middleware takes the same options as the [Express middleware](/setup-guides/express#options), plus `flushMode` and `waitUntil`. The Express page also covers [database spans](/setup-guides/express#database-spans) and [app logs](/setup-guides/express#app-logs).
 
-## Options
-
-The middleware takes the same options as the [Express middleware](/setup-guides/express) — delivery, header and body capture, redaction, exclusions, sampling and tracing — plus `flushMode` and `waitUntil`. Where the runtime has `process.env`, every option can also be set with its `APILENS_*` environment variable.
-
-## Capture posture
-
-`captureProfile` picks what leaves the process in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the default masking, 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics and dashboards stay exact. For a first production rollout, start on `metadata`:
+`captureProfile` sets what leaves the process in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the default masking, 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics stay exact. Start a first production rollout on `metadata`:
 
 ```typescript
 instrumentHono(app, {
   apiKey,
   appId: "storefront-api",
-  captureProfile: "metadata",     // metadata | redacted | full
+  captureProfile: "metadata",   // metadata | redacted | full
 });
 ```
 
-An explicit option wins over the environment, so for a rollout leave the profile out of code and set `APILENS_CAPTURE_PROFILE` instead: the posture can then be widened or tightened with a redeploy. `metadata` still sends the URL with its query string, so add a `redactQueryParams` pattern for any parameter that carries personal data. See [Capture profiles](/getting-started/data-privacy#capture-profiles) and [phase 2 of the rollout guide](/guides/third-party-rollout#phase-2-capture-posture).
+`metadata` still sends the URL with its query string. Add a `redactQueryParams` pattern for any parameter that carries personal data. See [Capture profiles](/getting-started/data-privacy#capture-profiles).
+
+An error a handler throws is caught by Hono (`app.onError`). The middleware reads it from `c.error` and sends it, with its stack, as the request's error log.
+
+### Edge runtimes
+
+The `apilens-js-sdk/hono` entry point imports no `node:` module. It uses Node APIs where the runtime has them, and Web APIs otherwise:
+
+| Feature | With Node builtins | Without |
+|---|---|---|
+| Gzip of ingest requests | `node:zlib` | `CompressionStream` |
+| Trace and span ids | `node:crypto` | Web Crypto |
+| Trace context in handlers | `AsyncLocalStorage` | the synchronous part of the request only |
+| Outbound `http` / `fetch` spans | yes | no |
+
+<Note>
+On **Cloudflare Workers**, turn on the `nodejs_compat` compatibility flag: the SDK's capture core uses `Buffer`. With the flag, Workers also provide `AsyncLocalStorage` and `node:zlib`.
+</Note>
+
+### Flush mode
+
+Edge runtimes run no timers between requests. So on Cloudflare Workers, Vercel Edge and any runtime without Node's `process`, the middleware uses **inline flush mode**. At the end of each request it sends that request's records, a heartbeat when one is due, and the app metadata. That work goes to `c.executionCtx.waitUntil()`, so the response is not held up. Inline mode retries a failed batch at most 3 times.
+
+On runtimes that expose `waitUntil` elsewhere, pass it in:
+
+```typescript
+import { waitUntil } from "@vercel/functions";
+
+instrumentHono(app, { apiKey, appId: "storefront-api", waitUntil });
+```
+
+Without any `waitUntil`, inline mode finishes the work before the response is returned. On Node (`@hono/node-server`), Bun and Deno, the middleware batches records from timers, like the other Node adapters. Set `flushMode: "inline"` or `"background"` to choose yourself.
 
 ## Environment variables
 
-Where the runtime has `process.env` (Node, Bun, Deno), every option has an `APILENS_*` variable, with the Python SDK's names, so keys, posture and patterns stay out of code. On Cloudflare Workers and Vercel Edge, pass the values from your bindings in the config instead. A typical deployment:
+Where the runtime has `process.env` (Node, Bun, Deno), some options can be set from the environment. On Cloudflare Workers and Vercel Edge, pass the values from your bindings in the config instead. Precedence is **explicit option > env var > default**. A typical deployment:
 
 ```bash
 APILENS_API_KEY=apilens_...          # project key, from your secret store
@@ -119,8 +163,14 @@ APILENS_REDACT_QUERY_PARAMS=^email$,token
 # APILENS_CAPTURE_SPANS=false        # no spans or error-trace logs
 ```
 
-Precedence is **explicit option > env var > default**. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The JavaScript SDK always sends the client IP in full: `APILENS_CAPTURE_IP` and `APILENS_ANONYMIZE_IP` are not read yet. The full list is in the SDK's [environment variable reference](https://github.com/apilens/apilens/blob/v2/packages/sdk-typescript/README.md#environment-variables).
+The full list of variables is in the [Express guide](/setup-guides/express#environment-variables). `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)).
 
-## Verify
+## Next steps
 
-Send a few requests and open the **Traffic** page — your Hono app's endpoints appear with their route templates alongside your other services in the project.
+<Cards>
+<Card title="Masking" href="/sdk-reference/masking">Keep secrets and personal data out of captured requests.</Card>
+<Card title="Sampling" href="/sdk-reference/sampling">Keep fewer bodies without losing metrics.</Card>
+<Card title="Delivery" href="/sdk-reference/delivery">Batching, retries and shutdown.</Card>
+<Card title="Exceptions" href="/sdk-reference/exceptions">How errors reach the dashboard.</Card>
+<Card title="Troubleshooting" href="/support/troubleshooting">Nothing in Traffic? Start here.</Card>
+</Cards>

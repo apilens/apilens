@@ -3,20 +3,20 @@ title: "Record schemas"
 description: "Field-level reference for the three ingest record types: requests, spans, and logs."
 ---
 
-All three ingest endpoints take a JSON body with one array of records. Fields marked required must be present; everything else defaults to empty/zero. `app_id` is required on **every** record type — it attributes the record to an app in your project (the API key already identifies the project).
+All three ingest endpoints take a JSON body with one array of records. A record without a required field is left out of the batch; every other field defaults to empty or zero. `app_id` is optional on every record type. It names the app the record belongs to, and a record without it goes to the project's default app. The API key already identifies the project.
 
 ## RequestRecord — `POST /v1/requests`
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `app_id` | string | **Yes** | App slug within the project. |
-| `timestamp` | ISO 8601 datetime | Yes | UTC, e.g. `2026-07-03T12:00:00Z`. |
-| `environment` | string | Yes | `production`, `staging`, … |
+| `app_id` | string | No | App name, slug or UUID. Left out: the project's default app. |
+| `timestamp` | ISO 8601 datetime | Yes | UTC, e.g. `2026-07-03T12:00:00Z`. Not before 2000, and at most 24 hours in the future. |
+| `environment` | string | No | `production`, `staging`, … Defaults to `production`. |
 | `method` | string | Yes | Uppercase HTTP method. |
 | `path` | string | Yes | **Route template** (`/v1/orders/{order_id}`) — this is the endpoint grouping key. |
 | `raw_path` | string | No | Exact URL as received (`/v1/orders/8412`). |
-| `status_code` | integer | Yes | |
-| `response_time_ms` | number | Yes | |
+| `status_code` | integer | No | Outside 0 to 999 is stored as `0`. |
+| `response_time_ms` | number | No | A negative value is stored as `0`. |
 | `request_size` / `response_size` | integer | No | Bytes; default `0`. |
 | `ip_address` | string | No | Client IP (resolve `X-Forwarded-For` yourself). |
 | `user_agent` | string | No | |
@@ -26,6 +26,10 @@ All three ingest endpoints take a JSON body with one array of records. Fields ma
 | `base_url` | string | No | `scheme://host` of the serving app. |
 | `trace_id` / `span_id` | string | No | Hex IDs linking the request to its trace. |
 | `instance_id` | string | No | The SDK process that served the request: the `instance_id` of its [heartbeat](/ingest/heartbeat#runtime-resources). Splits latency and throughput per instance, next to that process's CPU and memory. |
+| `release` / `commit` | string | No | Version and commit of the app that served the request. Up to 128 and 64 characters. |
+| `sampled` | boolean | No | `false` when the SDK sampled the request out: it still counts in metrics but carries no headers or bodies. Missing means `true`. |
+| `attributes` | object | No | Free-form key/values, up to 32. Nested objects and arrays are dropped. |
+| `validation_errors` | array | No | Up to 20 `{loc, msg, type}` objects from a failed input validation. `loc` may be a string or a path array. On a `422` without them, ingest reads them from the response body when it has a known framework shape. |
 | `deps` | array | No | The request's dependency summary: every database, outbound HTTP, cache and queue call it made, grouped. See [Dependency summary](#dependency-summary). |
 | `project_slug` | string | No | Optional assertion; the key already implies the project. |
 
@@ -52,23 +56,24 @@ Send at most 50 groups. A summary with more is kept, not rejected: the 45 larges
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `app_id` | string | **Yes** | |
+| `app_id` | string | No | Left out: the project's default app. |
 | `timestamp` | ISO 8601 datetime | Yes | Span start time. |
-| `trace_id` | string | Yes | Shared across all spans of one trace. |
-| `span_id` | string | Yes | |
+| `trace_id` | string | Yes | 32 hex characters (W3C), shared across all spans of one trace. |
+| `span_id` | string | Yes | 16 hex characters (W3C). |
 | `parent_span_id` | string | No | Empty for the root span. |
-| `name` | string | Yes | e.g. `POST /charge` or the outbound URL. |
+| `name` | string | No | e.g. `POST /charge` or the outbound URL. |
 | `kind` | string | No | `server` \| `client` \| `http` \| `db` \| `internal` (default `internal`) — drives waterfall coloring. |
-| `duration_ms` | number | Yes | |
+| `duration_ms` | number | No | |
 | `status` | string | No | `ok` (default) or `error`. |
 | `status_code` | integer | No | HTTP status, when applicable. |
 | `service_name` | string | No | Shown on the span row. |
 | `environment` | string | No | Default `production`. |
 | `attributes` | object | No | Free-form key/values. |
+| `release` / `commit` | string | No | Version and commit of the app. |
 | `status_message` | string | No | Why the span failed, e.g. `ValueError: card declined`. Up to 8,192 chars. |
 | `events` | array | No | Up to 128 `{timestamp, name, attributes}` objects (an event without `timestamp` takes the span's). Up to 64 attributes each, values up to 512 chars; `exception.stacktrace` up to 64 KiB, cut in the middle so its head and tail both survive. |
 | `links` | array | No | Up to 128 `{trace_id, span_id}` objects pointing at related spans; links with malformed ids are dropped. |
-| `sample_rate` | number | No | The rate the span's request was kept at, above 0 and up to 1. Send 1 for a request kept because it failed or was slow. The span then counts as `1 / sample_rate` calls in [estimates](/dashboard/traces#estimates-from-stored-spans), up to 10,000. Missing or out of range counts as 1. |
+| `sample_rate` | number | No | The rate the span's request was kept at, above 0 and up to 1. Send 1 for a request kept because it failed or was slow. The span then counts as `1 / sample_rate` calls in estimates, up to 10,000. Missing or out of range counts as 1. |
 | `attribution` | string | No | `request` when the span ran while serving an API request, `job` for a background job; empty when not known. |
 | `root_method` / `root_path` | string | No | Method and **route template** of that request, so a span can be found by endpoint without its root. |
 | `consumer_id` / `consumer_group` | string | No | That request's consumer. |
@@ -77,20 +82,22 @@ A span of kind `db` or `http` (or an OpenTelemetry `client`, `producer` or `cons
 
 ## LogRecord — `POST /v1/logs`
 
-Log records surface in the request's **Exceptions** tab. The SDKs use this exclusively for automatic error capture; if you ingest directly you can send your own.
+Log records show on the **Timeline** tab of the request's drawer in Explore. The SDKs use this exclusively for automatic error capture; if you ingest directly you can send your own.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `app_id` | string | **Yes** | |
+| `app_id` | string | No | Left out: the project's default app. |
 | `timestamp` | ISO 8601 datetime | Yes | |
-| `level` | string | Yes | e.g. `ERROR`. |
-| `message` | string | Yes | Up to 8,192 chars; longer is cut, keeping the head. |
+| `environment` | string | No | Defaults to `production`. |
+| `level` | string | No | e.g. `ERROR`. `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` (`WARN`, `NOTICE` and `FATAL` are mapped); anything else is stored as `INFO`. |
+| `message` | string | No | Up to 8,192 chars; longer is cut, keeping the head. |
 | `logger_name` | string | No | SDKs use `apilens.exception` / `apilens.http`. |
 | `payload` | string | No | Long-form detail (the full stack trace). Up to 64 KiB; longer is cut in the middle, keeping the head and the tail around `\n…[N chars truncated]…\n`. |
 | `endpoint_method` / `endpoint_path` | string | No | Correlate to an endpoint. |
 | `status_code` | integer | No | |
 | `consumer_id` / `consumer_name` / `consumer_group` | string | No | |
-| `trace_id` / `span_id` | string | No | Required in practice to appear on a request's Trace tab. |
+| `trace_id` / `span_id` | string | No | Needed for the record to show on its request's **Timeline** tab in Explore. |
+| `release` / `commit` | string | No | Version and commit of the app. |
 | `attributes` | object | No | Free-form key/values. Exception logs carry `exception.type`, `exception.message` and `exception.chain_depth`. |
 
 <Note>

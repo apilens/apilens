@@ -1,19 +1,53 @@
 ---
-title: "Express"
-description: "Monitor an Express API with the apiLens JavaScript SDK (beta)."
+title: Express
+description: Monitor an Express API with the apiLens JavaScript SDK.
 ---
 
+The JavaScript SDK (`apilens-js-sdk` 0.1.1) is in beta. The Express middleware captures metrics, request logs, a server span per request and an error log for each 5xx. The same SDK covers [Fastify](/setup-guides/fastify), [NestJS](/setup-guides/nestjs), [Koa](/setup-guides/koa) and [Hono](/setup-guides/hono).
+
+## Prerequisites
+
+- Node.js 18 or later and Express 4 or 5
+- A project API key (**Access → API keys** in your project)
+
+## Set up
+
+<Steps>
+<Step title="Install">
+
 <Warning>
-The JavaScript SDK (`apilens-js-sdk`, v0.1.x) is **beta**. The Express middleware supports Express 4 and 5 and captures metrics, request logs, a server span per request and an error log for 5xx responses. The same SDK covers [Fastify](/setup-guides/fastify), [NestJS](/setup-guides/nestjs), [Koa](/setup-guides/koa) and [Hono](/setup-guides/hono).
+`apilens-js-sdk` is not on npm yet. Build it from source and install the tarball.
 </Warning>
 
-## Install
+Build the package once, from the `main-sandbox` branch:
 
 ```bash
-npm install apilens-js-sdk
+git clone -b main-sandbox https://github.com/apilens/apilens.git
+cd apilens
+pnpm install
+pnpm --filter apilens-js-sdk build
+cd packages/sdk-typescript
+npm pack    # writes apilens-js-sdk-0.1.1.tgz
 ```
 
-## Add the middleware
+Then install the tarball in your app:
+
+```bash tab="npm"
+npm install /path/to/apilens-js-sdk-0.1.1.tgz
+```
+
+```bash tab="pnpm"
+pnpm add /path/to/apilens-js-sdk-0.1.1.tgz
+```
+
+```bash tab="yarn"
+yarn add file:/path/to/apilens-js-sdk-0.1.1.tgz
+```
+
+Once the package is published, this step becomes `npm install apilens-js-sdk`.
+
+</Step>
+<Step title="Add the middleware">
 
 ```javascript
 import express from "express";
@@ -23,16 +57,34 @@ const app = express();
 
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
-  appId: "storefront-web",        // your service's name; the app appears on first data
+  appId: "storefront-web",   // your service's name; the app appears on first data
   environment: "production",
 });
+
+app.get("/orders/:id", (req, res) => res.json({ id: req.params.id }));
+
+app.listen(3000);
 ```
 
-`useApiLens` registers the middleware and attaches the client to the app (also exported as `instrumentExpress`). Register it **before** your routes so it wraps them.
+`useApiLens` mounts the middleware and puts the client on `app.apilensClient`. Call it **before** your routes. `instrumentExpress` is the same function.
+
+</Step>
+<Step title="Check it works">
+
+Start the app and call an endpoint:
+
+```bash
+curl http://localhost:3000/orders/42
+```
+
+Open **Traffic** in your project. The request shows up within a few seconds, grouped as `GET /orders/{id}`.
+
+</Step>
+</Steps>
 
 ## Identify consumers
 
-Set the consumer on the request once your auth middleware knows who is calling:
+Set the consumer once your auth middleware knows who is calling:
 
 ```javascript
 import { setConsumer } from "apilens-js-sdk";
@@ -45,42 +97,107 @@ app.use((req, res, next) => {
 });
 ```
 
-A string works too (`setConsumer(req, "acme-corp")`), or pass a centralized `getConsumer(req, res)` resolver in the config.
+A string works too: `setConsumer(req, "acme-corp")`. Or pass one `getConsumer(req, res)` resolver in the config. See [Consumers](/sdk-reference/consumers).
 
-## Client options
+## Tune capture
 
-The config accepts both camelCase and snake_case keys. The client mirrors the Python SDK's delivery behavior:
+### Capture profile
 
-| Option | Default | Notes |
-|---|---|---|
-| `apiKey` | — (required) | Project-level key |
-| `appId` | `APILENS_APP_ID`, else `OTEL_SERVICE_NAME`, else none (default app) | Your service's name; an unknown name creates the app ([apps](/platform/projects-apps-keys)) |
-| `baseUrl` | `https://ingest.apilens.ai/v1` | Ingest endpoint |
-| `environment` | `"production"` | |
-| `batchSize` | `200` | Flush trigger |
-| `flushIntervalMs` | `3000` | Background flush cadence |
-| `maxQueueSize` | `10000` | Oldest records dropped when full |
-| `maxRetries` | `3` | With exponential backoff |
-| `enabled` | `true` | Master kill switch |
-| `requestLogging` | — | Header/body capture configuration |
+`captureProfile` sets what leaves the process in one word:
 
-## Capture posture
+- `metadata`: no headers and no bodies.
+- `redacted`: headers and bodies, with the default masking and a 16 KB body cap.
+- `full`: the default.
 
-`captureProfile` picks what leaves the process in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the default masking, 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics and dashboards stay exact. For a first production rollout, start on `metadata`:
+Every profile still sends the base record, so metrics stay exact. Start a first production rollout on `metadata`:
 
 ```javascript
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
   appId: "storefront-web",
-  captureProfile: "metadata",     // metadata | redacted | full
+  captureProfile: "metadata",   // metadata | redacted | full
 });
 ```
 
-An explicit option wins over the environment, so for a rollout leave the profile out of code and set `APILENS_CAPTURE_PROFILE` instead: the posture can then be widened or tightened with a redeploy. `metadata` still sends the URL with its query string, so add a `redactQueryParams` pattern for any parameter that carries personal data. See [Capture profiles](/getting-started/data-privacy#capture-profiles) and [phase 2 of the rollout guide](/guides/third-party-rollout#phase-2-capture-posture).
+`metadata` still sends the URL with its query string. Add a `redactQueryParams` pattern for any parameter that carries personal data. See [Capture profiles](/getting-started/data-privacy#capture-profiles) and [phase 2 of the rollout guide](/guides/third-party-rollout#phase-2-capture-posture).
+
+### Options
+
+Options are camelCase. Only `api_key`, `app_id`, `base_url`, `project_slug`, `ingest_path` and `client_id` also have a snake_case spelling.
+
+| Option | Default | What it does |
+|---|---|---|
+| `apiKey` | required | Project API key |
+| `appId` | `APILENS_APP_ID`, then `OTEL_SERVICE_NAME`, then the default app | Your service's name. An unknown name creates the app ([apps](/platform/projects-apps-keys)) |
+| `environment` | `"production"` | Environment label |
+| `baseUrl` | `https://ingest.apilens.ai/v1` | Ingest endpoint |
+| `enabled` | `true` | Master switch |
+| `captureProfile` | unset (= `full`) | `metadata`, `redacted` or `full` |
+| `requestLogging` | — | Header and body flags: `captureHeaders`, `capturePayloads`, `logRequestBody`, `logResponseBody`, `maxPayloadBytes` |
+| `redactQueryParams`, `redactHeaders`, `redactBodyFields` | built-ins only | Extra name patterns to mask ([masking](/sdk-reference/masking)) |
+| `excludePaths`, `excludeUserAgents` | built-in probes | Requests to skip ([exclusions](/sdk-reference/exclusions)) |
+| `sampleRate` | `1` | Share of requests that keep headers and bodies ([sampling](/sdk-reference/sampling)) |
+| `captureSpans` | `true` | Server span, outbound HTTP spans and the 5xx error log |
+| `captureDbSpans` | `true` | `db` spans for `pg`, `mysql2` and Prisma (needs `captureSpans`) |
+| `serviceName` | the app id | `service_name` on spans |
+| `captureLogs` | `"errors"` | Lowest app log level shipped: `errors`, `warning`, `info`, `debug` or `off` |
+| `captureConsole` | `false` | Also ship `console.*` calls |
+| `captureUnhandled` | `true` | Ship `uncaughtException` and `unhandledRejection` |
+| `release`, `commit` | detected | From `APILENS_RELEASE` / `APILENS_COMMIT`, then your CI's commit SHA |
+| `batchSize` | `200` | Records per ingest request |
+| `flushIntervalMs` | `3000` | Background flush interval |
+| `timeoutMs` | `5000` | Timeout of one ingest request |
+| `compress` | `true` | Gzip ingest requests |
+| `maxQueueSize` | `10000` | Queue length; the oldest records drop when full |
+| `maxRetrySeconds` | `300` | How long a failed batch is retried before it is dropped |
+| `maxRetries` | no cap | Optional cap on retries of one batch |
+| `flushOnShutdown` | `true` | Flush on `beforeExit`, `SIGTERM` and `SIGINT` |
+| `shutdownTimeoutMs` | `5000` | Upper bound on that flush |
+
+The full list is in the [SDK README](https://github.com/apilens/apilens/blob/main-sandbox/packages/sdk-typescript/README.md). Retries and the queue are covered in [Delivery](/sdk-reference/delivery).
+
+### Database spans
+
+With `captureSpans` on, statements run through `pg` and `mysql2` become `db` spans, with their literals replaced by `?`. The SDK patches these packages when it can load them from your app's working directory. If it cannot, patch them yourself:
+
+```javascript
+import pg from "pg";
+import { instrumentPg } from "apilens-js-sdk";
+
+instrumentPg(pg);   // instrumentMysql2(mysql2) for mysql2
+```
+
+Prisma needs its client wrapped. Use the returned client everywhere:
+
+```javascript
+import { PrismaClient } from "@prisma/client";
+import { instrumentPrisma } from "apilens-js-sdk";
+
+export const prisma = instrumentPrisma(new PrismaClient());
+```
+
+### App logs
+
+The SDK ships your own logs at the `captureLogs` level (`errors` by default). Inside a request, a log carries the request's trace. There are three ways in:
+
+```javascript
+import pino from "pino";
+import { logger, logStream } from "apilens-js-sdk";
+
+// 1. The SDK's logger. {id} is filled from the attributes.
+logger.info("order {id} paid", { id: 42 });
+
+// 2. pino, bunyan or winston JSON output.
+const log = pino({}, pino.multistream([{ stream: process.stdout }, { stream: logStream() }]));
+
+// 3. console.* calls: set captureConsole: true in the config.
+```
+
+For winston, use `new winston.transports.Stream({ stream: logStream() })` with the `json` format.
 
 ## Environment variables
 
-Every option has an `APILENS_*` variable, with the Python SDK's names, so keys, posture and patterns stay out of code. A typical deployment:
+Only some options can be set from the environment. Precedence is **explicit option > env var > default**. A typical deployment:
 
 ```bash
 APILENS_API_KEY=apilens_...          # project key, from your secret store
@@ -92,8 +209,25 @@ APILENS_REDACT_QUERY_PARAMS=^email$,token
 # APILENS_CAPTURE_SPANS=false        # no spans or error-trace logs
 ```
 
-Precedence is **explicit option > env var > default**. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The JavaScript SDK always sends the client IP in full: `APILENS_CAPTURE_IP` and `APILENS_ANONYMIZE_IP` are not read yet. The full list is in the SDK's [environment variable reference](https://github.com/apilens/apilens/blob/v2/packages/sdk-typescript/README.md#environment-variables).
+The SDK reads these variables:
 
-## Verify
+- Setup: `APILENS_API_KEY`, `APILENS_APP_ID`, `APILENS_ENVIRONMENT`, `APILENS_BASE_URL`, `APILENS_ENABLED`
+- Capture: `APILENS_CAPTURE_PROFILE`, `APILENS_CAPTURE_HEADERS`, `APILENS_CAPTURE_PAYLOADS`, `APILENS_LOG_REQUEST_BODY`, `APILENS_LOG_RESPONSE_BODY`, `APILENS_MAX_PAYLOAD_BYTES`, `APILENS_CAPTURE_CONTENT_TYPES`
+- Masking and exclusions: `APILENS_REDACT_QUERY_PARAMS`, `APILENS_REDACT_HEADERS`, `APILENS_REDACT_BODY_FIELDS`, `APILENS_EXCLUDE_PATHS`, `APILENS_EXCLUDE_USER_AGENTS`, `APILENS_DEFAULT_EXCLUSIONS`
+- Sampling and tracing: `APILENS_SAMPLE_RATE`, `APILENS_CAPTURE_SPANS`, `APILENS_CAPTURE_DEPENDENCIES`, `APILENS_KEEP_SLOW_TRACES`, `APILENS_CONTINUE_TRACE_SAMPLING`, `APILENS_PARAMETRIZE_PATHS`
+- Logs: `APILENS_CAPTURE_LOGS`
+- Delivery: `APILENS_BATCH_SIZE`, `APILENS_FLUSH_INTERVAL` (seconds), `APILENS_FLUSH_ON_SHUTDOWN`, `APILENS_SEND_HEARTBEAT`, `APILENS_SEND_METADATA`
+- Resources: `APILENS_CAPTURE_RESOURCES`, `APILENS_RESOURCES_INTERVAL` (seconds), `APILENS_CAPTURE_PROCESS_LIST`
+- Releases: `APILENS_RELEASE`, `APILENS_COMMIT`
 
-Send a few requests and open the **Traffic** page — your Express app's endpoints appear alongside your other services in the project.
+Set any other option in code. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The JavaScript SDK always sends the client IP in full: it does not read `APILENS_CAPTURE_IP` or `APILENS_ANONYMIZE_IP` yet.
+
+## Next steps
+
+<Cards>
+<Card title="Masking" href="/sdk-reference/masking">Keep secrets and personal data out of captured requests.</Card>
+<Card title="Sampling" href="/sdk-reference/sampling">Keep fewer bodies without losing metrics.</Card>
+<Card title="Delivery" href="/sdk-reference/delivery">Batching, retries and shutdown.</Card>
+<Card title="Exceptions" href="/sdk-reference/exceptions">How errors reach the dashboard.</Card>
+<Card title="Troubleshooting" href="/support/troubleshooting">Nothing in Traffic? Start here.</Card>
+</Cards>

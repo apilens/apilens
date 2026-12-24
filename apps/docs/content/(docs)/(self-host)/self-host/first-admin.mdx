@@ -1,9 +1,9 @@
 ---
-title: "Self-host: first admin"
+title: "First admin"
 description: "Sign in for the first time on a new self-hosted apiLens and become the owner of your organization."
 ---
 
-A fresh self-hosted apiLens has no users. The first person to sign up creates an organization on the Welcome screen and becomes its **owner**. Owners can then invite everyone else ([Managing members and invitations](/account/members-and-invitations)).
+A fresh self-hosted apiLens has no users. The first person to sign up names an organization and becomes its **owner**. Owners can then invite everyone else ([Managing members and invitations](/account/members-and-invitations)).
 
 ## Before you start
 
@@ -24,43 +24,46 @@ Back up `APILENS_IDENTITY__KEY_ENCRYPTION_KEY` with your database backups. It en
     Go to `APILENS_PUBLIC_URL` (by default http://localhost:3000) and select **Create an account**.
   </Step>
   <Step title="Get the code">
-    Enter your email. If you have [configured email](/self-host/email), the code arrives in your inbox. With the default `log` provider, read it from the logs:
+    Enter your email, first name and last name, then **Create account**. If you have [configured email](/self-host/email), the code arrives in your inbox. With the default `log` provider, read it from the logs:
 
     ```bash
     docker compose logs apilens | grep -i "email"
     ```
   </Step>
-  <Step title="Create your organization">
-    Verify the code. The Welcome screen asks for your name and an organization name, then creates the organization with its first project, `my-api`, and opens it. You are now the organization's owner.
+  <Step title="Name your organization">
+    Enter the 6-digit code, or open the link in the email. The next screen, **Name your organization**, asks for the organization's name and address. **Create organization** makes it. You are now its owner.
+  </Step>
+  <Step title="Create your first project">
+    You land on **Create a project** (`/org/<org>/projects/new`). Give it a **Project name**, check the **Address**, and keep or change the **Environments** (`production` and `staging` to start). **Create project** opens the project's **SDK setup** page.
   </Step>
   <Step title="Secure the account">
-    Add a passkey or turn on two-factor authentication in Settings → Security ([Sign in and 2FA](/account/sign-in-and-2fa)).
+    Add a passkey or turn on two-factor authentication in **Account settings → Security** ([Sign in and 2FA](/account/sign-in-and-2fa)).
   </Step>
 </Steps>
 
 ## Option 2: from the command line
 
-For a server without SMTP, or for automation, the `apilens` binary can create the first admin and print a sign-in link without sending email:
+For a server without email, or for automation, the `apilens` binary can add users to an organization and print a sign-in link without sending email. These commands need an organization that already exists, such as the one you made in option 1 or the one `apilens seed` makes.
 
 ```bash
-# Create a user who owns an organization (created if it does not exist)
+# Create a user (if needed) and add them to an organization (default role: member)
 docker compose run --rm --entrypoint /apilens apilens \
-  user create --email admin@example.com --org acme --role owner
+  user create -email=admin@example.com -org=acme -role=owner
 
-# Print a one-time sign-in link for an existing user
+# Give an existing user a role in an organization (default role: owner)
 docker compose run --rm --entrypoint /apilens apilens \
-  user magic-link --email admin@example.com
+  user promote -email=admin@example.com -org=acme
+
+# Print a one-time sign-in link for an existing user (no email is sent)
+docker compose run --rm --entrypoint /apilens apilens \
+  user magic-link -email=admin@example.com
 ```
 
-Open the printed link within 15 minutes; it works once. Both commands are recorded in the audit log.
-
-<Note>
-`apilens user create` and `apilens user magic-link` ship with apiLens v2 (milestone M2, [#353](https://github.com/apilens/apilens/issues/353)). Until then, use option 1.
-</Note>
+The roles are `owner`, `admin`, `member` and `viewer`. Each command prints its result as JSON. The sign-in link works once, for 15 minutes, and replaces any earlier unused email to that address. The commands are recorded in the audit log. A command fails if the organization does not exist, and the last owner is never demoted.
 
 ## Sample data
 
-To try apiLens without instrumenting anything, `apilens seed` creates a demo organization, project and app and prints an ingest key and a read key:
+To try apiLens without instrumenting anything, `apilens seed` creates a demo organization, project and app. It prints an ingest key and a read key, plus a dev owner (`dev@example.com`) and a sign-in link for it:
 
 ```bash
 docker compose run --rm --entrypoint /apilens apilens seed

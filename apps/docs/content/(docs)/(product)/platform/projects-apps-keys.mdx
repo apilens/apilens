@@ -14,19 +14,15 @@ Project  (your product, e.g. "Store")
  └── App: inventory-service    ─┘
 ```
 
-<Frame caption="One project, one app per service">
-  <img src="/images/apps.png" alt="Apps in a project" />
-</Frame>
-
 | | What it is | Who creates it |
 |---|---|---|
-| **Project** | One product or system. Its dashboards, consumers and traces span all its apps. | You, in the dashboard. |
+| **Project** | One product or system. Its dashboards span all its apps. | You, on **Create a project** in your organization. |
 | **App** | One deployable service of the project (`orders-api`, `payments`). | The SDK, the first time it sends data with an app name the project does not have. Each project also has a **default app**. |
 | **API key** | A secret that lets a service send data to one project. A project can have many named keys. | You, on **Access → API keys**. |
 
 ## Apps come from the SDK
 
-You don't register apps before you instrument a service. Configure the SDK with the service's name, deploy, and the app appears on the **Apps** page with its first request:
+You don't register apps before you instrument a service. Configure the SDK with the service's name and deploy. The app is created with its first request:
 
 ```python tab="Python"
 app.add_middleware(ApiLensMiddleware, api_key=os.environ["APILENS_API_KEY"], app_id="Orders API")
@@ -68,9 +64,20 @@ The first time a batch, heartbeat or metadata report names an environment the pr
 
 A project holds at most 20 environments, and ingest adds at most 5 new ones per project per hour, so an SDK that puts a build number or host name in the environment cannot fill the list. Records for an environment that was not added are **still stored**; only the list entry is missing. The Prometheus counter `apilens_ingest_environments_unregistered_total{reason}` (`environment_limit`, `environment_rate_limit`, `invalid_environment`) counts those attempts.
 
+### Where apps show up
+
+There is no page that lists apps yet. You see them where the data is:
+
+- **Traffic**: the **App** facet and filter, and the **App** column of the endpoints table when the project has more than one app.
+- **Explore**: the **App** facet, the App select in the title row, and the **App** column.
+- **Project settings**: **Capture** has a policy per app; **Ingest health** and **Usage** break numbers down by app.
+- **Access → API keys**: **Limit to apps** lists the project's apps.
+
+Renaming, archiving, merging, deleting and restoring apps are not in the app yet.
+
 ## API keys
 
-Keys belong to the **project**. Create them on the project's **Access → API keys** tab; the full key is shown once, then only its prefix. Creating, rotating, expiry and what to do when a key leaks are in [API keys](/platform/api-keys). Name keys after who uses them (`prod-backend`, `team-payments`, `deploy-pipeline`) so the Apps page can tell you which key brought an app in, and so you can revoke one without touching the others.
+Keys belong to the **project**. Create them on the project's **Access → API keys** tab; the full key is shown once, then only its prefix. Creating, rotating, expiry and what to do when a key leaks are in [API keys](/platform/api-keys). Name keys after who uses them (`prod-backend`, `team-payments`, `deploy-pipeline`) so you can tell them apart and revoke one without touching the others.
 
 Each key shows its permissions, which apps it may send for, the apps it has actually sent data for, who created it, and when it was last used: with the SDK name and version (`apilenss/0.5.0`, from the `User-Agent` of the ingest request) and the client IP of that request. Last use is recorded at most once every few minutes per key.
 
@@ -83,6 +90,8 @@ A new key **can create apps** by default (the `apps:create` permission): data wi
 ```json
 {"error": "app_create_forbidden", "detail": "app \"orders-api\" does not exist in project store and this API key cannot create apps; turn on \"Can create apps\" for the key in Project settings → API keys, or send an existing app name"}
 ```
+
+The message says Project settings, but the switch is on the project's **Access → API keys** tab: edit the key and turn on **Can create apps**.
 
 ### Limit a key to some apps
 
@@ -136,30 +145,18 @@ Only the records for the **new** app are rejected; everything else in the same b
 }
 ```
 
-The **Apps** page shows a notice with the rejected counts per app name and reason for the last 7 days, and the Prometheus counter `apilens_ingest_app_rejected_records_total{reason}` counts them too.
-
-## Managing apps
-
-From the actions menu of an app on the **Apps** page (project admins and organization owners and admins):
-
-- **New app detected.** An app the SDK created in the last 7 days is flagged until someone keeps it (**Keep**) or merges it into another app.
-- **Rename** changes the display name. The slug, which SDKs send, never changes.
-- **Archive** hides an app you no longer use. If data for it arrives again, it comes back automatically (and the audit log records `app.restored` by the SDK).
-- **Merge into…** fixes typos and forks: merging `ordrs-api` into `orders-api` archives `ordrs-api` and makes its name an alias, so **future** data sent as `ordrs-api` lands in `orders-api`. Data already stored is **not** rewritten and stays under the old app. **Restore** undoes the merge for future data.
-- **Delete** removes an app. Its name stays reserved for **30 days**: data naming it is rejected with `app "X" was deleted on <date>; restore it from Apps`, and **Restore** brings it back. After 30 days a new app may be created with that name.
-
-Archived, merged and recently deleted apps are listed in the collapsed **Archived** section.
+The Prometheus counter `apilens_ingest_app_rejected_records_total{reason}` counts them.
 
 ## Recommended setup
 
-- **One project per product.** Everything a customer request can touch belongs together, so traces and consumers stitch across services.
+- **One project per product.** Everything a customer request can touch belongs together, so one project's pages show it across services.
 - **One app per service**, named the same in every environment. Environments (`production`, `staging`) are a label on the data (the SDK's `environment` option), not separate apps.
-- **A named key per team or deploy pipeline.** You can see which key brought each app in, limit a team's key to its own apps, and revoke one key without redeploying everything.
+- **A named key per team or deploy pipeline.** You can limit a team's key to its own apps, and revoke one key without redeploying everything.
 - **Separate projects when teams must not see each other's data.** App scoping limits what a key can write; it does not hide data from project members.
 
 ## Dashboard sign-in
 
-The dashboard (your human account, not the telemetry) authenticates via the apiLens identity service: magic-link email, passkeys, or password, with optional TOTP two-factor. API keys cannot sign in to the dashboard and dashboard sessions cannot send telemetry.
+The dashboard (your human account, not the telemetry) has its own sign-in: a 6-digit email code or link, a passkey, Google (when configured) or SSO, with optional two-factor. See [Sign-in and two-factor](/account/sign-in-and-2fa). API keys cannot sign in to the dashboard and dashboard sessions cannot send telemetry.
 
 ## Project access
 

@@ -1,0 +1,81 @@
+---
+title: "Explore"
+description: "Every request your apps sent, in one searchable log, with the full request and response one click away."
+---
+
+Traffic tells you that something is wrong. Explore shows you what happened. It lists each request apiLens kept, newest first, so you can go from "5xx jumped at 15:07" to the exact failing call. Open it at `/project/<project>/explore`.
+
+## The log table
+
+Each row is one request. The columns are **Time**, **Status**, **Method**, **Endpoint**, **App**, **Env**, **Latency**, **Consumer** and **Size**. Two more, **DB time** and **Outbound time**, are off until you turn them on. They show how long the request spent in database calls and in outbound HTTP calls. A dash means the request did not report these numbers, for example from an older SDK.
+
+The **Columns** menu turns columns on and off, changes their order and sets the row density (compact or comfortable). Your choice is kept in this browser. <kbd>⌘</kbd> <kbd>U</kbd> resets the columns.
+
+A small chart of requests over time sits above the table. The table loads more rows as you scroll.
+
+<Tip>
+The Endpoint column groups paths by route template (`/products/{product_id}`). The exact URL of each request is kept too, and shows in the request drawer. See [Path templating](/sdk-reference/path-templating).
+</Tip>
+
+## Filtering
+
+There are three ways to filter, and they all edit the same set of filters:
+
+- **The sidebar** holds the time range and the facets: **Level**, **App**, **Environment**, **Method**, **Status**, **Endpoint**, **Consumer** and **Consumer group**, each with request counts. Click a value to filter to it, or **Only** to keep just that value.
+- **The App and Environment selects** in the title row.
+- **The filter bar** takes any field: the facets above plus **URL**, **Client IP**, **User agent**, **Trace ID**, **Latency**, **Request size**, **Response size**, **DB time**, **Outbound time**, **Payload**, **Sampling**, **Release** and **Commit**. Text fields take is, is not, contains and does not contain. Number fields take greater than, less than and a range such as `100-500`.
+
+The time range defaults to the last 24 hours. Pick a preset, type a duration, or pick a custom window. You can also drag on the chart to pick a window.
+
+The DB time and Outbound time filters match only requests that reported those numbers. Payload search covers request and response bodies, which are kept only for sampled requests with body capture on.
+
+Every filter is in the URL, so a filtered view is a link you can share.
+
+## Saved views
+
+Save the page as a view to come back to it. The save button in the title row saves the current filters with a name. Tick **Share with the project** to let the rest of the project use it too. Click the page title to open the saved views. The menu lists **Your views** and **Shared with the project**.
+
+## Export requests
+
+The **Export requests** button (<kbd>⇧</kbd> <kbd>E</kbd>) downloads the rows that match your filters. Pick **Download as CSV** or **Download as JSON**, then how many rows, newest first: 100, 500, 1,000 or 10,000. Headers and bodies are never exported.
+
+## Live view
+
+Explore is live by default. It reads newer rows every 10 seconds while the tab is visible. Click **Live**, or press <kbd>⌘</kbd> <kbd>J</kbd>, to pause. Picking a time range or a window pauses it too. **Refresh logs** (<kbd>⇧</kbd> <kbd>R</kbd>) reads the page once.
+
+## The request drawer
+
+Click a row to open the request in a drawer. Use <kbd>↑</kbd> and <kbd>↓</kbd> to move to the previous or next request, and <kbd>Esc</kbd> to close.
+
+A side panel shows the key facts: **Status**, **Time**, **Latency**, **Sent · received**, **App**, **Environment**, **Consumer** and **Trace ID**. Hover the consumer to see its group and when it was first and last seen.
+
+The drawer has five tabs:
+
+| Tab | What it shows |
+|---|---|
+| **Request** | Route, URL, time, client IP, user agent, trace ID, release and commit; the request's attributes; then its **Headers**, **Query parameters** and **Body** |
+| **Response** | Status, latency, the response **Headers** and **Body**, any exception recorded for the request, and validation errors |
+| **Timeline** | The request's spans and logs as one waterfall, with each step's duration |
+| **Services** | A service map of the request: each service it reached, the calls between them, average and slowest latency, and failed calls. **All API calls of this trace** lists them in Explore. |
+| **Raw** | The stored request as JSON, with a copy button |
+
+Bodies open in a readable view (JSON, for example) and can be switched to raw text. A streamed `text/event-stream` body shows as a list of events.
+
+Many fields have a menu with **Show only this** and **Exclude**, to filter the log by that value.
+
+In the drawer header:
+
+- **Copy link** copies a link to this request, for anyone with access to the project.
+- **cURL** copies the request as a cURL command, ready to run. Redacted values stay `[redacted]`.
+
+<Note>
+Headers arrive with secrets already `[redacted]`. Redaction happens in the SDK, before data leaves your process. You can add your own patterns. See [Data privacy](/getting-started/data-privacy).
+</Note>
+
+## Selecting several requests
+
+Hold <kbd>Shift</kbd> and press <kbd>↑</kbd> or <kbd>↓</kbd> to select several rows. The drawer then lists them, and **Copy** copies them as JSON.
+
+## Keyboard shortcuts
+
+Press <kbd>?</kbd> to see them all. <kbd>/</kbd> or <kbd>Shift</kbd> <kbd>F</kbd> focuses the filter bar. <kbd>F</kbd> then <kbd>C</kbd> clears the filters.

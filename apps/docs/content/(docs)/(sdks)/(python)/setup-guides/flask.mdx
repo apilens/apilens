@@ -1,24 +1,38 @@
 ---
-title: "Flask"
-description: "Monitor a Flask service with apiLens via the WSGI integration."
+title: Flask
+description: Send a Flask application's requests, traces and exceptions to apiLens through the WSGI integration.
 ---
 
-## Install
+## Prerequisites
 
-```bash
+- Python 3.10+ and Flask 3.0+
+- A project API key (**Access → API keys** in your project)
+
+## Set up
+
+<Steps>
+<Step title="Install">
+
+```bash tab="pip"
 pip install "apilenss[flask]"
 ```
 
-<Info>
-Requires Python ≥ 3.10 and Flask ≥ 3.0. Route templates come from Flask's own URL map — `<int:order_id>` becomes `{order_id}` automatically.
-</Info>
+```bash tab="uv"
+uv add "apilenss[flask]"
+```
 
-## Instrument the app
+```bash tab="poetry"
+poetry add "apilenss[flask]"
+```
 
-Flask uses an explicit client plus `instrument_flask` (unlike FastAPI, where the middleware owns the client):
+The PyPI package is `apilenss` (double *s*); you import it as `apilens`.
+
+</Step>
+<Step title="Add the middleware">
 
 ```python
 import os
+
 from flask import Flask
 from apilens import ApiLensClient, ApiLensConfig
 from apilens.flask import instrument_flask
@@ -28,11 +42,19 @@ client = ApiLensClient(ApiLensConfig(api_key=os.environ["APILENS_API_KEY"]))
 instrument_flask(app, client, app_id="storefront-api")
 ```
 
-`instrument_flask` also accepts `environment`, `capture_spans`, `service_name`, a `get_consumer` resolver, and the PII redaction options (`redact_query_params`, `redact_headers`, `redact_body_fields` — see [Data privacy](/getting-started/data-privacy)).
+`instrument_flask` wraps `app.wsgi_app` in the WSGI middleware. Route templates come from Flask's URL map, so `<int:order_id>` becomes `{order_id}`. `app_id` is optional: without it the SDK uses `APILENS_APP_ID`, then `OTEL_SERVICE_NAME`, then the project's default app.
+
+</Step>
+<Step title="Check it works">
+
+Run the app (`flask run`), send a few requests, and open your project's **Traffic** page. Requests appear within a few seconds.
+
+</Step>
+</Steps>
 
 ## Identify consumers
 
-In Flask, call `set_consumer` from a `before_request` hook — no request argument needed:
+Call `set_consumer` from a `before_request` hook; it needs no request argument:
 
 ```python
 from flask import g
@@ -44,28 +66,45 @@ def identify_consumer():
         set_consumer(identifier=g.user.id, name=g.user.email, group=g.user.plan)
 ```
 
+Or pass one resolver for every request, which gets the WSGI environ: `get_consumer=lambda environ: environ.get("HTTP_X_CUSTOMER_ID")` on `instrument_flask`. A `set_consumer` call wins over the resolver. See [Consumers](/sdk-reference/consumers).
+
 ## Tune capture
 
-Capture options (`enable_request_logging`, `log_request_body`, `log_response_body`, `capture_headers`, `max_payload_bytes`, …) are passed through the underlying WSGI middleware; client behavior (batching, retries, TLS) through `ApiLensConfig`. Both are documented in the [Python configuration reference](/sdk-reference/python-configuration).
+Headers and bodies are captured by default, with sensitive headers redacted in the process. `capture_profile` sets the posture in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the [default masking](/getting-started/data-privacy#default-masking-patterns), 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics stay exact.
 
-## Capture posture
-
-`capture_profile` picks what leaves the process in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the [default masking](/getting-started/data-privacy#default-masking-patterns), 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics and dashboards stay exact. For a first production rollout, start on `metadata`:
+`instrument_flask` takes these capture options in code:
 
 ```python
 instrument_flask(
     app,
     client,
     app_id="storefront-api",
-    capture_profile="metadata",   # metadata | redacted | full
+    capture_profile="metadata",       # metadata | redacted | full
+    redact_query_params=[r"^card_number$", r"token"],
+    redact_headers=[r"^x-internal-secret$"],      # on top of the built-ins
+    redact_body_fields=[r"^password$", r"^cvv$"],
+    exclude_paths=[r"^/internal/"],
+    sample_rate=0.25,                 # errors and 5xx are always kept
+    capture_spans=False,              # no spans; exceptions are still sent
 )
 ```
 
-An explicit argument wins over the environment, so for a rollout leave the profile out of code and set `APILENS_CAPTURE_PROFILE` instead: the posture can then be widened or tightened with a redeploy. `metadata` still sends the URL with its query string, so add a `redact_query_params` pattern for any parameter that carries personal data. See [Capture profiles](/getting-started/data-privacy#capture-profiles) and [phase 2 of the rollout guide](/guides/third-party-rollout#phase-2-capture-posture).
+It also takes `capture_locals`, `capture_content_types`, `mask_request_body` / `mask_response_body`, `sample_on_request` / `sample_on_response`, `default_exclusions`, `exclude_user_agents`, `capture_db_spans`, `service_name`, `continue_trace_sampling`, `get_consumer`, `flush_on_shutdown` and `shutdown_timeout`.
+
+The body and header switches (`log_request_body`, `log_response_body`, `capture_headers`, `capture_payloads`, `max_payload_bytes`) and `capture_logs` are not arguments of `instrument_flask`. Set them by environment variable:
+
+```bash
+APILENS_LOG_RESPONSE_BODY=false
+APILENS_CAPTURE_HEADERS=false
+APILENS_MAX_PAYLOAD_BYTES=4096
+APILENS_CAPTURE_LOGS=warning      # off | errors (default) | warning | info | debug
+```
+
+Client options (batching, retries, TLS, `mode="inline"` for serverless) go on `ApiLensConfig`. For a custom `route_resolver` or `parametrize_paths=False`, wrap the app with the generic `ApiLensWSGIMiddleware` ([Other frameworks](/setup-guides/other-frameworks)).
 
 ## Environment variables
 
-Every option has an `APILENS_*` variable of the same name, so keys, posture and patterns stay out of code. A typical deployment:
+Any option in the [environment variable list](/sdk-reference/python-configuration#environment-variables) that is not passed in code is read from its `APILENS_*` variable, so keys and posture can stay out of code. A typical deployment:
 
 ```bash
 APILENS_API_KEY=apilens_...          # project key, from your secret store
@@ -76,11 +115,17 @@ APILENS_ANONYMIZE_IP=true            # truncate client IPs to /24 (IPv4), /48 (I
 APILENS_REDACT_QUERY_PARAMS=^email$,token
 # Kill switches. These win over code, in the direction that captures less:
 # APILENS_CAPTURE_IP=false           # send no client IP
-# APILENS_CAPTURE_SPANS=false        # no spans or error-trace logs
+# APILENS_CAPTURE_SPANS=false        # no spans; exception logs are still sent
 ```
 
-Precedence is **explicit argument > env var > default**. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The full list is in [Environment variables](/sdk-reference/python-configuration#environment-variables).
+With the variables set, `ApiLensConfig()` needs no arguments. Precedence is **argument > environment variable > default**, so leave an option out of code when the environment should decide. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)).
 
-## Verify
+## Next steps
 
-Run the app, send a few requests, and open the **Traffic** page. Not seeing data? See [Troubleshooting](/support/troubleshooting).
+<Cards>
+  <Card title="Python configuration" href="/sdk-reference/python-configuration">Every option, its default and which entry point takes it.</Card>
+  <Card title="Masking" href="/sdk-reference/masking">What is redacted by default and how to add your own patterns.</Card>
+  <Card title="Sampling" href="/sdk-reference/sampling">Keep part of the request detail without losing metrics or errors.</Card>
+  <Card title="Tracing" href="/sdk-reference/tracing">Spans, propagation and kill switches.</Card>
+  <Card title="Troubleshooting" href="/support/troubleshooting">What to check when no data shows up.</Card>
+</Cards>

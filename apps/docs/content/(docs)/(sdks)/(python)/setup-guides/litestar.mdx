@@ -1,22 +1,38 @@
 ---
-title: "Litestar"
-description: "Monitor a Litestar application with the apiLens plugin."
+title: Litestar
+description: Send a Litestar application's requests, traces and exceptions to apiLens with a plugin.
 ---
 
-## Install
+## Prerequisites
 
-```bash
+- Python 3.10+ and Litestar 2.0+
+- A project API key (**Access → API keys** in your project)
+
+## Set up
+
+<Steps>
+<Step title="Install">
+
+```bash tab="pip"
 pip install "apilenss[litestar]"
 ```
 
-<Info>
-Requires Python ≥ 3.10 and Litestar ≥ 2.0. apiLens integrates as a Litestar **plugin** rather than raw middleware, and resolves route templates from the matched route handler.
-</Info>
+```bash tab="uv"
+uv add "apilenss[litestar]"
+```
 
-## Add the plugin
+```bash tab="poetry"
+poetry add "apilenss[litestar]"
+```
+
+The PyPI package is `apilenss` (double *s*); you import it as `apilens`.
+
+</Step>
+<Step title="Add the plugin">
 
 ```python
 import os
+
 from litestar import Litestar
 from apilens import ApiLensClient, ApiLensConfig, ApiLensPlugin
 
@@ -28,38 +44,68 @@ app = Litestar(
 )
 ```
 
-`ApiLensPlugin` also accepts `environment`, `capture_spans`, `service_name`, and `project_slug`.
+The plugin adds the ASGI middleware when the app starts, and route templates come from the matched route handler. `app_id` is optional: without it the SDK uses `APILENS_APP_ID`, then `OTEL_SERVICE_NAME`, then the project's default app.
+
+</Step>
+<Step title="Check it works">
+
+Start the app (`litestar run`), call a few endpoints, and open your project's **Traffic** page. Requests appear within a few seconds.
+
+</Step>
+</Steps>
 
 ## Identify consumers
 
-Call `set_consumer` from a handler, dependency, or middleware once the caller is known:
+Call `set_consumer` from a handler, dependency or middleware once the caller is known:
 
 ```python
-from apilens.starlette import set_consumer  # works for any ASGI request object
+from litestar import Request, get
+from apilens import set_consumer
 
 @get("/orders")
-async def list_orders(request: Request) -> list[Order]:
+async def list_orders(request: Request) -> list[dict]:
     set_consumer(request, identifier=request.user.id, group=request.user.tier)
     ...
 ```
 
+The plugin takes no `get_consumer` resolver; `set_consumer` is the way to report consumers. See [Consumers](/sdk-reference/consumers).
+
 ## Tune capture
 
-Client behavior (batching, retries, TLS, kill switch) is set on `ApiLensConfig`; capture options on the underlying middleware. Everything is listed in the [Python configuration reference](/sdk-reference/python-configuration).
+Headers and bodies are captured by default, with sensitive headers redacted in the process. `capture_profile` sets the posture in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the [default masking](/getting-started/data-privacy#default-masking-patterns), 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics stay exact.
 
-## Capture posture
-
-`capture_profile` picks what leaves the process in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the [default masking](/getting-started/data-privacy#default-masking-patterns), 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics and dashboards stay exact. For a first production rollout, start on `metadata`:
+`ApiLensPlugin` takes these capture options in code:
 
 ```python
-ApiLensPlugin(client=client, app_id="catalog-api", capture_profile="metadata")
+ApiLensPlugin(
+    client=client,
+    app_id="catalog-api",
+    capture_profile="metadata",       # metadata | redacted | full
+    exclude_paths=[r"^/internal/"],
+    sample_rate=0.25,                 # errors and 5xx are always kept
+    capture_spans=False,              # no spans; exceptions are still sent
+)
 ```
 
-An explicit argument wins over the environment, so for a rollout leave the profile out of code and set `APILENS_CAPTURE_PROFILE` instead: the posture can then be widened or tightened with a redeploy. `metadata` still sends the URL with its query string, so add a `redact_query_params` pattern for any parameter that carries personal data. See [Capture profiles](/getting-started/data-privacy#capture-profiles) and [phase 2 of the rollout guide](/guides/third-party-rollout#phase-2-capture-posture).
+It also takes `project_slug`, `environment`, `exclude_user_agents`, `default_exclusions`, `sample_on_request` / `sample_on_response`, `continue_trace_sampling`, `capture_db_spans` and `service_name`.
+
+Masking, body and header switches, `capture_logs` and `capture_locals` are not plugin fields. Set them by environment variable:
+
+```bash
+APILENS_REDACT_QUERY_PARAMS=^card_number$,token
+APILENS_REDACT_HEADERS=^x-internal-secret$
+APILENS_REDACT_BODY_FIELDS=^password$,^cvv$
+APILENS_CAPTURE_HEADERS=false
+APILENS_LOG_RESPONSE_BODY=false
+APILENS_MAX_PAYLOAD_BYTES=4096
+APILENS_CAPTURE_LOGS=warning      # off | errors (default) | warning | info | debug
+```
+
+Client options (batching, retries, TLS, `mode="inline"` for serverless) go on `ApiLensConfig`. Body-mask callbacks (`mask_request_body`, `mask_response_body`), `get_consumer` and `route_resolver` need the generic `ApiLensASGIMiddleware`, added with Litestar's `DefineMiddleware` ([Other frameworks](/setup-guides/other-frameworks)).
 
 ## Environment variables
 
-Every option has an `APILENS_*` variable of the same name, so keys, posture and patterns stay out of code. A typical deployment:
+Any option in the [environment variable list](/sdk-reference/python-configuration#environment-variables) that is not passed in code is read from its `APILENS_*` variable, so keys and posture can stay out of code. A typical deployment:
 
 ```bash
 APILENS_API_KEY=apilens_...          # project key, from your secret store
@@ -70,11 +116,21 @@ APILENS_ANONYMIZE_IP=true            # truncate client IPs to /24 (IPv4), /48 (I
 APILENS_REDACT_QUERY_PARAMS=^email$,token
 # Kill switches. These win over code, in the direction that captures less:
 # APILENS_CAPTURE_IP=false           # send no client IP
-# APILENS_CAPTURE_SPANS=false        # no spans or error-trace logs
+# APILENS_CAPTURE_SPANS=false        # no spans; exception logs are still sent
 ```
 
-Precedence is **explicit argument > env var > default**. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The full list is in [Environment variables](/sdk-reference/python-configuration#environment-variables).
+With the variables set, `ApiLensConfig()` needs no arguments. Precedence is **argument > environment variable > default**, so leave an option out of code when the environment should decide. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)).
 
 <Note>
-Litestar isn't in the dashboard's framework picker yet — choose the closest option (or FastAPI) when creating the app; it only affects the snippet the setup wizard displays, not how data is processed.
+Litestar is not in the dashboard's framework picker yet. Pick the closest option (or FastAPI) when you create the app; it only changes the snippet the setup wizard shows.
 </Note>
+
+## Next steps
+
+<Cards>
+  <Card title="Python configuration" href="/sdk-reference/python-configuration">Every option, its default and which entry point takes it.</Card>
+  <Card title="Masking" href="/sdk-reference/masking">What is redacted by default and how to add your own patterns.</Card>
+  <Card title="Sampling" href="/sdk-reference/sampling">Keep part of the request detail without losing metrics or errors.</Card>
+  <Card title="Tracing" href="/sdk-reference/tracing">Spans, propagation and kill switches.</Card>
+  <Card title="Troubleshooting" href="/support/troubleshooting">What to check when no data shows up.</Card>
+</Cards>

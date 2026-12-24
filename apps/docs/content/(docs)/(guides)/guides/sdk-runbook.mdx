@@ -209,7 +209,7 @@ API Lens ingest rejected a batch of <n> records with status <status> (not retrie
 
 | `detail` | Cause | Fix |
 |---|---|---|
-| `app "<name>" was not created: project <slug> already has <n> apps` (`app_limit`) | `ingest.max_apps_per_project` reached. | Merge or delete unused apps on the **Apps** page, or raise the limit. |
+| `app "<name>" was not created: project <slug> already has <n> apps` (`app_limit`) | `ingest.max_apps_per_project` reached. | Raise the limit, or send the service under an existing app name. The app has no page for merging or deleting apps yet. |
 | `app "<name>" was not created: <n> new apps were already created … in the last hour` (`app_rate_limit`) | `ingest.max_new_apps_per_hour` reached, usually an app name that changes per process. | Use a stable app name (`APILENS_APP_ID`); it clears after the hour. |
 | `project_slug must match the API key project '<slug>'` | `project_slug` names another project. | Drop `project_slug`; the key identifies the project. |
 | `at most 1000 records per request (got <n>)` | `batch_size` above what ingest accepts. | Set `batch_size` to 1,000 or less. |
@@ -225,7 +225,7 @@ Records naming an app that cannot be used are refused; when other records of the
 |---|---|---|
 | `app_create_forbidden` | The app does not exist and the key cannot create apps. | Turn on **Can create apps** for the key, or send an existing app name. |
 | `app_not_allowed` | The key is limited to other apps. | Add the app to the key's **Limit to apps** list, or use the right key. |
-| `app_deleted` (409) | The app was deleted less than 30 days ago. | Restore it on the **Apps** page, or pick another name. |
+| `app_deleted` (409) | The app was deleted less than 30 days ago. | Pick another name, or wait until the 30 days pass. The app has no page for restoring apps yet. |
 
 ### 429 Too Many Requests
 

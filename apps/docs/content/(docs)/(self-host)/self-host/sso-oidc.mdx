@@ -1,10 +1,10 @@
 ---
-title: "Self-host: SSO (OIDC)"
+title: "SSO (OIDC)"
 description: "Connect an organization to Okta, Microsoft Entra ID, Google Workspace, Keycloak or any OpenID Connect provider."
 ---
 
 <Info>
-Per-organization SSO ships with apiLens v2 (milestone M2). It supports OpenID Connect; SAML is planned as a separate, later feature.
+Single sign-on is set per organization. It supports OpenID Connect. SAML is not supported.
 </Info>
 
 Each organization can connect one OpenID Connect (OIDC) identity provider. People with an email on the connection's domains then sign in through that provider and join the organization automatically. SSO is configured per organization by its **owner**, in the dashboard, not in the server configuration.
@@ -17,7 +17,7 @@ Each organization can connect one OpenID Connect (OIDC) identity provider. Peopl
 4. The user is found or created, and added to the organization with the connection's **default role** if they are not a member yet (just-in-time provisioning).
 5. The session is marked as signed in with `sso`.
 
-Users are not removed automatically when you remove them from your provider. Remove them in **Organization settings → Members**; their sessions end within seconds.
+Users are not removed automatically when you remove them from your provider. Remove them on the organization's **Team** page; their sessions end within seconds.
 
 ## Register apiLens with your provider
 

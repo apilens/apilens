@@ -1,21 +1,34 @@
 ---
-title: "Django"
-description: "Monitor a Django service (Django REST Framework and django-ninja included) with one middleware and two settings."
+title: Django
+description: Send a Django service's requests, traces and exceptions to apiLens with one middleware, configured from settings.
 ---
 
-## Install
+## Prerequisites
 
-```bash
+- Python 3.10+ and Django 4.2+ (plain views, Django REST Framework and django-ninja all work)
+- A project API key (**Access → API keys** in your project)
+
+## Set up
+
+<Steps>
+<Step title="Install">
+
+```bash tab="pip"
 pip install "apilenss[django]"
 ```
 
-<Info>
-Requires Python ≥ 3.10 and Django ≥ 4.2. Works with plain Django views, Django REST Framework, and django-ninja — route templates are resolved from `resolver_match`, including `path()` converters and `re_path()` named groups.
-</Info>
+```bash tab="uv"
+uv add "apilenss[django]"
+```
 
-## Configure
+```bash tab="poetry"
+poetry add "apilenss[django]"
+```
 
-Django is configured through settings rather than a client object — the middleware builds a module-level client from them:
+The PyPI package is `apilenss` (double *s*); you import it as `apilens`.
+
+</Step>
+<Step title="Add the middleware">
 
 ```python
 # settings.py
@@ -27,65 +40,24 @@ MIDDLEWARE = [
 ]
 
 APILENS_API_KEY = os.environ["APILENS_API_KEY"]   # required
-APILENS_APP_ID = "billing-api"                    # required
+APILENS_APP_ID = "billing-api"                    # optional
 ```
 
-Both values are required, as a setting or as the environment variable of the same name. The middleware raises a `RuntimeError` at startup if either is missing, so a misconfigured deploy fails loudly instead of silently reporting nothing.
+The middleware builds its client from settings. Only the API key is required, as a setting or the `APILENS_API_KEY` environment variable: without it the middleware raises `RuntimeError` at startup. Without `APILENS_APP_ID` (setting or variable) the SDK uses `OTEL_SERVICE_NAME`, then the project's default app. Route templates come from `resolver_match`, including `path()` converters and `re_path()` named groups.
 
-### Optional settings
+</Step>
+<Step title="Check it works">
 
-```python
-APILENS_ENVIRONMENT = "staging"          # default "production"
-APILENS_BASE_URL = "https://ingest.apilens.ai/v1"
-APILENS_BATCH_SIZE = 200
-APILENS_FLUSH_INTERVAL = 3.0
-APILENS_MAX_PAYLOAD_BYTES = 65536
-APILENS_CAPTURE_HEADERS = True
-APILENS_CAPTURE_SPANS = True
-APILENS_PARAMETRIZE_PATHS = True
-APILENS_SERVICE_NAME = ""
-APILENS_PROJECT_SLUG = ""                # optional; key already implies the project
+Run the server (`python manage.py runserver`), send a few requests, and open your project's **Traffic** page. Requests appear within a few seconds.
 
-# PII redaction — regexes matched against names; matched values -> [redacted]
-APILENS_REDACT_QUERY_PARAMS = [r"^card_number$", r"token"]
-APILENS_REDACT_HEADERS = [r"^x-internal-secret$"]   # on top of the built-ins
-APILENS_REDACT_BODY_FIELDS = [r"^password$", r"^cvv$", r"card"]
-```
-
-## Capture posture
-
-`capture_profile` picks what leaves the process in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the [default masking](/getting-started/data-privacy#default-masking-patterns), 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics and dashboards stay exact. For a first production rollout, start on `metadata`:
-
-```python
-# settings.py
-APILENS_CAPTURE_PROFILE = "metadata"   # metadata | redacted | full
-```
-
-A Django setting wins over the environment, so for a rollout leave `APILENS_CAPTURE_PROFILE` out of `settings.py` and set the environment variable instead: the posture can then be widened or tightened with a redeploy. A capture flag you set yourself (`APILENS_CAPTURE_HEADERS = True`, for example) wins over the profile, so drop those settings when the profile should decide. `metadata` still sends the URL with its query string, so add a `APILENS_REDACT_QUERY_PARAMS` pattern for any parameter that carries personal data. See [Capture profiles](/getting-started/data-privacy#capture-profiles) and [phase 2 of the rollout guide](/guides/third-party-rollout#phase-2-capture-posture).
-
-## Environment variables
-
-Every option has an `APILENS_*` variable of the same name, so keys, posture and patterns stay out of code. A typical deployment:
-
-```bash
-APILENS_API_KEY=apilens_...          # project key, from your secret store
-APILENS_APP_ID=billing-api
-APILENS_ENVIRONMENT=production
-APILENS_CAPTURE_PROFILE=metadata     # metadata | redacted | full
-APILENS_ANONYMIZE_IP=true            # truncate client IPs to /24 (IPv4), /48 (IPv6)
-APILENS_REDACT_QUERY_PARAMS=^email$,token
-# Kill switches. These win over code, in the direction that captures less:
-# APILENS_CAPTURE_IP=false           # send no client IP
-# APILENS_CAPTURE_SPANS=false        # no spans or error-trace logs
-```
-
-A Django setting wins over the variable of the same name, and the variable over the default, so leave a setting undefined when the environment should decide. With the variables set, `APILENS_API_KEY` and `APILENS_APP_ID` can be left out of `settings.py` too. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The full list is in [Environment variables](/sdk-reference/python-configuration#environment-variables).
+</Step>
+</Steps>
 
 ## Identify consumers
 
-Either call `set_consumer` wherever your auth runs, or point the `APILENS_GET_CONSUMER` setting at a resolver (callable or dotted path):
+Call `set_consumer` wherever your auth runs, or point the `APILENS_GET_CONSUMER` setting at a resolver (a callable or its dotted path):
 
-```python tab="In a view / middleware"
+```python tab="In a view"
 from apilens.django import set_consumer
 
 def my_view(request):
@@ -101,10 +73,100 @@ APILENS_GET_CONSUMER = "myproject.telemetry.resolve_consumer"
 # myproject/telemetry.py
 def resolve_consumer(request):
     if request.user.is_authenticated:
-        return {"id": request.user.pk, "name": request.user.email}
+        return {"identifier": request.user.pk, "name": request.user.email}
     return None
 ```
 
-## Verify
+A `set_consumer` call wins over the resolver. See [Consumers](/sdk-reference/consumers).
 
-Run the server, send a few requests, and check the **Traffic** page. Full option semantics live in the [Python configuration reference](/sdk-reference/python-configuration); capture defaults and redaction in [Data privacy](/getting-started/data-privacy).
+## Tune capture
+
+`APILENS_CAPTURE_PROFILE` sets the posture in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the [default masking](/getting-started/data-privacy#default-masking-patterns), 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics stay exact. For a first production rollout, start on `metadata`. A capture flag you set yourself (`APILENS_CAPTURE_HEADERS = True`, for example) wins over the profile.
+
+Every setting below is optional:
+
+```python
+# settings.py
+APILENS_ENVIRONMENT = "staging"            # default "production"
+APILENS_CAPTURE_PROFILE = "metadata"       # metadata | redacted | full
+
+# Capture
+APILENS_CAPTURE_HEADERS = True
+APILENS_CAPTURE_PAYLOADS = True            # gates both bodies
+APILENS_LOG_REQUEST_BODY = True
+APILENS_LOG_RESPONSE_BODY = True
+APILENS_MAX_PAYLOAD_BYTES = 65536
+APILENS_CAPTURE_CONTENT_TYPES = ["application/json", "text/*"]
+APILENS_CAPTURE_VALIDATION_ERRORS = True   # django-ninja 422 bodies
+APILENS_CAPTURE_LOCALS = False             # frame locals in exception traces
+
+# Masking: regexes matched against names; matched values become [redacted]
+APILENS_REDACT_QUERY_PARAMS = [r"^card_number$", r"token"]
+APILENS_REDACT_HEADERS = [r"^x-internal-secret$"]   # on top of the built-ins
+APILENS_REDACT_BODY_FIELDS = [r"^password$", r"^cvv$"]
+APILENS_MASK_REQUEST_BODY = "myproject.telemetry.mask_request"    # callable or dotted path
+APILENS_MASK_RESPONSE_BODY = "myproject.telemetry.mask_response"
+APILENS_MASK_LOG_RECORD = "myproject.telemetry.mask_log"
+APILENS_CAPTURE_IP = True
+APILENS_ANONYMIZE_IP = False
+
+# Exclusions and sampling
+APILENS_EXCLUDE_PATHS = [r"^/internal/"]
+APILENS_EXCLUDE_USER_AGENTS = [r"kube-probe"]
+APILENS_DEFAULT_EXCLUSIONS = True
+APILENS_SAMPLE_RATE = 1.0                  # errors and 5xx are always kept
+APILENS_SAMPLE_ON_REQUEST = "myproject.telemetry.sample_request"
+APILENS_SAMPLE_ON_RESPONSE = "myproject.telemetry.sample_response"
+APILENS_CONTINUE_TRACE_SAMPLING = True
+
+# Traces and logs
+APILENS_CAPTURE_SPANS = True
+APILENS_CAPTURE_DB_SPANS = True
+APILENS_SERVICE_NAME = ""                  # defaults to the app id
+APILENS_CAPTURE_LOGS = "errors"            # off | errors | warning | info | debug
+APILENS_PARAMETRIZE_PATHS = True
+
+# Client and delivery
+APILENS_BASE_URL = "https://ingest.apilens.ai/v1"
+APILENS_PROJECT_SLUG = ""                  # the key already identifies the project
+APILENS_RELEASE = ""                       # auto-detected when empty
+APILENS_COMMIT = ""
+APILENS_ENABLED = True
+APILENS_BATCH_SIZE = 200
+APILENS_FLUSH_INTERVAL = 3.0
+APILENS_FLUSH_ON_SHUTDOWN = True
+APILENS_SHUTDOWN_TIMEOUT = 5.0
+APILENS_CAPTURE_RESOURCES = True
+APILENS_RESOURCES_INTERVAL = 15.0
+APILENS_CAPTURE_PROCESS_LIST = True
+```
+
+Some options have no Django setting and are read from the environment only: `APILENS_MODE`, `APILENS_CAPTURE_DEPENDENCIES`, `APILENS_KEEP_SLOW_TRACES`, `APILENS_PROXY`, `APILENS_SEND_METADATA` and `APILENS_SEND_HEARTBEAT`.
+
+## Environment variables
+
+Settings that are not defined fall back to the environment variable of the same name, then to the default, so leave a setting out of `settings.py` when the environment should decide (for example the capture profile during a rollout). A typical deployment:
+
+```bash
+APILENS_API_KEY=apilens_...          # project key, from your secret store
+APILENS_APP_ID=billing-api
+APILENS_ENVIRONMENT=production
+APILENS_CAPTURE_PROFILE=metadata     # metadata | redacted | full
+APILENS_ANONYMIZE_IP=true            # truncate client IPs to /24 (IPv4), /48 (IPv6)
+APILENS_REDACT_QUERY_PARAMS=^email$,token
+# Kill switches. These win over settings, in the direction that captures less:
+# APILENS_CAPTURE_IP=false           # send no client IP
+# APILENS_CAPTURE_SPANS=false        # no spans; exception logs are still sent
+```
+
+A Django setting wins over the variable, with these exceptions: `APILENS_PARAMETRIZE_PATHS=false`, `APILENS_FLUSH_ON_SHUTDOWN=false` and the kill switches above win over the setting. The callable settings (`APILENS_GET_CONSUMER`, `APILENS_MASK_*`, `APILENS_SAMPLE_ON_*`) and `APILENS_PROJECT_SLUG`, `APILENS_SERVICE_NAME`, `APILENS_SHUTDOWN_TIMEOUT` are settings only. `APILENS_ENABLED=false` turns the SDK off on the next deploy when the setting is not defined ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)).
+
+## Next steps
+
+<Cards>
+  <Card title="Python configuration" href="/sdk-reference/python-configuration">Every option, its default and its environment variable.</Card>
+  <Card title="Masking" href="/sdk-reference/masking">What is redacted by default and how to add your own patterns.</Card>
+  <Card title="Sampling" href="/sdk-reference/sampling">Keep part of the request detail without losing metrics or errors.</Card>
+  <Card title="Tracing" href="/sdk-reference/tracing">Spans, propagation and kill switches.</Card>
+  <Card title="Troubleshooting" href="/support/troubleshooting">What to check when no data shows up.</Card>
+</Cards>

@@ -12,7 +12,7 @@ When a request fails, apiLens keeps the **whole** exception: its qualified type,
 | The handler raises and the exception escapes the middleware | Yes | Yes | Yes |
 | The framework's own error handler turns it into a 5xx | Yes: Flask `handle_exception`, Starlette / FastAPI exception handlers, Django `handler500` | Yes: Express error middleware, Fastify `setErrorHandler`, Nest exception filters, Koa downstream middleware | Yes: `@ExceptionHandler` / `@ControllerAdvice` (Spring MVC); WebFlux handlers call `ApiLensWebFilter.recordException(exchange, ex)` |
 | A 5xx with no exception | `apilens.http` log, `HTTP <code> on <method> <path>` | Same | Same |
-| An exception your code logs (`logger.exception(...)`, `log.error("…", ex)`) | Yes, [`capture_logs`](#logging-integrations) | Not available | Yes, [`apilens.capture-logs`](#logging-integrations) |
+| An exception your code logs (`logger.exception(...)`, `log.error("…", ex)`) | Yes, [`capture_logs`](#logging-integrations) | Yes, [`captureLogs`](#logging-integrations) (the SDK's `logger`, `logStream()`, or `console` with `captureConsole`) | Yes, [`apilens.capture-logs`](#logging-integrations) |
 | An exception your code catches and wants reported | Log it (see the row above) | [`captureException(err)`](#typescript-process-level-and-manual-capture) | Log it (see the row above) |
 | `uncaughtException` / `unhandledRejection` outside a request | Not applicable | Yes, [`captureUnhandled`](#typescript-process-level-and-manual-capture) | Not applicable |
 
@@ -20,7 +20,7 @@ One request produces at most one exception log from the middleware: the exceptio
 
 ## What an exception contains
 
-Each exception is sent as a log record with logger name `apilens.exception`, the request's `trace_id` and, when span capture is on, the `span_id` of the failing span. It shows on the request's **Exceptions** tab, inline on the failing span in the **Trace** tab, and on the [Errors](/dashboard/errors) page.
+Each exception is sent as a log record with logger name `apilens.exception`, the request's `trace_id` and, when span capture is on, the `span_id` of the failing span. In the app, open the request in [Explore](/dashboard/explore#the-request-drawer): the exception shows on the drawer's **Timeline** tab, next to the span that failed.
 
 | Field | Content |
 |---|---|
@@ -64,8 +64,8 @@ The exception log does not depend on span capture either. With `capture_spans=Fa
 
 | Where | Name | Default |
 |---|---|---|
-| Code | `capture_locals=True` on the middleware or `ApiLensConfig` | `False` |
-| Environment | `APILENS_CAPTURE_LOCALS=true` | `false` |
+| Code | `capture_locals=True` on the middleware (`ApiLensMiddleware`, Starlette `instrument_app`, `instrument_flask`, the generic middlewares); it is not an `ApiLensConfig` field | `False` |
+| Environment | `APILENS_CAPTURE_LOCALS=true` (the only way on Litestar and BlackSheep) | `false` |
 | Django settings | `APILENS_CAPTURE_LOCALS = True` | `False` |
 
 When it is on, each of the innermost **10** frames of every exception in the chain gets a `Locals:` section under its source line:
@@ -92,22 +92,31 @@ Local variables hold whatever your code held when it failed: request payloads, d
 
 Handled exceptions are often logged and never raised. The logging integrations ship them to the trace of the request that logged them.
 
-| | Python | Java (Spring Boot) |
-|---|---|---|
-| Option | `capture_logs` (env and Django `APILENS_CAPTURE_LOGS`) | `apilens.capture-logs` |
-| Values | `"errors"` (default) or `"off"` | `errors` (default) or `off` |
-| What is installed | `apilens.logging.ApiLensHandler` on the root logger at level `ERROR`, when the middleware starts | A Logback appender on the root logger, or a Log4j2 appender when Log4j2 is the logging system |
-| A record with an exception (`logger.exception(...)`, `exc_info=True`, `log.error("…", ex)`) | An `apilens.exception` log with the full payload above; the logger name and the logged text go in the `log.logger` and `log.message` attributes | An `apilens.exception` log with the full payload above |
-| An `ERROR` record without an exception | A plain `ERROR` log under the record's logger name | Ignored |
-| Outside a request (a worker, a scheduled job) | Sent without a trace id | Sent without a trace id |
+| | Python | TypeScript | Java (Spring Boot) |
+|---|---|---|---|
+| Option | `capture_logs` (env and Django `APILENS_CAPTURE_LOGS`) | `captureLogs` (env `APILENS_CAPTURE_LOGS`) | `apilens.capture-logs` (env `APILENS_CAPTURE_LOGS`) |
+| Values | `"errors"` (default), `"warning"`, `"info"`, `"debug"` or `"off"`; `"error"` and `"warn"` are accepted too | Same | Same |
+| What is installed | `apilens.logging.ApiLensHandler` on the root logger at the chosen level, when the middleware starts. A record must still pass its own logger's level | Nothing global: the SDK's `logger`, a `logStream()` for pino, bunyan or winston, and `console.*` calls when `captureConsole: true` (default `false`) | A Logback appender on the root logger, or a Log4j2 appender when Log4j2 is the logging system |
+| A record with an exception (`logger.exception(...)`, `exc_info=True`, an `Error` in the attributes, `log.error("…", ex)`) | An `apilens.exception` log with the full payload above; the logger name and the logged text go in the `log.logger` and `log.message` attributes | An `apilens.exception` log with the full payload above | An `apilens.exception` log with the full payload above |
+| A record without an exception, at or above the level | A plain log of its level under the record's logger name | A plain log of its level | A plain log of its level |
+| Outside a request (a worker, a scheduled job) | Sent without a trace id | Sent without a trace id | Sent without a trace id |
 
-The SDK's own `apilens` loggers are never shipped, so a delivery problem cannot loop back into the queue. In a Java app without Spring Boot, attach the appender yourself:
+The error log of a failing request (and, in TypeScript, `captureException`) is sent whatever the level says. The SDK's own `apilens` loggers are never shipped, so a delivery problem cannot loop back into the queue. In TypeScript, log through the SDK or point your logger at it:
+
+```ts
+import { logger, logStream } from "apilens-js-sdk";
+
+logger.error("charge {orderId} failed", { orderId: order.id, error: err }); // an Error attribute ships the exception
+const log = pino(pino.multistream([{ stream: process.stdout }, { stream: logStream() }]));
+```
+
+In a Java app without Spring Boot, attach the appender yourself:
 
 ```java
 ApiLensLogbackAppender appender = ApiLensLogbackAppender.attach(client); // or ApiLensLog4j2Appender.attach(client)
 ```
 
-The TypeScript SDK has no logging integration; use [`captureException`](#typescript-process-level-and-manual-capture).
+For an error you catch and do not log, TypeScript also has [`captureException`](#typescript-process-level-and-manual-capture).
 
 ## TypeScript: process-level and manual capture
 
@@ -147,7 +156,8 @@ Exception logs (`api_logs`) and spans (`api_spans`) are kept **90 days**, the sa
 | Python | TypeScript | Java (Spring property) | Default | Section |
 |---|---|---|---|---|
 | `capture_locals` | not available | not available | `False` | [Local variables](#local-variables-python) |
-| `capture_logs` | not available | `apilens.capture-logs` | `"errors"` | [Logging integrations](#logging-integrations) |
+| `capture_logs` | `captureLogs` | `apilens.capture-logs` | `"errors"` | [Logging integrations](#logging-integrations) |
+| not applicable | `captureConsole` | not applicable | `false` | [Logging integrations](#logging-integrations) |
 | not applicable | `captureUnhandled` | not applicable | `true` | [Process-level capture](#typescript-process-level-and-manual-capture) |
 | not applicable | `stackTraceLimit` | not applicable | `50` | [What an exception contains](#what-an-exception-contains) |
 | `max_retry_seconds` | `maxRetrySeconds` | `maxRetryDuration` (`apilens.max-retry-duration`) | 300 s | [Delivery](/sdk-reference/delivery#retries) |

@@ -5,7 +5,7 @@ description: "Create project API keys, store them once, rotate them without down
 
 An API key lets a service send data to **one project**. Keys belong to the project, not to an app or a person: the app name the SDK sends decides which app the data is for (see [Projects, apps & API keys](/platform/projects-apps-keys)).
 
-Keys live on the project's **Access** page, in the **API keys** tab (`/<project>/access/keys`). The old address `/<project>/settings/keys` redirects there.
+Keys live on the project's **Access** page, in the **API keys** tab (`/project/<project>/access/keys`). The old address `/project/<project>/settings/keys` redirects there.
 
 Everyone who can see the project sees each key's name, prefix and details. Project **Editors** and **Admins** (and organization owners and admins) can create, edit, rotate and revoke keys; see the [role matrix](/platform/project-access#role-matrix).
 

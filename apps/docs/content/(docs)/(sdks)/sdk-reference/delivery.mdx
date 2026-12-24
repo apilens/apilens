@@ -254,6 +254,8 @@ Each client keeps counters for its pipeline. `client.stats()` returns a cheap, t
 | `invalid` (Python, Java), `server_rejected` (TypeScript) | Ingest stored the batch but refused these records (partial accept); they are not retried. | Ingest health counts them as **Rejected** with the reason; the SDK's WARNING log quotes ingest's reason. |
 | `app_rejected` (Java) | Ingest refused the records because of their app or environment (partial accept). | Check the app's limits in **Project settings → Apps**. |
 | `shutdown` | Still queued when the shutdown flush ran out of `shutdown_timeout`. | Give the shutdown more time, or check egress at shutdown. |
+| `span_cap` (Python, Java) | A child span over the cap of 2,000 per request was dropped. The request and its other spans are still sent. | Look for a loop issuing queries or HTTP calls per item; batch them. |
+| `unencodable` (Python) | A record could not be serialised to JSON at flush. | Check `set_request_attribute` values and log `extra=` fields for objects that are not JSON-friendly. |
 | `truncated` | Not a drop: a record over `max_batch_bytes` was cut and still sent. | Raise `max_batch_bytes`, or lower `max_payload_bytes`. |
 
 Export them to your metrics system: Python takes an `on_stats` callback (run on the flush thread every `flush_interval`), TypeScript an `onStats` callback (after every flush), and Java registers a Micrometer binder (`apilens.queue.records`, `apilens.records.dropped{reason}` and so on) when Micrometer is on the classpath. The counters are cumulative; export them as gauges, or send the difference from the previous snapshot as a counter.

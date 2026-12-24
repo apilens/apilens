@@ -7,20 +7,18 @@ We'd rather tell you what's missing than let you discover it. Here is where apiL
 
 ## Available today
 
-Metrics with client/server error split · request logs with headers, payloads & cURL export · automatic tracing with cross-service stitching · automatic error stack traces · consumer analytics · path templating · PII redaction of query params, headers & body fields ([Data privacy](/getting-started/data-privacy)) · live dashboards · Python SDK (FastAPI, Django, Flask, Starlette, Litestar, BlackSheep, generic ASGI/WSGI) · Express SDK (beta) · direct Ingest API.
+[Traffic](/dashboard/traffic) with client/server error split, p50 and p95 per endpoint, and Apdex · [Explore](/dashboard/explore), a request log with headers, bodies, copy as cURL, saved views and CSV/JSON export · automatic tracing, shown per request as a timeline and a service map · automatic error stack traces · consumer identification · path templating · PII redaction of query params, headers & body fields ([Data privacy](/getting-started/data-privacy)) · health checks and probes left out by default · live dashboards · Python SDK (FastAPI, Django, Flask, Starlette, Litestar, BlackSheep, generic ASGI/WSGI) · JavaScript SDK (Express, Fastify, Hono, Koa, NestJS) · Java SDK (Spring MVC, Spring WebFlux) · direct Ingest API.
 
 ## Planned
 
 | Feature | Status | Notes |
 |---|---|---|
-| **Alerts** | Planned | Threshold and anomaly alerts on error rates and latency, delivered to email/Slack/webhooks. Today: the notifications bell exists, but no metric-based alerting — pair apiLens with your existing pager for now. |
+| **Alerts** | Planned | Threshold and anomaly alerts on error rates and latency, delivered to email/Slack/webhooks. Alerts aren't in the app yet. Pair apiLens with your existing pager for now. |
 | **Uptime monitoring** | Planned | Synthetic checks against your endpoints from outside your infra. |
 | **Masking callbacks** | Considering | Custom functions that conditionally drop a whole body (e.g. every `/admin/` request). Regex-based redaction of query params, headers, and body fields **shipped** — see [Data privacy](/getting-started/data-privacy). |
-| **Endpoint exclusion** | Planned | Exclude health checks and probes from metrics. Today: use `path:` filters per view. |
 | **Custom spans** | Considering | Removed in SDK 0.3.0 in favor of automatic-only tracing; will return through deeper OpenTelemetry interop rather than a proprietary span API. |
-| **More JS frameworks** | Planned | Fastify, Koa, NestJS, Next.js route handlers. Today: Express (beta) or the [Ingest API](/ingest/ingest-api). |
-| **p50/p99 latency percentiles** | Planned | Today the dashboard surfaces average and p95. |
-| **Saved views & CSV export** | Considering | Filters are already shareable via URL. |
+| **Next.js route handlers** | Planned | Today: one of the JS framework guides, or the [Ingest API](/ingest/ingest-api). |
+| **p99 latency** | Planned | Today Traffic shows p50 and p95. |
 
 ## How to read this page
 

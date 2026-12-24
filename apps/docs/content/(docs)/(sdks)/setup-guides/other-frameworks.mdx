@@ -28,7 +28,29 @@ from apilens.client.middleware import ApiLensWSGIMiddleware
 app = ApiLensWSGIMiddleware(app, client=client, app_id="legacy-api")
 ```
 
-Both accept the full set of capture options (`enable_request_logging`, `capture_headers`, `capture_spans`, `max_payload_bytes`, `get_consumer`, `route_resolver`, `parametrize_paths`, …) documented in the [configuration reference](/sdk-reference/python-configuration).
+Both take every capture option in the [configuration reference](/sdk-reference/python-configuration#middleware-options-capture), including the ones the framework integrations leave out: `enable_request_logging`, `capture_headers`, `capture_payloads`, `max_payload_bytes`, `capture_logs`, `mask_request_body` / `mask_response_body`, `get_consumer`, `route_resolver` and `parametrize_paths`. The ASGI `get_consumer` is called as `(scope, headers)`, the WSGI one as `(environ)`.
+
+The generic ASGI middleware also works inside a framework integration's place when you need one of those options, for example on Litestar:
+
+```python
+from litestar import Litestar
+from litestar.middleware import DefineMiddleware
+from apilens.client._routes import litestar_route_template
+from apilens.client.middleware import ApiLensASGIMiddleware
+
+app = Litestar(
+    route_handlers=[...],
+    middleware=[
+        DefineMiddleware(
+            ApiLensASGIMiddleware,
+            client=client,
+            app_id="catalog-api",
+            get_consumer=lambda scope, headers: headers.get("x-customer-id"),
+            route_resolver=litestar_route_template,   # keep Litestar's route templates
+        )
+    ],
+)
+```
 
 <Tip>
 Without framework route information, path templating falls back to the heuristic (numeric IDs, UUIDs, hashes → `{id}`, `{uuid}`, `{hash}`). If your URLs contain other variable segments, pass a `route_resolver` callback to return the template yourself.
@@ -46,7 +68,7 @@ An explicit argument wins over the environment, so for a rollout leave the profi
 
 ## Environment variables
 
-Every option has an `APILENS_*` variable of the same name, so keys, posture and patterns stay out of code. A typical deployment:
+Any option in the [environment variable list](/sdk-reference/python-configuration#environment-variables) that is not passed in code is read from its `APILENS_*` variable, so keys, posture and patterns can stay out of code. A typical deployment:
 
 ```bash
 APILENS_API_KEY=apilens_...          # project key, from your secret store
@@ -57,7 +79,7 @@ APILENS_ANONYMIZE_IP=true            # truncate client IPs to /24 (IPv4), /48 (I
 APILENS_REDACT_QUERY_PARAMS=^email$,token
 # Kill switches. These win over code, in the direction that captures less:
 # APILENS_CAPTURE_IP=false           # send no client IP
-# APILENS_CAPTURE_SPANS=false        # no spans or error-trace logs
+# APILENS_CAPTURE_SPANS=false        # no spans; exception logs are still sent
 ```
 
 Precedence is **explicit argument > env var > default**. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The full list is in [Environment variables](/sdk-reference/python-configuration#environment-variables).
@@ -67,6 +89,8 @@ Precedence is **explicit argument > env var > default**. `APILENS_ENABLED=false`
 For workers, cron jobs, or anything that isn't an inbound HTTP request, record events directly:
 
 ```python
+import os
+
 from apilens import ApiLensClient, ApiLensConfig
 
 with ApiLensClient(ApiLensConfig(api_key=os.environ["APILENS_API_KEY"])) as client:
@@ -80,14 +104,16 @@ with ApiLensClient(ApiLensConfig(api_key=os.environ["APILENS_API_KEY"])) as clie
 # the context manager flushes on exit
 ```
 
+To trace a background job (its database and outbound HTTP calls under one root span), wrap it in `apilens.job("nightly-sync")` instead; see [Tracing](/sdk-reference/tracing#background-jobs).
+
 ## OpenTelemetry exporter
 
-Already running OTel instrumentation? Attach apiLens as an exporter on your existing tracer provider instead of using the SDK's built-in tracing:
+Already running OTel instrumentation? Attach apiLens as an exporter on your existing tracer provider instead of using the SDK's built-in tracing. `app_id`, `service_name` and `environment` are required keyword arguments; pass `tracer_provider=` to pick a provider other than the global one:
 
 ```python
 from apilens import install_apilens_exporter
 
-install_apilens_exporter(client, app_id="orders-api", service_name="orders")
+install_apilens_exporter(client, app_id="orders-api", service_name="orders", environment="production")
 ```
 
 ## Want a first-class integration?

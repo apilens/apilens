@@ -1,31 +1,66 @@
 ---
-title: "NestJS"
-description: "Monitor a NestJS API with the apiLens JavaScript SDK (beta)."
+title: NestJS
+description: Monitor a NestJS API with the apiLens JavaScript SDK.
 ---
 
+The JavaScript SDK (`apilens-js-sdk` 0.1.1) is in beta. The NestJS module works on both HTTP platforms, `@nestjs/platform-express` and `@nestjs/platform-fastify`.
+
+## Prerequisites
+
+- Node.js 18 or later, NestJS 10, 11 or 12 (`@nestjs/common` and `@nestjs/core`) and `rxjs` 7
+- A project API key (**Access → API keys** in your project)
+
+## Set up
+
+<Steps>
+<Step title="Install">
+
 <Warning>
-The JavaScript SDK (`apilens-js-sdk`, v0.1.x) is **beta**. The NestJS module supports both HTTP platforms, `@nestjs/platform-express` and `@nestjs/platform-fastify` (tested with NestJS 12).
+`apilens-js-sdk` is not on npm yet. Build it from source and install the tarball.
 </Warning>
 
-## Install
+Build the package once, from the `main-sandbox` branch:
 
 ```bash
-npm install apilens-js-sdk
+git clone -b main-sandbox https://github.com/apilens/apilens.git
+cd apilens
+pnpm install
+pnpm --filter apilens-js-sdk build
+cd packages/sdk-typescript
+npm pack    # writes apilens-js-sdk-0.1.1.tgz
 ```
 
-## Import the module
+Then install the tarball in your app:
+
+```bash tab="npm"
+npm install /path/to/apilens-js-sdk-0.1.1.tgz
+```
+
+```bash tab="pnpm"
+pnpm add /path/to/apilens-js-sdk-0.1.1.tgz
+```
+
+```bash tab="yarn"
+yarn add file:/path/to/apilens-js-sdk-0.1.1.tgz
+```
+
+Once the package is published, this step becomes `npm install apilens-js-sdk`.
+
+</Step>
+<Step title="Import the module">
 
 Import `ApiLensModule.forRoot()` once, in your root module:
 
 ```typescript
 import { Module } from "@nestjs/common";
 import { ApiLensModule } from "apilens-js-sdk/nestjs";
+import { OrdersController } from "./orders.controller";
 
 @Module({
   imports: [
     ApiLensModule.forRoot({
       apiKey: process.env.APILENS_API_KEY,
-      appId: "storefront-api",      // your service's name; the app appears on first data
+      appId: "storefront-api",   // your service's name; the app appears on first data
       environment: "production",
     }),
   ],
@@ -34,33 +69,27 @@ import { ApiLensModule } from "apilens-js-sdk/nestjs";
 export class AppModule {}
 ```
 
-Nothing changes in `main.ts`. When the application is created, the module instruments the platform underneath Nest, before Nest registers its routes:
+Nothing changes in `main.ts`. When the app is created, the module instruments the platform under Nest, before Nest registers its routes. On Express it mounts the apiLens middleware. On Fastify it attaches the apiLens hooks.
 
-- on **Express**, it mounts the apiLens Express middleware;
-- on **Fastify**, it attaches the apiLens Fastify hooks.
+Requests are grouped by the controller route that matched, global prefix included. The module also binds `ApiLensInterceptor` globally. It keeps an error a handler throws, so the 5xx error log carries that error's stack even though Nest's exception filter sends the response.
 
-Requests are grouped by the controller route that matched, so `GET /orders/42` counts towards `/orders/{id}`, with any global prefix included. The module also binds `ApiLensInterceptor` globally: it keeps an error a handler throws, so the error log of a 5xx carries that error's stack even though Nest's exception filter sends the response.
+</Step>
+<Step title="Check it works">
 
-The module is global and exports the client under the `APILENS_CLIENT` token if you need it, for example to flush on shutdown:
+Start the app and call an endpoint:
 
-```typescript
-import { Inject, Injectable, OnApplicationShutdown } from "@nestjs/common";
-import { APILENS_CLIENT } from "apilens-js-sdk/nestjs";
-import type { ApiLensClient } from "apilens-js-sdk";
-
-@Injectable()
-export class ApiLensShutdown implements OnApplicationShutdown {
-  constructor(@Inject(APILENS_CLIENT) private readonly client: ApiLensClient) {}
-
-  async onApplicationShutdown() {
-    await this.client.handleShutdown({ flush: true });
-  }
-}
+```bash
+curl http://localhost:3000/orders/42
 ```
+
+Open **Traffic** in your project. The request shows up within a few seconds, grouped as `GET /orders/{id}`, with framework `nestjs`.
+
+</Step>
+</Steps>
 
 ## Identify consumers
 
-Set the consumer on the request once your guard or middleware knows who is calling. `setConsumer` works with the request of either platform:
+Set the consumer once your guard or middleware knows who is calling. `setConsumer` works with the request of either platform:
 
 ```typescript
 import { Controller, Get, Param, Req } from "@nestjs/common";
@@ -78,29 +107,29 @@ export class OrdersController {
 }
 ```
 
-A string works too (`setConsumer(req, "acme-corp")`), or pass a centralized `getConsumer(req, res)` resolver in the config.
+A string works too: `setConsumer(req, "acme-corp")`. Or pass one `getConsumer(req, res)` resolver in the config. See [Consumers](/sdk-reference/consumers).
 
-## Options
+## Tune capture
 
-`forRoot()` takes the same options as the [Express middleware](/setup-guides/express): delivery (`batchSize`, `flushIntervalMs`, `maxQueueSize`, …), header and body capture (`requestLogging`, `captureProfile`), redaction, exclusions, sampling and tracing. Every option can also be set with its `APILENS_*` environment variable.
+`forRoot()` takes the same options as the [Express middleware](/setup-guides/express#options). That page also covers [database spans](/setup-guides/express#database-spans) and [app logs](/setup-guides/express#app-logs).
 
-## Capture posture
-
-`captureProfile` picks what leaves the process in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the default masking, 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics and dashboards stay exact. For a first production rollout, start on `metadata`:
+`captureProfile` sets what leaves the process in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the default masking, 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics stay exact. Start a first production rollout on `metadata`:
 
 ```typescript
 ApiLensModule.forRoot({
   apiKey: process.env.APILENS_API_KEY,
   appId: "storefront-api",
-  captureProfile: "metadata",     // metadata | redacted | full
+  captureProfile: "metadata",   // metadata | redacted | full
 }),
 ```
 
-An explicit option wins over the environment, so for a rollout leave the profile out of code and set `APILENS_CAPTURE_PROFILE` instead: the posture can then be widened or tightened with a redeploy. `metadata` still sends the URL with its query string, so add a `redactQueryParams` pattern for any parameter that carries personal data. See [Capture profiles](/getting-started/data-privacy#capture-profiles) and [phase 2 of the rollout guide](/guides/third-party-rollout#phase-2-capture-posture).
+`metadata` still sends the URL with its query string. Add a `redactQueryParams` pattern for any parameter that carries personal data. See [Capture profiles](/getting-started/data-privacy#capture-profiles).
+
+The module is global and exports the client under the `APILENS_CLIENT` token. You do not need it to shut down cleanly: the client flushes buffered records on `beforeExit`, `SIGTERM` and `SIGINT` by default (`flushOnShutdown`).
 
 ## Environment variables
 
-Every option has an `APILENS_*` variable, with the Python SDK's names, so keys, posture and patterns stay out of code. A typical deployment:
+Only some options can be set from the environment. Precedence is **explicit option > env var > default**. A typical deployment:
 
 ```bash
 APILENS_API_KEY=apilens_...          # project key, from your secret store
@@ -112,8 +141,14 @@ APILENS_REDACT_QUERY_PARAMS=^email$,token
 # APILENS_CAPTURE_SPANS=false        # no spans or error-trace logs
 ```
 
-Precedence is **explicit option > env var > default**. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The JavaScript SDK always sends the client IP in full: `APILENS_CAPTURE_IP` and `APILENS_ANONYMIZE_IP` are not read yet. The full list is in the SDK's [environment variable reference](https://github.com/apilens/apilens/blob/v2/packages/sdk-typescript/README.md#environment-variables).
+The full list of variables is in the [Express guide](/setup-guides/express#environment-variables). `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)).
 
-## Verify
+## Next steps
 
-Send a few requests and open the **Traffic** page — your NestJS app appears with framework `nestjs` and its controller routes alongside your other services in the project.
+<Cards>
+<Card title="Masking" href="/sdk-reference/masking">Keep secrets and personal data out of captured requests.</Card>
+<Card title="Sampling" href="/sdk-reference/sampling">Keep fewer bodies without losing metrics.</Card>
+<Card title="Delivery" href="/sdk-reference/delivery">Batching, retries and shutdown.</Card>
+<Card title="Exceptions" href="/sdk-reference/exceptions">How errors reach the dashboard.</Card>
+<Card title="Troubleshooting" href="/support/troubleshooting">Nothing in Traffic? Start here.</Card>
+</Cards>

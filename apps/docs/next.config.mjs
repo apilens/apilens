@@ -11,11 +11,12 @@ const config = {
       { source: "/customer/troubleshooting", destination: "/support/troubleshooting", permanent: true },
       { source: "/sdk/python-setup", destination: "/sdk-reference/python-configuration", permanent: true },
       { source: "/customer/create-your-first-app", destination: "/getting-started/quickstart", permanent: true },
-      { source: "/customer/monitor-endpoints-and-logs", destination: "/dashboard/request-logs", permanent: true },
+      { source: "/customer/monitor-endpoints-and-logs", destination: "/dashboard/explore", permanent: true },
       { source: "/customer/introduction", destination: "/getting-started/introduction", permanent: true },
       { source: "/customer/sign-in-and-access", destination: "/auth/passwordless-and-password", permanent: true },
       { source: "/sdk/building-an-sdk", destination: "/ingest/ingest-api", permanent: true },
       { source: "/getting-started/architecture", destination: "/getting-started/how-it-works", permanent: true },
+      { source: "/dashboard/request-logs", destination: "/dashboard/explore", permanent: true },
     ];
   },
   // `/page.md` and `/page.txt` serve the page as Markdown (llms.txt, "Copy page").

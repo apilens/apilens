@@ -4,8 +4,21 @@ description: Endpoints the apiLens SDKs call on the ingest host, generated from 
 ---
 
 Every endpoint here is served on `https://ingest.apilens.ai` (or your self-hosted ingest
-URL) and is authenticated with a project API key in the `X-API-Key` header. Failures
-return `{"error": code, "detail": ...}`.
+URL). Failures return `{"error": code, "detail": ...}`.
 
-Request, trace and log delivery (`POST /v1/requests`, `/v1/traces` and `/v1/logs`) is
-described in [Ingest API](/ingest/ingest-api) and [Request schema](/ingest/request-schema).
+These endpoints have generated reference pages:
+
+- [`POST /v1/heartbeat`](/api-reference/ingest-heartbeat): SDK process liveness and the capture policy. The full contract is in [Heartbeat](/ingest/heartbeat).
+- [`POST /v1/metadata`](/api-reference/ingest-app-metadata): the app's framework, route templates and SDK config.
+- [`POST /v1/releases`](/api-reference/ingest-release): a release reported by CI.
+- [`GET /v1/releases/latest`](/api-reference/ingest-latest-release): the app's latest release with a known head commit.
+- [`POST /v1/rum`](/api-reference/ingest-rum): browser events.
+- [`POST /v1/rum/replay`](/api-reference/ingest-rum-replay): one session replay segment.
+
+The server endpoints take a project API key in `X-API-Key` (or `Authorization: Bearer`).
+The two browser endpoints take a public browser key in the URL as `?key=`.
+
+The other ingest endpoints have no generated page:
+
+- `POST /v1/requests`, `/v1/traces` and `/v1/logs`: see [Ingest API](/ingest/ingest-api) and [Record schemas](/ingest/request-schema).
+- `POST /v1/deploys`, `POST /otlp/v1/traces`, `POST /otlp/v1/logs` and `GET /v1/health`: see [Ingest API](/ingest/ingest-api#endpoints).

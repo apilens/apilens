@@ -18,7 +18,7 @@ apiLens derives traffic counts, error rates and latency percentiles from the req
 | Server span and child spans | sent | dropped |
 | Exception log | sent | sent |
 
-Numbers that can only come from spans, such as the percentiles of one database call or the numbers per span name, are scaled from the stored spans back to all traffic. Those are estimates and each one carries a reliability label (`exact`, `high` or `low`). The exact numbers always come from the request records. See [estimates from stored spans](/dashboard/traces#estimates-from-stored-spans).
+Numbers that can only come from spans, such as the percentiles of one database call or the numbers per span name, are scaled from the stored spans back to all traffic. Those are estimates and each one carries a reliability label (`exact`, `high` or `low`). The exact numbers always come from the request records.
 
 The request log shows sampled-out requests like any other; their detail panes are empty. Trace context is still continued and propagated downstream for a sampled-out request, so child services make their own decision.
 
@@ -90,7 +90,7 @@ The sampled flag of an incoming `traceparent` is not used. Browsers and third pa
 
 Failed and slow requests keep their spans whatever the decision, in each service on its own. A trace can therefore be whole in the service that failed and sampled out in the others.
 
-Each stored span records the rate its request was kept at (`sample_rate`; 1 for a failed or slow request). apiLens uses it to scale numbers computed from stored spans back to all traffic, see [estimates from stored spans](/dashboard/traces#estimates-from-stored-spans).
+Each stored span records the rate its request was kept at (`sample_rate`; 1 for a failed or slow request). apiLens uses it to scale numbers computed from stored spans back to all traffic.
 
 ## Sample a fixed fraction
 

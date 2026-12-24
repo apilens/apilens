@@ -12,7 +12,46 @@ This page is the contract the Python, TypeScript and Java SDKs implement.
 
 ## Request
 
-`POST https://ingest.apilens.ai/v1/heartbeat` with the project API key in `X-API-Key` (scope `ingest`). The body is JSON and may be gzip or zstd encoded, like every ingest endpoint.
+`POST https://ingest.apilens.ai/v1/heartbeat` with the project API key in `X-API-Key` (scope `ingest`). The body is JSON and may be gzip or zstd encoded, like every ingest endpoint. It must not hold an `api_key` field at any depth; such a body is refused with `422`.
+
+```json
+{
+  "instance_id": "4b0c7a8e-2f0d-4c1e-9a55-0d6f3b1f1a9e",
+  "app_id": "storefront",
+  "environment": "production",
+  "sdk_name": "apilenss",
+  "sdk_version": "0.5.0",
+  "runtime": "python 3.13.1",
+  "release": "2026.11.05",
+  "commit": "9f2c1ab",
+  "pid": 4242,
+  "stats": { "queued_records": 0, "sent_records": 1200, "failed_batches": 0, "dropped": 3, "drop_counts": { "queue_full": 3 } },
+  "uptime_s": 3600.5,
+  "final": false
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `instance_id` | **Yes** | Stable id of the SDK process, made once per process start. 1 to 128 characters. |
+| `app_id` | No | The app's name, slug or UUID. An unknown name creates the app when the key may create apps. Left out: the project's default app. |
+| `environment` | No | Defaults to `production`. |
+| `sdk_name`, `sdk_version` | No | The SDK package and its version. |
+| `runtime` | No | Language runtime and version. |
+| `release`, `commit` | No | Version and commit of the app being monitored. |
+| `pid` | No | OS process id. Must not be negative. |
+| `stats` | No | SDK counters since start. At most 16 KiB. |
+| `uptime_s` | No | Seconds since the process started. A negative or non-finite value is dropped. |
+| `final` | No | `true` on the last heartbeat of a process that shuts down cleanly. |
+| `identity`, `resources` | No | Where the process runs, and its CPU and memory. See [Runtime resources](#runtime-resources). |
+| `dropped` | No | Records dropped since the last `200`. See [Drop counters](#drop-counters). |
+| `project_slug` | No | Must match the key's project. |
+
+Unknown fields are ignored, so a newer SDK can send more. One instance may send at most one heartbeat every 10 seconds; a faster one is answered `429` `rate_limited`.
+
+## Reading the status back
+
+The dashboard reads what the heartbeats left with `GET /api/v1/apps/{id}/status`. An abridged answer:
 
 ```json
 {
@@ -40,8 +79,8 @@ This page is the contract the Python, TypeScript and Java SDKs implement.
 }
 ```
 
-`status` is `reporting` (a heartbeat in the last 2 minutes), `stale` (in the last hour), `silent` (older) or `never`. `instances` lists the 100 most recently seen.
-`sdk_latest_version` is the latest release of that SDK; `sdk_stats` sums the `stats` counters of the instances seen in the last hour, and `ingest_today` is today's (UTC) counters from `GET /api/v1/apps/{id}/ingest-stats`, left out when that store is not configured.
+`status` is `reporting` (a heartbeat in the last 2 minutes), `stale` (in the last hour), `silent` (older) or `never`. `instances` is one page, 100 by default, most recently seen first.
+`sdk_latest_version` is the latest release of that SDK. `sdk_stats` sums the `stats` counters (`queued_records`, `sent_records`, `failed_batches`, `dropped`, `drop_counts`) of the instances seen in the last hour. `ingest_today` is today's (UTC) counters from `GET /api/v1/apps/{id}/ingest-stats`, left out when that store is not configured.
 
 ## Capture policy in the response
 
