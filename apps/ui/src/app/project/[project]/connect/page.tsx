@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell";
 import { ConnectWizard } from "@/components/connect/connect-wizard";
 import { getContext, getSession } from "@/lib/auth/server";
@@ -27,17 +28,20 @@ export default async function ConnectPage({ params }: { params: Promise<{ projec
   });
   const appSlugs = (apps?.apps ?? []).filter((a) => !a.is_default && !a.deleted_at).map((a) => a.slug);
   return (
-    <AppShell context={context} project={project} view="connect">
-      <ConnectWizard
-        project={project}
-        projectName={found.project.name}
-        org={found.org.slug}
-        orgName={found.org.name}
-        ingestUrl={env().publicIngestUrl}
-        appSlugs={appSlugs}
-        trafficHref={projectHref(project, "traffic")}
-        laterHref={withSetupReminder(projectHref(project, "traffic"))}
-      />
+    // Traffic is the active sidebar item: this is what Traffic shows until the first request. The
+    // sidebar opens expanded (until the user picks a mode) so Project settings is in sight.
+    <AppShell context={context} project={project} view="traffic" rail="expanded">
+      <Suspense fallback={null}>
+        <ConnectWizard
+          project={project}
+          projectName={found.project.name}
+          org={found.org.slug}
+          orgName={found.org.name}
+          ingestUrl={env().publicIngestUrl}
+          appSlugs={appSlugs}
+          laterHref={withSetupReminder(projectHref(project, "traffic"))}
+        />
+      </Suspense>
     </AppShell>
   );
 }

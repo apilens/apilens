@@ -23,9 +23,12 @@ const MODES: { value: RailMode; label: string }[] = [
 
 const KEY = "apilens.sidebar.mode";
 
-/** The remembered mode (expand on hover until the user picks one), and a setter that remembers. */
-export function useRailMode(): [RailMode, (m: RailMode) => void] {
-  const [mode, setMode] = useState<RailMode>("hover");
+/**
+ * The remembered mode, and a setter that remembers. Until the user picks one: expand on hover, or
+ * `fallback` for a page that needs its labels (Connect an app shows where Project settings is).
+ */
+export function useRailMode(fallback: RailMode = "hover"): [RailMode, (m: RailMode) => void] {
+  const [mode, setMode] = useState<RailMode>(fallback);
   useEffect(() => {
     try {
       const saved = localStorage.getItem(KEY);

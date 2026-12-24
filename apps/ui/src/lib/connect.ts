@@ -262,3 +262,50 @@ export function connectStateText(state: ConnectState, app: string): { message: s
       return { message: "First request received", detail: `From ${app}` };
   }
 }
+
+/** The wizard's step in the URL (`?step=`). */
+export type ConnectStep = "app" | "framework" | "install";
+const STEPS: readonly ConnectStep[] = ["app", "framework", "install"];
+
+/** Everything the wizard keeps in its URL. The key never goes in it. */
+export interface ConnectParams {
+  step: ConnectStep;
+  /** The name as typed; its slug is what the SDK sends. */
+  app: string;
+  environment: string;
+  framework: string;
+}
+
+type ParamSource = URLSearchParams | Record<string, string | string[] | undefined>;
+const param = (src: ParamSource, k: string): string => {
+  const v = src instanceof URLSearchParams ? src.get(k) : src[k];
+  return (Array.isArray(v) ? v[0] : v) ?? "";
+};
+
+/**
+ * The wizard's state from `?step=&app=&env=&fw=`, with every bad or missing part falling back: an
+ * unknown step or a later step without a usable app name opens step "app"; an environment the edge
+ * would refuse is production; an unknown framework is FastAPI.
+ */
+export function parseConnectParams(src: ParamSource): ConnectParams {
+  const app = param(src, "app").slice(0, 100);
+  const env = param(src, "env").trim();
+  const fw = param(src, "fw");
+  const asked = param(src, "step") as ConnectStep;
+  const step = STEPS.includes(asked) && (asked === "app" || appSlug(app) !== null) ? asked : "app";
+  return {
+    step,
+    app,
+    environment: isEnvironmentName(env) ? env : "production",
+    framework: FRAMEWORKS.some((f) => f.id === fw) ? fw : FRAMEWORKS[0].id,
+  };
+}
+
+/** The wizard's URL for `p`: the step and environment always, the app once typed, the framework from step 2. */
+export function connectQuery(p: ConnectParams): string {
+  const q = new URLSearchParams({ step: p.step });
+  if (p.app) q.set("app", p.app);
+  q.set("env", p.environment);
+  if (p.step !== "app" || p.framework !== FRAMEWORKS[0].id) q.set("fw", p.framework);
+  return `?${q.toString()}`;
+}

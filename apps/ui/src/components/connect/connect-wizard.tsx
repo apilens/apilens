@@ -6,6 +6,7 @@
 // Capture, logs and traces are not asked here: the SDK defaults apply and Project settings changes
 // them later. Styled by connect.css; the steps follow the Figma "Connect an app wizard" section.
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState, useTransition } from "react";
 import { inviteToProject } from "@/app/project/[project]/access/invite-actions";
 import { createApiKey } from "@/app/project/[project]/settings/actions";
@@ -19,17 +20,22 @@ import { REJECTION_REASON } from "@/lib/app-manage";
 import {
   CONNECT_LANGUAGES,
   type ConnectLanguage,
+  type ConnectParams,
+  type ConnectStep,
   type ConnectState,
   type ConnectStatusBody,
   ENVIRONMENT_LABEL,
   ENVIRONMENT_PRESETS,
   POLL_MS,
   appSlug,
+  connectQuery,
   connectSnippet,
   connectState,
   connectStateText,
+  frameworkOf,
   frameworksOf,
   isEnvironmentName,
+  parseConnectParams,
 } from "@/lib/connect";
 import type { AppRejectionReason } from "@/lib/identity";
 import { isEmail } from "@/lib/invite-input";
@@ -37,6 +43,7 @@ import { KEY_PLACEHOLDER } from "@/lib/install";
 import { useCan } from "@/lib/permissions";
 import { radioKeyTarget, radioTabStop } from "@/lib/radio-group";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
+import { trafficHref } from "@/lib/traffic";
 import { FrameworkLogo } from "./framework-logo";
 import "./connect.css";
 
@@ -49,28 +56,46 @@ export interface ConnectWizardProps {
   ingestUrl: string;
   /** Slugs of the project's apps, so step 1 can say a name is already an app. */
   appSlugs: readonly string[];
-  trafficHref: string;
   laterHref: string;
 }
 
-type Step = 1 | 2 | 3;
 const STEPS = ["App", "Framework", "Install"] as const;
+const STEP_NUMBER: Record<ConnectStep, 1 | 2 | 3> = { app: 1, framework: 2, install: 3 };
+const PRESETS: readonly string[] = ENVIRONMENT_PRESETS;
 
+/**
+ * The wizard keeps every choice in its URL (`?step=&app=&env=&fw=`, see parseConnectParams):
+ * typing replaces the entry, Continue and Back push one, so refresh, shared links and the browser's
+ * Back and Forward all land on the same step. The key never goes in the URL.
+ */
 export function ConnectWizard(props: ConnectWizardProps) {
-  const { project, projectName, org, orgName, ingestUrl, appSlugs, trafficHref, laterHref } = props;
-  const [step, setStep] = useState<Step>(1);
-  const [appName, setAppName] = useState("");
-  const [env, setEnv] = useState<string>("production");
-  const [customEnv, setCustomEnv] = useState("");
-  const [language, setLanguage] = useState<ConnectLanguage>("python");
-  const [framework, setFramework] = useState("fastapi");
+  const { project, projectName, org, orgName, ingestUrl, appSlugs, laterHref } = props;
+  const search = useSearchParams();
+  const p = parseConnectParams(search);
+  const query = connectQuery(p);
+  const [customOpen, setCustomOpen] = useState(() => !PRESETS.includes(p.environment));
+  const [customEnv, setCustomEnv] = useState(() => (PRESETS.includes(p.environment) ? "" : p.environment));
   const [sending, setSending] = useState(false);
-  const [received, setReceived] = useState(false);
+  const [receivedApp, setReceivedApp] = useState<string | null>(null);
 
-  const slug = appSlug(appName);
-  const environment = env === "custom" ? customEnv.trim() : env;
+  const go = (next: Partial<ConnectParams>, mode: "push" | "replace") => {
+    const url = `${window.location.pathname}${connectQuery({ ...p, ...next })}`;
+    if (mode === "push") window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
+  };
+
+  // A bad or partial URL is replaced by the one for what is shown.
+  useEffect(() => {
+    if (window.location.search !== query) window.history.replaceState(null, "", `${window.location.pathname}${query}`);
+  }, [query]);
+  useEffect(() => setReceivedApp(null), [p.step, p.app]);
+
+  const step = STEP_NUMBER[p.step];
+  const slug = appSlug(p.app);
+  const environment = customOpen ? customEnv.trim() : p.environment;
   const step1Ready = slug !== null && isEnvironmentName(environment);
   const exists = slug !== null && appSlugs.includes(slug);
+  const language = frameworkOf(p.framework).language;
 
   return (
     <div className="cn">
@@ -84,14 +109,14 @@ export function ConnectWizard(props: ConnectWizardProps) {
             <div className="ob-in cn-input">
               <input
                 id="cn-app"
-                value={appName}
+                value={p.app}
                 placeholder="payments-api"
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}
                 maxLength={100}
                 aria-describedby={exists ? "cn-app-hint" : undefined}
-                onChange={(e) => setAppName(e.target.value)}
+                onChange={(e) => go({ app: e.target.value }, "replace")}
               />
             </div>
             {exists ? (
@@ -107,11 +132,19 @@ export function ConnectWizard(props: ConnectWizardProps) {
             <Choices
               labelledBy="cn-env-label"
               className="cn-seg"
-              value={env}
-              onChange={setEnv}
+              value={customOpen ? "custom" : p.environment}
+              onChange={(id) => {
+                if (id === "custom") {
+                  setCustomOpen(true);
+                  if (isEnvironmentName(customEnv.trim())) go({ environment: customEnv.trim() }, "replace");
+                } else {
+                  setCustomOpen(false);
+                  go({ environment: id }, "replace");
+                }
+              }}
               options={[...ENVIRONMENT_PRESETS, "custom"].map((id) => ({ id, label: ENVIRONMENT_LABEL[id] }))}
             />
-            {env === "custom" ? (
+            {customOpen ? (
               <div className="ob-in cn-input cn-input--sm">
                 <input
                   aria-label="Environment name"
@@ -121,7 +154,10 @@ export function ConnectWizard(props: ConnectWizardProps) {
                   autoCapitalize="none"
                   spellCheck={false}
                   maxLength={63}
-                  onChange={(e) => setCustomEnv(e.target.value)}
+                  onChange={(e) => {
+                    setCustomEnv(e.target.value);
+                    if (isEnvironmentName(e.target.value.trim())) go({ environment: e.target.value.trim() }, "replace");
+                  }}
                 />
               </div>
             ) : null}
@@ -138,11 +174,7 @@ export function ConnectWizard(props: ConnectWizardProps) {
               labelledBy="cn-lang-label"
               className="cn-tiles"
               value={language}
-              onChange={(id) => {
-                const l = id as ConnectLanguage;
-                setLanguage(l);
-                setFramework(frameworksOf(l)[0].id);
-              }}
+              onChange={(id) => go({ framework: frameworksOf(id as ConnectLanguage)[0].id }, "replace")}
               options={CONNECT_LANGUAGES.map((l) => ({ id: l.id, label: l.label, icon: <FrameworkLogo name={l.logo} /> }))}
             />
           </div>
@@ -153,17 +185,16 @@ export function ConnectWizard(props: ConnectWizardProps) {
             <Choices
               labelledBy="cn-fw-label"
               className="cn-tiles"
-              value={framework}
-              onChange={setFramework}
+              value={p.framework}
+              onChange={(id) => go({ framework: id }, "replace")}
               options={frameworksOf(language).map((f) => ({ id: f.id, label: f.label, icon: <FrameworkLogo name={f.logo} /> }))}
             />
           </div>
         </Section>
       ) : null}
-      {step === 3 && slug ? <Install project={project} appName={slug} framework={framework} environment={environment} ingestUrl={ingestUrl} onBack={() => {
-            setReceived(false);
-            setStep(1);
-          }} onReceived={() => setReceived(true)} /> : null}
+      {step === 3 && slug ? (
+        <Install project={project} appName={slug} framework={p.framework} environment={p.environment} ingestUrl={ingestUrl} onBack={() => go({ step: "app" }, "push")} onReceived={setReceivedApp} />
+      ) : null}
 
       <div className="cn-foot">
         {step < 3 ? (
@@ -177,33 +208,26 @@ export function ConnectWizard(props: ConnectWizardProps) {
         )}
         <div className="cn-nav">
           {step > 1 ? (
-            <button
-              type="button"
-              className="ah-btn ah-btn--secondary"
-              onClick={() => {
-                setReceived(false);
-                setStep((s) => (s - 1) as Step);
-              }}
-            >
+            <button type="button" className="ah-btn ah-btn--secondary" onClick={() => go({ step: step === 3 ? "framework" : "app" }, "push")}>
               Back
             </button>
           ) : null}
           {step === 1 ? (
-            <button type="button" className="ah-btn ah-btn--primary" disabled={!step1Ready} onClick={() => setStep(2)}>
+            <button type="button" className="ah-btn ah-btn--primary" disabled={!step1Ready} onClick={() => go({ step: "framework", environment }, "push")}>
               Continue
             </button>
           ) : null}
           {step === 2 ? (
-            <button type="button" className="ah-btn ah-btn--primary" onClick={() => setStep(3)}>
+            <button type="button" className="ah-btn ah-btn--primary" onClick={() => go({ step: "install" }, "push")}>
               Continue
             </button>
           ) : null}
-          {step === 3 && received ? (
-            <Link className="ah-btn ah-btn--primary" href={trafficHref}>
+          {step === 3 && receivedApp ? (
+            <Link className="ah-btn ah-btn--primary" href={trafficHref(project, { app: receivedApp, env: p.environment })}>
               Open Traffic
             </Link>
           ) : null}
-          {step === 3 && !received ? (
+          {step === 3 && !receivedApp ? (
             <button type="button" className="ah-btn ah-btn--primary" disabled>
               Open Traffic
             </button>
@@ -215,7 +239,7 @@ export function ConnectWizard(props: ConnectWizardProps) {
   );
 }
 
-function Stepper({ step }: { step: Step }) {
+function Stepper({ step }: { step: 1 | 2 | 3 }) {
   return (
     <ol className="cn-steps" aria-label="Steps">
       {STEPS.map((label, i) => {
@@ -290,7 +314,9 @@ function Choices({ labelledBy, className, value, onChange, options }: { labelled
   );
 }
 
-function Install({ project, appName, framework, environment, ingestUrl, onBack, onReceived }: { project: string; appName: string; framework: string; environment: string; ingestUrl: string; onBack: () => void; onReceived: () => void }) {
+const KEY_STORE = "apilens.connect.key";
+
+function Install({ project, appName, framework, environment, ingestUrl, onBack, onReceived }: { project: string; appName: string; framework: string; environment: string; ingestUrl: string; onBack: () => void; onReceived: (appId: string) => void }) {
   const canCreate = useCan("api_keys.create").allowed;
   const { withReauth, dialog: reauthDialog } = useReauth();
   const [key, setKey] = useState<string | null>(null);
@@ -299,20 +325,36 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
   const asked = useRef(false);
   const status = useConnectStatus(project, appName);
 
-  // One key per visit to step 3: an ingest key that may create apps, shown in the code below.
+  // One key per browser tab: an ingest key that may create apps, shown (masked) in the code below.
+  // It is kept in sessionStorage, so refresh, Back and a new app name reuse it instead of making
+  // another; it is never put in the URL.
   useEffect(() => {
-    if (!canCreate || asked.current) return;
+    if (asked.current) return;
     asked.current = true;
+    const store = `${KEY_STORE}.${project}`;
+    let saved: string | null = null;
+    try {
+      saved = sessionStorage.getItem(store);
+    } catch {}
+    if (saved) {
+      setKey(saved);
+      return;
+    }
+    if (!canCreate) return;
     start(async () => {
       const result = await withReauth(() => createApiKey(project, { name: `${appName} (Connect an app)`.slice(0, 100), scopes: ["ingest"], canCreateApps: true, appIds: null }));
-      if (result.ok) setKey(result.key.key);
-      else if (result.code !== REAUTH_CANCELLED) setKeyError(result.error);
+      if (result.ok) {
+        setKey(result.key.key);
+        try {
+          sessionStorage.setItem(store, result.key.key);
+        } catch {}
+      } else if (result.code !== REAUTH_CANCELLED) setKeyError(result.error);
     });
   }, [canCreate, project, appName, withReauth]);
 
   useEffect(() => {
-    if (status.state === "received") onReceived();
-  }, [status.state, onReceived]);
+    if (status.state === "received" && status.body?.app) onReceived(status.body.app.id);
+  }, [status.state, status.body, onReceived]);
 
   const snippet = connectSnippet({ framework, apiKey: key ?? KEY_PLACEHOLDER, appName, environment, ingestUrl });
   const text = connectStateText(status.state, appName);
@@ -323,7 +365,7 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
   return (
     <Section title="Install the SDK" lead="Paste this, then restart your app.">
       <CopyValue value={snippet.install} label="install command" className="cn-install" />
-      <CodeBlock snippet={{ id: "code", title: snippet.file, code: snippet.code }} />
+      <CodeBlock snippet={{ id: "code", title: snippet.file, code: snippet.code }} secret={key ?? undefined} />
       {!canCreate ? <p className="cn-hint">You can’t create ingest keys here. Ask a project admin for one and put it where the code says {KEY_PLACEHOLDER}.</p> : null}
       {keyError ? (
         <p className="ob-err" role="alert">
