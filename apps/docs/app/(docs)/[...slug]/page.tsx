@@ -14,7 +14,7 @@ import { getMDXComponents } from "@/components/mdx";
 import { gitConfig } from "@/lib/shared";
 import { source } from "@/lib/source";
 
-export default async function Page(props: PageProps<"/[[...slug]]">) {
+export default async function Page(props: PageProps<"/[...slug]">) {
   const params = await props.params;
   const page = source.getPage(params.slug);
   if (!page) notFound();
@@ -31,7 +31,7 @@ export default async function Page(props: PageProps<"/[[...slug]]">) {
   }
 
   const { body: MDX, toc } = await page.data.load();
-  const markdownUrl = `${page.url === "/" ? "/index" : page.url}.md`;
+  const markdownUrl = `${page.url}.md`;
 
   return (
     <DocsPage toc={toc} full={page.data.full}>
@@ -55,7 +55,7 @@ export async function generateStaticParams() {
   return source.generateParams();
 }
 
-export async function generateMetadata(props: PageProps<"/[[...slug]]">): Promise<Metadata> {
+export async function generateMetadata(props: PageProps<"/[...slug]">): Promise<Metadata> {
   const params = await props.params;
   const page = source.getPage(params.slug);
   if (!page) notFound();
