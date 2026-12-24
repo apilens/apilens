@@ -40,7 +40,6 @@ export const SERVICES: Service[] = [
 export const VIEWS = [
   { slug: "explore", label: "Explore", section: "Monitor" },
   { slug: "traffic", label: "Traffic", section: "Monitor" },
-  { slug: "apps", label: "Apps", section: "Catalog" },
   { slug: "access", label: "Access", section: "Configure" },
 ] as const;
 /** Where a project opens. Incidents and Errors are "Coming soon", so Traffic. */

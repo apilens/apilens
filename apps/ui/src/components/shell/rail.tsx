@@ -107,6 +107,8 @@ export function Rail({
       : null;
 
   const orgOn = orgSection === null ? null : orgNavActive(orgSection);
+  // Catalog can be empty (main-sandbox ships no Catalog pages); then it takes no room.
+  const catalog = group("Catalog");
 
   return (
     <aside className={`rl rl--${drawer ? "drawer" : mode}`} aria-label="Sidebar">
@@ -116,8 +118,12 @@ export function Rail({
             <>
               <div className="rl-group">{group("Monitor")}</div>
               <hr className="rl-sep" />
-              <div className="rl-group">{group("Catalog")}</div>
-              <hr className="rl-sep" />
+              {catalog?.length ? (
+                <>
+                  <div className="rl-group">{catalog}</div>
+                  <hr className="rl-sep" />
+                </>
+              ) : null}
               <div className="rl-group">
                 {group("Configure")}
                 {item(project, PROJECT_SETTINGS.slug, PROJECT_SETTINGS.label, "settings")}
