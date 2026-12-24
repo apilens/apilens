@@ -1157,7 +1157,7 @@ capture policy.
 
 Every heartbeat also carries where the process runs (`identity`) and what it
 used since the previous heartbeat (`resources`, contract `v: 1`, see
-[`apps/docs/content/(docs)/ingest/heartbeat.mdx`](<../../apps/docs/content/(docs)/ingest/heartbeat.mdx>)).
+[`apps/docs/content/(docs)/(api)/ingest/heartbeat.mdx`](<../../apps/docs/content/(docs)/(api)/ingest/heartbeat.mdx>)).
 The SDK samples every `resourcesIntervalMs` (15 s) from an unref'd timer, so a
 script still exits by itself, and sends `{min, avg, max, last}` per value.
 Anything it cannot measure is left out, never sent as `0`.

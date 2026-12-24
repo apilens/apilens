@@ -1,0 +1,18 @@
+{
+  "title": "Guides",
+  "description": "Rollouts, CI, Kubernetes and troubleshooting",
+  "root": true,
+  "pages": [
+    "---Rollout Kit---",
+    "./guides/third-party-rollout",
+    "./guides/rollout-intake",
+    "./guides/redaction-manifest",
+    "./guides/pii-audit",
+    "./guides/sdk-runbook",
+    "---Deploy---",
+    "./guides/kubernetes",
+    "./github-ci-guide",
+    "---Help---",
+    "./support/troubleshooting"
+  ]
+}

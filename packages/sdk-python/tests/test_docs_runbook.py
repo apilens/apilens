@@ -1,6 +1,6 @@
 """Every log line the SDK runbook quotes exists in the SDK code (issue #616).
 
-``apps/docs/content/(docs)/guides/sdk-runbook.mdx`` quotes log lines in fenced blocks whose
+``apps/docs/content/(docs)/(guides)/guides/sdk-runbook.mdx`` quotes log lines in fenced blocks whose
 info string is ``log <SDK>`` (``Python``, ``TypeScript`` or ``Java``), with
 ``<…>`` for the parts that vary. Each literal fragment between placeholders
 must appear in that SDK's source, so a reworded log message fails here until
@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[3]
-RUNBOOK = REPO / "apps" / "docs" / "content" / "(docs)" / "guides" / "sdk-runbook.mdx"
+RUNBOOK = REPO / "apps" / "docs" / "content" / "(docs)" / "(guides)" / "guides" / "sdk-runbook.mdx"
 SOURCES = {
     "Python": (REPO / "packages" / "sdk-python" / "apilens", "*.py"),
     "TypeScript": (REPO / "packages" / "sdk-typescript" / "src", "*.ts"),

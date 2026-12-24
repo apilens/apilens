@@ -1,5 +1,5 @@
 # The FastAPI example app (examples/fastapi) on Kubernetes the way the
-# Kubernetes guide (apps/docs/content/(docs)/guides/kubernetes.mdx) recommends: Downward API
+# Kubernetes guide (apps/docs/content/(docs)/(guides)/guides/kubernetes.mdx) recommends: Downward API
 # identity, CPU and memory limits, gunicorn --preload with two workers.
 # test/kind/drill.sh fills in ${APILENS_BASE_URL}, ${APILENS_ENVIRONMENT} and
 # ${EXAMPLE_IMAGE}, and creates the apilens-ingest Secret (key api-key).

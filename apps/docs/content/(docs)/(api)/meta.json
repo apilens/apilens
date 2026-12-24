@@ -1,0 +1,14 @@
+{
+  "title": "API",
+  "description": "The ingest API the SDKs call",
+  "root": true,
+  "pages": [
+    "---Ingest API---",
+    "./ingest/ingest-api",
+    "./ingest/request-schema",
+    "./ingest/heartbeat",
+    "./ingest/ingest-health",
+    "---Endpoints---",
+    "...api-reference"
+  ]
+}

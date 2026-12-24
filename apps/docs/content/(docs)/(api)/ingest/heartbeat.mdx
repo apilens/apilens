@@ -1,0 +1,158 @@
+---
+title: "Heartbeat"
+description: "How SDK processes report they are alive, and how they receive the app's remote capture policy."
+---
+
+Every SDK process sends `POST /v1/heartbeat` when it starts and then about **once a minute**. The heartbeat does two things:
+
+1. It marks the process (an **instance**) as last seen now. The app shows as **reporting** while any instance sent a heartbeat in the last **2 minutes**, **stale** up to an hour, then **silent**.
+2. Its response carries the app's **capture policy**, which the SDK applies until the next heartbeat. Changing the policy in apiLens reaches running apps without a redeploy, within about two minutes (one edge cache refresh plus one heartbeat interval).
+
+This page is the contract the Python, TypeScript and Java SDKs implement.
+
+## Request
+
+`POST https://ingest.apilens.ai/v1/heartbeat` with the project API key in `X-API-Key` (scope `ingest`). The body is JSON and may be gzip or zstd encoded, like every ingest endpoint.
+
+```json
+{
+  "app_id": "0b6f…",
+  "app": "storefront",
+  "status": "reporting",
+  "last_seen_at": "2026-11-05T12:00:00Z",
+  "environments": [
+    { "environment": "production", "status": "reporting", "last_seen_at": "2026-11-05T12:00:00Z", "live_instances": 2 }
+  ],
+  "instances": [
+    { "environment": "production", "instance_id": "4b0c…", "status": "reporting", "sdk_name": "apilenss", "sdk_version": "0.4.0",
+      "sdk_latest_version": "0.5.0", "sdk_outdated": true,
+      "runtime": "python 3.13.1", "release": "2026.11.05", "commit": "9f2c1ab", "pid": 4242, "stats": { "sent_records": 1200, "dropped": 3 },
+      "first_seen_at": "2026-11-05T09:00:00Z", "last_seen_at": "2026-11-05T12:00:00Z" }
+  ],
+  "sdks": [
+    { "name": "apilenss", "versions": ["0.4.0"], "latest_version": "0.5.0", "outdated_instances": 1 }
+  ],
+  "sdk_stats": {
+    "instances": 1, "queued_records": 0, "sent_records": 1200, "failed_batches": 0,
+    "dropped_records": 3, "drop_counts": { "queue_full": 3 }
+  },
+  "ingest_today": { "accepted": 1180, "rejected": 0, "truncated": 2, "masked": 40 }
+}
+```
+
+`status` is `reporting` (a heartbeat in the last 2 minutes), `stale` (in the last hour), `silent` (older) or `never`. `instances` lists the 100 most recently seen.
+`sdk_latest_version` is the latest release of that SDK; `sdk_stats` sums the `stats` counters of the instances seen in the last hour, and `ingest_today` is today's (UTC) counters from `GET /api/v1/apps/{id}/ingest-stats`, left out when that store is not configured.
+
+## Capture policy in the response
+
+A `200` answers the app's capture policy:
+
+```json
+{
+  "policy": {
+    "enabled": true,
+    "sample_rate": 0.25,
+    "capture_headers": true,
+    "capture_request_body": false,
+    "capture_response_body": true,
+    "max_payload_bytes": 4096,
+    "resources": { "enabled": true, "min_interval_s": 15, "disabled_collectors": [] },
+    "keep_slow_traces": true,
+    "slow_trace_ms": 5000
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `enabled` | `false` tells the SDK to stop sending records. Heartbeats continue. |
+| `sample_rate` | Fraction of requests whose detail is kept, 0 to 1. The SDK uses the lower of this and its own rate. |
+| `capture_headers`, `capture_request_body`, `capture_response_body` | `false` drops that part of the detail. |
+| `max_payload_bytes` | Cap on each captured body, in bytes; `null` when the policy sets none. The SDK uses the smaller of this and its own cap. |
+| `resources` | Runtime resources sampling: off, a longer interval, or single collectors off. |
+| `keep_slow_traces` | `false` tells the SDK to stop keeping the trace of a slow request that sampling dropped. `true` never turns it on for an SDK whose own config turned it off. |
+| `slow_trace_ms` | Duration from which a request is slow, in milliseconds, 1000 to 600000. Left out when the policy sets none. The SDK uses the larger of this and its own threshold (1 s by default), so the policy can raise the floor and never lower it. |
+
+Every field only narrows what the SDK's local config allows. An app without a saved policy gets capture everything: `enabled` and the three capture flags `true`, `sample_rate` 1, `max_payload_bytes` null, `keep_slow_traces` true and no `slow_trace_ms`. An SDK that does not know a field ignores it. On `503` the SDK keeps its previous policy.
+
+## Drop counters
+
+The heartbeat body may carry `dropped`: the records the SDK dropped since its previous heartbeat was answered `200`, per signal and reason.
+
+```json
+{ "dropped": { "requests": { "queue_full": 3 }, "logs": { "retries_exhausted": 12, "shutdown": 1 } } }
+```
+
+- Signals are `requests`, `spans` and `logs`; other keys are ignored. Reasons are the SDK's drop reasons (`queue_full`, `queue_bytes`, `non_retryable`, `retries_exhausted`, `shutdown`, …), lowercase letters, digits, `_`, `.` or `-`, up to 64 characters, at most 32 per signal. Counts must not be negative; a malformed field is refused with `422`.
+- The SDK resets its counts when the heartbeat is answered `200` and otherwise adds them to the next one, so a failed heartbeat loses nothing. The final heartbeat at shutdown carries the records the shutdown flush could not send.
+- The edge adds the counts to the app's hourly counters, shown in [Ingest health](/ingest/ingest-health#dropped-by-the-sdk) as **Dropped by the SDK**. If the counter store is unavailable the heartbeat is still accepted.
+- Records an SDK shortened to fit a batch (`truncated`) were sent and are not reported.
+
+## Runtime resources
+
+SDKs with runtime resources (M7) add two blocks to every heartbeat:
+
+- `identity`: where the process runs.
+- `resources`: CPU, memory and runtime health over the window since the previous heartbeat.
+
+The SDK samples every 15 seconds and sends the aggregate. Older SDKs send neither block, and their heartbeats work as before. `identity` is sent even when `capture_resources` is off (it is small, and restart inference needs it); only `resources` is turned off. What each SDK collects, what it costs and the platform matrix are in [Runtime resources](/sdk-reference/runtime-resources).
+
+```json
+{
+  "uptime_s": 3600.5,
+  "final": false,
+  "identity": {
+    "hostname": "storefront-7d9c8b6f5-x2k4q", "hostname_guess": false,
+    "container_id": "3f4e…", "pod_name": "storefront-7d9c8b6f5-x2k4q", "pod_uid": "8a6f…",
+    "namespace": "shop", "node_name": "gke-prod-pool-1-a1b2c3", "platform": "k8s",
+    "region": "europe-west1", "process_start_time": "2026-11-25T08:00:00Z"
+  },
+  "resources": {
+    "v": 1, "window_s": 60, "n": 4, "sampler_cost_us": 180,
+    "capabilities": ["process.cpu", "process.memory", "container.cpu", "container.memory", "runtime.python"],
+    "limit_source": "cgroup_v2",
+    "process": {
+      "cpu": { "cores_used": { "min": 0.12, "avg": 0.31, "max": 0.62, "last": 0.28 }, "pct_of_limit": { "avg": 31 } },
+      "memory": { "rss": { "avg": 203423744 }, "pss": { "avg": 126877696 }, "uss": null },
+      "threads": { "last": 8 }, "fds": { "last": 32 }
+    },
+    "container": {
+      "container_id": "3f4e…",
+      "cpu": { "cores_used": { "avg": 0.82 }, "pct_of_limit": { "avg": 82 }, "limit_cores": 1, "throttled_ratio": 0.18, "throttled_us": 2400000 },
+      "memory": { "current": { "avg": 515899392 }, "working_set": { "max": 432013312 }, "limit": 536870912, "oom_kill": 0 }
+    },
+    "runtime": { "python": { "gc": [{ "generation": 0, "collections": 41, "pause_ms_sum": 6.2 }], "threads": { "last": 6 }, "gil_enabled": true } },
+    "pools": [{ "name": "default", "kind": "sqlalchemy", "used": { "last": 3 }, "idle": 2, "max": 10, "pending": { "max": 1 } }],
+    "processes": [{ "pid": 4242, "ppid": 1, "comm": "gunicorn", "cpu_pct": 31, "rss": 205520896 }],
+    "flags": []
+  }
+}
+```
+
+The complete examples are [`testdata/resources/heartbeat_v1.json`](https://github.com/apilens/apilens/blob/v2/testdata/resources/heartbeat_v1.json), from a Kubernetes pod, and [`heartbeat_v1_minimal.json`](https://github.com/apilens/apilens/blob/v2/testdata/resources/heartbeat_v1_minimal.json), from a laptop with no container.
+
+### Values and units
+
+| Field | Meaning |
+|---|---|
+| Gauge `{min, avg, max, last}` | Over the samples of the window. Any of the four may be null. |
+| `null` or absent | Could not be measured: macOS has no PSS, a laptop has no container, an edge runtime has nothing. A missing value is never sent as `0`. |
+| Memory | Bytes |
+| `cores_used` | CPU cores busy; can exceed 1. |
+| `pct_of_limit` | Percent of the effective limit (cgroup quota, CPU affinity or cpuset, else host cores), 0–100. The edge clamps it to 100. |
+| `throttled_ratio`, `throttled_us` | Share of CFS periods that were throttled in the window, and microseconds throttled. |
+| `working_set` | Container memory minus inactive file cache: what the OOM killer and kubelet eviction look at. |
+| `limit`, `limit_cores` | Container memory and CPU limits; null when none is set. "No limit" sentinels such as cgroup v1's `9223372036854771712` are never stored. |
+| Counters (`oom_kill`, GC `collections`, `pause_ms_sum`, `count`) | Deltas over the window. |
+| `limit_source` | `cgroup_v2`, `cgroup_v1`, `ecs`, `vm`, `host` or `none`. |
+| `processes` | At most 20 processes in the SDK's own container, largest RSS first. Only `pid`, `ppid`, `comm` (15 characters), `cpu_pct` and `rss`. Command lines and environments are never accepted: the edge drops any other field. |
+| `flags` | Conditions of the window, for example `freeze_gap` (a serverless freeze) or `host_pid_namespace`. |
+
+### Rules at the edge
+
+- The `resources` block is at most **32 KiB**; a larger one is refused with `422`.
+- A block whose `v` is not `1` is ignored and the heartbeat still counts, so a newer SDK never loses its heartbeat.
+- Values that can't be right (negative, NaN, infinite) are dropped one at a time, never the whole block.
+- Unknown `limit_source` and `platform` values are dropped.
+- A `process_start_time` more than 5 minutes in the future is dropped.
+- Each worker of a container sends the same `container` numbers. apiLens keeps one container series per `container_id` and never adds workers' memory together.

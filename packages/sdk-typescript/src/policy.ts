@@ -1,6 +1,6 @@
 /**
  * Remote capture policy: the `policy` object of the `POST /v1/heartbeat`
- * response (contract: apps/docs/content/(docs)/ingest/heartbeat.mdx).
+ * response (contract: apps/docs/content/(docs)/(api)/ingest/heartbeat.mdx).
  *
  * The policy only ever NARROWS what the SDK captures. A local setting that
  * captures less (headers off, a lower sample rate, a smaller payload cap)

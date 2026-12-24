@@ -1,0 +1,28 @@
+{
+  "title": "Product",
+  "description": "Using the apiLens app",
+  "root": true,
+  "pages": [
+    "---Dashboard---",
+    "./dashboard/traffic",
+    "./dashboard/endpoints",
+    "./dashboard/request-logs",
+    "./dashboard/tracing",
+    "./dashboard/traces",
+    "./dashboard/consumers",
+    "./dashboard/errors",
+    "./dashboard/releases",
+    "---Projects---",
+    "./platform/projects-apps-keys",
+    "./platform/project-access",
+    "./platform/api-keys",
+    "./platform/activity-log",
+    "./platform/project-settings",
+    "./platform/deleting-a-project",
+    "---Account---",
+    "./account/sign-in-and-2fa",
+    "./account/members-and-invitations",
+    "./auth/authentication-flow",
+    "./auth/passwordless-and-password"
+  ]
+}

@@ -1,7 +1,7 @@
 /**
  * The "Worked examples" on the masking docs page are true (issue #613): every
  * row of the `| Where | Sent | Stored |` table in
- * apps/docs/content/(docs)/sdk-reference/masking.mdx is run through the SDK's default
+ * apps/docs/content/(docs)/(sdks)/sdk-reference/masking.mdx is run through the SDK's default
  * masking. The Python SDK's tests/test_docs_masking.py checks the same table.
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Redactor, serializeHeaders } from "../src/sanitize.js";
 
-const DOCS_PAGE = join(dirname(fileURLToPath(import.meta.url)), "../../../apps/docs/content/(docs)/sdk-reference/masking.mdx");
+const DOCS_PAGE = join(dirname(fileURLToPath(import.meta.url)), "../../../apps/docs/content/(docs)/(sdks)/sdk-reference/masking.mdx");
 const ROW = /^\| `(query|header|body|form)` \| `([^`]*)` \| `([^`]*)` \|$/;
 
 const rows: Array<[string, string, string]> = existsSync(DOCS_PAGE)

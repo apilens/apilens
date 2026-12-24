@@ -1,7 +1,7 @@
 """The "Worked examples" on the masking docs page are true (issue #613).
 
 Every row of the ``| Where | Sent | Stored |`` table in
-``apps/docs/content/(docs)/sdk-reference/masking.mdx`` is run through the SDK's default
+``apps/docs/content/(docs)/(sdks)/sdk-reference/masking.mdx`` is run through the SDK's default
 masking, so the page cannot drift from what the SDK actually stores. The same
 table is checked by the TypeScript SDK's ``tests/docs-masking.test.ts``.
 """
@@ -16,7 +16,7 @@ import pytest
 
 from apilens.client._sanitize import Redactor, serialize_headers
 
-DOCS_PAGE = Path(__file__).resolve().parents[3] / "apps" / "docs" / "content" / "(docs)" / "sdk-reference" / "masking.mdx"
+DOCS_PAGE = Path(__file__).resolve().parents[3] / "apps" / "docs" / "content" / "(docs)" / "(sdks)" / "sdk-reference" / "masking.mdx"
 
 _ROW = re.compile(r"^\| `(query|header|body|form)` \| `([^`]*)` \| `([^`]*)` \|$")
 

@@ -1200,7 +1200,7 @@ minutes), and answers with the app's remote capture policy.
 - **Turn it off:** `send_heartbeat=False` on `ApiLensConfig`, or env
   `APILENS_SEND_HEARTBEAT=false`.
 
-The full contract is in the ingest docs (`apps/docs/content/(docs)/ingest/heartbeat.mdx`).
+The full contract is in the ingest docs (`apps/docs/content/(docs)/(api)/ingest/heartbeat.mdx`).
 
 ---
 
@@ -1277,7 +1277,7 @@ flagged `freeze_gap` and CPU is re-baselined instead of reported diluted.
 **Django `runserver`.** The autoreloader's watcher parent never samples; only
 the child that serves requests (`RUN_MAIN=true`) does.
 
-The wire contract is in the ingest docs (`apps/docs/content/(docs)/ingest/heartbeat.mdx`,
+The wire contract is in the ingest docs (`apps/docs/content/(docs)/(api)/ingest/heartbeat.mdx`,
 "Runtime resources").
 
 ---

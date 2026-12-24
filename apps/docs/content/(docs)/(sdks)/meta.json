@@ -1,0 +1,22 @@
+{
+  "title": "SDKs",
+  "description": "Install and configure an SDK",
+  "root": true,
+  "pages": [
+    "---Platforms---",
+    "(python)",
+    "(node)",
+    "(java)",
+    "./setup-guides/other-frameworks",
+    "---Features---",
+    "./sdk-reference/consumers",
+    "./sdk-reference/path-templating",
+    "./sdk-reference/masking",
+    "./sdk-reference/sampling",
+    "./sdk-reference/exclusions",
+    "./sdk-reference/delivery",
+    "./sdk-reference/tracing",
+    "./sdk-reference/exceptions",
+    "./sdk-reference/runtime-resources"
+  ]
+}

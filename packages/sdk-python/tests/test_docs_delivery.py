@@ -1,6 +1,6 @@
 """The delivery reference quotes the SDK's real defaults (issue #614).
 
-``apps/docs/content/(docs)/sdk-reference/delivery.mdx`` sizes queues and batches from the
+``apps/docs/content/(docs)/(sdks)/sdk-reference/delivery.mdx`` sizes queues and batches from the
 defaults below; a changed default fails here until the page is updated.
 """
 
@@ -13,7 +13,7 @@ import pytest
 from apilens.client import ApiLensConfig
 from apilens.client import client as client_module
 
-DOCS_PAGE = Path(__file__).resolve().parents[3] / "apps" / "docs" / "content" / "(docs)" / "sdk-reference" / "delivery.mdx"
+DOCS_PAGE = Path(__file__).resolve().parents[3] / "apps" / "docs" / "content" / "(docs)" / "(sdks)" / "sdk-reference" / "delivery.mdx"
 MB = 1024 * 1024
 
 

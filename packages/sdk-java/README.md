@@ -212,7 +212,7 @@ backs off). Bodies are copied from the request and response `DataBuffer`
 streams as they pass, up to `maxPayloadBytes`; endpoints are grouped by the
 matched pattern of annotated controllers and router functions alike;
 `apilens.filter-order` sets its `WebFilter` order. See
-`apps/docs/content/(docs)/setup-guides/spring-webflux.mdx` for the full guide.
+`apps/docs/content/(docs)/(sdks)/(java)/setup-guides/spring-webflux.mdx` for the full guide.
 
 ### Plain Java
 
@@ -1025,7 +1025,7 @@ and to show the SDK config the app actually runs with.
   env `APILENS_SEND_METADATA=false`. Outside Spring, call
   `client.reportMetadata(environment, () -> body)`.
 
-The full contract is in the ingest docs (`apps/docs/content/(docs)/ingest/heartbeat.mdx`).
+The full contract is in the ingest docs (`apps/docs/content/(docs)/(api)/ingest/heartbeat.mdx`).
 
 ---
 
@@ -1071,7 +1071,7 @@ so a change in APILens reaches the app within one heartbeat interval. It can onl
 
 A third daemon thread (`apilens-resources`) samples the process every
 `resourcesInterval` (default 15 s) and every heartbeat sends the window's
-aggregate as `resources` (contract v1, `apps/docs/content/(docs)/ingest/heartbeat.mdx`), plus
+aggregate as `resources` (contract v1, `apps/docs/content/(docs)/(api)/ingest/heartbeat.mdx`), plus
 `identity`: hostname, container id, Kubernetes pod name/uid, namespace and node
 (Downward API env vars, then well-known files, then the hostname as a guess),
 platform (`k8s`, `ecs`, `cloud_run`, `app_engine`, `heroku`, `fly`, `lambda`,

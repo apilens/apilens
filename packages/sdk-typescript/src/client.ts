@@ -41,7 +41,7 @@ const SDK_VERSION = "0.1.0";
 /** `sdk_name` in heartbeats. */
 const SDK_NAME = "apilens-js-sdk";
 
-// Heartbeat (`POST /v1/heartbeat`, contract: apps/docs/content/(docs)/ingest/heartbeat.mdx).
+// Heartbeat (`POST /v1/heartbeat`, contract: apps/docs/content/(docs)/(api)/ingest/heartbeat.mdx).
 // Sent on start, every `heartbeatIntervalMs` and once more with `final: true`
 // on shutdown. Ingest answers 429 to heartbeats of one instance less than
 // 10 s apart, so shorter intervals are refused.

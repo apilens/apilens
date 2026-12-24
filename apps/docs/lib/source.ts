@@ -1,7 +1,7 @@
 import { llms, loader } from "fumadocs-core/source";
-import { lucideIconsPlugin } from "fumadocs-core/source/plugins/lucide-icons";
 import { metaSchema, pageSchema } from "fumadocs-core/source/schema";
 import { defineDocs } from "fumadocs-mdx/macro";
+import { iconsPlugin } from "./icons";
 import { openapi } from "./openapi";
 import { docsRoute } from "./shared";
 
@@ -14,11 +14,11 @@ const docs = defineDocs({
 export const source = loader(
   {
     docs: docs.toFumadocsSource(),
-    openapi: await openapi.staticSource({ baseDir: "api-reference" }),
+    openapi: await openapi.staticSource({ baseDir: "(docs)/(api)/api-reference" }),
   },
   {
     baseUrl: docsRoute,
-    plugins: [lucideIconsPlugin(), openapi.loaderPlugin()],
+    plugins: [iconsPlugin(), openapi.loaderPlugin()],
   },
 );
 

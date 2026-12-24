@@ -3,7 +3,7 @@
 The body carries SDK/runtime versions, instance id, pid, uptime and
 ``client.stats()``; the response's ``policy`` is kept as
 ``client.remote_policy``. Failures are silent and never affect data flush.
-Contract: apps/docs/content/(docs)/ingest/heartbeat.mdx.
+Contract: apps/docs/content/(docs)/(api)/ingest/heartbeat.mdx.
 """
 
 from __future__ import annotations

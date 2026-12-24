@@ -21,7 +21,7 @@ import java.util.logging.Logger;
 /**
  * Samples runtime resources on one daemon thread ({@code apilens-resources}) every interval and
  * aggregates them into a {@link Window} that each heartbeat drains into its {@code resources}
- * block (contract v1, {@code apps/docs/content/(docs)/ingest/heartbeat.mdx}).
+ * block (contract v1, {@code apps/docs/content/(docs)/(api)/ingest/heartbeat.mdx}).
  *
  * <p>Safety: every collector is isolated (its errors are counted and swallowed, and it is
  * disabled after {@value #MAX_CONSECUTIVE_FAILURES} failures in a row); the thread is a daemon,

@@ -6,7 +6,12 @@ export default function Layout({ children }: LayoutProps<"/">) {
   return (
     <HomeLayout
       {...base}
-      links={[{ text: "Documentation", url: "/getting-started/introduction" }, ...(base.links ?? [])]}
+      links={[
+        { text: "Get Started", url: "/getting-started/introduction" },
+        { text: "SDKs", url: "/setup-guides/fastapi" },
+        { text: "API", url: "/ingest/ingest-api" },
+        ...(base.links ?? []),
+      ]}
     >
       {children}
     </HomeLayout>

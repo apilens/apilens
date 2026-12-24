@@ -1,6 +1,6 @@
 /**
  * Heartbeat: POST /v1/heartbeat on start, every interval and on shutdown
- * (issue #547; contract: apps/docs/content/(docs)/ingest/heartbeat.mdx and the Heartbeat /
+ * (issue #547; contract: apps/docs/content/(docs)/(api)/ingest/heartbeat.mdx and the Heartbeat /
  * HeartbeatAccepted schemas of api/openapi/apilens.v1.json).
  */
 import { gunzipSync } from "node:zlib";

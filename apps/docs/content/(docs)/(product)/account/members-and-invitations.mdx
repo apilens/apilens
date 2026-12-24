@@ -1,0 +1,94 @@
+---
+title: "Managing members and invitations"
+description: "Organization roles, inviting teammates, changing roles and sharing a single project."
+---
+
+<Info>
+Organizations, members and invitations ship with apiLens v2 (milestone M2).
+</Info>
+
+An **organization** owns projects and the people who work on them. Each member has exactly one role in the organization. That role decides what they can do in the organization and, through each project's [default access](/platform/project-access#default-access), what they get on its projects.
+
+## Roles
+
+| Role | Can do |
+|---|---|
+| **Owner** | Everything, including SSO and billing. Only an owner can transfer ownership. Admin on every project. |
+| **Admin** | Manage organization settings, invite and remove members, change roles, restore deleted projects. Admin on every project. |
+| **Member** | Create projects. On existing projects, Editor by default, or what the project's default access and direct roles give. |
+| **Viewer** | Read-only. Viewer on projects by default, or what the project's default access and direct roles give. |
+
+| Action | Owner | Admin | Member | Viewer |
+|---|:-:|:-:|:-:|:-:|
+| Create projects | ✓ | ✓ | ✓ | |
+| Admin on every project (access, activity log, danger zone) | ✓ | ✓ | | |
+| Restore deleted projects | ✓ | ✓ | | |
+| Invite members, change roles, remove members | ✓ | ✓ | | |
+| Organization settings and audit log | ✓ | ✓ | | |
+| SSO connection, billing | ✓ | | | |
+
+What a member or viewer can do **on a project** depends on their project role (Admin, Editor or Viewer). With a project's default access left at **Follow organization role**, members are Editors and viewers are Viewers; a project admin can restrict the project or give someone a higher role directly. See [Project access](/platform/project-access) for the role matrix.
+
+Buttons you are not allowed to use are hidden or disabled. The server checks every action as well, so a hidden button is never the only safeguard.
+
+### Access to a single project
+
+Project admins can give an **organization member** a role on one project (Admin, Editor or Viewer) from the project's **Access** page. Someone who is not in the organization yet is invited to the organization from there, with an organization role (Member or Viewer) and a role on that project that applies when they accept. See [Add people to a project](/platform/project-access#add-people-to-a-project).
+
+## Invite your team
+
+Owners and admins invite people from **Organization settings → Members → Invite**.
+
+<Steps>
+  <Step title="Enter emails and roles">
+    Add up to 50 email addresses, each with a role: admin, member or viewer. Nobody can be invited as owner.
+  </Step>
+  <Step title="Send">
+    Each address gets an email with a link. You get a result for every address: existing members and entries that aren't email addresses are skipped and listed as such, and the rest still go. Inviting an address that already has a pending invitation replaces it.
+  </Step>
+  <Step title="They accept">
+    The link opens **Join Acme on APILens**, showing who invited them, the role, any project roles and the invited address (partly hidden). **Accept invitation** takes someone who is signed out to sign up, or to sign in on a device that remembers an account, and back: once they verify their email they join without seeing the page again. They have to use **the invited email address**. Signed in as someone else, the page says *This invitation is for a different address* and offers to sign in with the invited one. Signed in with the invited address but not yet verified, it sends them a code to confirm the address first.
+  </Step>
+</Steps>
+
+Right after you create an organization, onboarding offers the same thing as **Invite your team**: type or paste addresses, give each person a role (or **Set all to** one role), and send. Addresses that aren't valid are marked in red and people already in the organization in amber, before anything is sent. **Skip for now** leaves it for later.
+
+### What the invitation page says
+
+| What they see | What happened |
+|---|---|
+| *You're in Acme* | They already joined with this invitation, for example after going Back. If a project the invitation named had reached its member limit, it is listed as not added; they still joined the organization. |
+| *You're already in Acme* | They were already a member. Their role stays as it was. |
+| *This invitation was already used* | Someone accepted it. Each invitation works once. |
+| *This invitation was withdrawn* | An admin revoked it. |
+| *There's a newer invitation* | It was resent or the address was invited again. Use the newest email. |
+| *This invitation expired* | Invitations are valid for 7 days. Ask for a new one. |
+| *Acme no longer exists* | The organization was deleted. |
+| *This link is incomplete* or *Invitation not found* | Part of the link is missing or it isn't valid. Open the email again and use the button. |
+
+An invitation also shows up after signing in, on the screen where new people pick their organization, so ignoring the email loses nothing.
+
+When someone joins through your invitation, you get a short email saying so. Turn these off under **Account settings → Preferences → Emails → Team emails**.
+
+### Pending invitations
+
+**Organization settings → Invitations** lists invitations that have not been accepted. You can:
+
+- **Resend** the email (once every 5 minutes per invitation). Resending gives the invitation a new link and another 7 days; the old link then says *There's a newer invitation*.
+- **Revoke** the invitation; its link then says *This invitation was withdrawn*.
+
+Expired invitations stay in the list so you can resend them.
+
+## Change a role or remove a member
+
+On **Organization settings → Members**, owners and admins can change a member's role or remove them. Changes apply within seconds. Removing someone ends their access to every project in the organization; their own account is not deleted.
+
+Members can leave an organization themselves. The last owner cannot leave or be removed; transfer ownership first.
+
+## Email domains
+
+People can't join an organization by email domain: an invitation is the only way in for someone who isn't a member. The domains in **Organization settings → General** are the ones your organization claims for [single sign-on](/self-host/sso-oidc). With SSO, people from those domains join automatically the first time they sign in.
+
+## Requiring two-factor authentication
+
+Owners and admins can require every member to use two-factor authentication (an authenticator app or a passkey). Turning it on emails each member who has neither yet, so they can set one up first. Members without it are asked to set it up the next time they sign in, before they can do anything else, and can't turn it off while the requirement is on. There is no switch for this in Organization settings yet; turn it on through the API with `PATCH /api/v1/orgs/{slug}` and `{"require_two_factor": true}`. See [When your organization requires two-factor](/account/sign-in-and-2fa#when-your-organization-requires-two-factor).
