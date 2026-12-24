@@ -7,7 +7,7 @@ import { type Action, type Capabilities, can } from "./capabilities";
 import { PROJECT_SETTINGS } from "./data";
 import { projectHref } from "./routes";
 
-export const PROJECT_SETTINGS_GROUPS = ["Project", "Data", "Alerting", "More"] as const;
+export const PROJECT_SETTINGS_GROUPS = ["Project", "Data", "More"] as const;
 export type ProjectSettingsGroup = (typeof PROJECT_SETTINGS_GROUPS)[number];
 
 export interface ProjectSection {
@@ -27,15 +27,11 @@ export const PROJECT_SECTIONS: readonly ProjectSection[] = [
   { slug: "", label: "General", group: "Project", summary: "The project's name, slug and description." },
   { slug: "environments", label: "Environments", group: "Project", summary: "The environments your SDKs report from." },
   { slug: "sdk", label: "SDK setup", group: "Project", summary: "Install and configure an SDK for this project." },
-  { slug: "releases", label: "Releases", group: "Project", summary: "How releases are ordered and where their commits come from." },
   { slug: "capture", label: "Capture", group: "Data", summary: "What each app's SDKs capture and send." },
   { slug: "privacy", label: "Privacy", group: "Data", summary: "Fields masked at the ingest edge before anything is stored." },
   { slug: "retention", label: "Retention", group: "Data", summary: "How long each signal is kept." },
   { slug: "ingest", label: "Ingest health", group: "Data", summary: "What reaches the ingest edge and what it rejects." },
   { slug: "usage", label: "Usage", group: "Data", summary: "Events this project has sent." },
-  { slug: "alerts", label: "Notification channels", group: "Alerting", summary: "Where alert notifications go." },
-  { slug: "detectors", label: "Detectors", group: "Alerting", summary: "Built-in checks that open Incidents without a rule." },
-  { slug: "health-checks", label: "Health checks", group: "Alerting", summary: "Scheduled checks against your endpoints." },
   { slug: "integrations", label: "Integrations", group: "More", summary: "Tools connected to this project." },
   { slug: "danger", label: "Danger zone", group: "More", summary: "Pause, rename or delete the project.", capability: "project.delete", danger: true },
 ];

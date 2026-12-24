@@ -38,23 +38,8 @@ export const SERVICES: Service[] = [
 ];
 
 export const VIEWS = [
-  // Its badge is the open incident count from the API (#610), not part of the definition.
-  { slug: "incidents", label: "Incidents", section: "Monitor" },
   { slug: "explore", label: "Explore", section: "Monitor" },
   { slug: "traffic", label: "Traffic", section: "Monitor" },
-  { slug: "errors", label: "Errors", section: "Monitor" },
-  { slug: "performance", label: "Performance", section: "Monitor" },
-  // Stored traces and what the requests call (ADR 0012).
-  { slug: "traces", label: "Traces", section: "Monitor" },
-  // Application logs linked to their request (ADR 0025); offered once the install releases the section (sections.logs).
-  { slug: "logs", label: "Logs", section: "Monitor" },
-  { slug: "consumers", label: "Consumers", section: "Monitor" },
-  // The browser app as its users saw it (ADR 0019): an overview, and the recordings of sessions
-  // (ADR 0020) under it at /replays. Offered once the install releases the section (sections.rum).
-  { slug: "rum", label: "Real users", section: "Monitor" },
-  { slug: "apps", label: "Apps", section: "Catalog" },
-  // Releases (ADR 0026): every version an app reports, its health, deploys, commits and issues.
-  { slug: "releases", label: "Releases", section: "Catalog" },
   { slug: "access", label: "Access", section: "Configure" },
 ] as const;
 /** Where a project opens. Incidents and Errors are "Coming soon", so Traffic. */

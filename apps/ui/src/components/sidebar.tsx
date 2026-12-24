@@ -55,7 +55,7 @@ export function Sidebar({ user, orgs, org, project, view, orgScope, account = fa
   const open = badgeText(openIncidents);
   const item = (p: ContextProject) => (v: (typeof VIEWS)[number]) => {
     const badge =
-      v.slug === "incidents" && open ? (
+      (v.slug as string) === "incidents" && open ? (
         <span className="ct w" title={`${open} open ${open === "1" ? "incident" : "incidents"}`}>
           {open}
         </span>

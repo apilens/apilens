@@ -9,7 +9,6 @@ import { TIMELINE_FIRST, errorSummary, leadSection, offsetText, queryPairs, same
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
 import { releasedTraceLogsHref } from "@/lib/logs";
-import { isTraceId, traceHref } from "@/lib/traces";
 import type { RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
 import {
   type Body,
@@ -45,7 +44,6 @@ import { EXCEPTION_LOGGER, type ExceptionBlock, type StackFrame, exceptionLog, e
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { isEventStream, parseEventStream } from "@/lib/event-stream";
-import { projectHref } from "@/lib/routes";
 import { Icon } from "../icons";
 import { ObIcon } from "../onboarding/ob";
 import { capturePath } from "@/lib/capture-policy";
@@ -299,7 +297,6 @@ export function RequestPanel({
               at={load.data.request.timestamp}
               requestSpanId={load.data.request.span_id}
               traced={Boolean(load.data.request.trace_id)}
-              openHref={isTraceId(load.data.request.trace_id) ? traceHref(project, load.data.request.trace_id) : undefined}
               />
             </>
           ) : tab === "services" ? (
@@ -1158,9 +1155,6 @@ function ConsumerHover({ project, r, api }: { project: string; r: RequestRow; ap
                 >
                   Filter by this consumer
                 </button>
-                <a className="ah-btn ah-btn--ghost ah-btn--sm" href={`${projectHref(project, "consumers")}?consumer=${encodeURIComponent(cid)}`}>
-                  Open consumer
-                </a>
               </div>
             </div>,
             document.body,
