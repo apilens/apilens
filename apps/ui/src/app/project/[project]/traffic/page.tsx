@@ -21,7 +21,7 @@ import {
   isApiError,
 } from "@/lib/identity";
 import { LATER_PARAM, LATER_VALUE } from "@/lib/install";
-import { releaseHref, releaseMarkers } from "@/lib/releases";
+import { releaseMarkers } from "@/lib/releases";
 import { findProject } from "@/lib/scope";
 import { withScopeDefaults } from "@/lib/scope-defaults";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
@@ -114,7 +114,7 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
   const pts = series?.points ?? [];
   const span = pts.length ? { from: Date.parse(pts[0].ts), to: Date.parse(pts[pts.length - 1].ts) + (series?.bucket_seconds ?? 3600) * 1000 } : null;
   const markers = span
-    ? releaseMarkers(released?.releases ?? [], releaseEnvName, span.from, span.to).map((m) => ({ ...m, href: releaseHref(project, m.id, { env: releaseEnvName }) }))
+    ? releaseMarkers(released?.releases ?? [], releaseEnvName, span.from, span.to)
     : [];
 
   return (

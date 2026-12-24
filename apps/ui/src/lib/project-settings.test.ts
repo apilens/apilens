@@ -7,7 +7,6 @@ describe("PROJECT_SECTIONS", () => {
       "Project: General",
       "Project: Environments",
       "Project: SDK setup",
-      "Project: Releases",
       "Data: Capture",
       "Data: Privacy",
       "Data: Retention",

@@ -27,7 +27,6 @@ export const PROJECT_SECTIONS: readonly ProjectSection[] = [
   { slug: "", label: "General", group: "Project", summary: "The project's name, slug and description." },
   { slug: "environments", label: "Environments", group: "Project", summary: "The environments your SDKs report from." },
   { slug: "sdk", label: "SDK setup", group: "Project", summary: "Install and configure an SDK for this project." },
-  { slug: "releases", label: "Releases", group: "Project", summary: "How releases are ordered and where their commits come from." },
   { slug: "capture", label: "Capture", group: "Data", summary: "What each app's SDKs capture and send." },
   { slug: "privacy", label: "Privacy", group: "Data", summary: "Fields masked at the ingest edge before anything is stored." },
   { slug: "retention", label: "Retention", group: "Data", summary: "How long each signal is kept." },
