@@ -4,6 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { ExploreMenu, ExploreView } from "@/components/explore/explore";
 import { SetupReminder } from "@/components/onboarding/setup-reminder";
 import { getContext, getSession } from "@/lib/auth/server";
+import { can } from "@/lib/capabilities";
 import { PAGE_SIZE, apiQuery, bucketFor, exploreUrl, hasLegacy, readExploreUrl } from "@/lib/explore-query";
 import { type NamedApp, type RequestRow, type RequestTimeline, type SavedView, identity, isApiError } from "@/lib/identity";
 import { VIEW_PARAM, viewParam } from "@/lib/explore-views";
@@ -72,6 +73,7 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
         now={now}
         views={views}
         userId={context.user.id}
+        admin={can(context.capabilities, project, "capture.manage")}
         view={viewParam(sp[VIEW_PARAM])}
         notice={later ? <SetupReminder project={project} /> : null}
       />
