@@ -49,7 +49,6 @@ import { ObIcon } from "../onboarding/ob";
 import { capturePath } from "@/lib/capture-policy";
 import { useAppName, useAppSlug } from "./app-names";
 import { ServicesTab } from "./service-map";
-import { DepsSummary } from "../traces/deps-summary";
 import { CopyAction } from "../copy-action";
 import { SseEvents } from "./sse-view";
 import { type FilterApi, filterActions } from "./field-actions";
@@ -289,16 +288,13 @@ export function RequestPanel({
           ) : tab === "response" ? (
             <ResponseTab key={id} data={load.data} project={project} api={api} />
           ) : tab === "timeline" ? (
-            <>
-              <DepsSummary deps={load.data.deps} />
-              <Timeline
+            <Timeline
               spans={load.data.spans ?? []}
               logs={load.data.logs ?? []}
               at={load.data.request.timestamp}
               requestSpanId={load.data.request.span_id}
               traced={Boolean(load.data.request.trace_id)}
-              />
-            </>
+            />
           ) : tab === "services" ? (
             <ServicesTab key={id} project={project} request={load.data.request} spans={load.data.spans ?? []} />
           ) : (
