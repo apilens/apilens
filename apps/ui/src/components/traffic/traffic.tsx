@@ -1,9 +1,8 @@
 import { formatCount, formatPerMinute } from "@/lib/consumers";
 import { bucketHrefs, exploreHrefFor } from "@/lib/explore";
-import { formatPercent, ratio } from "@/lib/format";
+import { formatPercent, formatSpan, ratio } from "@/lib/format";
 import type { ReactNode } from "react";
 import type { EndpointTraffic, NamedApp, TrafficPoint, TrafficSummary } from "@/lib/identity";
-import { formatSpan } from "@/lib/alerts";
 import {
   ENDPOINTS_LIMIT,
   ENDPOINTS_LOAD_FAILED,

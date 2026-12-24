@@ -13,8 +13,11 @@ import type {
 } from "./identity";
 import type { PageOptions } from "./pagination";
 import { formatAgo } from "./first-data";
-import { formatPercent } from "./format";
+import { formatPercent, formatSpan } from "./format";
 import { projectHref } from "./routes";
+
+// Moved to format.ts (Traffic reads it too); kept here for the callers that import it from alerts.
+export { formatSpan };
 
 // ---------------------------------------------------------------- routes
 
@@ -60,18 +63,6 @@ export function statusTone(status: AlertStatus): "ok" | "warn" | "error" | "none
   if (status === "pending") return "warn";
   if (status === "resolving") return "ok";
   return "none";
-}
-
-/** A span of seconds as people read it: `45 s`, `12 min`, `3 h 20 min`, `2 d 4 h`. */
-export function formatSpan(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds));
-  if (s < 60) return `${s} s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m} min`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
-  const d = Math.floor(h / 24);
-  return h % 24 ? `${d} d ${h % 24} h` : `${d} d`;
 }
 
 /** How long an event lasted, or has lasted so far while it is open. */
