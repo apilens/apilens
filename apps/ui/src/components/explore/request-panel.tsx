@@ -44,7 +44,6 @@ import { EXCEPTION_LOGGER, type ExceptionBlock, type StackFrame, exceptionLog, e
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { isEventStream, parseEventStream } from "@/lib/event-stream";
-import { projectHref } from "@/lib/routes";
 import { Icon } from "../icons";
 import { ObIcon } from "../onboarding/ob";
 import { capturePath } from "@/lib/capture-policy";
@@ -1156,9 +1155,6 @@ function ConsumerHover({ project, r, api }: { project: string; r: RequestRow; ap
                 >
                   Filter by this consumer
                 </button>
-                <a className="ah-btn ah-btn--ghost ah-btn--sm" href={`${projectHref(project, "consumers")}?consumer=${encodeURIComponent(cid)}`}>
-                  Open consumer
-                </a>
               </div>
             </div>,
             document.body,
