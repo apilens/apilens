@@ -40,7 +40,6 @@ export const SERVICES: Service[] = [
 export const VIEWS = [
   { slug: "explore", label: "Explore", section: "Monitor" },
   { slug: "traffic", label: "Traffic", section: "Monitor" },
-  { slug: "errors", label: "Errors", section: "Monitor" },
   { slug: "performance", label: "Performance", section: "Monitor" },
   // Stored traces and what the requests call (ADR 0012).
   { slug: "traces", label: "Traces", section: "Monitor" },
