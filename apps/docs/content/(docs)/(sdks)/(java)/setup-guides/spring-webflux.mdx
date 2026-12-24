@@ -1,0 +1,196 @@
+---
+title: Spring WebFlux
+description: Monitor a reactive Spring Boot (WebFlux) API with the apiLens Java SDK.
+---
+
+The Java SDK (`ai.apilens:apilens-java-sdk` 0.1.0) captures reactive Spring Boot apps through `ApiLensWebFilter`, a WebFlux `WebFilter`. It records the same data as the [Spring MVC](/setup-guides/spring-mvc) filter: request metrics, route templates, consumers, masked headers and bodies, a server span per request and an error log for exceptions and 5xx responses.
+
+## Prerequisites
+
+- Java 17 or later and Spring Boot 3.x (Spring 6.2, `spring-boot-starter-webflux`)
+- A project API key (**Access → API keys** in your project)
+
+## Set up
+
+<Steps>
+<Step title="Install">
+
+<Warning>
+`ai.apilens:apilens-java-sdk` is not on Maven Central yet. Build it from source into your local Maven repository.
+</Warning>
+
+Build and install the jar once (needs Maven):
+
+```bash
+git clone -b main-sandbox https://github.com/apilens/apilens.git
+cd apilens/packages/sdk-java
+mvn install    # installs ai.apilens:apilens-java-sdk:0.1.0 into ~/.m2
+```
+
+Then add the dependency to your app:
+
+```xml tab="Maven"
+<dependency>
+  <groupId>ai.apilens</groupId>
+  <artifactId>apilens-java-sdk</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+```kotlin tab="Gradle"
+repositories {
+  mavenLocal()
+  mavenCentral()
+}
+
+dependencies {
+  implementation("ai.apilens:apilens-java-sdk:0.1.0")
+}
+```
+
+Maven reads `~/.m2` by default. Gradle needs `mavenLocal()`. Once the SDK is published, the same coordinate resolves from Maven Central and `mavenLocal()` can go.
+
+</Step>
+<Step title="Configure the filter">
+
+Set the API key in the environment, and the app name in `application.properties`:
+
+```bash
+export APILENS_API_KEY=apilens_...
+```
+
+```properties
+apilens.app-id=orders-api
+apilens.environment=production
+```
+
+Spring Boot binds `APILENS_API_KEY` to `apilens.api-key`. In a reactive web app with the key set, the SDK auto-configures `ApiLensWebFilter`. The servlet filter backs off, so each request is captured once.
+
+</Step>
+<Step title="Check it works">
+
+Start the app and call an endpoint:
+
+```bash
+curl http://localhost:8080/orders/42
+```
+
+Open **Traffic** in your project. The request shows up within a few seconds, grouped as `GET /orders/{id}`. If nothing shows up, walk through [Troubleshooting](/support/troubleshooting).
+
+</Step>
+</Steps>
+
+### How it captures
+
+- **Route templates.** `GET /orders/123` is grouped as `GET /orders/{id}` from the matched pattern, for annotated controllers and router functions alike. `raw_path` keeps the exact URL, with sensitive query parameters masked.
+- **Bodies.** Each request and response `DataBuffer` is copied as it passes, up to `max-payload-bytes`, without being consumed. Streaming responses are counted chunk by chunk. JSON, text and form bodies are masked. Other content types are stored as `[<content-type>, N bytes omitted]`.
+- **Errors.** An exception that escapes the handler is recorded with its status (500, or the status of a `ResponseStatusException`). For a 5xx it also sends an error log with the stack trace. A 4xx is a normal outcome, not an error log.
+- **Cancelled requests.** A client that disconnects before the response is sent is recorded with status `499`.
+- **Order.** `apilens.filter-order` sets the `WebFilter` order (default `Integer.MAX_VALUE - 100`, after Spring Security).
+
+## Identify consumers
+
+Thread-locals do not follow a reactive request, so set the consumer on the exchange:
+
+```java
+import ai.apilens.spring.ApiLensWebFilter;
+
+@GetMapping("/orders/{id}")
+Mono<Order> order(@PathVariable("id") String id, ServerWebExchange exchange) {
+  ApiLensWebFilter.setConsumer(exchange, "user-123", "Alice", "enterprise");
+  return orders.find(id);
+}
+```
+
+Or centralize it with a bean. It is called once the exchange has completed:
+
+```java
+import ai.apilens.ApiLensConsumer;
+import ai.apilens.spring.ApiLensWebFluxConsumerResolver;
+
+@Bean
+ApiLensWebFluxConsumerResolver apiLensConsumerResolver() {
+  return exchange -> {
+    String tenant = exchange.getRequest().getHeaders().getFirst("X-Tenant-Id");
+    return tenant == null ? null : ApiLensConsumer.of(tenant);
+  };
+}
+```
+
+## Tune capture
+
+Every `apilens.*` property from the [Spring MVC guide](/setup-guides/spring-mvc#common-properties) applies unchanged: `capture-profile`, `capture-headers`, `max-payload-bytes`, `redact-*`, `exclude-paths`, `sample-rate`, `capture-logs`, `verify-tls`, `ca-bundle-path` and the rest. Callbacks go in an `ApiLensSpringOptionsCustomizer` bean.
+
+`apilens.capture-profile` sets what leaves the process in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the [default masking](/getting-started/data-privacy#default-masking-patterns), 16 KB body cap) or `full` (the default). Start a first production rollout on `metadata`:
+
+```properties
+# metadata | redacted | full
+apilens.capture-profile=metadata
+```
+
+`metadata` still sends the URL with its query string, so add an `apilens.redact-query-params` pattern for any parameter that carries personal data. See [Capture profiles](/getting-started/data-privacy#capture-profiles).
+
+### Exception handlers
+
+WebFlux resolves `@ExceptionHandler` methods where no filter can see them. Record the exception from the handler:
+
+```java
+@ExceptionHandler(PaymentException.class)
+ResponseEntity<String> failed(PaymentException ex, ServerWebExchange exchange) {
+  ApiLensWebFilter.recordException(exchange, ex);
+  return ResponseEntity.status(502).body("payment failed");
+}
+```
+
+### Spans and trace context
+
+JDBC statements and outbound HTTP calls become child spans, as on [Spring MVC](/setup-guides/spring-mvc#database-and-http-spans). Spring Boot instruments `WebClient.Builder`. For a `WebClient` built by hand, add `new ApiLensExchangeFilterFunction(ApiLensHttpTracing.of(client))` as a filter.
+
+Each request continues an incoming W3C `traceparent` or starts a new trace. Read it with `ApiLensWebFilter.traceContext(exchange)`, or from the Reactor context under `TraceContext.class`:
+
+```java
+Mono.deferContextual(ctx -> {
+  TraceContext trace = ctx.get(TraceContext.class);
+  return client.get().header("traceparent", trace.traceparent()).retrieve().bodyToMono(String.class);
+});
+```
+
+### Without Spring Boot
+
+Register the filter as a bean in your WebFlux configuration:
+
+```java
+ApiLensClient client = new ApiLensClient(ApiLensConfig.fromEnv());
+
+@Bean
+ApiLensWebFilter apiLensWebFilter() {
+  return new ApiLensWebFilter(client, ApiLensSpringOptions.fromEnv());
+}
+```
+
+## Environment variables
+
+Spring Boot maps each `apilens.*` property to an environment variable: `apilens.capture-profile` becomes `APILENS_CAPTURE_PROFILE`. An environment variable overrides `application.properties`, so the posture can change with a redeploy. A typical deployment:
+
+```bash
+APILENS_API_KEY=apilens_...          # project key, from your secret store
+APILENS_APP_ID=orders-api
+APILENS_ENVIRONMENT=production
+APILENS_CAPTURE_PROFILE=metadata     # metadata | redacted | full
+APILENS_ANONYMIZE_IP=true            # truncate client IPs to /24 (IPv4), /48 (IPv6)
+APILENS_REDACT_QUERY_PARAMS=^email$,token
+# APILENS_CAPTURE_IP=false           # send no client IP
+# APILENS_PARAMETRIZE_PATHS=false    # no heuristic path templating
+```
+
+`APILENS_ENABLED=false` (or `apilens.enabled=false`) turns the SDK off on the next deploy ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The full list is in the SDK's [environment variable reference](https://github.com/apilens/apilens/blob/main-sandbox/packages/sdk-java/README.md#environment-variables).
+
+## Next steps
+
+<Cards>
+<Card title="Masking" href="/sdk-reference/masking">Keep secrets and personal data out of captured requests.</Card>
+<Card title="Sampling" href="/sdk-reference/sampling">Keep fewer bodies without losing metrics.</Card>
+<Card title="Delivery" href="/sdk-reference/delivery">Batching, retries and shutdown.</Card>
+<Card title="Exceptions" href="/sdk-reference/exceptions">How errors reach the dashboard.</Card>
+<Card title="Troubleshooting" href="/support/troubleshooting">Nothing in Traffic? Start here.</Card>
+</Cards>

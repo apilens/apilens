@@ -9,7 +9,7 @@ the UI gates on, and the contract every identity endpoint shares (errors).
 Security controls per flow live in the
 [identity threat model](../security/identity-threat-model.md); self-host
 configuration lives in [`deploy/README.md`](../../deploy/README.md) and the
-docs site (`apps/docs/self-host/*`).
+docs site (`apps/docs/content/(docs)/(self-host)/self-host/*`).
 
 ## Status
 

@@ -1,0 +1,91 @@
+---
+title: "Tracing"
+description: "The exact behavior of automatic tracing in the Python SDK: spans, propagation, error capture, and kill switches."
+---
+
+apiLens tracing (SDK ≥ 0.3.0) is **automatic-only** — there is no manual span API. That's a deliberate trade: you get consistent traces on every request with zero instrumentation code, at the cost of custom spans (which are on the [roadmap](/roadmap) via richer OpenTelemetry interop).
+
+## What gets traced
+
+- **Root span per request** — kind `server`, named after the method and route template, timed across the full middleware wrap.
+- **Outbound HTTP** — the SDK instruments `requests`, `httpx` and `httpx2` (sync *and* async): each outbound call becomes a child span of kind `http` with the target URL (query strings and userinfo stripped).
+- **Database statements** — SQLAlchemy, the Django ORM, psycopg 3 and asyncpg, each when installed: every statement becomes a child span of kind `db` with `db.system`, `db.operation` and `db.statement`, the statement with every literal replaced by `?` (capped at 2 KiB). Bound parameters are never read. `capture_db_spans=False` (`APILENS_CAPTURE_DB_SPANS=false`) turns these off and keeps the rest.
+- **Background jobs** — code wrapped in [`apilens.job(...)`](#background-jobs), and Celery tasks, get a root span of kind `job`.
+- **Nothing else, by design** — spans carry names, timing, kind, status and the attributes above. Never payloads.
+
+A request records at most 2,000 child spans; the rest are dropped and counted as `span_cap` ([Delivery](/sdk-reference/delivery#stats)).
+
+Requirements: `capture_spans=True` (default) and the `APILENS_CAPTURE_SPANS` env var not set to a falsey value. `app_id` is not required: without one, spans go to the same app as the requests (`APILENS_APP_ID`, then `OTEL_SERVICE_NAME`, then the project's default app).
+
+## Cross-service propagation
+
+The SDK speaks W3C Trace Context:
+
+- **Inbound**: a `traceparent` header on the request continues that trace instead of starting a new one.
+- **Outbound**: instrumented `requests`/`httpx` calls inject `traceparent: 00-{trace_id}-{span_id}-{flags}` downstream. The flag is `01` when this request's detail was kept by sampling and `00` when it was not. They also send `tracestate: apilens=r:<rate>` (the trace's sample rate, ahead of any other members), so the next service keeps or drops the trace with the same rate ([Whole traces across services](/sdk-reference/sampling#whole-traces-across-services)).
+
+Run the middleware in every service and a request crossing `cart → payment → orders` renders as one waterfall in the dashboard. Helpers for your own logs or headers:
+
+```python
+from apilens import current_trace_id, current_span_id, current_traceparent, current_tracestate
+
+headers = {"traceparent": current_traceparent(), "tracestate": current_tracestate()}
+```
+
+Each returns `""` outside a request. `apilens.instrument_outbound_http()` installs the `requests`/`httpx` patches yourself; the middlewares call it when span capture is on.
+
+## Automatic error capture
+
+When a request **raises an exception** or **returns 5xx**, the SDK emits exactly one `ERROR` log record correlated to the trace:
+
+| Trigger | Logger name | Payload |
+|---|---|---|
+| Exception (unhandled, or turned into a 5xx by the framework's error handler) | `apilens.exception` | The full stack trace with every chained cause, capped at 64 KiB keeping head and tail |
+| 5xx without an exception | `apilens.http` | `HTTP <code> on <method> <path>` |
+
+The span's status is marked `error` in both cases. These records show on the **Timeline** tab of the request's [Explore](/dashboard/explore#the-request-drawer) drawer, next to the failing span. A failing request is never sampled out, and its exception log is sent even with span capture off. [Exception capture](/sdk-reference/exceptions) covers the payload, frame locals (`capture_locals`), the logging integration (`capture_logs`) and retention.
+
+## Background jobs
+
+Work no request started, such as a scheduled task or a queue consumer, can be its own trace. Wrap it in `apilens.job`, as a context manager or a decorator:
+
+```python
+import apilens
+
+with apilens.job("nightly-digest"):
+    summarise_everything()
+
+@apilens.job("embed-documents")
+def embed(batch): ...
+```
+
+Outside a request the job is the root of a new trace: a `job` span named after it, with the database and HTTP spans recorded inside as children. Inside a request (or another job) it adds nothing and the outer root stays. Jobs are not sampled, and no request record is sent for them, so they appear with the traces but not in the request log. Celery tasks are job roots automatically, linked to the request that enqueued them. A job is recorded only once a middleware has set up span capture in the process.
+
+## Exclusions
+
+The SDK never traces its own telemetry uploads (`/requests`, `/traces`, `/logs` on the ingest host), so you won't see recursive noise.
+
+## Kill switches
+
+```python
+capture_spans=False          # per middleware/app, in code (exceptions are still sent)
+capture_db_spans=False       # keep HTTP spans, drop database spans
+```
+
+```bash
+APILENS_CAPTURE_SPANS=false  # per deploy — overrides code, can only disable
+```
+
+Falsey values: `0`, `false`, `no`, `off`, `disabled`, empty string.
+
+## Using an existing OpenTelemetry setup
+
+If your service already has OTel instrumentation (database clients, queues, gRPC), export those spans to apiLens instead of running the built-in tracer:
+
+```python
+from apilens import install_apilens_exporter
+
+install_apilens_exporter(client, app_id="orders-api", service_name="orders", environment="production")
+```
+
+In the app, a request's spans show as a waterfall on the **Timeline** tab of its [Explore](/dashboard/explore#the-request-drawer) drawer.

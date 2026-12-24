@@ -2,7 +2,7 @@
 
 A new middleware kwarg, ``ApiLensConfig`` field or ``APILENS_*`` variable
 fails here until it has a row (name and default) in the configuration tables
-of ``README.md`` and ``apps/docs/sdk-reference/python-configuration.mdx``.
+of ``README.md`` and ``apps/docs/content/(docs)/(sdks)/(python)/sdk-reference/python-configuration.mdx``.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from apilens.client.middleware import ApiLensASGIMiddleware, ApiLensWSGIMiddlewa
 
 SDK_ROOT = Path(__file__).resolve().parents[1]
 README = SDK_ROOT / "README.md"
-DOCS_PAGE = SDK_ROOT.parents[1] / "apps" / "docs" / "sdk-reference" / "python-configuration.mdx"
+DOCS_PAGE = SDK_ROOT.parents[1] / "apps" / "docs" / "content" / "(docs)" / "(sdks)" / "(python)" / "sdk-reference" / "python-configuration.mdx"
 
 #: Constructor parameters that are plumbing, not options.
 _NOT_OPTIONS = {"self", "app", "client"}

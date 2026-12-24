@@ -1,0 +1,55 @@
+---
+title: "Account settings"
+description: "Your name, email address and time zone, signed-in devices, home screen and email choices, and deleting your account."
+---
+
+Account settings are about you, not a project or an organization. Open them from your avatar menu: **Account settings**. They live at `/settings`, in five sections.
+
+| Section | Address | What it holds |
+|---|---|---|
+| **Profile** | `/settings` | Your name, email address and time zone |
+| **Security** | `/settings/security` | Passkeys, two-factor authentication and recovery codes |
+| **Sessions** | `/settings/sessions` | Devices signed in to your account |
+| **Preferences** | `/settings/preferences` | What a project opens on, and optional emails |
+| **Danger zone** | `/settings/danger` | Delete your account |
+
+## Profile
+
+- **Name**: how you appear to the people in your organizations. Your avatar shows your initials.
+- **Email address**: where sign-in codes and security alerts go. To change it, enter the **New email address** and select **Send code**. Then enter the code sent to the new address.
+- **Time zone**: request logs, charts and settings show times in this zone. Search by city, region or offset.
+
+## Security
+
+Passkeys, the authenticator app and backup codes are covered in [Sign in, two-factor and recovery](/account/sign-in-and-2fa).
+
+## Sessions
+
+A table of every device signed in to your account, with **Device**, **IP address**, **Last active** and **Signed in**. The device you are using is marked **This device**.
+
+- **Revoke** signs out one device. Revoking this device signs you out here too.
+- **Sign out other sessions** signs out every device but this one.
+
+Signing out takes effect within seconds everywhere.
+
+## Preferences
+
+**Home screen** sets what a project opens on when you sign in:
+
+- **Slow or failing endpoints**: every API, with its latency and error rate. Opens Traffic.
+- **Requests across services**: one request, followed through every service. Opens Explore.
+
+A project without data opens SDK setup instead.
+
+**Emails** turns optional emails on or off:
+
+- **Project emails**: when an API key, the default access or the state of a project you administer changes, and before an API key expires.
+- **Team emails**: when someone you invited joins an organization.
+
+Sign-in codes, security alerts and account deletion notices are always sent.
+
+## Danger zone
+
+**Delete account** deletes your apiLens account. To confirm, type your email address. You are signed out everywhere at once. The account and its email address are removed for good after 30 days. Until then, it can still be restored.
+
+If you are the only owner of an organization, the account is not deleted. An organization can't be left without an owner. Make another member an owner, or delete the organization, then try again.

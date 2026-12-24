@@ -1,0 +1,133 @@
+---
+title: BlackSheep
+description: Send a BlackSheep application's requests, traces and exceptions to apiLens.
+---
+
+## Prerequisites
+
+- Python 3.10+ and BlackSheep 2.0+
+- A project API key (**Access → API keys** in your project)
+
+## Set up
+
+<Steps>
+<Step title="Install">
+
+```bash tab="pip"
+pip install "apilenss[blacksheep]"
+```
+
+```bash tab="uv"
+uv add "apilenss[blacksheep]"
+```
+
+```bash tab="poetry"
+poetry add "apilenss[blacksheep]"
+```
+
+The PyPI package is `apilenss` (double *s*); you import it as `apilens`.
+
+</Step>
+<Step title="Add the middleware">
+
+```python
+import os
+
+from blacksheep import Application
+from apilens import ApiLensClient, ApiLensConfig
+from apilens.blacksheep import instrument_app
+
+app = Application()
+client = ApiLensClient(ApiLensConfig(api_key=os.environ["APILENS_API_KEY"]))
+instrument_app(app, client, app_id="gateway-api")
+```
+
+`instrument_app` wraps the app in the ASGI middleware and records the pattern the router matched, so parameterized routes group correctly. `app_id` is optional: without it the SDK uses `APILENS_APP_ID`, then `OTEL_SERVICE_NAME`, then the project's default app.
+
+</Step>
+<Step title="Check it works">
+
+Start the app (`uvicorn main:app`), call a few endpoints, and open your project's **Traffic** page. Requests appear within a few seconds.
+
+</Step>
+</Steps>
+
+## Identify consumers
+
+Call `set_consumer` with the request once your auth has resolved the caller:
+
+```python
+from apilens import set_consumer
+
+async def handler(request):
+    set_consumer(request, identifier=request.user.claims["sub"])
+    ...
+```
+
+`instrument_app` takes no `get_consumer` resolver; `set_consumer` is the way to report consumers. See [Consumers](/sdk-reference/consumers).
+
+## Tune capture
+
+Headers and bodies are captured by default, with sensitive headers redacted in the process. `capture_profile` sets the posture in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the [default masking](/getting-started/data-privacy#default-masking-patterns), 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics stay exact.
+
+`instrument_app` takes these capture options in code:
+
+```python
+instrument_app(
+    app,
+    client,
+    app_id="gateway-api",
+    capture_profile="metadata",       # metadata | redacted | full
+    exclude_paths=[r"^/internal/"],
+    sample_rate=0.25,                 # errors and 5xx are always kept
+    capture_spans=False,              # no spans; exceptions are still sent
+)
+```
+
+It also takes `project_slug`, `environment`, `exclude_user_agents`, `default_exclusions`, `sample_on_request` / `sample_on_response`, `continue_trace_sampling`, `capture_db_spans` and `service_name`.
+
+Masking, body and header switches, `capture_logs` and `capture_locals` are not arguments of `instrument_app`. Set them by environment variable:
+
+```bash
+APILENS_REDACT_QUERY_PARAMS=^card_number$,token
+APILENS_REDACT_HEADERS=^x-internal-secret$
+APILENS_REDACT_BODY_FIELDS=^password$,^cvv$
+APILENS_CAPTURE_HEADERS=false
+APILENS_LOG_RESPONSE_BODY=false
+APILENS_MAX_PAYLOAD_BYTES=4096
+APILENS_CAPTURE_LOGS=warning      # off | errors (default) | warning | info | debug
+```
+
+Client options (batching, retries, TLS, `mode="inline"` for serverless) go on `ApiLensConfig`. Body-mask callbacks (`mask_request_body`, `mask_response_body`) and `get_consumer` need the generic `ApiLensASGIMiddleware` ([Other frameworks](/setup-guides/other-frameworks)).
+
+## Environment variables
+
+Any option in the [environment variable list](/sdk-reference/python-configuration#environment-variables) that is not passed in code is read from its `APILENS_*` variable, so keys and posture can stay out of code. A typical deployment:
+
+```bash
+APILENS_API_KEY=apilens_...          # project key, from your secret store
+APILENS_APP_ID=gateway-api
+APILENS_ENVIRONMENT=production
+APILENS_CAPTURE_PROFILE=metadata     # metadata | redacted | full
+APILENS_ANONYMIZE_IP=true            # truncate client IPs to /24 (IPv4), /48 (IPv6)
+APILENS_REDACT_QUERY_PARAMS=^email$,token
+# Kill switches. These win over code, in the direction that captures less:
+# APILENS_CAPTURE_IP=false           # send no client IP
+# APILENS_CAPTURE_SPANS=false        # no spans; exception logs are still sent
+```
+
+With the variables set, `ApiLensConfig()` needs no arguments. Precedence is **argument > environment variable > default**, so leave an option out of code when the environment should decide. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)).
+
+<Note>
+BlackSheep is not in the dashboard's framework picker yet. Pick any option when you create the app; it only changes the snippet the setup wizard shows.
+</Note>
+
+## Next steps
+
+<Cards>
+  <Card title="Python configuration" href="/sdk-reference/python-configuration">Every option, its default and which entry point takes it.</Card>
+  <Card title="Masking" href="/sdk-reference/masking">What is redacted by default and how to add your own patterns.</Card>
+  <Card title="Sampling" href="/sdk-reference/sampling">Keep part of the request detail without losing metrics or errors.</Card>
+  <Card title="Tracing" href="/sdk-reference/tracing">Spans, propagation and kill switches.</Card>
+  <Card title="Troubleshooting" href="/support/troubleshooting">What to check when no data shows up.</Card>
+</Cards>

@@ -1,0 +1,109 @@
+---
+title: "Ingest API"
+description: "Send telemetry to apiLens directly over HTTP — the same API the SDKs use."
+---
+
+Everything the SDKs send goes through this API. If there is no SDK for your stack, or you are building your own integration, you can send telemetry to it directly.
+
+**Host:** `https://ingest.apilens.ai` (or your self-hosted ingest URL).
+
+## Authentication
+
+Every server-side call needs a project API key with the `ingest` scope. Send it in the `X-API-Key` header, or as `Authorization: Bearer <key>` (handy for OpenTelemetry exporters). Create keys in **Access → API keys**.
+
+- A missing or unknown key returns `401` `authentication_error`.
+- A key without the `ingest` scope returns `403` `permission_denied`.
+- A key whose project has ingest paused returns `403` `project_paused`.
+
+The browser endpoints (`/v1/rum`, `/v1/rum/replay`) are different: they take a public browser key (`apl_pub_…`) in the URL as `?key=`, and only from the origins listed on that key.
+
+## Endpoints
+
+| Method & path | Purpose |
+|---|---|
+| `POST /v1/requests` | Request records (metrics and request logs). Body `{"requests": [RequestRecord, ...]}`. |
+| `POST /v1/traces` | Spans. Body `{"spans": [SpanRecord, ...]}`. |
+| `POST /v1/logs` | Log records. Body `{"logs": [LogRecord, ...]}`. |
+| `POST /v1/deploys` | Deploy markers. Body `{"deploys": [...]}`; each needs `release`. |
+| `POST /v1/releases` | A release from CI: version, commits, URL, deploy time. See [reference](/api-reference/ingest-release). |
+| `GET /v1/releases/latest` | The app's latest release with a known head commit, where CI's next commit range starts. See [reference](/api-reference/ingest-latest-release). |
+| `POST /v1/metadata` | The app's framework, versions, route templates and SDK config, sent once per process start. See [reference](/api-reference/ingest-app-metadata). |
+| `POST /v1/heartbeat` | SDK process liveness; answers the capture policy. See [Heartbeat](/ingest/heartbeat). |
+| `POST /v1/rum` | Browser events (page views, web vitals, fetch and XHR calls, errors). See [reference](/api-reference/ingest-rum). |
+| `POST /v1/rum/replay` | One segment of a session replay recording. See [reference](/api-reference/ingest-rum-replay). |
+| `POST /otlp/v1/traces` | OpenTelemetry traces over OTLP/HTTP, protobuf or JSON. |
+| `POST /otlp/v1/logs` | OpenTelemetry logs over OTLP/HTTP, protobuf or JSON. |
+| `GET /v1/health` | Service health. No key needed. |
+
+`/v1/rum` and `/v1/rum/replay` also answer the CORS preflight (`OPTIONS`).
+
+`/v1/requests`, `/v1/traces`, `/v1/logs` and `/v1/deploys` take up to **1,000 records** per call (`ingest.max_records_per_request`) and answer `{"accepted": <count>}`. An OTLP export may hold up to 100,000 spans or log records. A body may be up to 16 MiB (`ingest.max_body_bytes`), checked both as sent and after decompression. Bodies may be gzip or zstd encoded (`Content-Encoding`).
+
+`app_id` is the service's app name (or an app's slug or UUID). An app name the project doesn't have creates the app when the key may create apps; a record without `app_id` goes to the project's default app. See [Projects, apps & API keys](/platform/projects-apps-keys).
+
+To send OpenTelemetry data, point `OTEL_EXPORTER_OTLP_ENDPOINT` at `https://ingest.apilens.ai/otlp`. The resource attribute `apilens.app` (or else `service.name`) picks the app, and `deployment.environment.name` (or `deployment.environment`) the environment.
+
+## Example
+
+```bash
+curl -X POST "https://ingest.apilens.ai/v1/requests" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: apilens_xxx" \
+  -d '{
+    "requests": [
+      {
+        "app_id": "orders-api",
+        "timestamp": "2026-07-03T12:00:00Z",
+        "environment": "production",
+        "method": "GET",
+        "path": "/v1/orders/{order_id}",
+        "raw_path": "/v1/orders/8412",
+        "status_code": 200,
+        "response_time_ms": 42.5,
+        "request_size": 0,
+        "response_size": 1402,
+        "consumer_id": "acme-corp",
+        "trace_id": "b4b36981da73c31404a510f0d5a6d746"
+      }
+    ]
+  }'
+```
+
+The endpoint `GET /v1/orders/{order_id}` is auto-created on first sight — nothing to pre-register. Send `path` as the route template and the exact URL as `raw_path`; if you send raw URLs as `path`, each unique URL becomes its own endpoint (see [Path templating](/sdk-reference/path-templating) for what the SDKs do here).
+
+## Responses and errors
+
+Errors have the body `{"error": code, "detail": ...}`. The OTLP endpoints answer errors as a `google.rpc.Status` instead, as the OTLP spec requires.
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `{"accepted": n}` | Batch stored. |
+| `200` | `{"accepted": n, "rejected": [{"app_id", "app", "records", "error", "detail"}]}` | Stored, except the records of the listed apps (see below). |
+| `200` | `{"accepted": n, "invalid": m, "errors": [{"index", "reason"}]}` | Stored, except `m` invalid records (see below). |
+| `400` | `{"error": "invalid_body", ...}` | The body is not JSON of the expected shape, or not valid gzip or zstd. Nothing is stored. |
+| `401` | `{"error": "authentication_error", ...}` | Missing or unknown API key. |
+| `403` | `{"error": "permission_denied", ...}` | The key does not have the `ingest` scope. |
+| `403` | `{"error": "project_paused", ...}` | Ingest is paused for the project. Resume it in the project settings. |
+| `403` | `{"error": "project_deleted", ...}` | The key's project was deleted. Restoring the project within its grace period (7 days by default) makes the key work again. |
+| `403` | `{"error": "app_create_forbidden" \| "app_not_allowed" \| "environment_not_allowed", ...}` | Every record names an app the key cannot create, an app outside the key's app list, or an environment the key is not pinned to. |
+| `409` | `{"error": "app_deleted", ...}` | Every record names an app deleted less than 30 days ago. Its records are refused until the app is restored. |
+| `413` | `{"error": "payload_too_large", ...}` | The body is over the size limit, before or after decompression. |
+| `415` | `{"error": "unsupported_media_type" \| "unsupported_encoding", ...}` | `Content-Type` is not `application/json`, or `Content-Encoding` is not gzip, zstd or identity. |
+| `422` | `{"error": "validation_error" \| "app_limit" \| "app_rate_limit", ...}` | The batch is empty, holds more than 1,000 records or names another project, every record names a new app over an app limit, or a heartbeat or metadata body is invalid. |
+| `429` | `{"error": "quota_exceeded", ...}` | The project's ingest quota or the key's rate limit is used up. Retry after the `Retry-After` header. |
+| `429` | `{"error": "rate_limited", ...}` | A heartbeat came less than 10 seconds after the instance's last one. |
+| `503` | `{"error": "unavailable", ...}` | Ingest is overloaded or shutting down, or storage or key checks are down. Retry after the `Retry-After` header. |
+| `500` | `{"error": "internal_error", ...}` | Retry with backoff. |
+
+Each record is validated on its own. A record with a bad timestamp, an id that is not W3C hex, a missing `method`/`path` (requests) or `release` (deploys), or a field of the wrong type is left out; the rest of the batch is stored and the `200` carries `invalid` (how many records were left out) and `errors`, up to 20 `{"index": i, "reason": "..."}` entries where `i` is the record's position in the batch. **Ingest health** counts these records as rejected with reason `invalid`. Don't retry them: the same record is refused again.
+
+When only some records name an app that cannot be used, the others are stored and the answer is `200` with a `rejected` list: `error` is `app_create_forbidden` (the key cannot create apps), `app_not_allowed` (the key is limited to other apps), `app_deleted`, `app_limit` (`ingest.max_apps_per_project`), `app_rate_limit` (`ingest.max_new_apps_per_hour`), `invalid_app_name` or `unknown_app` (an app UUID that matches no app). Records of an environment a pinned key may not send for are rejected the same way, per record, with `error` `environment_not_allowed` and the record's `environment` in the entry; heartbeats and metadata reports for such an environment answer `403`.
+
+## Building a client? Copy the SDK's manners
+
+- Batch up to 200–1,000 records; flush every few seconds.
+- Retry `429` and `5xx` with exponential backoff; treat other `4xx` as permanent.
+- Bound your queue and drop oldest on overflow — never block the caller.
+- Set a versioned `User-Agent` so problems are diagnosable.
+
+Field definitions for requests, spans and logs: [Record schemas](/ingest/request-schema). The other endpoints are in the [API reference](/api-reference).

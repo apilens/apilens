@@ -1,0 +1,214 @@
+---
+title: Spring MVC
+description: Monitor a Spring Boot (Spring MVC) API with the apiLens Java SDK.
+---
+
+The Java SDK (`ai.apilens:apilens-java-sdk` 0.1.0) captures servlet-based Spring Boot apps through `ApiLensSpringFilter`, a servlet filter. It records request metrics, route templates, consumers, masked headers and bodies, a server span per request and an error log for exceptions and 5xx responses. For a reactive app, see [Spring WebFlux](/setup-guides/spring-webflux).
+
+## Prerequisites
+
+- Java 17 or later and Spring Boot 3.x (Spring 6.2, Jakarta Servlet)
+- A project API key (**Access → API keys** in your project)
+
+## Set up
+
+<Steps>
+<Step title="Install">
+
+<Warning>
+`ai.apilens:apilens-java-sdk` is not on Maven Central yet. Build it from source into your local Maven repository.
+</Warning>
+
+Build and install the jar once (needs Maven):
+
+```bash
+git clone -b main-sandbox https://github.com/apilens/apilens.git
+cd apilens/packages/sdk-java
+mvn install    # installs ai.apilens:apilens-java-sdk:0.1.0 into ~/.m2
+```
+
+Then add the dependency to your app:
+
+```xml tab="Maven"
+<dependency>
+  <groupId>ai.apilens</groupId>
+  <artifactId>apilens-java-sdk</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+```kotlin tab="Gradle"
+repositories {
+  mavenLocal()
+  mavenCentral()
+}
+
+dependencies {
+  implementation("ai.apilens:apilens-java-sdk:0.1.0")
+}
+```
+
+Maven reads `~/.m2` by default. Gradle needs `mavenLocal()`. Once the SDK is published, the same coordinate resolves from Maven Central and `mavenLocal()` can go.
+
+The only hard dependency is Jackson. Spring and Micrometer are picked up when your app already has them.
+
+</Step>
+<Step title="Configure the filter">
+
+Set the API key in the environment, and the app name in `application.properties`:
+
+```bash
+export APILENS_API_KEY=apilens_...
+```
+
+```properties
+apilens.app-id=orders-api
+apilens.environment=production
+```
+
+Spring Boot binds `APILENS_API_KEY` to `apilens.api-key`. Once the key is set, the auto-configuration builds the client from the `apilens.*` properties and registers `ApiLensSpringFilter`. `app-id` is your service's name; the app is created on first data. The client is flushed when the application context closes.
+
+</Step>
+<Step title="Check it works">
+
+Start the app and call an endpoint:
+
+```bash
+curl http://localhost:8080/orders/42
+```
+
+Open **Traffic** in your project. The request shows up within a few seconds, grouped as `GET /orders/{id}`. If nothing shows up, set `logging.level.apilens=DEBUG` and walk through [Troubleshooting](/support/troubleshooting).
+
+</Step>
+</Steps>
+
+### How it captures
+
+- **Route templates.** `GET /orders/123` is grouped as `GET /orders/{id}` from Spring's matched pattern. `raw_path` keeps the exact URL, with sensitive query parameters masked. Requests no handler matched fall back to replacing id-looking segments.
+- **Bodies.** JSON, text and form bodies are captured up to `max-payload-bytes` and masked. Other content types are stored as `[<content-type>, N bytes omitted]`.
+- **Errors.** An exception that escapes the handler is recorded with its status. For a 5xx it also sends an error log with the stack trace. The exception is rethrown unchanged.
+- **Order.** `apilens.filter-order` sets the filter order (default `Integer.MAX_VALUE - 100`, after Spring Security).
+
+## Identify consumers
+
+On Spring MVC the consumer is a thread-local, cleared after each request. Set it from your handler or an interceptor once your auth knows who is calling:
+
+```java
+import ai.apilens.ApiLensConsumers;
+
+@GetMapping("/orders/{id}")
+Order order(@PathVariable("id") String id, @AuthenticationPrincipal User user) {
+  ApiLensConsumers.setConsumer(user.getId(), user.getEmail(), user.getPlan());
+  return orders.find(id);
+}
+```
+
+Or centralize it with a bean. It is called after the handler when the thread-local was not set:
+
+```java
+import ai.apilens.ApiLensConsumer;
+import ai.apilens.spring.ApiLensConsumerResolver;
+
+@Bean
+ApiLensConsumerResolver apiLensConsumerResolver() {
+  return (request, response) -> {
+    String tenant = request.getHeader("X-Tenant-Id");
+    return tenant == null ? null : ApiLensConsumer.of(tenant);
+  };
+}
+```
+
+## Tune capture
+
+### Capture profile
+
+`apilens.capture-profile` sets what leaves the process in one word: `metadata` (no headers or bodies), `redacted` (headers and bodies with the [default masking](/getting-started/data-privacy#default-masking-patterns), 16 KB body cap) or `full` (the default). Every profile still sends the base record, so metrics stay exact. Start a first production rollout on `metadata`:
+
+```properties
+# metadata | redacted | full
+apilens.capture-profile=metadata
+```
+
+A capture flag you set yourself (`apilens.capture-headers`, `apilens.log-request-body`, ...) wins over the profile. `metadata` still sends the URL with its query string, so add an `apilens.redact-query-params` pattern for any parameter that carries personal data. See [Capture profiles](/getting-started/data-privacy#capture-profiles).
+
+### Common properties
+
+```properties
+apilens.max-payload-bytes=4096
+apilens.redact-query-params=^card_number$,token
+apilens.redact-body-fields=^password$,^cvv$,card
+apilens.exclude-paths=^/internal/
+apilens.sample-rate=0.5
+apilens.capture-spans=false
+```
+
+Callbacks that properties cannot express (`maskRequestBody`, `sampleOnRequest`, ...) go in an `ApiLensSpringOptionsCustomizer` bean:
+
+```java
+@Bean
+ApiLensSpringOptionsCustomizer apiLensOptions() {
+  return options -> options
+      .maskRequestBody((info, body) -> info.path().startsWith("/payments") ? null : body);
+}
+```
+
+Every property and its default is in the [Java SDK README](https://github.com/apilens/apilens/blob/main-sandbox/packages/sdk-java/README.md#spring-boot-properties). Your IDE completes them from the metadata the jar ships.
+
+### App logs
+
+The SDK attaches an appender to the root logger, for Logback or Log4j2. It ships your own log events at the level `apilens.capture-logs` names: `errors` (the default), `warning`, `info` or `debug`. `off` attaches no appender. An event must still pass its logger's level.
+
+```properties
+apilens.capture-logs=info
+```
+
+### Database and HTTP spans
+
+During a captured request, these calls become child spans:
+
+- **JDBC.** Spring Boot wraps every `DataSource` bean. Statement literals become `?`, and bound values are never read. By hand: `ApiLensDataSource.wrap(dataSource, ApiLensJdbcTracing.of(client))`.
+- **Outbound HTTP.** Spring Boot instruments `RestTemplateBuilder`, `RestClient.Builder` and `WebClient.Builder`, and wraps `java.net.http.HttpClient` beans. By hand: add `new ApiLensClientHttpRequestInterceptor(ApiLensHttpTracing.of(client))` to a `RestTemplate`, `new ApiLensOkHttpInterceptor(tracing)` to an OkHttp client, or use `ApiLensHttpClient.wrap(httpClient, tracing)`. Each call sends a `traceparent` header, so downstream services join the trace.
+
+Each request continues an incoming W3C `traceparent` or starts a new trace. Inside a handler, `TraceContext.current()` returns it.
+
+### TLS
+
+`apilens.verify-tls` (default `true`) checks the ingest endpoint's certificate. `apilens.ca-bundle-path` points at a PEM CA bundle for a private CA. Set `apilens.verify-tls=false` only for a local ingest with a self-signed certificate.
+
+### Without Spring Boot
+
+Register the filter yourself in any servlet container, with the client and options read from the environment:
+
+```java
+var client = new ApiLensClient(ApiLensConfig.builderFromEnv().appId("orders-api").build());
+var filter = new ApiLensSpringFilter(client, ApiLensSpringOptions.fromEnv());
+```
+
+Call `client.shutdown()` when the application stops, so buffered records are flushed.
+
+## Environment variables
+
+Spring Boot maps each `apilens.*` property to an environment variable: `apilens.capture-profile` becomes `APILENS_CAPTURE_PROFILE`. An environment variable overrides `application.properties`, so the posture can change with a redeploy. A typical deployment:
+
+```bash
+APILENS_API_KEY=apilens_...          # project key, from your secret store
+APILENS_APP_ID=orders-api
+APILENS_ENVIRONMENT=production
+APILENS_CAPTURE_PROFILE=metadata     # metadata | redacted | full
+APILENS_ANONYMIZE_IP=true            # truncate client IPs to /24 (IPv4), /48 (IPv6)
+APILENS_REDACT_QUERY_PARAMS=^email$,token
+# APILENS_CAPTURE_IP=false           # send no client IP
+# APILENS_PARAMETRIZE_PATHS=false    # no heuristic path templating
+```
+
+`APILENS_ENABLED=false` (or `apilens.enabled=false`) turns the SDK off on the next deploy ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The full list is in the SDK's [environment variable reference](https://github.com/apilens/apilens/blob/main-sandbox/packages/sdk-java/README.md#environment-variables).
+
+## Next steps
+
+<Cards>
+<Card title="Masking" href="/sdk-reference/masking">Keep secrets and personal data out of captured requests.</Card>
+<Card title="Sampling" href="/sdk-reference/sampling">Keep fewer bodies without losing metrics.</Card>
+<Card title="Delivery" href="/sdk-reference/delivery">Batching, retries and shutdown.</Card>
+<Card title="Exceptions" href="/sdk-reference/exceptions">How errors reach the dashboard.</Card>
+<Card title="Troubleshooting" href="/support/troubleshooting">Nothing in Traffic? Start here.</Card>
+</Cards>

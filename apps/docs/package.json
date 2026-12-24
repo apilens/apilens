@@ -1,0 +1,37 @@
+{
+  "name": "docs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "apiLens documentation site (Fumadocs on Next.js); content in content/, API reference from api/openapi",
+  "scripts": {
+    "openapi": "node scripts/openapi.mjs",
+    "predev": "node scripts/openapi.mjs",
+    "dev": "next dev -p 3300",
+    "prebuild": "node scripts/openapi.mjs",
+    "build": "next build",
+    "start": "next start -p 3300",
+    "typecheck": "node scripts/openapi.mjs && next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "fumadocs-core": "17.0.3",
+    "fumadocs-mdx": "16.1.5",
+    "fumadocs-openapi": "13.0.0",
+    "fumadocs-ui": "17.0.3",
+    "lucide-react": "1.94.0",
+    "next": "^16.4.6",
+    "react": "~19.2.9",
+    "react-dom": "~19.2.9",
+    "simple-icons": "13.21.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/mdx": "2.0.14",
+    "@types/node": "^22.13.10",
+    "@types/react": "~19.2.18",
+    "@types/react-dom": "~19.2.7",
+    "json-schema-typed": "9.0.0",
+    "postcss": "^8.5.23",
+    "tailwindcss": "4.3.5",
+    "typescript": "^5.9.3"
+  }
+}

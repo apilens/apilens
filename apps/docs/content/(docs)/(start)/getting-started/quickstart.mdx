@@ -1,0 +1,73 @@
+---
+title: "Quickstart"
+description: "From zero to live API metrics in about five minutes."
+---
+
+This guide takes you from an empty dashboard to live traffic and a log of every request. It uses FastAPI as the example — the flow is identical for every framework, only the two middleware lines differ.
+
+<Steps>
+  <Step title="Create a project">
+    Sign in at [app.apilens.ai](https://app.apilens.ai) and create a project with **New project** on your organization's Projects page. A project groups all the services (apps) that belong to one product, so you can monitor them together.
+  </Step>
+  <Step title="Create an API key">
+    Go to **Access → API keys** and create a key. Copy it now — the full key is shown only once.
+
+    <Note>
+    API keys are **project-level**: one key authenticates every service in the project. The SDK's `app_id` tells apiLens which app the traffic belongs to, and an app name the project doesn't have yet creates the app. There is nothing to register first.
+    </Note>
+  </Step>
+  <Step title="Install the SDK">
+    ```bash
+    pip install "apilenss[fastapi]"
+    ```
+
+    <Warning>
+    The PyPI distribution is `apilenss` (double *s*); the import package is `apilens`.
+    </Warning>
+  </Step>
+  <Step title="Add the middleware">
+    ```python
+    from fastapi import FastAPI
+    from apilens.fastapi import ApiLensMiddleware
+
+    app = FastAPI()
+    app.add_middleware(
+        ApiLensMiddleware,
+        api_key="apilens_xxx",       # better: os.environ["APILENS_API_KEY"]
+        app_id="orders-api",         # your service's name, or set APILENS_APP_ID
+        env="development",           # defaults to "production"
+    )
+    ```
+
+    Each app is one deployable service: `orders-api`, `payment-service`, and so on. `orders-api` is created as an app with its first request, and shows in the **App** filter on Traffic and Explore. Without an app name (no `app_id`, `APILENS_APP_ID` or `OTEL_SERVICE_NAME`) data goes to the project's default app.
+  </Step>
+  <Step title="Send a few requests">
+    Run your service and hit any endpoint a couple of times:
+
+    ```bash
+    curl http://localhost:8000/orders
+    ```
+
+    The SDK batches telemetry in a background thread and flushes every 3 seconds, so data shows up on the **Traffic** page almost immediately. Endpoints are discovered automatically from traffic — there is nothing to pre-register.
+  </Step>
+</Steps>
+
+## What you get out of the box
+
+With just the middleware in place, every request is captured with method, templated path, status code, response time, payload sizes, and a trace ID. Unhandled exceptions and 5xx responses automatically attach a stack trace. Open the request in **Explore** to read it on the **Response** tab, and its spans and logs on the **Timeline** tab.
+
+Two things need a line or two more from you:
+
+- **[Consumer identification](/sdk-reference/consumers)** — tell apiLens who is calling, so you can filter Traffic and Explore by consumer.
+- **[Capture tuning](/getting-started/data-privacy)** — bodies and headers are captured by default (with sensitive headers redacted); redact individual fields by name (`redact_body_fields=[r"^card_number$"]`) or turn capture off entirely.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Tour the dashboard" href="/dashboard/traffic" icon="chart-line">
+    What every page shows and how to filter it.
+  </Card>
+  <Card title="Full SDK configuration" href="/sdk-reference/python-configuration" icon="sliders">
+    Every option, default, and environment variable.
+  </Card>
+</CardGroup>
