@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 // Rail icons from Lucide (lucide.dev, ISC), the set Supabase Studio's sidebar uses: 24-unit grid,
-// 1.5 stroke, round caps, drawn at 20px. Outline only; the current page is marked by the row's
+// 1.5 stroke, round caps, drawn at var(--icon-nav). Outline only; the current page is marked by the row's
 // background and colour, not a filled icon, as in Supabase.
 const PATHS = {
   incidents: (
@@ -33,9 +33,13 @@ const PATHS = {
   ),
   traces: (
     <>
-      <path d="M3 6h10" />
-      <path d="M8 12h10" />
-      <path d="M14 18h7" />
+      <circle cx="12" cy="4.5" r="2.5" />
+      <path d="m10.2 6.3-3.9 3.9" />
+      <circle cx="4.5" cy="12" r="2.5" />
+      <path d="M7 12h10" />
+      <circle cx="19.5" cy="12" r="2.5" />
+      <path d="m13.8 17.7 3.9-3.9" />
+      <circle cx="12" cy="19.5" r="2.5" />
     </>
   ),
   consumers: (
@@ -47,19 +51,21 @@ const PATHS = {
   // Lucide `scroll-text`: lines written by the app.
   logs: (
     <>
-      <path d="M15 12h-5" />
-      <path d="M15 8h-5" />
-      <path d="M19 17V5a2 2 0 0 0-2-2H4" />
-      <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" />
+      <path d="M21 6H3" />
+      <path d="M10 12H3" />
+      <path d="M10 18H3" />
+      <circle cx="17" cy="15" r="3" />
+      <path d="m21 19-1.9-1.9" />
     </>
   ),
   // Lucide `monitor-smartphone`: the browser app on the screens of the people using it.
   rum: (
     <>
-      <path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8" />
-      <path d="M10 19v-3.96 3.15" />
-      <path d="M7 19h5" />
-      <rect width="6" height="10" x="16" y="12" rx="2" />
+      <path d="M14 4.1 12 6" />
+      <path d="m5.1 8-2.9-.8" />
+      <path d="m6 12-1.9 2" />
+      <path d="M7.2 2.2 8 5.1" />
+      <path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z" />
     </>
   ),
   apps: (
@@ -125,14 +131,52 @@ const PATHS = {
       <path d="M9 9v1" />
     </>
   ),
+  api: (
+    <>
+      <path d="m16 3 4 4-4 4" />
+      <path d="M20 7H4" />
+      <path d="m8 21-4-4 4-4" />
+      <path d="M4 17h16" />
+    </>
+  ),
+  replay: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M10 8l6 4-6 4z" />
+    </>
+  ),
+  bell: (
+    <>
+      <path d="M10.268 21a2 2 0 0 0 3.464 0" />
+      <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
+    </>
+  ),
+  chevron: <path d="m9 18 6-6-6-6" />,
 } satisfies Record<string, ReactNode>;
 
 export type RailIconName = keyof typeof PATHS;
 
-export function RailIcon({ name }: { name: RailIconName }) {
+/**
+ * Optical sizes (Figma 3.30 Sidebar): glyphs with more air inside are drawn a little larger in the
+ * same box so every icon reads the same size; the stroke stays 1.5 units.
+ */
+const OPTICAL: Partial<Record<RailIconName, number>> = { api: 1.1, logs: 1.1, rum: 1.06, traces: 1.04, settings: 1.06, panel: 1.06 };
+
+export function isRailIcon(name: string): name is RailIconName {
+  return name in PATHS;
+}
+
+export function RailIcon({ name, className = "rl-svg" }: { name: RailIconName; className?: string }) {
+  const k = OPTICAL[name];
   return (
-    <svg className="rl-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {PATHS[name]}
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {k ? (
+        <g transform={`translate(12 12) scale(${k}) translate(-12 -12)`} strokeWidth={1.5 / k}>
+          {PATHS[name]}
+        </g>
+      ) : (
+        PATHS[name]
+      )}
     </svg>
   );
 }
