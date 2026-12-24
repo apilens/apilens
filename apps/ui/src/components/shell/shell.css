@@ -95,9 +95,11 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
    13rem / 3rem wide (sidebar.tsx:20,22), border-r (:243), width transition 100ms linear (:224,236). */
 .rl-panel { position: absolute; inset: 0 auto 0 0; width: var(--rl-w); display: flex; flex-direction: column; padding: 0; box-shadow: inset -1px 0 0 var(--border); background: var(--bg); overflow: hidden; transition: width .1s linear, box-shadow .1s linear; }
 .rl--expanded .rl-panel { width: var(--rl-open); }
-/* Expand on hover: opens over the page, like Supabase's "expandable" behaviour (Sidebar.tsx:103-111). */
+/* Expand on hover: opens over the page while the pointer is on it, or while the keyboard moves
+   through it (:focus-visible), never because a click left focus on a row: the mode only changes from
+   the sidebar control (Supabase's "expandable" behaviour, Sidebar.tsx:103-111). */
 /* The rule is an inset shadow, not a border, so the 48px holds a full 32px row (Supabase's size-8). */
-.rl--hover .rl-panel:hover, .rl--hover .rl-panel:focus-within { width: var(--rl-open); box-shadow: inset -1px 0 0 var(--border), var(--shadow-frame); transition-delay: .1s; }
+.rl--hover .rl-panel:hover, .rl--hover .rl-panel:has(:focus-visible) { width: var(--rl-open); box-shadow: inset -1px 0 0 var(--border), var(--shadow-frame); transition-delay: .1s; }
 .rl--collapsed .rl-panel { overflow: visible; }
 
 .rl-nav { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
@@ -133,8 +135,8 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 .rl-page:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); color: var(--ink); }
 .rl-page.on { color: var(--accent-ink); font-weight: 500; }
 .rl-page:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-ink); }
-.rl--collapsed .rl-pages, .rl--hover .rl-panel:not(:hover):not(:focus-within) .rl-pages { display: none; }
-.rl--collapsed .rl-area.has-current, .rl--hover .rl-panel:not(:hover):not(:focus-within) .rl-area.has-current { background: var(--surface-2); }
+.rl--collapsed .rl-pages, .rl--hover .rl-panel:not(:hover):not(:has(:focus-visible)) .rl-pages { display: none; }
+.rl--collapsed .rl-area.has-current, .rl--hover .rl-panel:not(:hover):not(:has(:focus-visible)) .rl-area.has-current { background: var(--surface-2); }
 /* Supabase's ActiveDot (Sidebar.tsx:261): 8px at top-2 left-4.5 of the row, i.e. 2px/12px into the icon box. */
 .rl-dot { position: absolute; top: 2px; left: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .rl-lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .1s; }
@@ -142,8 +144,8 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 .rl-item.on .rl-ct { background: var(--bg); }
 .rl--expanded .rl-lb, .rl--expanded .rl-ct, .rl--expanded .rl-chev, .rl--drawer .rl-lb, .rl--drawer .rl-ct, .rl--drawer .rl-chev,
 .rl--hover .rl-panel:hover .rl-lb, .rl--hover .rl-panel:hover .rl-ct, .rl--hover .rl-panel:hover .rl-chev,
-.rl--hover .rl-panel:focus-within .rl-lb, .rl--hover .rl-panel:focus-within .rl-ct, .rl--hover .rl-panel:focus-within .rl-chev { opacity: 1; }
-.rl--expanded .rl-dot, .rl--drawer .rl-dot, .rl--hover .rl-panel:hover .rl-dot, .rl--hover .rl-panel:focus-within .rl-dot { display: none; }
+.rl--hover .rl-panel:has(:focus-visible) .rl-lb, .rl--hover .rl-panel:has(:focus-visible) .rl-ct, .rl--hover .rl-panel:has(:focus-visible) .rl-chev { opacity: 1; }
+.rl--expanded .rl-dot, .rl--drawer .rl-dot, .rl--hover .rl-panel:hover .rl-dot, .rl--hover .rl-panel:has(:focus-visible) .rl-dot { display: none; }
 /* Access, Project settings and the sidebar control, pinned to the bottom (SidebarFooter p-2). */
 .rl-foot { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px; }
 /* The sidebar control is a full row (panel icon + "Sidebar"), the same size as the rows above it. */
@@ -220,7 +222,7 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
   .shell-side { position: fixed; z-index: 45; inset: var(--tb-h) auto 0 0; width: 288px; flex-direction: column; overflow-y: auto; background: var(--bg); box-shadow: inset -1px 0 0 var(--border), var(--shadow-frame); transform: translateX(-100%); transition: transform .15s ease-out; }
   .shell.is-open .shell-side { transform: none; }
   .shell-rail, .shell-side .rl { width: auto; height: auto; }
-  .shell-rail .rl-panel, .rl--hover .rl-panel:hover, .rl--hover .rl-panel:focus-within { position: static; width: auto; box-shadow: none; }
+  .shell-rail .rl-panel, .rl--hover .rl-panel:hover, .rl--hover .rl-panel:has(:focus-visible) { position: static; width: auto; box-shadow: none; }
   .shell-rail .rl-nav { overflow: visible; }
   .shell-menu { display: block; border-top: 1px solid var(--border); }
   .shell-menu .sp { width: auto; box-shadow: none; animation: none; }
