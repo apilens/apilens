@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-24)
 
 - Application logs (ADR 0025): `capture_logs` (`APILENS_CAPTURE_LOGS`) now
   takes a level: `"errors"` (the default, unchanged), `"warning"`, `"info"`
