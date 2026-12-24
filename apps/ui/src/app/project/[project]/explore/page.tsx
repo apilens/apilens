@@ -8,7 +8,7 @@ import { PAGE_SIZE, apiQuery, bucketFor, exploreUrl, hasLegacy, readExploreUrl }
 import { type NamedApp, type RequestRow, type RequestTimeline, type SavedView, identity, isApiError } from "@/lib/identity";
 import { VIEW_PARAM, viewParam } from "@/lib/explore-views";
 import { LATER_PARAM, LATER_VALUE, withSetupReminder } from "@/lib/install";
-import { findProject, released } from "@/lib/scope";
+import { findProject } from "@/lib/scope";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 
 export const metadata: Metadata = { title: "Explore" };
@@ -74,7 +74,7 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
         userId={context.user.id}
         view={viewParam(sp[VIEW_PARAM])}
         notice={later ? <SetupReminder project={project} /> : null}
-        logs={released(context, "logs")}
+        logs={false}
       />
     </AppShell>
   );
