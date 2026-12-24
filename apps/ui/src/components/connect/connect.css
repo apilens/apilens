@@ -1,0 +1,69 @@
+/* Connect an app (/project/<p>/connect): one 880 px column with a single left edge, no card.
+   Colour only on the active item: the current step, the chosen segment or tile, the status dot.
+   Tokens from tokens.css only; buttons are .ah-btn, inputs .ob-in, code .ob-code (code-block.css). */
+.cn { width: 100%; max-width: 880px; margin: 0 auto; padding: var(--space-12) var(--space-4) var(--space-16); display: flex; flex-direction: column; gap: var(--space-8); }
+
+/* steps */
+.cn-steps { display: flex; align-items: center; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.cn-step { display: inline-flex; align-items: center; gap: var(--space-2); font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.cn-step + .cn-step::before { content: ""; width: 28px; height: 1px; margin-right: var(--space-1); background: var(--border); }
+.cn-step__dot { width: 22px; height: 22px; display: grid; place-items: center; border-radius: var(--radius-pill); background: var(--surface-2); font: 500 12px/1 var(--font-sans); color: var(--ink-muted); }
+.cn-step__dot svg { width: 12px; height: 12px; }
+.cn-step--now { font-weight: 500; color: var(--ink); }
+.cn-step--now .cn-step__dot { background: var(--accent); color: var(--on-accent); }
+
+/* a step */
+.cn-section { display: flex; flex-direction: column; gap: var(--space-8); }
+.cn-head h1 { margin: 0; font: 600 20px/28px var(--font-sans); color: var(--ink); }
+.cn-head p { margin: var(--space-1) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.cn-body { display: flex; flex-direction: column; gap: var(--space-6); }
+.cn-field { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+.cn-label { font: 500 13px/18px var(--font-sans); color: var(--ink); }
+.cn-hint { margin: 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.cn-input { width: 400px; max-width: 100%; height: 36px; padding: 0 var(--space-3); }
+.cn-input input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: 400 14px/20px var(--font-sans); color: var(--ink); }
+.cn-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.cn-input--sm { width: 200px; }
+
+/* segments: the library's segmented control */
+.cn-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-1); }
+.cn-seg button { height: 28px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-label); background: transparent; font: 500 13px/1 var(--font-sans); color: var(--ink-muted); cursor: pointer; }
+.cn-seg button:hover { color: var(--ink); }
+.cn-seg button.on { background: var(--surface-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--border-strong); }
+
+/* tiles: no border at rest, accent outline when chosen */
+.cn-tiles { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+.cn-tiles button { display: flex; align-items: center; gap: var(--space-2); height: 44px; padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-card); background: var(--surface-2); font: 500 13px/18px var(--font-sans); color: var(--ink); text-align: left; cursor: pointer; }
+.cn-tiles button:hover { border-color: var(--border); }
+.cn-tiles button .cn-logo { width: 18px; height: 18px; flex: none; color: var(--ink-muted); }
+.cn-tiles button.on { border-color: var(--accent); background: var(--accent-soft); }
+.cn-tiles button.on .cn-logo { color: var(--accent-ink); }
+.cn-seg button:focus-visible, .cn-tiles button:focus-visible, .cn-quiet:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+
+/* install */
+.cn-install { align-self: flex-start; }
+.cn-status { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-card); background: var(--surface-2); }
+.cn-status__msg { font: 500 13px/18px var(--font-sans); color: var(--ink); }
+.cn-status__detail { font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.cn-dot { width: 8px; height: 8px; flex: none; border-radius: var(--radius-pill); background: var(--info); }
+.cn-dot--starting { box-shadow: 0 0 0 4px var(--info-soft); animation: cn-pulse 1.6s ease-in-out infinite; }
+.cn-dot--connected, .cn-dot--received { background: var(--ok); }
+.cn-dot--still-waiting { background: var(--warn); }
+.cn-dot--refused { background: var(--error); }
+@keyframes cn-pulse { 50% { box-shadow: 0 0 0 2px var(--info-soft); } }
+@media (prefers-reduced-motion: reduce) { .cn-dot--starting { animation: none; } }
+.cn-checks { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.cn-checks li { display: flex; align-items: center; gap: var(--space-2); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.cn-checks li::before { content: ""; width: 8px; height: 8px; flex: none; border: 1.5px solid var(--border-strong); border-radius: var(--radius-pill); }
+.cn-fix { display: flex; gap: var(--space-2); }
+
+/* footer: one rule, then quiet action left and navigation right */
+.cn-foot { display: flex; align-items: center; justify-content: space-between; padding-top: var(--space-4); border-top: 1px solid var(--border); }
+.cn-quiet { padding: 0; border: 0; background: none; font: 500 13px/18px var(--font-sans); color: var(--ink-muted); text-decoration: none; cursor: pointer; }
+.cn-quiet:hover { color: var(--ink); }
+.cn-nav { display: flex; gap: var(--space-2); }
+
+@media (max-width: 720px) {
+  .cn-tiles { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cn-steps { flex-wrap: wrap; }
+}

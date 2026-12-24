@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HOME_VIEW } from "./data";
 import type { ContextOrg, UserContext } from "./identity";
-import { HOME_SCREEN_CHOICES, HOME_SCREEN_VIEW, homeView, landingAfterJoin, landingFor, onboardingPath, orgLanding, sdkSetupPath } from "./landing";
+import { HOME_SCREEN_CHOICES, HOME_SCREEN_VIEW, homeView, landingAfterJoin, landingFor, onboardingPath, orgLanding, sdkSetupPath, connectPath } from "./landing";
 
 class Redirect extends Error {
   constructor(readonly location: string) {
@@ -179,5 +179,11 @@ describe("/ (app/page.tsx)", () => {
   it("signed in with organizations → the organizations list, whatever the last project", async () => {
     getContext.mockResolvedValue(ctx({}, { home: "requests" }));
     await expect(Home()).rejects.toEqual(new Redirect("/organizations"));
+  });
+});
+
+describe("connectPath", () => {
+  it("opens Connect an app for the project", () => {
+    expect(connectPath("billing")).toBe("/project/billing/connect");
   });
 });

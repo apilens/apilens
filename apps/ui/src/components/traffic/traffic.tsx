@@ -37,6 +37,8 @@ import { TrafficToolbar } from "./toolbar";
 import "./traffic.css";
 import { ErrorState } from "../states";
 import { Notice } from "../notice";
+import Link from "next/link";
+import { connectPath } from "@/lib/landing";
 
 type FacetValue = { value: string; label: string; count: number };
 
@@ -130,7 +132,12 @@ export function TrafficView({
       {summary === null ? (
         <ErrorState text={TRAFFIC_LOAD_FAILED} href={trafficHref(project, q)} />
       ) : !(summary.requests > 0) ? (
-        <Notice>No requests in {scope}. Once your app reports requests through the SDK, they show up here.</Notice>
+        <Notice>
+          No requests in {scope}. Once your app reports requests through the SDK, they show up here.{" "}
+          <Link className="cp-link" href={connectPath(project)}>
+            Connect an app
+          </Link>
+        </Notice>
       ) : (
         <>
           {points === null ? (
