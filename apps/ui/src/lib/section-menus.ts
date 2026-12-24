@@ -1,12 +1,10 @@
 // The sections with a secondary sidebar (#1051) and what each one's menu lists: Project settings,
-// Access, Incidents, Real users, Organization settings and Account settings. Each section's `layout.tsx`
+// Access, Real users, Organization settings and Account settings. Each section's `layout.tsx`
 // passes one of these to a SectionMenu (components/shell/section-menu.tsx). Pages without
 // sub-pages (Traffic, Errors, Explore…) get none. Pure; safe in Client Components.
 
 import { ACCESS_TABS, accessHref } from "./access";
 import { ACCOUNT_SECTIONS, ACCOUNT_SETTINGS, accountSectionHref } from "./account-settings";
-import { badgeText, incidentsHref, rulesHref } from "./alerts";
-import { INCIDENT_VIEWS, INCIDENT_VIEW_LABEL } from "./incidents";
 import { type Capabilities, can } from "./capabilities";
 import { ORG_SETTINGS, PROJECT_SETTINGS } from "./data";
 import type { OrgRole } from "./identity";
@@ -86,31 +84,6 @@ export function accessMenu(project: string, capabilities: Capabilities | null | 
           hidden: t.capability !== undefined && !can(capabilities, project, t.capability),
         })),
       },
-    ],
-  };
-}
-
-/**
- * Incidents (`/project/<project>/incidents`, `/incidents/rules`): the list's views, Unresolved
- * badged with the open count, then Alert rules. `at` is where the user is (pathname and the
- * `?view=`): a view is on only on the list itself; an incident's page keeps Unresolved on.
- */
-export function incidentsMenu(project: string, open: number, at?: { path: string; view: string }): SectionMenuSpec {
-  const base = incidentsHref(project);
-  const onList = at?.path === base;
-  const onIncident = at !== undefined && !onList && under(at.path, base) && !under(at.path, rulesHref(project));
-  return {
-    title: "Incidents",
-    groups: [
-      {
-        items: INCIDENT_VIEWS.map((v) => ({
-          label: INCIDENT_VIEW_LABEL[v],
-          href: v === "unresolved" ? base : `${base}?view=${v}`,
-          badge: v === "unresolved" ? badgeText(open) : undefined,
-          active: at === undefined ? undefined : (onList && (at.view || "unresolved") === v) || (onIncident && v === "unresolved"),
-        })),
-      },
-      { items: [{ label: "Alert rules", href: rulesHref(project) }] },
     ],
   };
 }

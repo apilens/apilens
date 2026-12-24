@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { badgeText } from "@/lib/alerts";
 import { PROJECT_SETTINGS, VIEWS } from "@/lib/data";
 import { sidebarHref } from "@/lib/nav-scope";
 import { type ViewData, viewOffered } from "@/lib/nav-sections";
@@ -48,7 +47,7 @@ const ORG_ICONS: Record<OrgNavItem, RailIconName> = { projects: "boxes", team: "
 /**
  * The left rail, Supabase style. In project scope: one icon per page in groups split by a rule
  * (monitor, catalog, configure); the page links keep the current `range` and `env` (#992), so the
- * scope travels, and `openIncidents` (#610) is the Incidents count (0 shows none). In organization
+ * scope travels. In organization
  * and account scope (no `project`): the organization's pages, Projects, Team and Organization
  * settings, with `orgSection` (the org page's section; null in account scope) naming the one on.
  * The sidebar control sits at the foot. Labels show when expanded, while hovered in "Expand on
@@ -59,7 +58,6 @@ export function Rail({
   org,
   view,
   orgSection = null,
-  openIncidents,
   data,
   mode,
   onMode,
@@ -69,7 +67,6 @@ export function Rail({
   org?: ContextOrg;
   view: string;
   orgSection?: string | null;
-  openIncidents: number;
   /** What the project has, for the views offered only once their data exists (viewOffered). */
   data: ViewData;
   mode: RailMode;
@@ -77,33 +74,26 @@ export function Rail({
   drawer: boolean;
 }) {
   const search = useSearchParams();
-  const open = badgeText(openIncidents);
   const [control, setControl] = useState(false);
   const controlRef = useRef<HTMLButtonElement>(null);
   const tips = mode !== "expanded" && !drawer;
 
-  const link = (key: string, href: string, on: boolean, label: string, icon: RailIconName, badge?: string) => {
+  const link = (key: string, href: string, on: boolean, label: string, icon: RailIconName) => {
     return (
       <Link key={key} href={href} className={`rl-item${on ? " on" : ""}`} aria-current={on ? "page" : undefined} data-tip={tips && mode === "collapsed" ? label : undefined}>
         <span className="rl-ic">
           <RailIcon name={icon} />
-          {badge ? <i className="rl-dot" aria-hidden="true" /> : null}
         </span>
         <span className="rl-lb">{label}</span>
-        {badge ? (
-          <span className="rl-ct" title={`${badge} open ${badge === "1" ? "incident" : "incidents"}`}>
-            {badge}
-          </span>
-        ) : null}
       </Link>
     );
   };
 
-  const item = (p: ContextProject, slug: string, label: string, icon: RailIconName, badge?: string) => link(slug, sidebarHref(p.slug, slug, search), view === slug, label, icon, badge);
+  const item = (p: ContextProject, slug: string, label: string, icon: RailIconName) => link(slug, sidebarHref(p.slug, slug, search), view === slug, label, icon);
 
   const group = (section: string) =>
     project
-      ? VIEWS.filter((v) => v.section === section && viewOffered(v.slug, data, view)).map((v) => item(project, v.slug, v.label, v.slug as RailIconName, (v.slug as string) === "incidents" && open ? open : undefined))
+      ? VIEWS.filter((v) => v.section === section && viewOffered(v.slug, data, view)).map((v) => item(project, v.slug, v.label, v.slug as RailIconName))
       : null;
 
   const orgOn = orgSection === null ? null : orgNavActive(orgSection);
