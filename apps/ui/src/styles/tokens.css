@@ -113,6 +113,9 @@
   --control-h: 32px;
   --page-narrow: 960px;
   --section-menu-w: 256px;
+  --sidebar-w: 232px;
+  --icon-nav: 18px;
+  --icon-chevron: 14px;
   --font-sans: var(--f-sans), "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: var(--f-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   /* Headings use the same Geist as the rest of the UI and stand out by size and weight; only the

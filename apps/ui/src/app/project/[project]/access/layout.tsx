@@ -17,7 +17,7 @@ export default async function AccessLayout({ children, params }: { children: Rea
   const context = await getContext(path);
   if (!findProject(context, project)) return children;
   return (
-    <AppShell context={context} project={project} view="access" menu={<SectionMenu {...accessMenu(project, context.capabilities)} />}>
+    <AppShell context={context} project={project} view="access" fold menu={<SectionMenu {...accessMenu(project, context.capabilities)} />}>
       {children}
     </AppShell>
   );

@@ -1,6 +1,7 @@
 /* App chrome, Supabase style: 48px top bar with scope crumbs over a 48px icon rail that
-   expands to 208px (always, never, or while hovered). Tokens from tokens.css only. */
-.shell { --tb-h: 48px; --rl-w: 48px; --rl-open: 208px; display: flex; flex-direction: column; height: 100dvh; background: var(--bg); }
+   expands to --sidebar-w (always, never, or while hovered). Tokens from tokens.css only; every
+   sidebar and top-bar icon is --icon-nav and one colour (--ink-muted) in every state (Figma 3.30). */
+.shell { --tb-h: 48px; --rl-w: 48px; --rl-open: var(--sidebar-w); display: flex; flex-direction: column; height: 100dvh; background: var(--bg); }
 .shell-body { flex: 1; min-height: 0; display: flex; }
 /* The content pane: the one part of the app that scrolls (#1051). Pages bring their own gutters (.page). */
 .shell .app-main { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 0; }
@@ -16,7 +17,7 @@
 /* HomeIcon.tsx:37-43: a bare link, the mark 18px tall. */
 .tb-home { display: flex; align-items: center; justify-content: center; flex: none; border-radius: var(--radius-control); }
 .tb-home img { width: auto; height: 18px; }
-.tb-home:focus-visible, .tb-scope:focus-visible, .tb-icon:focus-visible, .tb-search:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.tb-home:focus-visible, .tb-scope:focus-visible, .tb-icon:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 /* LayoutHeader.tsx:125: md:pl-2 after the home mark. */
 .tb-crumbs { display: flex; align-items: center; min-width: 0; gap: 0; padding-left: 8px; }
 .tb-crumb { display: flex; align-items: center; min-width: 0; }
@@ -53,21 +54,13 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 .tb-here { padding: 0; color: var(--ink); white-space: nowrap; }
 /* Right side: gap-x-2 outside, gap-2 inside (LayoutHeader.tsx:209,215). */
 .tb-right { display: flex; align-items: center; gap: 8px; margin-left: auto; padding-left: 32px; }
-/* CommandMenuTriggerInput (packages/ui-patterns/src/CommandMenu/api/CommandMenu.tsx:205-232) with
-   LayoutHeader.tsx:219-226: h-[30px] rounded-full, md:min-w-32, pl-2 pr-1, border-strong, transparent;
-   hover bg-popover. Search icon 16px stroke 1.5, space-x-1.5; placeholder text-xs pr-2 foreground-muted. */
-.tb-search { display: flex; align-items: center; gap: 6px; box-sizing: border-box; height: 30px; min-width: 128px; padding: 0 4px 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: transparent; color: var(--ink-muted); cursor: pointer; transition: background-color .15s, border-color .15s; }
-.tb-search:hover { background: var(--surface-1); border-color: var(--ink-muted); }
-.tb-search .cp-ic { width: 16px; height: 16px; stroke-width: 1.5; }
-.tb-search:hover .cp-ic { color: var(--ink); }
-.tb-search span { padding-right: 8px; font: 450 12px/16px var(--font-sans); color: var(--ink-muted); }
-/* KeyboardShortcut pill (KeyboardShortcut.tsx:74) with the header's overrides: no border, pr-2, transparent. */
-.tb-search kbd { margin-left: auto; padding: 3px 8px 3px 5px; border: 0; border-radius: var(--radius-label); background: transparent; box-shadow: none; font: 450 11px/1 var(--font-sans); letter-spacing: -0.025em; color: var(--ink-muted); }
 /* HelpButton.tsx:17-34: tiny outline Button, rounded-full 32x32, p-0; icon 16px stroke 1.5
    foreground-light. Outline: border-strong, hover border-foreground-muted (Button.tsx:51-56). */
 .tb-icon { display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: transparent; color: var(--ink-muted); cursor: pointer; transition: border-color .2s, color .2s; }
 .tb-icon:hover { border-color: var(--ink-muted); color: var(--ink); }
-.tb-icon .cp-ic { width: 16px; height: 16px; stroke-width: 1.5; }
+.tb-icon .cp-ic, .tb-icon .rl-svg { width: var(--icon-nav); height: var(--icon-nav); stroke-width: 1.5; }
+.tb-icon.is-open { border-color: var(--ink-muted); color: var(--ink); }
+.tb-empty { margin: 0; padding: 8px 10px; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
 .tb-menu { display: none; }
 /* UserDropdown.tsx:69-79: border, rounded-full, h-8 w-8, overflow hidden; the picture fills it. */
 .me-btn.me-btn--top { flex: none; box-sizing: border-box; width: 32px; height: 32px; padding: 0; justify-content: center; border: 1px solid var(--border); border-radius: 50%; overflow: hidden; }
@@ -118,31 +111,43 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 /* SidebarMenuButton (sidebar.tsx:509,519,527): h-8, py-2 px-1.5, gap-2, rounded-md (8px), text-sm
    (13px in Studio), svg size-5; text-foreground-lighter at rest; hover bg-sidebar-accent/50 and
    foreground; active bg-sidebar-accent, font-medium, text-foreground. Icons stroke 1.5 (Sidebar.tsx:59). */
-.rl-item { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 8px 6px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-muted); font: 450 13px/calc(1.25 / 0.875) var(--font-sans); text-decoration: none; white-space: nowrap; cursor: pointer; transition: width .1s, height .1s, padding .1s; }
+.rl-item { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 8px 6px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-muted); font: 450 13px/calc(1.25 / 0.875) var(--font-sans); text-decoration: none; white-space: nowrap; text-align: left; cursor: pointer; transition: width .1s, height .1s, padding .1s; }
 .rl-item:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); color: var(--ink); }
 /* The current page carries the brand: accent-soft fill, accent ink for icon and label. */
-.rl-item.on { background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
+/* The current page: soft fill, accent label; the icon keeps the one icon colour. */
+.rl-item.on { background: var(--surface-2); color: var(--accent-ink); font-weight: 500; }
 .rl-item:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-ink); }
-.rl-ic { position: relative; flex: none; display: grid; place-items: center; width: 20px; height: 20px; }
-.rl-svg { width: 20px; height: 20px; flex: none; }
+.rl-ic { position: relative; flex: none; display: grid; place-items: center; width: var(--icon-nav); height: var(--icon-nav); color: var(--ink-muted); }
+.rl-svg { width: var(--icon-nav); height: var(--icon-nav); flex: none; }
+/* An area row: the open one is filled with a darker label; while collapsed (labels hidden) the
+   area holding the page keeps the fill so you still see where you are. */
+.rl-areawrap { display: flex; flex-direction: column; gap: 2px; }
+.rl-area.is-open { background: var(--surface-2); color: var(--ink); font-weight: 500; }
+.rl-area.has-current:not(.is-open) { color: var(--ink); }
+.rl-chev { flex: none; display: grid; place-items: center; width: var(--icon-chevron); height: var(--icon-chevron); margin-left: auto; color: var(--ink-muted); opacity: 0; transition: opacity .1s, transform .1s; }
+.rl-chev-svg { width: var(--icon-chevron); height: var(--icon-chevron); }
+.rl-area.is-open .rl-chev { transform: rotate(90deg); }
+/* Pages inside the open area: flat, lined up with the area's label; the current one accent, no fill. */
+.rl-pages { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 4px; }
+.rl-page { display: flex; align-items: center; height: 28px; padding: 0 6px 0 calc(6px + var(--icon-nav) + 8px); border-radius: var(--radius-control); color: var(--ink-muted); font: 450 13px/calc(1.25 / 0.875) var(--font-sans); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-page:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); color: var(--ink); }
+.rl-page.on { color: var(--accent-ink); font-weight: 500; }
+.rl-page:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-ink); }
+.rl--collapsed .rl-pages, .rl--hover .rl-panel:not(:hover):not(:focus-within) .rl-pages { display: none; }
+.rl--collapsed .rl-area.has-current, .rl--hover .rl-panel:not(:hover):not(:focus-within) .rl-area.has-current { background: var(--surface-2); }
 /* Supabase's ActiveDot (Sidebar.tsx:261): 8px at top-2 left-4.5 of the row, i.e. 2px/12px into the icon box. */
 .rl-dot { position: absolute; top: 2px; left: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .rl-lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .1s; }
 .rl-ct { padding: 0 6px; border-radius: var(--radius-label); background: var(--surface-2); font: 500 11px/18px var(--font-mono); color: var(--ink); opacity: 0; }
 .rl-item.on .rl-ct { background: var(--bg); }
-.rl--expanded .rl-lb, .rl--expanded .rl-ct, .rl--drawer .rl-lb, .rl--drawer .rl-ct,
-.rl--hover .rl-panel:hover .rl-lb, .rl--hover .rl-panel:hover .rl-ct,
-.rl--hover .rl-panel:focus-within .rl-lb, .rl--hover .rl-panel:focus-within .rl-ct { opacity: 1; }
+.rl--expanded .rl-lb, .rl--expanded .rl-ct, .rl--expanded .rl-chev, .rl--drawer .rl-lb, .rl--drawer .rl-ct, .rl--drawer .rl-chev,
+.rl--hover .rl-panel:hover .rl-lb, .rl--hover .rl-panel:hover .rl-ct, .rl--hover .rl-panel:hover .rl-chev,
+.rl--hover .rl-panel:focus-within .rl-lb, .rl--hover .rl-panel:focus-within .rl-ct, .rl--hover .rl-panel:focus-within .rl-chev { opacity: 1; }
 .rl--expanded .rl-dot, .rl--drawer .rl-dot, .rl--hover .rl-panel:hover .rl-dot, .rl--hover .rl-panel:focus-within .rl-dot { display: none; }
-/* SidebarFooter p-2 (sidebar.tsx:370), SidebarGroup p-0 (Sidebar.tsx:172). */
-.rl-foot { flex: none; padding: 8px; }
-/* The sidebar control (Sidebar.tsx:117-120): Button variant text, size tiny (h-[26px], svg 14px:
-   constants.ts:61, Button.tsx:137), w-min px-1.5 mx-0.5, so 28x26 with its 1px border; rounded-md;
-   hover bg-accent; icon foreground-lighter (Button.tsx:153). */
-.rl-control { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 28px; height: 26px; margin: 0 2px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--ink-muted); cursor: pointer; transition: background-color .2s cubic-bezier(0.22, 1, 0.36, 1); }
-.rl-control:hover, .rl-control.is-open { background: var(--surface-2); color: var(--ink); }
-.rl-control:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
-.rl-control .rl-svg { width: 14px; height: 14px; }
+/* Access, Project settings and the sidebar control, pinned to the bottom (SidebarFooter p-2). */
+.rl-foot { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+/* The sidebar control is a full row (panel icon + "Sidebar"), the same size as the rows above it. */
+.rl-control.is-open { background: var(--surface-2); color: var(--ink); }
 
 /* ---------------------------------------------------------------- secondary sidebar (#1051)
    Supabase's product menu. Panel: 256px default and min, 512px max (ProjectLayout/index.tsx:318-320).
@@ -207,8 +212,7 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
   /* Room for project / page: the project crumb stands for its organization, as v2's mobile bar did. */
   .tb-crumbs:has(.tb-crumb--project) .tb-crumb--org, .tb-crumb--project > .tb-slash { display: none; }
   .tb-crumb--view .tb-here { padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }
-  .tb-home, .tb-crumb--org > .tb-slash, .tb-badge, .tb-search span, .tb-search kbd { display: none; }
-  .tb-search { min-width: 0; width: 32px; height: 32px; padding: 0; justify-content: center; }
+  .tb-home, .tb-crumb--org > .tb-slash, .tb-badge { display: none; }
   /* Account scope has no organization crumb (#1051): home / Organizations or Account settings. */
   .tb:not(:has(.tb-crumb--org)) .tb-home { display: grid; }
   .tb-name { max-width: 120px; }

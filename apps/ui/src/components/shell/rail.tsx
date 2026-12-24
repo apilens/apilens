@@ -3,14 +3,13 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { PROJECT_SETTINGS, VIEWS } from "@/lib/data";
 import { sidebarHref } from "@/lib/nav-scope";
-import { type ViewData, viewOffered } from "@/lib/nav-sections";
+import { type NavArea, type NavLeaf, type ViewData, areaOf, navTree } from "@/lib/nav-sections";
 import { ORG_NAV, type OrgNavItem, orgHref, orgNavActive } from "@/lib/routes";
 import type { ContextOrg, ContextProject } from "@/lib/scope";
 import { Icon } from "../icons";
 import { PopMenu } from "../pop-menu";
-import { RailIcon, type RailIconName } from "./rail-icons";
+import { RailIcon, type RailIconName, isRailIcon } from "./rail-icons";
 
 /** Supabase's sidebar behaviours: always open, icons only, or icons that open while hovered. */
 export type RailMode = "expanded" | "collapsed" | "hover";
@@ -45,13 +44,13 @@ export function useRailMode(): [RailMode, (m: RailMode) => void] {
 const ORG_ICONS: Record<OrgNavItem, RailIconName> = { projects: "boxes", team: "users", settings: "settings" };
 
 /**
- * The left rail, Supabase style. In project scope: one icon per page in groups split by a rule
- * (monitor, catalog, configure); the page links keep the current `range` and `env` (#992), so the
- * scope travels. In organization
- * and account scope (no `project`): the organization's pages, Projects, Team and Organization
- * settings, with `orgSection` (the org page's section; null in account scope) naming the one on.
- * The sidebar control sits at the foot. Labels show when expanded, while hovered in "Expand on
- * hover", and always in the mobile drawer.
+ * The left sidebar (Figma 3.30 Sidebar). In project scope it is one list from navTree: plain rows
+ * for pages without sub-pages, then areas (API, Logs, Traces) that open to list their pages, one at
+ * a time; the area holding the current page opens by itself. Access, Project settings and the
+ * sidebar control sit at the foot. Page links keep the current `range` and `env` (#992). In
+ * organization and account scope (no `project`): Projects, Team and Organization settings, with
+ * `orgSection` naming the one on. Labels and pages show when expanded, while hovered in "Expand on
+ * hover", and in the phone drawer; collapsed, an area is its icon and links to its page.
  */
 export function Rail({
   project,
@@ -60,6 +59,7 @@ export function Rail({
   orgSection = null,
   data,
   mode,
+  chosen = mode,
   onMode,
   drawer,
 }: {
@@ -70,6 +70,8 @@ export function Rail({
   /** What the project has, for the views offered only once their data exists (viewOffered). */
   data: ViewData;
   mode: RailMode;
+  /** The mode the user picked, ticked in the sidebar control; `mode` is what shows (a section menu folds an expanded sidebar). */
+  chosen?: RailMode;
   onMode: (m: RailMode) => void;
   drawer: boolean;
 }) {
@@ -89,46 +91,68 @@ export function Rail({
     );
   };
 
-  const item = (p: ContextProject, slug: string, label: string, icon: RailIconName) => link(slug, sidebarHref(p.slug, slug, search), view === slug, label, icon);
-
-  const group = (section: string) =>
-    project
-      ? VIEWS.filter((v) => v.section === section && viewOffered(v.slug, data, view)).map((v) => item(project, v.slug, v.label, v.slug as RailIconName))
-      : null;
+  const tree = project ? navTree(data, view) : null;
+  const current = tree ? areaOf(tree, view) : null;
+  // One area open at a time: the one holding the page, until the user opens another (or closes it).
+  const [open, setOpen] = useState<string | null>(current);
+  useEffect(() => setOpen(current), [current]);
+  const iconOf = (name: string): RailIconName => (isRailIcon(name) ? name : "explore");
+  const leaf = (p: ContextProject, e: NavLeaf) => link(e.slug, sidebarHref(p.slug, e.slug, search), view === e.slug, e.label, iconOf(e.icon));
+  const area = (p: ContextProject, a: NavArea) => {
+    const holds = current === a.id;
+    // Collapsed for good (no hover): the area is its icon, a link to its page (the open one or the first).
+    if (mode === "collapsed" && !drawer) return link(a.id, sidebarHref(p.slug, holds ? view : a.pages[0].slug, search), holds, a.label, iconOf(a.icon));
+    const isOpen = open === a.id;
+    return (
+      <div key={a.id} className="rl-areawrap">
+        <button type="button" className={`rl-item rl-area${isOpen ? " is-open" : ""}${holds ? " has-current" : ""}`} aria-expanded={isOpen} aria-controls={`rl-pages-${a.id}`} onClick={() => setOpen(isOpen ? null : a.id)}>
+          <span className="rl-ic">
+            <RailIcon name={iconOf(a.icon)} />
+          </span>
+          <span className="rl-lb">{a.label}</span>
+          <span className="rl-chev" aria-hidden="true">
+            <RailIcon name="chevron" className="rl-chev-svg" />
+          </span>
+        </button>
+        {isOpen ? (
+          // biome-ignore lint/a11y/useSemanticElements: a fieldset would bring a legend and borders; the area button already names the group.
+          <div id={`rl-pages-${a.id}`} className="rl-pages" role="group" aria-label={a.label}>
+            {a.pages.map((pg) => {
+              const on = pg.slug === view;
+              return (
+                <Link key={pg.slug} href={sidebarHref(p.slug, pg.slug, search)} className={`rl-page${on ? " on" : ""}`} aria-current={on ? "page" : undefined}>
+                  {pg.label}
+                </Link>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
 
   const orgOn = orgSection === null ? null : orgNavActive(orgSection);
-  // Catalog can be empty (main-sandbox ships no Catalog pages); then it takes no room.
-  const catalog = group("Catalog");
 
   return (
     <aside className={`rl rl--${drawer ? "drawer" : mode}`} aria-label="Sidebar">
       <div className="rl-panel">
         <nav className="rl-nav" aria-label="Pages">
-          {project ? (
-            <>
-              <div className="rl-group">{group("Monitor")}</div>
-              <hr className="rl-sep" />
-              {catalog?.length ? (
-                <>
-                  <div className="rl-group">{catalog}</div>
-                  <hr className="rl-sep" />
-                </>
-              ) : null}
-              <div className="rl-group">
-                {group("Configure")}
-                {item(project, PROJECT_SETTINGS.slug, PROJECT_SETTINGS.label, "settings")}
-              </div>
-            </>
+          {project && tree ? (
+            <div className="rl-group">{tree.main.map((e) => (e.kind === "area" ? area(project, e) : leaf(project, e)))}</div>
           ) : org ? (
             <div className="rl-group">{ORG_NAV.map((n) => link(n.item, orgHref(org.slug, n.section), orgOn === n.item, n.label, ORG_ICONS[n.item]))}</div>
           ) : null}
         </nav>
-        {drawer ? null : (
-          <div className="rl-foot">
-            {/* Supabase's control is an icon-only tiny text Button (Sidebar.tsx:117-122), no label. */}
-            <button ref={controlRef} type="button" className={`rl-control${control ? " is-open" : ""}`} aria-haspopup="menu" aria-expanded={control} aria-label="Sidebar control" data-tip={tips && mode === "collapsed" && !control ? "Sidebar control" : undefined} onClick={() => setControl((c) => !c)}>
-              <RailIcon name="panel" />
+        <div className="rl-foot">
+          {project && tree ? tree.foot.map((e) => leaf(project, e)) : null}
+          {drawer ? null : (
+            <button ref={controlRef} type="button" className={`rl-item rl-control${control ? " is-open" : ""}`} aria-haspopup="menu" aria-expanded={control} aria-label="Sidebar control" data-tip={tips && mode === "collapsed" && !control ? "Sidebar control" : undefined} onClick={() => setControl((c) => !c)}>
+              <span className="rl-ic">
+                <RailIcon name="panel" />
+              </span>
+              <span className="rl-lb">Sidebar</span>
             </button>
+          )}
             <PopMenu open={control} onClose={() => setControl(false)} triggerRef={controlRef} label="Sidebar control" align="side-up">
               <p className="menu-label">Sidebar control</p>
               {MODES.map((m) => (
@@ -136,7 +160,7 @@ export function Rail({
                   key={m.value}
                   type="button"
                   role="menuitemradio"
-                  aria-checked={mode === m.value}
+                  aria-checked={chosen === m.value}
                   className="cp-sitem"
                   onClick={() => {
                     onMode(m.value);
@@ -144,7 +168,7 @@ export function Rail({
                   }}
                 >
                   <span className="lb">{m.label}</span>
-                  {mode === m.value ? (
+                  {chosen === m.value ? (
                     <span className="sl">
                       <Icon name="check" />
                     </span>
@@ -152,8 +176,7 @@ export function Rail({
                 </button>
               ))}
             </PopMenu>
-          </div>
-        )}
+        </div>
       </div>
     </aside>
   );

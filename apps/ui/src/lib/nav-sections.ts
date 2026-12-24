@@ -39,3 +39,80 @@ export function viewLabel(view: string, scope: { orgScope: boolean; account: boo
   if (view === PROJECT_SETTINGS.slug) return PROJECT_SETTINGS.label;
   return VIEWS.find((v) => v.slug === view)?.label ?? "";
 }
+
+// ------------------------------------------------------------------ the grouped sidebar (Figma 3.30)
+// One list: plain rows (pages without sub-pages) and areas that open to show their pages, one at a
+// time; Access and Project settings sit at the foot. Pages and Project settings that have their own
+// section menu (Real users, settings) stay plain rows. Built from whatever views this build has, so a
+// module branch that adds views to VIEWS lands in its place without touching the sidebar.
+
+/** A plain sidebar row: one page, an icon, no sub-pages. */
+export interface NavLeaf {
+  kind: "item";
+  slug: string;
+  label: string;
+  icon: string;
+}
+
+/** An area: an icon row that opens to list its pages. */
+export interface NavArea {
+  kind: "area";
+  id: string;
+  label: string;
+  icon: string;
+  pages: { slug: string; label: string }[];
+}
+
+export interface NavTree {
+  main: (NavLeaf | NavArea)[];
+  foot: NavLeaf[];
+}
+
+type Entry = { item: string } | { area: { id: string; label: string; icon: string; pages: string[] } };
+
+/** The order of the main list, top to bottom (Figma: Incidents, Releases, Apps, API, Logs, Traces, Real users). */
+const MAIN: readonly Entry[] = [
+  { item: "incidents" },
+  { item: "releases" },
+  { item: "apps" },
+  { area: { id: "api", label: "API", icon: "api", pages: ["explore", "traffic", "performance", "errors", "consumers"] } },
+  { area: { id: "logs", label: "Logs", icon: "logs", pages: ["logs", "log-patterns", "log-alerts"] } },
+  { area: { id: "traces", label: "Traces", icon: "traces", pages: ["traces", "spans", "dependencies"] } },
+  { item: "rum" },
+];
+const FOOT = ["access", PROJECT_SETTINGS.slug] as const;
+/** A page's label inside its area when it differs from its view label (Logs › Explorer). */
+const PAGE_LABEL: Record<string, string> = { logs: "Explorer" };
+
+/**
+ * The sidebar for the views this build has (`views`, VIEWS by default) and the data gate
+ * (viewOffered). Areas with no offered page are left out; an area with one page is a plain row; a
+ * view the layout does not place yet becomes a plain row at the end of the main list.
+ */
+export function navTree(data: ViewData, current: string, views: readonly { slug: string; label: string }[] = VIEWS): NavTree {
+  const offered = new Map(views.filter((v) => viewOffered(v.slug, data, current)).map((v) => [v.slug, v.label]));
+  const placed = new Set<string>([...FOOT]);
+  const leaf = (slug: string, label: string, icon = slug): NavLeaf => ({ kind: "item", slug, label, icon });
+  const main: (NavLeaf | NavArea)[] = [];
+  for (const e of MAIN) {
+    if ("item" in e) {
+      placed.add(e.item);
+      const label = offered.get(e.item);
+      if (label) main.push(leaf(e.item, label));
+      continue;
+    }
+    for (const p of e.area.pages) placed.add(p);
+    const pages = e.area.pages.filter((p) => offered.has(p)).map((p) => ({ slug: p, label: PAGE_LABEL[p] ?? offered.get(p) ?? p }));
+    if (pages.length === 1) main.push(leaf(pages[0].slug, e.area.label, e.area.icon));
+    else if (pages.length > 1) main.push({ kind: "area", id: e.area.id, label: e.area.label, icon: e.area.icon, pages });
+  }
+  for (const [slug, label] of offered) if (!placed.has(slug)) main.push(leaf(slug, label));
+  const foot = FOOT.flatMap((slug) => (slug === PROJECT_SETTINGS.slug ? [leaf(slug, PROJECT_SETTINGS.label)] : offered.has(slug) ? [leaf(slug, offered.get(slug) ?? slug)] : []));
+  return { main, foot };
+}
+
+/** The area that holds `view`, which opens by itself; null when the page is a plain row. */
+export function areaOf(tree: NavTree, view: string): string | null {
+  for (const e of tree.main) if (e.kind === "area" && e.pages.some((p) => p.slug === view)) return e.id;
+  return null;
+}

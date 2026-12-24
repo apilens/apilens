@@ -45,6 +45,7 @@ export function AppShell({
   view,
   menu,
   trail,
+  fold = false,
   children,
 }: {
   context: UserContext;
@@ -55,6 +56,8 @@ export function AppShell({
   menu?: ReactNode;
   /** A detail page's breadcrumb after the project crumb (TopBar's `trail`). */
   trail?: Crumb[];
+  /** A section with its own navigation menu (settings, Access): the sidebar folds to icons beside it; hover still opens it. */
+  fold?: boolean;
   children?: ReactNode;
 }) {
   const found = projectSlug ? findProject(context, projectSlug) : undefined;
@@ -107,7 +110,6 @@ export function AppShell({
             accountLabel={view === "organizations" ? "Organizations" : undefined}
             label={viewLabel(view, { orgScope, account })}
             onMenu={sideless ? undefined : () => setDrawer(true)}
-            onSearch={() => setSwitcher(true)}
             trail={trail}
           />
           <div className="shell-body">
@@ -115,7 +117,8 @@ export function AppShell({
               <div className={`shell-side${menu ? " has-menu" : ""}${account ? " no-rail" : ""}`}>
                 {account ? null : (
                   <div className="shell-rail">
-                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} data={{ rum: released(context, "rum"), logs: released(context, "logs") }} mode={mode} onMode={setMode} drawer={drawer} />
+                    {/* Beside a navigation menu (fold) an expanded sidebar shows as icons; hover still opens it. */}
+                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} data={{ rum: released(context, "rum"), logs: released(context, "logs") }} mode={fold && mode === "expanded" ? "hover" : mode} chosen={mode} onMode={setMode} drawer={drawer} />
                   </div>
                 )}
                 {menu ? <div className="shell-menu">{menu}</div> : null}
