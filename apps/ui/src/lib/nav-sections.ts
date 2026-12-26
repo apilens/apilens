@@ -75,7 +75,7 @@ const MAIN: readonly Entry[] = [
   { item: "incidents" },
   { item: "releases" },
   { item: "apps" },
-  { area: { id: "api", label: "API", icon: "api", pages: ["explore", "traffic", "performance", "errors", "consumers"] } },
+  { area: { id: "api", label: "API", icon: "api", pages: ["explore", "performance", "errors", "consumers"] } },
   { area: { id: "logs", label: "Logs", icon: "logs", pages: ["logs", "log-patterns", "log-alerts"] } },
   { area: { id: "traces", label: "Traces", icon: "traces", pages: ["traces", "spans", "dependencies"] } },
   { item: "rum" },

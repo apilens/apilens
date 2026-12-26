@@ -13,7 +13,7 @@ pnpm --filter docs typecheck
 | --- | --- |
 | `content/(docs)/(start)/` | Get Started tab |
 | `content/(docs)/(sdks)/` | SDKs tab: `(python)`, `(node)`, `(java)` framework guides, then the shared SDK feature pages |
-| `content/(docs)/(product)/` | Product tab: what main-sandbox's app ships (Traffic, Explore, projects, account) |
+| `content/(docs)/(product)/` | Product tab: what main-sandbox's app ships (Explore, projects, account) |
 | `content/(docs)/(guides)/`, `(api)/`, `(self-host)/` | Guides, API (ingest pages + generated endpoint pages) and Self-hosting tabs |
 | `content/(blog)/` | Blog & Releases tab |
 | `parked/` | Pages for modules not on main-sandbox yet; not built. See `parked/README.md` |

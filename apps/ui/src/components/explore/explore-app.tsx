@@ -29,7 +29,7 @@ import { exploreSummary, timelinePoll, timelineTotals } from "@/lib/explore-time
 import { withView } from "@/lib/explore-views";
 import type { NamedApp, RequestRow, RequestTimeline, SavedView } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
-import { formatLatency } from "@/lib/traffic";
+import { formatLatency } from "@/lib/format";
 import { Icon } from "../icons";
 import { AppNamesProvider } from "./app-names";
 import { ColumnsMenu } from "./columns-menu";

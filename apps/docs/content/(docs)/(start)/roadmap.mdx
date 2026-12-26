@@ -7,7 +7,7 @@ We'd rather tell you what's missing than let you discover it. Here is where apiL
 
 ## Available today
 
-[Traffic](/dashboard/traffic) with client/server error split, p50 and p95 per endpoint, and Apdex · [Explore](/dashboard/explore), a request log with headers, bodies, copy as cURL, saved views and CSV/JSON export · automatic tracing, shown per request as a timeline and a service map · automatic error stack traces · consumer identification · path templating · PII redaction of query params, headers & body fields ([Data privacy](/getting-started/data-privacy)) · health checks and probes left out by default · live dashboards · Python SDK (FastAPI, Django, Flask, Starlette, Litestar, BlackSheep, generic ASGI/WSGI) · JavaScript SDK (Express, Fastify, Hono, Koa, NestJS) · Java SDK (Spring MVC, Spring WebFlux) · direct Ingest API.
+[Explore](/dashboard/explore), a request log with headers, bodies, copy as cURL, saved views and CSV/JSON export · automatic tracing, shown per request as a timeline and a service map · automatic error stack traces · consumer identification · path templating · PII redaction of query params, headers & body fields ([Data privacy](/getting-started/data-privacy)) · health checks and probes left out by default · live dashboards · Python SDK (FastAPI, Django, Flask, Starlette, Litestar, BlackSheep, generic ASGI/WSGI) · JavaScript SDK (Express, Fastify, Hono, Koa, NestJS) · Java SDK (Spring MVC, Spring WebFlux) · direct Ingest API.
 
 ## Planned
 
@@ -18,7 +18,6 @@ We'd rather tell you what's missing than let you discover it. Here is where apiL
 | **Masking callbacks** | Considering | Custom functions that conditionally drop a whole body (e.g. every `/admin/` request). Regex-based redaction of query params, headers, and body fields **shipped** — see [Data privacy](/getting-started/data-privacy). |
 | **Custom spans** | Considering | Removed in SDK 0.3.0 in favor of automatic-only tracing; will return through deeper OpenTelemetry interop rather than a proprietary span API. |
 | **Next.js route handlers** | Planned | Today: one of the JS framework guides, or the [Ingest API](/ingest/ingest-api). |
-| **p99 latency** | Planned | Today Traffic shows p50 and p95. |
 
 ## How to read this page
 

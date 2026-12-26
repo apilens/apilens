@@ -94,22 +94,22 @@ describe("landingFor", () => {
 
 describe("homeView", () => {
   it.each([
-    ["endpoints", "traffic"],
+    // Traffic was folded into Explore and Errors is not live: every pick opens Explore.
+    ["endpoints", "explore"],
     ["requests", "explore"],
-    // Errors is "Coming soon": the Exceptions pick opens Traffic until it ships.
-    ["exceptions", "traffic"],
+    ["exceptions", "explore"],
   ] as const)("home screen %s opens %s", (home, view) => {
     expect(HOME_SCREEN_VIEW[home]).toBe(view);
     expect(homeView(ctx({}, { home }))).toBe(view);
   });
 
   it("the default home view is a live page, never a Coming soon one", () => {
-    expect(HOME_VIEW).toBe("traffic");
-    expect(homeView(ctx())).toBe("traffic");
+    expect(HOME_VIEW).toBe("explore");
+    expect(homeView(ctx())).toBe("explore");
   });
 
   it("offers only home screens whose page is live", () => {
-    expect(HOME_SCREEN_CHOICES.map((c) => c.id)).toEqual(["endpoints", "requests"]);
+    expect(HOME_SCREEN_CHOICES.map((c) => c.id)).toEqual(["requests"]);
   });
 
   it("an unknown home preference opens the default view", () => {
@@ -144,7 +144,7 @@ describe("landingAfterJoin", () => {
   });
 
   it("opens the joined organization's first project", () => {
-    expect(landingAfterJoin(orgWith(["payments", "shop"]))).toBe("/project/payments/traffic");
+    expect(landingAfterJoin(orgWith(["payments", "shop"]))).toBe("/project/payments/explore");
   });
 
   it("opens the organization itself when it has no project", () => {

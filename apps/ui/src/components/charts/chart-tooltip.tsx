@@ -6,7 +6,6 @@
 //   import { pointX, tooltipText } from "@/lib/chart-hover";
 // ChartTooltip props: x (px from the box's left), boxWidth (px), title, rows ({ label, value, swatch? }[]),
 // placement? ("above" | "inside"). ChartAnnounce props: text. Crosshair props: x, height (viewBox units).
-// Reference use: Sparkline in components/traffic/charts.tsx (Traffic Requests tile).
 //
 //   const hover = useChartHover<HTMLDivElement>(rows.length, "slot");   // "point" for lines
 //   const i = hover.index;

@@ -12,8 +12,8 @@ apiLens is an API observability platform built around one idea: **you run more t
   <Card title="How it works" icon="diagram-project" href="/getting-started/how-it-works">
     A lightweight middleware batches telemetry in a background thread and ships it to our ingest service. No agents, no sidecars.
   </Card>
-  <Card title="Dashboard tour" icon="chart-line" href="/dashboard/traffic">
-    Traffic for the health of every endpoint, and Explore for each request, down to its body and timeline.
+  <Card title="Dashboard tour" icon="chart-line" href="/dashboard/explore">
+    Explore for each request, down to its body and timeline.
   </Card>
   <Card title="Data privacy" icon="shield-halved" href="/getting-started/data-privacy">
     What the SDK captures, what it redacts by default, and every switch to turn capture off.
@@ -22,11 +22,11 @@ apiLens is an API observability platform built around one idea: **you run more t
 
 ## What makes apiLens different
 
-- **Projects contain apps.** One project-level API key covers every service in your product. Each SDK sends its `app_id`, and the first data with a new name creates the app. Then filter Traffic and Explore by app.
+- **Projects contain apps.** One project-level API key covers every service in your product. Each SDK sends its `app_id`, and the first data with a new name creates the app. Then filter Explore by app.
 - **Client vs server errors are separate, everywhere.** A spike in `4xx` (someone misusing your API) is a different problem from a spike in `5xx` (your bug). apiLens never blends them into one "error rate".
 - **Tracing is automatic.** Every request gets a trace. Outbound `requests`/`httpx` calls become child spans. Unhandled exceptions and 5xx responses attach a stack trace to the request. You write no extra code, and Explore shows it all on the request.
 - **Consumers are explicit.** apiLens never guesses identity from auth headers. You tell it who the consumer is; it never reads your tokens.
-- **The dashboard is live.** Explore reads new requests every 10 seconds and Traffic every 30 seconds, so you don't have to keep pressing refresh during an incident.
+- **The dashboard is live.** Explore reads new requests every 10 seconds, so you don't have to keep pressing refresh during an incident.
 
 ## Get started
 
@@ -38,7 +38,7 @@ apiLens is an API observability platform built around one idea: **you run more t
     Install the SDK and add two lines to your service. Pick your framework below for exact instructions.
   </Step>
   <Step title="Watch data arrive">
-    Deploy (or just run locally) and send a few requests. They show up in Traffic and Explore within seconds.
+    Deploy (or just run locally) and send a few requests. They show up in Explore within seconds.
   </Step>
 </Steps>
 

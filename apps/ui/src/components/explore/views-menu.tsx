@@ -19,7 +19,7 @@ type Result = { ok: true; id: string } | { ok: false; error: string };
 /**
  * What the saved views of one page need to know about it: its title, its state as a view keeps it,
  * how to tell a view still matches, the page of a view, and the Server Actions that store views of
- * its surface. Explore's is exploreSurface; Traffic's is in components/traffic/views.tsx.
+ * its surface. Explore's is exploreSurface.
  */
 export type ViewSurface = {
   title: string;

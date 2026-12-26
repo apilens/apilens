@@ -3,11 +3,11 @@
 // sparkline, one user's requests and errors, and the groups the SDK reports (`consumer_group`,
 // e.g. the company or plan a user belongs to). Groups are never created or assigned here. Pure
 // helpers (URL state, chart geometry, copy), unit-tested in consumers.test.ts.
+import { isAppId } from "./capture-policy";
 import type { QueryRange, StatusSplit } from "./identity";
 import { zoneLabel, zoned } from "./time-zone";
 import { projectHref } from "./routes";
 import { envParam } from "./scope-defaults";
-import { parseAppParam } from "./traffic";
 
 export const CONSUMER_RANGES: readonly QueryRange[] = ["1h", "6h", "24h", "7d"];
 export const DEFAULT_RANGE: QueryRange = "24h";
@@ -245,3 +245,9 @@ export const CONSUMERS_LOAD_FAILED = "We couldn’t load consumers just now.";
 export const CONSUMER_LOAD_FAILED = "We couldn’t load this consumer just now.";
 export const GROUPS_LOAD_FAILED = "We couldn’t load consumer groups just now.";
 export const ANONYMOUS_LOAD_FAILED = "We couldn’t load anonymous callers just now.";
+
+/** A page's `?app=` (#976): an app id, lower-cased, else "" for all apps. */
+export function parseAppParam(v: string | string[] | undefined): string {
+  const app = ((Array.isArray(v) ? v[0] : v) ?? "").trim();
+  return isAppId(app) ? app.toLowerCase() : "";
+}

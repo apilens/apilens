@@ -49,8 +49,8 @@ const LABELS: Record<PanelField, string> = {
   consumer_group: "Consumer group",
 };
 
-/** Open until toggled: Level, App and Environment; Method and Status start folded. */
-const DEFAULT_OPEN: Record<string, boolean> = { level: true, app: true, env: true };
+/** Facets the user folded; every other facet is open. */
+const DEFAULT_OPEN: Record<string, boolean> = {};
 
 /** Facets that ask the API as you type (their values are too many to list). */
 const ASYNC: ReadonlySet<PanelField> = new Set(["path", "consumer"]);
@@ -227,16 +227,16 @@ export function FacetPanel({
   onRange: (r: RangePick) => void;
   refresh: number;
 }) {
-  const [open, setOpen] = useStored<Record<string, boolean>>("apilens.explore.facets.open", DEFAULT_OPEN, isOpenMap);
-  // A facet the stored map doesn't name yet (Level, added after the map was stored) opens as its default.
-  const isOpen = (f: PanelField) => open[f] ?? (DEFAULT_OPEN[f] || q.conds.some((c) => c.field === f));
+  const [open, setOpen] = useStored<Record<string, boolean>>("apilens.explore.facets.open.v2", DEFAULT_OPEN, isOpenMap);
+  // Every facet starts open; one the user folded stays folded.
+  const isOpen = (f: PanelField) => open[f] ?? true;
   return (
     <div className="exf exf--x" role="region" aria-label="Filters">
       <div className="exf-scroll">
         <ExploreTimeRange query={q} onRange={onRange} />
         {/* No Endpoint, Consumer or Consumer group sections: those are the filter bar's (and the ⋯ menus'). */}
         {/* No Environment section: the title row's Environment select is it (Figma 5.10, 2026-12-27). */}
-        {/* Status goes last (after Method), as on Traffic. */}
+        {/* Status goes last, after Method. */}
         {[...PANEL_FIELDS.filter((f) => f !== "path" && f !== "consumer" && f !== "consumer_group" && f !== "status" && f !== "env"), "status" as const].map((f) => (
           <Facet
             key={f}

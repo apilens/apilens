@@ -39,11 +39,10 @@ export const SERVICES: Service[] = [
 
 export const VIEWS = [
   { slug: "explore", label: "Explore", section: "Monitor" },
-  { slug: "traffic", label: "Traffic", section: "Monitor" },
   { slug: "access", label: "Access", section: "Configure" },
 ] as const;
-/** Where a project opens. Incidents and Errors are "Coming soon", so Traffic. */
-export const HOME_VIEW = "traffic";
+/** Where a project opens. */
+export const HOME_VIEW = "explore";
 export const SECTIONS = ["Monitor", "Catalog", "Configure"] as const;
 export type Section = (typeof SECTIONS)[number];
 /** Primary rail areas (Sentry-style): icon + short label; each opens its first page. */
