@@ -42,11 +42,10 @@ tasks:
       - GOBIN={{.BIN}} go -C tools install tool
 
   bootstrap:
-    desc: One-time setup — tools, JS/Python deps, dev datastores, schema, seed data
+    desc: One-time setup — tools, JS deps, dev datastores, schema, seed data
     cmds:
       - task: tools
       - pnpm install
-      - uv sync --all-packages
       - task: up
       - task: migrate
       - task: seed
