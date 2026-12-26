@@ -63,7 +63,7 @@ export function TrafficMenu({
         ) : null
       }
     >
-      <div className="exf" role="region" aria-label="Filters">
+      <div className="exf exf--x" role="region" aria-label="Filters">
         <div className="exf-scroll">
           <TrafficTimeRange project={project} query={q} />
           <FacetSection title="Environment" field="env" values={envs} current={current.env} hrefFor={hrefFor} onlyFor={onlyFor} />
@@ -84,11 +84,9 @@ export function TrafficMenu({
                   count={statuses === null ? undefined : levelCount(l.classes.join(","))}
                   body={
                     <span className="exf-level">
+                      <span className={`exf-dot exf-dot--${l.key}`} aria-hidden="true" />
                       <span className="exf-level__name">{l.label}</span>
-                      <span className="exf-level__tag">
-                        <span className={`exf-swatch exf-swatch--${l.key}`} aria-hidden="true" />
-                        <span className="exf-level__cls">{l.cls}</span>
-                      </span>
+                      <span className="exf-level__cls">{l.cls}</span>
                     </span>
                   }
                 />
@@ -127,8 +125,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <summary className="exf-facet__head">
         <span className="exf-facet__title">
           <span className="tr-facet__btn">
+            <Icon name="chevronRight" />
             <span className="exf-facet__name">{title}</span>
-            <Icon name="chevronDown" />
           </span>
         </span>
       </summary>

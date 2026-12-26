@@ -1,12 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
-import type { NamedApp } from "@/lib/identity";
+import { useEffect, useRef, useState, useTransition } from "react";
+import type { EndpointTraffic, NamedApp } from "@/lib/identity";
 import { LIVE_INTERVAL_MS, type TrafficState } from "@/lib/traffic";
 import { Icon } from "../icons";
 import { Tip } from "../explore/tip";
+import { Shortcuts } from "../explore/shortcuts";
 import { TrafficColumnsMenu } from "./columns";
+import { TrafficExport } from "./export";
 import { TrafficFilterBar } from "./filter-bar";
 import "../explore/explore.css";
 
@@ -14,13 +16,23 @@ const SIDE_KEY = "apilens.traffic.facets.hidden";
 /** At and under this width the shell's menu is a drawer (Explore's DRAWER_AT). */
 const NARROW = "(max-width: 860px)";
 
+/** Traffic's keys, in Explore's popover (Shortcuts). */
+const KEYS: [string, string[]][] = [
+  ["Focus the filter bar", ["Shift F or /"]],
+  ["Pause or resume Live", ["⌘ J"]],
+  ["Reset columns", ["⌘ U"]],
+  ["Refresh", ["Shift R"]],
+  ["Export", ["Shift E"]],
+  ["Show these shortcuts", ["?"]],
+];
+
 /**
- * Traffic's toolbar, built from Explore's (same 48px full-width row, pills, 26px buttons and
- * tooltips), so the two pages read as one product: the sidebar toggle, the filter bar (environment, app, method,
- * endpoint; TrafficFilterBar), led by a Time range pill only off the default 24 hours, as in
- * Explore (the sidebar always holds the range); at the end Refresh (⇧R),
- * Columns (the endpoints table's) and Live (⌘J), which
- * reads the page again every 30 s while the tab is visible.
+ * Traffic's header, Explore's two rows (explore-app.tsx), so the two pages read as one product and
+ * the chart under them sits exactly where Explore's does. The title row: the page's name, then
+ * Refresh (⇧R), Columns (the endpoints table's, ⌘U), Export (⇧E), the shortcuts (?) and Live (⌘J,
+ * reads the page again every 30 s while the tab is visible). The filter row: the sidebar toggle,
+ * a hairline, then the filter bar (time range off the default, environment, app, method, endpoint,
+ * consumer, status; TrafficFilterBar).
  */
 export function TrafficToolbar({
   project,
@@ -31,6 +43,8 @@ export function TrafficToolbar({
   paths,
   consumers = [],
   statuses = [],
+  endpoints = [],
+  rangeLabel,
 }: {
   project: string;
   query: TrafficState;
@@ -40,6 +54,10 @@ export function TrafficToolbar({
   paths: { value: string; label: string; count?: number }[];
   consumers?: { value: string; label: string; count?: number }[];
   statuses?: { value: string; label: string; count?: number }[];
+  /** The endpoints the table lists under the filters, in its order: what Export writes. */
+  endpoints?: readonly EndpointTraffic[];
+  /** The range in words ("last 24 hours"), for Export's menu and file name. */
+  rangeLabel: string;
 }) {
   const router = useRouter();
   // A picked window is a fixed past span: Live has nothing new to show there, so it starts paused.
@@ -51,6 +69,8 @@ export function TrafficToolbar({
     if (picked) setLive(false);
   }, [picked]);
   const [pending, startTransition] = useTransition();
+  const toolsEnd = useRef<HTMLDivElement>(null);
+  const [shortcuts, setShortcuts] = useState(false);
   const refresh = () => startTransition(() => router.refresh());
 
   useEffect(() => {
@@ -72,6 +92,9 @@ export function TrafficToolbar({
       } else if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.key === "R") {
         e.preventDefault();
         startTransition(() => router.refresh());
+      } else if (e.key === "?" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setShortcuts((o) => !o);
       }
     };
     document.addEventListener("keydown", onKey);
@@ -117,42 +140,49 @@ export function TrafficToolbar({
   const envs = q.env && !environments.includes(q.env) ? [...environments, q.env] : environments;
 
   return (
-    <div className="tr-tools" role="toolbar" aria-label="Traffic">
-      <div className="exr-side">
-        <Tip label={hidden ? "Show filters" : "Hide filters"}>
-          <button type="button" className="exr-sidebtn" aria-label={hidden ? "Show filters" : "Hide filters"} aria-expanded={!hidden} onClick={toggleSide}>
-            <Icon name={hidden ? "panelOpen" : "panelClose"} />
-          </button>
-        </Tip>
+    <div className="tr-head">
+      <div className="exr-head">
+        <h1 className="exr-title">Traffic</h1>
+        <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Traffic actions">
+          <Tip label="Refresh" keys={["⇧", "R"]}>
+            <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon" aria-label="Refresh" aria-keyshortcuts="Shift+R" disabled={pending} onClick={refresh}>
+              {pending ? (
+                <span className="ex-tbtn__spin">
+                  <Icon name="loader" />
+                </span>
+              ) : (
+                <Icon name="refresh" />
+              )}
+            </button>
+          </Tip>
+          <TrafficColumnsMenu />
+          <TrafficExport project={project} endpoints={endpoints} apps={apps} range={rangeLabel} />
+          <Tip label="Keyboard shortcuts" keys={["?"]}>
+            <button type="button" className="exr-keys" aria-label="Keyboard shortcuts" aria-keyshortcuts="?" aria-expanded={shortcuts} onClick={() => setShortcuts((o) => !o)}>
+              ?
+            </button>
+          </Tip>
+          <Shortcuts open={shortcuts} onClose={() => setShortcuts(false)} anchor={toolsEnd} keys={KEYS} />
+          <Tip label={live ? "Pause live mode" : "Start live mode (every 30 s)"} keys={["⌘", "J"]}>
+            <button type="button" className={`exr-live${live ? " is-on" : ""}`} aria-label="Live" aria-pressed={live} aria-keyshortcuts="Meta+J" onClick={() => setLive((l) => !l)}>
+              <span className="exr-live__dot" aria-hidden="true" />
+              {live ? "Live" : "Paused"}
+            </button>
+          </Tip>
+        </div>
       </div>
-      <div className="tr-tools__scope">
-        <TrafficFilterBar project={project} query={q} environments={envs} apps={apps} methods={methods} paths={paths} consumers={consumers} statuses={statuses} />
-      </div>
-      <div className="tr-tools__end">
-        <Tip label="Refresh" keys={["⇧", "R"]}>
-          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon" aria-label="Refresh" aria-keyshortcuts="Shift+R" disabled={pending} onClick={refresh}>
-            {pending ? (
-              <span className="ex-tbtn__spin">
-                <Icon name="loader" />
-              </span>
-            ) : (
-              <Icon name="refresh" />
-            )}
-          </button>
-        </Tip>
-        <TrafficColumnsMenu />
-        <Tip label={live ? "Pause live updates" : "Start live updates (every 30 s)"} keys={["⌘", "J"]}>
-          <button
-            type="button"
-            className={`ah-btn ah-btn--sm ex-tbtn exr-live${live ? " ah-btn--primary is-on" : " ah-btn--secondary"}`}
-            aria-pressed={live}
-            aria-keyshortcuts="Meta+J"
-            onClick={() => setLive((l) => !l)}
-          >
-            <Icon name={live ? "circlePause" : "circlePlay"} />
-            Live
-          </button>
-        </Tip>
+      <div className="exr-tools" role="toolbar" aria-label="Traffic">
+        <div className="exr-side">
+          <Tip label={hidden ? "Show filters" : "Hide filters"}>
+            <button type="button" className="exr-sidebtn" aria-label={hidden ? "Show filters" : "Hide filters"} aria-expanded={!hidden} onClick={toggleSide}>
+              <Icon name={hidden ? "panelOpen" : "panelClose"} />
+            </button>
+          </Tip>
+        </div>
+        <span className="exr-divider" aria-hidden="true" />
+        <div className="exr-filter tr-tools__scope">
+          <TrafficFilterBar project={project} query={q} environments={envs} apps={apps} methods={methods} paths={paths} consumers={consumers} statuses={statuses} />
+        </div>
       </div>
     </div>
   );

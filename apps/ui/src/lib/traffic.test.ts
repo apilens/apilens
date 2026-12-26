@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { exploreHrefFor } from "./explore";
 import {
+  rangeWords,
+  trafficTotals,
+  endpointExportRows,
+  endpointsCsv,
   windowRange,
   apdexRating,
   appName,
@@ -264,5 +268,35 @@ describe("status filter", () => {
   });
   it("writes it into the page URL", () => {
     expect(trafficHref("shop", { range: "24h", env: "production", status: "2xx,3xx" })).toBe("/project/shop/traffic?range=24h&env=production&status=2xx%2C3xx");
+  });
+});
+
+describe("endpoint export", () => {
+  const ep = { app_id: "a1", method: "get", path: "/orders/{id}", requests: 10, client_errors: 2, server_errors: 1, error_rate: 0.3, p50_ms: 4, p95_ms: 12.5, apdex: 0.9 };
+  it("names the app, uppercases the method and keeps the table's order", () => {
+    const rows = endpointExportRows([ep, { ...ep, app_id: "", path: "/b", apdex: undefined }], (id) => (id === "a1" ? "Shop Orders" : id));
+    expect(rows.map((r) => [r.app, r.method, r.path, r.apdex, r.total_time_ms])).toEqual([
+      ["Shop Orders", "GET", "/orders/{id}", 0.9, null],
+      ["", "GET", "/b", null, null],
+    ]);
+  });
+  it("writes CSV with a header and quotes what needs it", () => {
+    const csv = endpointsCsv(endpointExportRows([{ ...ep, path: '/a,"b"' }], () => "Shop"));
+    expect(csv).toBe('app,method,path,requests,client_errors,server_errors,error_rate,p50_ms,p95_ms,apdex,total_time_ms\nShop,GET,"/a,""b""",10,2,1,0.3,4,12.5,0.9,\n');
+  });
+});
+
+describe("trafficTotals", () => {
+  const s = { requests: 1003, client_errors: 143, server_errors: 15, p95_ms: 132 };
+  it("reads requests, errors, p95, consumers and the range", () => {
+    expect(trafficTotals(s, 6, "last 7 days")).toBe("1,003 requests · 1.5% errors · p95 132 ms · 6 consumers · last 7 days");
+  });
+  it("leaves out what it cannot say", () => {
+    expect(trafficTotals({ ...s, requests: 0 }, null, "last 24 hours")).toBe("0 requests · last 24 hours");
+    expect(trafficTotals({ ...s, requests: 1 }, 1, "selected window")).toContain("1 request · ");
+  });
+  it("words the range", () => {
+    expect(rangeWords({ range: "24h" })).toBe("last 24 hours");
+    expect(rangeWords({ range: "24h", from: "a", to: "b" })).toBe("selected window");
   });
 });

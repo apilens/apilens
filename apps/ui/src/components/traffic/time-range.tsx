@@ -1,10 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { asExploreQuery, pickedScope } from "@/lib/explore-query";
 import { TRAFFIC_RANGES, type TrafficState, trafficHref } from "@/lib/traffic";
-import { type RangePick, TimeRangeFacet, TimeRangePill } from "../explore/time-range";
+import { ExploreTimeRange, type RangePick, TimeRangePill } from "../explore/time-range";
 
 /**
  * Applies a pick from Explore's date picker to Traffic. Traffic reads its four presets as ranges;
@@ -19,11 +18,10 @@ function useTrafficRange(project: string, q: TrafficState): (r: RangePick) => vo
   };
 }
 
-/** The sidebar's Time Range, Explore's own (TimeRangeFacet: one bordered button that opens the date picker). */
+/** The sidebar's Time range, exactly Explore's (ExploreTimeRange: a label over the picker's trigger). */
 export function TrafficTimeRange({ project, query: q }: { project: string; query: TrafficState }) {
   const onRange = useTrafficRange(project, q);
-  const [open, setOpen] = useState(true);
-  return <TimeRangeFacet query={asExploreQuery(q)} onRange={onRange} open={open} onToggle={() => setOpen((o) => !o)} />;
+  return <ExploreTimeRange query={asExploreQuery(q)} onRange={onRange} />;
 }
 
 /**
