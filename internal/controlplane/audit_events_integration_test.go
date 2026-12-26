@@ -53,7 +53,7 @@ func TestProjectAuditEvents(t *testing.T) {
 			changes          []byte
 		)
 		err := pool.QueryRow(ctx, `SELECT org_id, project_id, actor_user_id, target_type, target_id, changes
-			FROM audit_events WHERE event = $1 ORDER BY id DESC LIMIT 1`, string(kind)).
+			FROM audit_events WHERE event = $1 AND target_id = $2 ORDER BY id DESC LIMIT 1`, string(kind), targetID).
 			Scan(&org, &proj, &actor, &typ, &id, &changes)
 		if err != nil {
 			t.Fatalf("%s: %v", kind, err)
@@ -79,12 +79,12 @@ func TestProjectAuditEvents(t *testing.T) {
 
 	// Projects and environments.
 	ps := projects.New(pool).WithAudit(rec)
-	p, err := ps.Create(ctx, owner, "acme", "Billing", "billing", []string{"production"})
+	p, err := ps.Create(ctx, owner, "acme", "Billing", "billing-svc", []string{"production"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	prev, next := last(audit.ProjectCreated, p.ID, "project", p.ID.String())
-	if prev != nil || next["name"] != "Billing" || next["slug"] != "billing" {
+	if prev != nil || next["name"] != "Billing" || next["slug"] != "billing-svc" {
 		t.Fatalf("project.created = %v -> %v", prev, next)
 	}
 	name := "Billing API"

@@ -62,7 +62,7 @@ func TestListAuditEventsForOrgAndProject(t *testing.T) {
 	base := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	seedScopedAudit(t, ctx, pool, org, project, actor, base)
 
-	all, err := q.ListAuditEventsForOrg(ctx, ListAuditEventsForOrgParams{OrgID: org, PageSize: 10})
+	all, err := q.ListAuditEventsForOrg(ctx, ListAuditEventsForOrgParams{OrgID: org, VisibleProjects: []uuid.UUID{project}, PageSize: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,12 +71,12 @@ func TestListAuditEventsForOrgAndProject(t *testing.T) {
 	}
 
 	// Keyset pagination: two pages of three cover the six events.
-	page1, err := q.ListAuditEventsForOrg(ctx, ListAuditEventsForOrgParams{OrgID: org, PageSize: 3})
+	page1, err := q.ListAuditEventsForOrg(ctx, ListAuditEventsForOrgParams{OrgID: org, VisibleProjects: []uuid.UUID{project}, PageSize: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
 	last := page1[len(page1)-1]
-	page2, err := q.ListAuditEventsForOrg(ctx, ListAuditEventsForOrgParams{OrgID: org, PageSize: 3, BeforeCreatedAt: &last.CreatedAt, BeforeID: &last.ID})
+	page2, err := q.ListAuditEventsForOrg(ctx, ListAuditEventsForOrgParams{OrgID: org, VisibleProjects: []uuid.UUID{project}, PageSize: 3, BeforeCreatedAt: &last.CreatedAt, BeforeID: &last.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,14 +86,14 @@ func TestListAuditEventsForOrgAndProject(t *testing.T) {
 
 	prefix := "member."
 	from, to := base.Add(time.Minute), base.Add(5*time.Minute)
-	filtered, err := q.ListAuditEventsForOrg(ctx, ListAuditEventsForOrgParams{OrgID: org, PageSize: 10, EventPrefix: &prefix})
+	filtered, err := q.ListAuditEventsForOrg(ctx, ListAuditEventsForOrgParams{OrgID: org, VisibleProjects: []uuid.UUID{project}, PageSize: 10, EventPrefix: &prefix})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(events(filtered), ","); got != "member.removed,member.added" {
 		t.Errorf("prefix filter = %s", got)
 	}
-	byActor, err := q.ListAuditEventsForOrg(ctx, ListAuditEventsForOrgParams{OrgID: org, PageSize: 10, ActorUserID: &actor, FromTime: &from, ToTime: &to})
+	byActor, err := q.ListAuditEventsForOrg(ctx, ListAuditEventsForOrgParams{OrgID: org, VisibleProjects: []uuid.UUID{project}, PageSize: 10, ActorUserID: &actor, FromTime: &from, ToTime: &to})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,10 +132,10 @@ func TestAuditListQueriesUseScopeIndexes(t *testing.T) {
 		name, sql, index string
 		args             []any
 	}{
-		{"org first page", listAuditEventsForOrg, "audit_events_org_created", []any{org, nil, nil, nil, nil, nil, nil, 50}},
-		{"org filtered page", listAuditEventsForOrg, "audit_events_org_created", []any{org, actor, prefix, base, base.Add(time.Hour), cursor, int64(4), 50}},
-		{"project first page", listAuditEventsForProject, "audit_events_project_created", []any{project, nil, nil, nil, nil, nil, nil, 50}},
-		{"project filtered page", listAuditEventsForProject, "audit_events_project_created", []any{project, actor, prefix, base, base.Add(time.Hour), cursor, int64(4), 50}},
+		{"org first page", listAuditEventsForOrg, "audit_events_org_created", []any{org, []uuid.UUID{project}, nil, nil, nil, nil, nil, nil, nil, nil, nil, 50}},
+		{"org filtered page", listAuditEventsForOrg, "audit_events_org_created", []any{org, []uuid.UUID{project}, actor, nil, prefix, nil, nil, base, base.Add(time.Hour), cursor, int64(4), 50}},
+		{"project first page", listAuditEventsForProject, "audit_events_project_created", []any{project, nil, nil, nil, nil, nil, nil, nil, nil, nil, 50}},
+		{"project filtered page", listAuditEventsForProject, "audit_events_project_created", []any{project, actor, nil, prefix, nil, nil, base, base.Add(time.Hour), cursor, int64(4), 50}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows, err := pool.Query(ctx, "EXPLAIN "+tc.sql, tc.args...)
