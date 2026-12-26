@@ -15,7 +15,7 @@ Each row is one request. The columns are **Time**, **Status**, **Method**, **End
 
 The **Columns** menu turns columns on and off, changes their order and sets the row density (compact or comfortable). Your choice is kept in this browser. <kbd>⌘</kbd> <kbd>U</kbd> resets the columns.
 
-A chart of requests over time sits above the table, stacked by level. Its legend on the left gives each level's count; click one to filter to it. The line centred over the bars sums up what you are looking at, for example `1,003 requests · 1.5% errors · last 7 days`, where errors are the share of 5xx responses. Drag across the chart to pick a window. The table loads more rows as you scroll.
+A chart of requests over time sits above the table, stacked by level. Its legend on the left gives each level's count; click one to filter to it. The line centred over the bars sums up what you are looking at, for example `1,003 requests · 1.5% errors · last 7 days`, where errors are the share of 5xx responses. Drag across the chart to pick a window. The table loads more rows as you scroll, with a short "Loading more requests…" note at the bottom while they come.
 
 <Tip>
 The Endpoint column groups paths by route template (`/products/{product_id}`). The exact URL of each request is kept too, and shows in the request drawer. See [Path templating](/sdk-reference/path-templating).
@@ -25,8 +25,8 @@ The Endpoint column groups paths by route template (`/products/{product_id}`). T
 
 There are three ways to filter, and they all edit the same set of filters:
 
-- **The sidebar** holds the time range and the facets: **Level** (Success 2xx, Warning 4xx, Error 5xx), **App**, **Environment**, **Method**, **Status**, **Endpoint**, **Consumer** and **Consumer group**, each with request counts. Click a value to filter to it, or **Only** to keep just that value. Click a section's name to fold it. The sidebar looks and works the same on [Traffic](/dashboard/traffic).
-- **The App and Environment selects** in the title row.
+- **The sidebar** holds the time range and the facets: **Level** (Success 2xx, Warning 4xx, Error 5xx), **App**, **Method**, **Status**, **Endpoint**, **Consumer** and **Consumer group**, each with request counts. Click a value to filter to it, or **Only** to keep just that value. Click a section's name to fold it. The sidebar looks and works the same on [Traffic](/dashboard/traffic).
+- **The App and Environment selects** in the title row. The environment is picked only here.
 - **The filter bar** takes any field: the facets above plus **URL**, **Client IP**, **User agent**, **Trace ID**, **Latency**, **Request size**, **Response size**, **DB time**, **Outbound time**, **Payload**, **Sampling**, **Release** and **Commit**. Text fields take is, is not, contains and does not contain. Number fields take greater than, less than and a range such as `100-500`.
 
 The time range defaults to the last 24 hours. Pick a preset, type a duration, or pick a custom window. You can also drag on the chart to pick a window.

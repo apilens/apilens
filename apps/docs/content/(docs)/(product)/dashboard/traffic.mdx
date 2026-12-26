@@ -34,10 +34,11 @@ Drag across the chart, or click a bar, to pick a time window. The page then filt
 
 ## The header
 
-The title row holds the page's actions:
+The title row starts with the page's name, which is also the **saved views** menu, and the **App** and **Environment** selects. Each select lists its values with request counts; pick one to narrow every number on the page to it, or **Show all** to go back. The page's actions follow:
 
 | Control | What it does |
 |---|---|
+| **Save view** | Saves the page's filters as a view, for you or for everyone in the project |
 | **Refresh** (<kbd>⇧</kbd> <kbd>R</kbd>) | Reads the page once |
 | **Columns** (<kbd>⌘</kbd> <kbd>U</kbd> resets) | Shows or hides the table's columns. Your choice is kept in this browser. |
 | **Export** (<kbd>⇧</kbd> <kbd>E</kbd>) | Downloads the endpoints the table lists, as **CSV** or **JSON** |
@@ -51,7 +52,7 @@ The filter row under it holds the sidebar toggle and the filter bar.
 The sidebar holds the time range and the facets:
 
 - **Time range**: last 1 hour, 6 hours, 24 hours (the default) or 7 days, or a custom window.
-- **Environment**, **App** and **Method**, each with request counts.
+- **App** and **Method**, each with request counts. Pick the environment in the title row.
 - **Level**: Success (2xx), Warning (4xx) and Error (5xx).
 - **Status**: each status code with its request count, with a search box.
 
@@ -60,6 +61,10 @@ Click a value to filter to it, or **Only** to keep just that value. Click a sect
 The filter bar takes these fields: **Environment**, **App**, **Method**, **Endpoint**, **Consumer**, **Status**. It also takes conditions on the endpoint numbers: **Requests**, **4xx**, **5xx**, **p95** and **p50**. A condition such as p95 over 500 ms keeps only the endpoints that meet it.
 
 Every filter is in the URL, so a filtered view is a link you can share. **Reset** in the sidebar clears them all.
+
+## Saved views
+
+**Save view** keeps the page's filters (range, environment, app, method, endpoint, consumer, status and the endpoint conditions) under a name. Choose **Only you** or **Everyone in the project**. Open a view from the menu under the page's name; the title then shows the view, with a dot once you change its filters. **Save changes** updates it, and **Edit view** renames it, changes who sees it, or deletes it. Traffic's views work like [Explore's](/dashboard/explore#saved-views).
 
 ## Endpoints table
 
