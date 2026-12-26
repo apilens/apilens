@@ -23,7 +23,7 @@ export default async function ProjectSettingsLayout({ children, params }: { chil
   const context = await getContext(path);
   if (!findProject(context, project)) return children;
   return (
-    <AppShell context={context} project={project} view={PROJECT_SETTINGS.slug} fold menu={<SectionMenu {...projectSettingsMenu(project, context.capabilities, BUILT)} />}>
+    <AppShell context={context} project={project} view={PROJECT_SETTINGS.slug} menu={<SectionMenu {...projectSettingsMenu(project, context.capabilities, BUILT)} />}>
       {children}
     </AppShell>
   );

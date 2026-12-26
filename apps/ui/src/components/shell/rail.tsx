@@ -62,7 +62,6 @@ export function Rail({
   orgSection = null,
   data,
   mode,
-  chosen = mode,
   onMode,
   drawer,
 }: {
@@ -73,8 +72,6 @@ export function Rail({
   /** What the project has, for the views offered only once their data exists (viewOffered). */
   data: ViewData;
   mode: RailMode;
-  /** The mode the user picked, ticked in the sidebar control; `mode` is what shows (a section menu folds an expanded sidebar). */
-  chosen?: RailMode;
   onMode: (m: RailMode) => void;
   drawer: boolean;
 }) {
@@ -163,7 +160,7 @@ export function Rail({
                   key={m.value}
                   type="button"
                   role="menuitemradio"
-                  aria-checked={chosen === m.value}
+                  aria-checked={mode === m.value}
                   className="cp-sitem"
                   onClick={() => {
                     onMode(m.value);
@@ -171,7 +168,7 @@ export function Rail({
                   }}
                 >
                   <span className="lb">{m.label}</span>
-                  {chosen === m.value ? (
+                  {mode === m.value ? (
                     <span className="sl">
                       <Icon name="check" />
                     </span>

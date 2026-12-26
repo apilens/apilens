@@ -46,7 +46,6 @@ export function AppShell({
   menu,
   trail,
   rail,
-  fold = false,
   children,
 }: {
   context: UserContext;
@@ -59,8 +58,6 @@ export function AppShell({
   trail?: Crumb[];
   /** The sidebar mode while the user has not picked one (see useRailMode). */
   rail?: RailMode;
-  /** A section with its own navigation menu (settings, Access): the sidebar folds to icons beside it; hover still opens it. */
-  fold?: boolean;
   children?: ReactNode;
 }) {
   const found = projectSlug ? findProject(context, projectSlug) : undefined;
@@ -120,8 +117,8 @@ export function AppShell({
               <div className={`shell-side${menu ? " has-menu" : ""}${account ? " no-rail" : ""}`}>
                 {account ? null : (
                   <div className="shell-rail">
-                    {/* Beside a navigation menu (fold) an expanded sidebar shows as icons; hover still opens it. */}
-                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} data={{ rum: released(context, "rum"), logs: released(context, "logs") }} mode={fold && mode === "expanded" ? "hover" : mode} chosen={mode} onMode={setMode} drawer={drawer} />
+                    {/* The mode the user picked holds on every page, beside a section menu too. */}
+                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} data={{ rum: released(context, "rum"), logs: released(context, "logs") }} mode={mode} onMode={setMode} drawer={drawer} />
                   </div>
                 )}
                 {menu ? <div className="shell-menu">{menu}</div> : null}
