@@ -1,0 +1,146 @@
+---
+title: "Query grammar"
+description: "The exact syntax of a query's filters and where expression: operators, values, precedence, quoting and limits."
+---
+
+A [query](/query/query-api) narrows its rows two ways: **`filters`**, the `field:op:value` conditions an Explore link carries, and **`where`**, an expression for what conditions cannot say. Both turn into the same filter, and they are combined with AND.
+
+```json
+{
+  "dataset": "requests",
+  "filters": ["env:eq:production", "status:eq:5xx", "status:eq:429"],
+  "where": "path CONTAINS \"/checkout\" OR latency >= 1000"
+}
+```
+
+This reads: production requests answered 5xx **or** 429, that hit a checkout path **or** took at least a second.
+
+## Filters: `field:op:value`
+
+```text
+condition = field ":" op ":" value
+```
+
+- `field` is a field key such as `status` or `body.customer.id` ([fields](#fields)). Declared fields ignore case; body, response and query fields keep it, because JSON keys are case-sensitive.
+- `op` is one of the operators below, in any case.
+- `value` is everything after the second colon, so it may contain colons itself: `path:contains:/a:b` looks for `/a:b`. Surrounding spaces are trimmed. A value cannot be empty and is at most 1,024 bytes.
+
+| Operator | Meaning |
+|---|---|
+| `eq` | equals |
+| `neq` | does not equal |
+| `contains` | contains the text, ignoring case |
+| `ncontains` | does not contain the text |
+| `gt` | **at least** (`>=`) |
+| `lt` | **at most** (`<=`) |
+| `between` | from `a` to `b`, both included: `latency:between:100-500` |
+
+`gt` and `lt` are inclusive here: `latency:gt:500` keeps 500 ms requests. This is how Explore links have always read, and it is kept so every saved link means what it meant. A body field's bounds may be negative; write `a..b` for them: `body.delta:between:-5..5`.
+
+### How conditions combine
+
+1. The values of **one field's `eq`** are alternatives: `status:eq:500` and `status:eq:503` keep either.
+2. So are the values of one field's `contains`.
+3. Every `neq` and `ncontains` value is excluded on its own.
+4. Everything else must all match (AND).
+
+```text
+["status:eq:500", "status:eq:503", "method:neq:GET", "latency:gt:200"]
+  =  (status = 500 OR status = 503) AND NOT method = GET AND latency >= 200
+```
+
+At most 50 conditions, `filters` and `where` together.
+
+## Where expressions
+
+```text
+expr      = or
+or        = and { "OR" and }
+and       = unary { [ "AND" ] unary }          (a space means AND too)
+unary     = "NOT" unary | primary
+primary   = "(" expr ")" | condition | term
+condition = field compare value
+          | field [ "NOT" ] "CONTAINS" value
+          | field [ "NOT" ] "IN" "(" value { "," value } ")"
+          | field "BETWEEN" value "AND" value
+          | field [ "NOT" ] "EXISTS"
+compare   = "=" | "==" | "!=" | ">" | ">=" | "<" | "<="
+term      = value                              (searches the path)
+value     = "double quoted" | 'single quoted' | word
+```
+
+**Keywords** (`AND`, `OR`, `NOT`, `IN`, `CONTAINS`, `BETWEEN`, `EXISTS`) ignore case.
+
+**Precedence**, tightest first: `NOT`, then `AND` (or a space), then `OR`. Use parentheses to group, up to 20 levels deep.
+
+```text
+a = 1 OR b = 2 c = 3        means  a = 1 OR (b = 2 AND c = 3)
+(a = 1 OR b = 2) c = 3      means  (a = 1 OR b = 2) AND c = 3
+NOT a = 1 OR b = 2          means  (NOT a = 1) OR b = 2
+```
+
+**Comparisons.** `>` and `<` are **strict** here, unlike the `gt` and `lt` of `filters`; `>=` and `<=` are the inclusive ones.
+
+| Where | Same as filters |
+|---|---|
+| `status = 5xx` | `status:eq:5xx` |
+| `method != "GET"` | `method:neq:GET` |
+| `latency >= 500` | `latency:gt:500` |
+| `latency > 500` | (strict; no filters form) |
+| `path CONTAINS checkout` | `path:contains:checkout` |
+| `consumer NOT CONTAINS bot` | `consumer:ncontains:bot` |
+| `env IN (prod, staging)` | `env:eq:prod`, `env:eq:staging` |
+| `consumer NOT IN (bot, test)` | `consumer:neq:bot`, `consumer:neq:test` |
+| `latency BETWEEN 100 AND 500` | `latency:between:100-500` |
+| `body.coupon EXISTS` | (no filters form) |
+
+**Bare terms.** A value on its own searches the endpoint path, ignoring case: `checkout` is `path CONTAINS checkout`, and `checkout status = 5xx` is both.
+
+**Values and quoting.** A word runs until a space, a parenthesis, a comma, a quote or one of `= ! < >`. Quote any value holding those, or holding spaces:
+
+```text
+path = /orders/{id}                         a word: braces and slashes are fine
+path = "/search?q=a b"                      quoted: holds = and a space
+consumer = 'Acme "EU" Ltd'                  single quotes around double quotes
+consumer = "Acme \"EU\" Ltd"                or a backslash before the quote
+```
+
+A where expression is at most 4,096 bytes.
+
+## Fields
+
+Each field takes the operators its type allows. `GET /api/v1/datasets/requests/fields` lists them all, with the fields found in your own data.
+
+| Fields | Type | Operators |
+|---|---|---|
+| `path`, `url`, `consumer`, `consumer_group`, `ip`, `user_agent`, `trace_id`, `release`, `commit` | text | `= != CONTAINS`, `IN`, `EXISTS` |
+| `method`, `app`, `env` | exact | `= !=`, `IN` |
+| `status` | status | `= !=`, `IN` |
+| `level` | `success`, `warning`, `error` | `= !=`, `IN` |
+| `latency`, `db_ms`, `http_ms` (ms); `request_size`, `response_size` (bytes) | number | `> >= < <=`, `BETWEEN` |
+| `payload` | text in either body | `CONTAINS` |
+| `sampled` | `true`, `false` | `=` |
+| `body.<path>`, `response.<path>`, `query.<name>` | extracted | all of the above, and `EXISTS` |
+
+Some values read specially:
+
+- **`status`** takes a code (`404`), a class (`4xx`) or a range (`500-503`), and comma-separated mixes: `status = "404,5xx"`.
+- **`level`** is `success` (under 400), `warning` (4xx) or `error` (5xx).
+- **`path`** given a route template (`/orders/{id}`, `/orders/:id`, `/orders/<id>`) matches that endpoint exactly. Any other value also matches the raw URLs containing it, so a URL copied from the log finds its requests.
+- **`consumer`** matches the consumer's id or its name.
+- **`app`** takes the app's id.
+- **`db_ms`** and **`http_ms`** come from the request's dependency summary. A request without one has no value and matches no bound.
+- **Extracted fields** use the paths `GET /api/v1/requests/fields` lists: `body.customer.id`, `response.items[].sku`, `query.page`. `=` and `CONTAINS` read their text values; `>`, `<` and `BETWEEN` read their numeric values.
+
+## Errors
+
+A mistake answers `422` with the position or the key, and a suggestion when one is close:
+
+```text
+where: position 11: missing )         (for "(env = prod")
+where: unknown field "duraton" (did you mean "latency"?)
+filters: filter field method takes eq, neq, not "contains"
+filters: "9xx" is not a status code (100-599), class (1xx-5xx) or range (500-503)
+```
+
+`POST /api/v1/query/validate` checks a query without running it. Its `filter` field shows `filters` and `where` combined into one expression, which is a quick way to see how a query was read.

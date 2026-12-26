@@ -116,7 +116,13 @@ func TestRequestFacets(t *testing.T) {
 		t.Fatalf("consumer label: %d %+v", code, consumers)
 	}
 
-	for _, bad := range []string{"", "field=ip", "field=status&limit=51", "field=status&offset=-1", "field=status&offset=1001", "field=status" + f("bogus")} {
+	// Client IPs are a facet (searched as typed, limited like every facet).
+	var ips requestFacets
+	if code := get(mine.ReadKey, "/api/v1/requests/facets?range=1h&field=ip", &ips); code != http.StatusOK {
+		t.Fatalf("ip facet: status %d", code)
+	}
+
+	for _, bad := range []string{"", "field=user_agent", "field=status&limit=51", "field=status&offset=-1", "field=status&offset=1001", "field=status" + f("bogus")} {
 		if code := get(mine.ReadKey, "/api/v1/requests/facets?range=1h&"+bad, nil); code != http.StatusUnprocessableEntity {
 			t.Errorf("%q: status %d, want 422", bad, code)
 		}

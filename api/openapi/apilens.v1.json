@@ -542,6 +542,24 @@
         ],
         "type": "object"
       },
+      "Aggregation": {
+        "additionalProperties": false,
+        "properties": {
+          "as": {
+            "description": "The result column's name; omitted means the measure's key.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "measure": {
+            "description": "A measure of the dataset, e.g. requests, error_rate, p95_latency_ms.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "measure"
+        ],
+        "type": "object"
+      },
       "AlertBand": {
         "additionalProperties": false,
         "properties": {
@@ -4740,6 +4758,79 @@
           "from",
           "to",
           "points"
+        ],
+        "type": "object"
+      },
+      "DatasetSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "What one record is.",
+            "type": "string"
+          },
+          "label": {
+            "description": "Human name.",
+            "type": "string"
+          },
+          "measures": {
+            "description": "Measure keys an aggregation names.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The dataset's name, as a query's dataset names it.",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Tables read: the raw table first, then rollups.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "description",
+          "measures",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "DatasetsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DatasetsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "datasets": {
+            "description": "Every dataset a query can read, by name.",
+            "items": {
+              "$ref": "#/components/schemas/DatasetSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "datasets"
         ],
         "type": "object"
       },
@@ -9691,6 +9782,252 @@
         ],
         "type": "object"
       },
+      "Field": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "description": "Human name of the column.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Column name: a field key, a measure (or its as name), or t for the time bucket.",
+            "type": "string"
+          },
+          "role": {
+            "description": "What the column is: the time bucket, a group key, a measure, a raw field, a facet value's label, or a facet value's count.",
+            "enum": [
+              "time",
+              "group",
+              "measure",
+              "field",
+              "label",
+              "count"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "description": "Value type.",
+            "enum": [
+              "string",
+              "number",
+              "uuid",
+              "enum",
+              "bool",
+              "status",
+              "time"
+            ],
+            "type": "string"
+          },
+          "unit": {
+            "description": "Unit of a number: ms or bytes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "role"
+        ],
+        "type": "object"
+      },
+      "FieldInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "What the field holds.",
+            "type": "string"
+          },
+          "dynamic": {
+            "description": "A field found in the data (body., response., query.), not declared.",
+            "type": "boolean"
+          },
+          "enum": {
+            "description": "The values an enum field takes.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "facet": {
+            "description": "Whether a facet query can count its values.",
+            "type": "boolean"
+          },
+          "groupable": {
+            "description": "Whether group_by takes it.",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The key a filter, group_by or select names.",
+            "type": "string"
+          },
+          "label": {
+            "description": "Human name.",
+            "type": "string"
+          },
+          "ops": {
+            "description": "Operators a condition takes (engine spelling: gte and lte are the URL's gt and lt).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "rollup": {
+            "description": "Whether the rollups keep it: filtering or grouping only by such fields reads the faster rollups.",
+            "type": "boolean"
+          },
+          "seen": {
+            "description": "For a dynamic field: requests that carried it in the last 30 days.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "selectable": {
+            "description": "Whether a raw read can select it.",
+            "type": "boolean"
+          },
+          "synonyms": {
+            "description": "Other words for the field.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "type": {
+            "description": "string, number, uuid, enum, bool, status or time.",
+            "type": "string"
+          },
+          "unit": {
+            "description": "ms or bytes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "type",
+          "ops",
+          "facet",
+          "groupable",
+          "selectable",
+          "rollup",
+          "dynamic"
+        ],
+        "type": "object"
+      },
+      "FieldsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/FieldsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "dataset": {
+            "description": "The dataset.",
+            "type": "string"
+          },
+          "fields": {
+            "description": "Declared fields, then dynamic ones, most seen first.",
+            "items": {
+              "$ref": "#/components/schemas/FieldInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "implicit": {
+            "description": "The field a bare search term in where matches.",
+            "type": "string"
+          },
+          "measures": {
+            "description": "Named measures.",
+            "items": {
+              "$ref": "#/components/schemas/MeasureInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "patterns": {
+            "description": "Families of dynamic fields, and the operators they take.",
+            "items": {
+              "$ref": "#/components/schemas/PatternInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dataset",
+          "fields",
+          "measures"
+        ],
+        "type": "object"
+      },
+      "Frame": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/Frame.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "fields": {
+            "description": "The columns, in order.",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta",
+            "description": "How the result was read."
+          },
+          "values": {
+            "description": "One array per column, all the same length; values[i][j] is column i of row j.",
+            "items": {
+              "items": {},
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fields",
+          "values",
+          "meta"
+        ],
+        "type": "object"
+      },
       "GCPauses": {
         "additionalProperties": false,
         "properties": {
@@ -14359,6 +14696,48 @@
         },
         "type": "object"
       },
+      "MeasureInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "What it computes.",
+            "type": "string"
+          },
+          "key": {
+            "description": "The key an aggregation names.",
+            "type": "string"
+          },
+          "label": {
+            "description": "Human name.",
+            "type": "string"
+          },
+          "rollup": {
+            "description": "Whether the rollups can compute it.",
+            "type": "boolean"
+          },
+          "synonyms": {
+            "description": "Other words for the measure.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "unit": {
+            "description": "ms or bytes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "description",
+          "rollup"
+        ],
+        "type": "object"
+      },
       "Member": {
         "additionalProperties": false,
         "properties": {
@@ -14451,6 +14830,86 @@
         },
         "required": [
           "into"
+        ],
+        "type": "object"
+      },
+      "Meta": {
+        "additionalProperties": false,
+        "properties": {
+          "clamped": {
+            "description": "The window was cut to what the data keeps.",
+            "type": "boolean"
+          },
+          "dataset": {
+            "description": "The dataset read.",
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the window read (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "next_cursor": {
+            "description": "Pass as cursor for the next raw page.",
+            "type": "string"
+          },
+          "query_id": {
+            "description": "The ClickHouse query id, for support and system.query_log.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why that source was read.",
+            "type": "string"
+          },
+          "request_type": {
+            "description": "raw, timeseries, scalar or facet.",
+            "type": "string"
+          },
+          "rows": {
+            "description": "Rows in values.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "description": "The table read: the raw table or a rollup.",
+            "type": "string"
+          },
+          "step_seconds": {
+            "description": "Timeseries bucket width, in seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "to": {
+            "description": "End of the window read (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "truncated": {
+            "description": "More rows (raw), groups (scalar, timeseries) or values (facet) exist than were returned.",
+            "type": "boolean"
+          },
+          "warnings": {
+            "description": "Things the reader should know, e.g. the window was cut.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dataset",
+          "request_type",
+          "source",
+          "reason",
+          "from",
+          "to",
+          "rows",
+          "truncated",
+          "clamped",
+          "query_id"
         ],
         "type": "object"
       },
@@ -14964,6 +15423,23 @@
         ],
         "type": "object"
       },
+      "Order": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "description": "A measure (or its as name) or a group_by field.",
+            "type": "string"
+          },
+          "desc": {
+            "description": "Largest first.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "by"
+        ],
+        "type": "object"
+      },
       "Org": {
         "additionalProperties": false,
         "properties": {
@@ -15392,6 +15868,41 @@
         "required": [
           "challenge_id",
           "response"
+        ],
+        "type": "object"
+      },
+      "PatternInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "What its fields are.",
+            "type": "string"
+          },
+          "ops": {
+            "description": "Operators its fields take.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "prefixes": {
+            "description": "The prefixes of its keys.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "prefixes",
+          "description",
+          "ops"
         ],
         "type": "object"
       },
@@ -16650,6 +17161,148 @@
             "description": "Python threads (threading.active_count)"
           }
         },
+        "type": "object"
+      },
+      "Query": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/Query.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "aggregations": {
+            "description": "Named measures to compute (timeseries and scalar), e.g. requests, error_rate, p95_latency_ms.",
+            "items": {
+              "$ref": "#/components/schemas/Aggregation"
+            },
+            "maxItems": 10,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "next_cursor of the previous raw page.",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "dataset": {
+            "description": "The dataset to read, as GET /api/v1/datasets lists them, e.g. requests.",
+            "type": "string"
+          },
+          "filters": {
+            "description": "field:op:value conditions, the Explore URL scheme: the values of one field's eq (or contains) are alternatives, everything else is ANDed; gt and lt mean at least and at most.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "group_by": {
+            "description": "Fields to group by (timeseries, scalar), or the one field to count (facet).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "having": {
+            "description": "Reserved: conditions on aggregations. Not supported yet.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Most rows (raw), groups (scalar), series (timeseries) or values (facet); omitted means 100 (raw, scalar), 10 (timeseries series), 50 (facet).",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "offset": {
+            "description": "Facet values to skip, to page a long list.",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "order": {
+            "description": "Sort of scalar rows, by a measure or a group field; omitted means the first aggregation, largest first.",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            },
+            "maxItems": 3,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "request_type": {
+            "description": "Result shape: raw rows, aggregations per time bucket, aggregations over the window (per group with group_by), or the values of one field with their counts.",
+            "enum": [
+              "raw",
+              "timeseries",
+              "scalar",
+              "facet"
+            ],
+            "type": "string"
+          },
+          "search": {
+            "description": "Facet values containing this text, ignoring case.",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "select": {
+            "description": "Fields a raw read returns; omitted means the dataset's default fields.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 30,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "step": {
+            "description": "Timeseries bucket width (1m, 5m, 15m, 1h, 1d); omitted picks one that draws the window in at most 100 buckets.",
+            "maxLength": 8,
+            "type": "string"
+          },
+          "time": {
+            "$ref": "#/components/schemas/Time",
+            "description": "The window; omitted means the last 24 hours."
+          },
+          "v": {
+            "description": "Document version; 0 or omitted means the current one (1).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "where": {
+            "description": "An expression ANDed with filters, for OR and nesting: status = \"5xx\" OR latency \u003e= 1000; path CONTAINS \"/checkout\" AND NOT consumer IN (\"bot\", \"test\"); a bare word searches the dataset's implicit field.",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset",
+          "request_type"
+        ],
         "type": "object"
       },
       "QuotaUsage": {
@@ -21252,7 +21905,7 @@
           },
           "filter": {
             "additionalProperties": {},
-            "description": "The surface's filter state, as saved. The server stores it as is.",
+            "description": "The surface's filter state, as saved. The server checks the field:op:value conditions of an Explore view's query string, and a query document under spec (POST /api/v1/query's body) on any surface; the rest is stored as is.",
             "type": "object"
           },
           "id": {
@@ -22790,6 +23443,27 @@
           "issuer": {
             "description": "Issuer URL to test before saving it; defaults to the saved connection's issuer.",
             "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Time": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "Start of a fixed window (RFC 3339, inclusive).",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "range": {
+            "description": "A range ending now: 15m, 1h, 6h, 24h, 7d, 30d. Ignored when from is set.",
+            "maxLength": 8,
+            "type": "string"
+          },
+          "to": {
+            "description": "End of a fixed window (RFC 3339, exclusive); omitted means now.",
+            "maxLength": 40,
             "type": "string"
           }
         },
@@ -24568,6 +25242,92 @@
           "sections",
           "two_factor_setup_required",
           "capabilities"
+        ],
+        "type": "object"
+      },
+      "Validation": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/Validation.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "columns": {
+            "description": "The result columns.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "dataset": {
+            "description": "The dataset the query reads.",
+            "type": "string"
+          },
+          "filter": {
+            "description": "The filter as one where expression: filters and where combined, bare terms resolved.",
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why that table.",
+            "type": "string"
+          },
+          "request_type": {
+            "description": "The result shape.",
+            "type": "string"
+          },
+          "rows_to_read": {
+            "description": "ClickHouse's estimate of the rows the query would read (EXPLAIN ESTIMATE); absent when it could not be estimated.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source": {
+            "description": "The table it would read.",
+            "type": "string"
+          },
+          "step_seconds": {
+            "description": "Timeseries bucket width, in seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "warnings": {
+            "description": "Things the reader should know.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dataset",
+          "request_type",
+          "source",
+          "reason",
+          "from",
+          "to",
+          "filter",
+          "columns"
         ],
         "type": "object"
       },
@@ -30007,6 +30767,297 @@
         ]
       }
     },
+    "/api/v1/datasets": {
+      "get": {
+        "description": "Every dataset of the query engine with its measures and tables. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-datasets",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "List the datasets a query can read",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/datasets/{dataset}/fields": {
+      "get": {
+        "description": "The fields a query can filter, group and select by, with types, units, operators and descriptions; the named measures; and the fields found in the project's data (body., response., query.), most seen first. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-dataset-fields",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The dataset's name.",
+            "in": "path",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "description": "The dataset's name.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only fields whose key, label or synonyms contain this text, ignoring case.",
+            "explode": false,
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "Only fields whose key, label or synonyms contain this text, ignoring case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list the fields found in the project's data (body., response., query.).",
+            "explode": false,
+            "in": "query",
+            "name": "dynamic",
+            "schema": {
+              "default": true,
+              "description": "Also list the fields found in the project's data (body., response., query.).",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Most dynamic fields to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "description": "Most dynamic fields to list.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "List a dataset's fields and measures",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/datasets/{dataset}/fields/{field}/values": {
+      "get": {
+        "description": "The values of one field with their request counts, most first, under the filter conditions given: what a filter on the field can name. A facet query of the engine. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-field-values",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The dataset's name.",
+            "in": "path",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "description": "The dataset's name.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A facet field, or a dynamic one (body.customer.id).",
+            "in": "path",
+            "name": "field",
+            "required": true,
+            "schema": {
+              "description": "A facet field, or a dynamic one (body.customer.id).",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A range ending now: 15m, 1h, 6h, 24h, 7d, 30d.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "A range ending now: 15m, 1h, 6h, 24h, 7d, 30d.",
+              "maxLength": 8,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only values containing this text, ignoring case.",
+            "explode": false,
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "Only values containing this text, ignoring case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "field:op:value conditions the values are counted under.",
+            "explode": true,
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "description": "field:op:value conditions the values are counted under.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Most values to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "description": "Most values to list.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Frame"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "List the values of a field",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
     "/api/v1/dependencies": {
       "get": {
         "description": "The databases, HTTP services, caches and queues the window's requests called, with calls, failures and time per dependency, for the whole project or one endpoint. The numbers are exact: SDKs count every call on the request record, which is never sampled. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
@@ -34081,6 +35132,79 @@
           }
         ],
         "summary": "Log detail: one log with every attribute and the request it was written in",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/mcp": {
+      "post": {
+        "description": "A Model Context Protocol endpoint (streamable HTTP, JSON responses, no sessions). Point an MCP client at this URL with Authorization: Bearer \u003cread_key\u003e. Tools: list_datasets, describe_fields, get_field_values, run_query and validate_query, all read-only, all scoped to the key's project. run_query takes the same query document as POST /api/v1/query and answers its frame as structured content. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "mcp",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "MCP server: query apiLens from an AI agent",
         "tags": [
           "Dashboard"
         ]
@@ -48114,6 +49238,148 @@
         ]
       }
     },
+    "/api/v1/query": {
+      "post": {
+        "description": "Runs one query document against a dataset and answers a frame: typed columns of equal length plus how the result was read (the source table, the window, whether rows were cut, the query id). request_type picks the shape: raw rows newest first with a cursor, timeseries per bucket, scalar over the window (per group with group_by), or facet values with counts. filters takes the Explore URL's field:op:value conditions; where takes an expression with AND, OR, NOT and parentheses. Charts read the per-minute and per-hour rollups when every filter and group field is kept there, raw rows otherwise. An unknown key, field or measure answers 422 naming it, with a suggestion when one is close. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "run-query",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Query"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Frame"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Run a query",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/query/validate": {
+      "post": {
+        "description": "Resolves and plans the query as run-query would and says what it would read: the dataset, the table and why, the window, the filter as one expression and the result columns. estimate=true also asks ClickHouse how many rows it would scan. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "validate-query",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also ask ClickHouse how many rows the query would read (EXPLAIN ESTIMATE).",
+            "explode": false,
+            "in": "query",
+            "name": "estimate",
+            "schema": {
+              "description": "Also ask ClickHouse how many rows the query would read (EXPLAIN ESTIMATE).",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Query"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Validation"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Check a query without running it",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
     "/api/v1/releases": {
       "get": {
         "description": "The project's releases, newest first (sort=first_seen) or highest version first (sort=version: semantic versions in version order, other versions where first seen puts them), with their stage, adoption and health in every environment and their requests, error-free rate and 4xx and 5xx rates over the range (in environment when set). app, environment, q (part of the version) and stage narrow the list; cursor pages through it. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
@@ -49013,7 +50279,7 @@
     },
     "/api/v1/requests": {
       "get": {
-        "description": "The raw request log of the range, newest first, narrowed by any combination of filters (consumer, group, IP, method, route, URL and payload substrings, sizes, status, latency, sampling, trace). Pages with next_cursor; from and to narrow the window inside the range. An invalid status filter, filter condition or cursor answers 422. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b), as do db_ms and http_ms (the request's database and outbound HTTP time in ms, from its dependency summary; a request without a summary matches none of them); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The raw request log of the range, newest first, narrowed by any combination of filters (consumer, group, IP, method, route, URL and payload substrings, sizes, status, latency, sampling, trace). Pages with next_cursor; from and to narrow the window inside the range. An invalid status filter, filter condition or cursor answers 422. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env, status and level take eq and neq (status values are codes 404, classes 4xx or ranges 500-503; level values are success, warning and error); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b), as do db_ms and http_ms (the request's database and outbound HTTP time in ms, from its dependency summary; a request without a summary matches none of them); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. GET /api/v1/datasets/requests/fields lists the same fields with types and descriptions. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-requests",
         "parameters": [
           {
@@ -49769,7 +51035,7 @@
     },
     "/api/v1/requests/timeline": {
       "get": {
-        "description": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b), as do db_ms and http_ms (the request's database and outbound HTTP time in ms, from its dependency summary; a request without a summary matches none of them); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env, status and level take eq and neq (status values are codes 404, classes 4xx or ranges 500-503; level values are success, warning and error); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b), as do db_ms and http_ms (the request's database and outbound HTTP time in ms, from its dependency summary; a request without a summary matches none of them); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. GET /api/v1/datasets/requests/fields lists the same fields with types and descriptions. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-request-timeline",
         "parameters": [
           {

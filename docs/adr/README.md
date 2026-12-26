@@ -27,3 +27,4 @@ decision, and what would make us revisit it. New ADRs are proposed in a PR
 | [0024](0024-replay-search.md) | Session replay: clicks and console lines copied out of each segment at ingest into array columns on its row, so the list can find a recording by what was clicked or printed and open it at that moment | Accepted |
 | [0025](0025-application-logs.md) | Application logs: every level in `api_logs`, stamped with the API request they ran in, read next to that request's headers and bodies from `api_requests` | Proposed |
 | [0026](0026-releases.md) | Releases: created from the data that names them, judged by request health and traffic adoption, ordered by a project setting, tied to issues, incidents and commits | Proposed |
+| [0027](0027-unified-query-engine.md) | One query engine: a registry of datasets, one versioned query document with two filter syntaxes, a printer that guards every scan, one tagged executor; the query API and MCP read through it | Accepted |

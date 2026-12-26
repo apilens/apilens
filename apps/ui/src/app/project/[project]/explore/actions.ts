@@ -13,6 +13,10 @@ import { withActionSession } from "@/lib/server-session";
 
 export type ExploreViewResult = { ok: true; id: string } | { ok: false; error: string };
 
+// The server checks a view's filter conditions before saving it (ADR 0027) and names the one it refused.
+const refused = (err: { problem: { detail?: string } | null; message: string }) =>
+  `This view’s filters can’t be saved: ${err.problem?.detail ?? err.message}`;
+
 const said = (status: number): string =>
   status === 409
     ? "You already have a view with this name. Pick another name."
@@ -43,7 +47,7 @@ export async function saveExploreView(project: unknown, name: unknown, query: un
       return { ok: true, id: v.id };
     } catch (err) {
       if (!isApiError(err)) throw err;
-      return { ok: false, error: said(err.status) };
+      return { ok: false, error: err.status === 422 ? refused(err) : said(err.status) };
     }
   });
 }
@@ -60,6 +64,7 @@ export async function updateExploreView(project: unknown, id: unknown, name: unk
       return { ok: true, id: v.id };
     } catch (err) {
       if (!isApiError(err)) throw err;
+      if (err.status === 422) return { ok: false, error: refused(err) };
       return { ok: false, error: err.status === 403 ? "Only its creator or a project admin can change this view." : said(err.status) };
     }
   });
