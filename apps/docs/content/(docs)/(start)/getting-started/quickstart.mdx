@@ -3,14 +3,40 @@ title: "Quickstart"
 description: "From zero to live API metrics in about five minutes."
 ---
 
-This guide takes you from an empty dashboard to live traffic and a log of every request. It uses FastAPI as the example — the flow is identical for every framework, only the two middleware lines differ.
+This guide takes you from an empty dashboard to live traffic and a log of every request. apiLens walks you through it: a new project opens on **Connect an app**, three short steps that end with your first request on screen.
 
 <Steps>
   <Step title="Create a project">
-    Sign in at [app.apilens.ai](https://app.apilens.ai) and create a project with **New project** on your organization's Projects page. A project groups all the services (apps) that belong to one product, so you can monitor them together.
+    Sign in at [app.apilens.ai](https://app.apilens.ai) and create a project with **New project** on your organization's Projects page. A project groups all the services (apps) that belong to one product, so you can monitor them together. Until it receives its first request, the project opens on **Connect an app**.
   </Step>
+  <Step title="Name your app">
+    Give the service a name, such as `payments-api`, and pick its environment: **Production**, **Staging**, **Development**, or a custom name. This is how the app shows up in the **App** and **Environment** filters.
+
+    <Frame>
+      ![Connect an app, step 1: the app's name and environment](/images/connect-app.png)
+    </Frame>
+  </Step>
+  <Step title="Pick your framework">
+    Choose the language, then the framework: FastAPI, Django, Flask, Starlette, Litestar or BlackSheep for Python; Express, Fastify, NestJS, Koa or Hono for Node.js; Spring for Java.
+  </Step>
+  <Step title="Install the SDK">
+    apiLens creates an API key for this app and fills it into the code with the app name and environment, so you can paste it as is. The key stays masked; point at the code or click **Show key** to see it. **Copy** always copies the real code.
+
+    Paste the install command and the code, then restart your app. The page checks every few seconds and tells you when the app is connected and when the first request arrives. Then click **Open Traffic**.
+
+    <Note>
+    Not the one who deploys the code? **Send setup to a developer** invites a teammate to the project, and they land on these same steps. **Set up later** skips the wizard; it is always at `/project/<project>/connect`.
+    </Note>
+  </Step>
+</Steps>
+
+## Setting it up by hand
+
+The wizard writes the same few lines you can write yourself. With FastAPI, for example:
+
+<Steps>
   <Step title="Create an API key">
-    Go to **Access → API keys** and create a key. Copy it now — the full key is shown only once.
+    Go to **Access → API keys** and create a key. Copy it now: the full key is shown only once.
 
     <Note>
     API keys are **project-level**: one key authenticates every service in the project. The SDK's `app_id` tells apiLens which app the traffic belongs to, and an app name the project doesn't have yet creates the app. There is nothing to register first.
@@ -48,7 +74,7 @@ This guide takes you from an empty dashboard to live traffic and a log of every 
     curl http://localhost:8000/orders
     ```
 
-    The SDK batches telemetry in a background thread and flushes every 3 seconds, so data shows up on the **Traffic** page almost immediately. Endpoints are discovered automatically from traffic — there is nothing to pre-register.
+    The SDK batches telemetry in a background thread and flushes every 3 seconds, so data shows up on the **Traffic** page almost immediately. Endpoints are discovered automatically from traffic: there is nothing to pre-register.
   </Step>
 </Steps>
 
@@ -64,8 +90,8 @@ Two things need a line or two more from you:
 ## Next steps
 
 <CardGroup cols={2}>
-  <Card title="Tour the dashboard" href="/dashboard/traffic" icon="chart-line">
-    What every page shows and how to filter it.
+  <Card title="Tour the dashboard" href="/dashboard/navigation" icon="chart-line">
+    The sidebar, Traffic and Explore, and how to filter them.
   </Card>
   <Card title="Full SDK configuration" href="/sdk-reference/python-configuration" icon="sliders">
     Every option, default, and environment variable.
