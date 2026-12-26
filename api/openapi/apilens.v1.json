@@ -50624,7 +50624,7 @@
     },
     "/api/v1/requests/facets": {
       "get": {
-        "description": "How many requests of the range carry each value of field (status code, method, app id, environment, route template, consumer id or consumer group, release, commit, or an extracted field such as body.customer.id), most first, at most limit values. Takes the filters of list-requests; the filter conditions on field itself are left out, so every value of the field is counted under the other filters. search narrows path, consumer and consumer_group to values containing it, ignoring case. offset skips that many values of the same order, so a long list pages; has_more says whether values follow this page. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "How many requests of the range carry each value of field (status code, method, app id, environment, route template, consumer id or consumer group, release, commit, client IP, or an extracted field such as body.customer.id), most first, at most limit values. Takes the filters of list-requests; the filter conditions on field itself are left out, so every value of the field is counted under the other filters. search narrows path, consumer, consumer_group, ip, release and commit to values containing it, ignoring case. offset skips that many values of the same order, so a long list pages; has_more says whether values follow this page. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-request-facets",
         "parameters": [
           {
@@ -50670,18 +50670,18 @@
             }
           },
           {
-            "description": "The field to count values of: status, method, app, env, path, consumer, consumer_group, release, commit, or an extracted field (body.\u003cpath\u003e, response.\u003cpath\u003e, query.\u003cname\u003e).",
+            "description": "The field to count values of: status, method, app, env, path, consumer, consumer_group, release, commit, ip (the client IP address), or an extracted field (body.\u003cpath\u003e, response.\u003cpath\u003e, query.\u003cname\u003e).",
             "explode": false,
             "in": "query",
             "name": "field",
             "required": true,
             "schema": {
-              "description": "The field to count values of: status, method, app, env, path, consumer, consumer_group, release, commit, or an extracted field (body.\u003cpath\u003e, response.\u003cpath\u003e, query.\u003cname\u003e).",
+              "description": "The field to count values of: status, method, app, env, path, consumer, consumer_group, release, commit, ip (the client IP address), or an extracted field (body.\u003cpath\u003e, response.\u003cpath\u003e, query.\u003cname\u003e).",
               "examples": [
                 "body.customer.id"
               ],
               "maxLength": 256,
-              "pattern": "^(status|method|app|env|path|consumer|consumer_group|release|commit|(body|response|query)(\\.|\\[\\]).*)$",
+              "pattern": "^(status|method|app|env|path|consumer|consumer_group|release|commit|ip|(body|response|query)(\\.|\\[\\]).*)$",
               "type": "string"
             }
           },

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { User } from "@/lib/identity";
-import { LINKS } from "@/lib/links";
 import { sidebarHref } from "@/lib/nav-scope";
 import type { ContextOrg, ContextProject } from "@/lib/scope";
 import { Icon } from "../icons";
@@ -122,9 +121,6 @@ export function TopBar({
 
       <div className="tb-right">
         <Notifications />
-        <a className="tb-icon" href={LINKS.docs} target="_blank" rel="noreferrer" aria-label="Documentation" data-tip="Docs">
-          <Icon name="help" />
-        </a>
         <UserMenu user={user} current={account} placement="top" />
       </div>
     </header>
@@ -150,9 +146,6 @@ export function SetupBar({ user, label = "Set up" }: { user: Pick<User, "name" |
         </span>
       </nav>
       <div className="tb-right">
-        <a className="tb-icon" href={LINKS.docs} target="_blank" rel="noreferrer" aria-label="Documentation" data-tip="Docs">
-          <Icon name="help" />
-        </a>
         <UserMenu user={user} placement="top" />
       </div>
     </header>
@@ -168,7 +161,7 @@ function Notifications() {
   const ref = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button ref={ref} type="button" className={`tb-icon${open ? " is-open" : ""}`} aria-label="Notifications" aria-haspopup="menu" aria-expanded={open} data-tip={open ? undefined : "Notifications"} onClick={() => setOpen((o) => !o)}>
+      <button ref={ref} type="button" className={`tb-icon tb-icon--plain${open ? " is-open" : ""}`} aria-label="Notifications" aria-haspopup="menu" aria-expanded={open} data-tip={open ? undefined : "Notifications"} onClick={() => setOpen((o) => !o)}>
         <RailIcon name="bell" />
       </button>
       <PopMenu open={open} onClose={() => setOpen(false)} triggerRef={ref} label="Notifications" align="end" width={240}>

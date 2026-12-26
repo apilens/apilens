@@ -537,7 +537,7 @@ td.tbl-num .tr-cell { justify-content: center; }
 .tr-row .exa-btn { visibility: hidden; }
 .tr-row:hover .exa-btn, .tr-row:focus-within .exa-btn, .tr-row .exa-btn[aria-expanded="true"] { visibility: visible; }
 @media (hover: none) { .tr-row .exa-btn { visibility: visible; } }
-/* The row is one big link (to the endpoint page), so a click just off the 22×20 dots used to open
+/* The row is one big link (to Explore), so a click just off the 22×20 dots used to open
    it. An invisible hit area the row's height and 6px either side makes a near-miss open the menu
    instead; the button looks the same. */
 .tr-row .exa-btn { position: relative; }
