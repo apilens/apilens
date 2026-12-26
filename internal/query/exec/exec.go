@@ -1,0 +1,211 @@
+// Package exec runs ClickHouse reads for the query engine, and owns what
+// every read must carry: hard limits that fail loudly instead of truncating,
+// a query_id and a log_comment naming the project, surface and workload (so
+// system.query_log answers "who ran what, and what it cost"), a per-project
+// concurrency cap, and a KILL QUERY backstop when the caller gives up,
+// because a Go deadline alone does not stop a server-side query.
+package exec
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"sync"
+	"time"
+
+	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/google/uuid"
+)
+
+// Workload is a class of read, each with its own limits.
+type Workload string
+
+// Workloads.
+const (
+	Interactive Workload = "interactive" // dashboard pages and the query API
+	Export      Workload = "export"      // bulk exports
+	AI          Workload = "ai"          // MCP tools and assistants
+)
+
+// Limits bound one read.
+type Limits struct {
+	MaxExecution time.Duration // server-side max_execution_time
+	Timeout      time.Duration // client-side deadline, a little longer
+	MaxRowsRead  uint64        // max_rows_to_read
+	MaxResult    uint64        // max_result_rows
+}
+
+// DefaultLimits are the limits of each workload.
+var DefaultLimits = map[Workload]Limits{
+	Interactive: {MaxExecution: 15 * time.Second, Timeout: 20 * time.Second, MaxRowsRead: 2_000_000_000, MaxResult: 100_000},
+	AI:          {MaxExecution: 10 * time.Second, Timeout: 15 * time.Second, MaxRowsRead: 1_000_000_000, MaxResult: 10_000},
+	Export:      {MaxExecution: 30 * 60 * time.Second, Timeout: 31 * time.Minute, MaxRowsRead: 10_000_000_000, MaxResult: 1_000_001},
+}
+
+// Tags say who a read is for; they go into log_comment.
+type Tags struct {
+	Project     uuid.UUID
+	Principal   string // user:<id>, key:<id>, or empty
+	Surface     string // explore, traffic, query-api, mcp, ...
+	Workload    Workload
+	Fingerprint string // spec fingerprint, when the engine built the read
+}
+
+// Comment is the JSON log_comment of a read.
+func (t Tags) Comment() string {
+	m := map[string]string{"engine": "apilens-query/1", "surface": t.Surface, "workload": string(t.Workload)}
+	if t.Project != uuid.Nil {
+		m["project_id"] = t.Project.String()
+	}
+	if t.Principal != "" {
+		m["principal"] = t.Principal
+	}
+	if t.Fingerprint != "" {
+		m["fingerprint"] = t.Fingerprint
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+// ErrBusy is returned when a project already runs its most concurrent reads
+// and the caller's context ends before a slot frees.
+var ErrBusy = errors.New("too many queries running for this project; retry shortly")
+
+// Executor runs reads on one ClickHouse connection.
+type Executor struct {
+	conn       driver.Conn
+	perProject int
+	mu         sync.Mutex
+	slots      map[uuid.UUID]chan struct{}
+}
+
+// New returns an Executor; perProject caps concurrent reads of one project
+// (0 means 8).
+func New(conn driver.Conn, perProject int) *Executor {
+	if perProject <= 0 {
+		perProject = 8
+	}
+	return &Executor{conn: conn, perProject: perProject, slots: map[uuid.UUID]chan struct{}{}}
+}
+
+// Settings are the ClickHouse settings of a read with these limits. One map
+// carries all of them: a second WithSettings replaces the first.
+func Settings(l Limits, comment string) clickhouse.Settings {
+	return clickhouse.Settings{
+		"max_execution_time":    int(l.MaxExecution.Seconds()),
+		"timeout_overflow_mode": "throw",
+		"max_rows_to_read":      l.MaxRowsRead,
+		"read_overflow_mode":    "throw",
+		"max_result_rows":       l.MaxResult,
+		"result_overflow_mode":  "throw",
+		"readonly":              2,
+		"log_comment":           comment,
+	}
+}
+
+// Context is ctx with the settings, query id and deadline of a read tagged t.
+// It is for hand-written reads that stay outside the engine. The context
+// carries one query id, so it serves one query at a time: ClickHouse refuses
+// a second running query with the same id.
+func Context(ctx context.Context, t Tags) (context.Context, context.CancelFunc, string) {
+	l, ok := DefaultLimits[t.Workload]
+	if !ok {
+		l = DefaultLimits[Interactive]
+	}
+	id := uuid.NewString()
+	ctx = clickhouse.Context(ctx, clickhouse.WithQueryID(id), clickhouse.WithSettings(Settings(l, t.Comment())))
+	ctx, cancel := context.WithTimeout(ctx, l.Timeout)
+	return ctx, cancel, id
+}
+
+func (e *Executor) acquire(ctx context.Context, project uuid.UUID) (func(), error) {
+	e.mu.Lock()
+	ch, ok := e.slots[project]
+	if !ok {
+		ch = make(chan struct{}, e.perProject)
+		e.slots[project] = ch
+	}
+	e.mu.Unlock()
+	select {
+	case ch <- struct{}{}:
+		return func() { <-ch }, nil
+	case <-ctx.Done():
+		return nil, ErrBusy
+	}
+}
+
+// Result is the rows of a read, column by column.
+type Result struct {
+	QueryID string
+	Columns []string
+	Rows    [][]any
+}
+
+// Query runs sql with args under t's workload and scans every row into Go
+// values of the column types ClickHouse reports.
+func (e *Executor) Query(ctx context.Context, t Tags, sql string, args ...any) (*Result, error) {
+	if e == nil || e.conn == nil {
+		return nil, errors.New("exec: no ClickHouse connection")
+	}
+	if t.Project == uuid.Nil {
+		return nil, errors.New("exec: a read needs its project")
+	}
+	release, err := e.acquire(ctx, t.Project)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	qctx, cancel, id := Context(ctx, t)
+	defer cancel()
+	done := make(chan struct{})
+	defer close(done)
+	go e.killOnCancel(qctx, done, id)
+
+	rows, err := e.conn.Query(qctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query %s: %w", id, err)
+	}
+	defer func() { _ = rows.Close() }()
+	types := rows.ColumnTypes()
+	out := &Result{QueryID: id, Columns: rows.Columns()}
+	for rows.Next() {
+		dest := make([]any, len(types))
+		for i, ct := range types {
+			dest[i] = reflect.New(ct.ScanType()).Interface()
+		}
+		if err := rows.Scan(dest...); err != nil {
+			return nil, fmt.Errorf("query %s: %w", id, err)
+		}
+		row := make([]any, len(dest))
+		for i, d := range dest {
+			row[i] = reflect.ValueOf(d).Elem().Interface()
+		}
+		out.Rows = append(out.Rows, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("query %s: %w", id, err)
+	}
+	return out, nil
+}
+
+// killOnCancel kills the server-side query when the read's context ends
+// before it finished.
+func (e *Executor) killOnCancel(ctx context.Context, done <-chan struct{}, id string) {
+	select {
+	case <-done:
+		return
+	case <-ctx.Done():
+	}
+	select {
+	case <-done:
+		return
+	default:
+	}
+	// The read's own context has ended, so the kill gets a fresh one.
+	kctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = e.conn.Exec(kctx, "KILL QUERY WHERE query_id = ? ASYNC", id)
+}
