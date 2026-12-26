@@ -15,12 +15,6 @@
 .tr-env { display: inline-flex; align-items: center; gap: var(--space-2); font: 500 13px/20px var(--font-sans); color: var(--ink-muted); }
 .tr-select { min-width: 180px; }
 
-.tr-live { display: inline-flex; align-items: center; gap: var(--space-2); }
-.tr-live__state { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/16px var(--font-mono); color: var(--ink); }
-.tr-live__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: tr-pulse 2s ease-in-out infinite; }
-.tr-live__state.is-paused { color: var(--ink-muted); }
-.tr-live__state.is-paused .tr-live__dot { background: var(--border-strong); animation: none; }
-@keyframes tr-pulse { 50% { opacity: .35; } }
 
 .tr .st-note { margin-bottom: var(--card-gap); }
 
@@ -32,9 +26,6 @@
 .tr-tiles dd { display: flex; flex-direction: column; gap: 2px; margin: 0; }
 .tr-tile__value { font: 600 24px/32px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink); overflow: hidden; }
 .tr-tile__sub { font: 400 12px/18px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
-.tr-livenum { display: inline-block; }
-.tr-livenum.is-new { animation: tr-tick 150ms cubic-bezier(0.2, 0, 0, 1); }
-@keyframes tr-tick { from { opacity: 0; transform: translateY(6px); } }
 .tr-spark { display: block; width: 100%; height: 24px; margin-top: var(--space-2); overflow: visible; }
 .tr-spark polyline { fill: none; stroke: var(--chart-accent); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 
@@ -150,9 +141,6 @@ th[aria-sort="descending"] .tr-sort::after { content: "↓" / ""; }
 .tr-card--table > .pg, .tr-card--table > nav.pg { border-top: 1px solid var(--border); }
 .tr-cap { margin: 0; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 
-@media (prefers-reduced-motion: reduce) {
-  .tr-live__dot, .tr-livenum.is-new { animation: none; }
-}
 
 @media (max-width: 900px) {
   .tr-charts { grid-template-columns: minmax(0, 1fr); }
