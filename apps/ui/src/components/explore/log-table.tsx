@@ -32,8 +32,8 @@ const SKELETON_ROWS = 12;
 /**
  * Explore's table (#1052, after Supabase's DataTableInfinite): 30px rows of 12px mono time, status,
  * method, path and latency under a sticky header. Only the rows in view are in the DOM, so
- * thousands scroll smoothly; the next page loads 300px before the end, with "Load more" as a
- * fallback. 5xx rows carry a faint red wash, 4xx an amber one. Columns come from the viewer's
+ * thousands scroll smoothly; the next page loads 300px before the end (infinite scroll), with a
+ * small "Loading more requests…" note in the footer while it does, and Retry if it failed. 5xx rows carry a faint red wash, 4xx an amber one. Columns come from the viewer's
  * choices, minus the ones that hide themselves (empty on these rows) and the ones narrow tables
  * drop; under 640px rows take two lines. Rows from before Live was switched on (`dimBefore`) are
  * dimmed so new ones stand out. Rows are one tab stop: arrows, Page Up/Down, Home and End move;
@@ -280,10 +280,18 @@ export function LogTable({
             {total !== null && total >= rows.length ? ` of ${formatCount(total)}` : ""} {total === 1 || (total === null && rows.length === 1) ? "request" : "requests"}
             {caption ? <> · {caption}</> : null}
           </p>
-          {hasMore ? (
-            <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn" disabled={loadingMore} onClick={onLoadMore}>
-              <Icon name="chevronDown" />
-              {loadingMore ? "Loading…" : moreFailed ? "Couldn’t load. Try again" : "Load more"}
+          {/* No Load more button: the next page loads as the end comes near (infinite scroll), with a
+              small note while it does (Figma 5.10, Screen — Explore · infinite scroll, 2026-12-27). */}
+          {loadingMore ? (
+            <span className="exl-more" role="status">
+              <span className="ex-tbtn__spin">
+                <Icon name="loader" />
+              </span>
+              Loading more requests…
+            </span>
+          ) : moreFailed && hasMore ? (
+            <button type="button" className="exf-link exl-more" onClick={onLoadMore}>
+              Couldn’t load more requests. Retry
             </button>
           ) : null}
         </div>
