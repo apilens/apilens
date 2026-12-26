@@ -89,7 +89,8 @@ export function parseTrafficQuery(params: SearchParams): TrafficState {
       const v = (first(params.status) ?? "").trim().toLowerCase();
       return v.length <= 256 && STATUS_RE.test(v) ? v : "";
     })(),
-    view: VIEW_RE.test(first(params.view) ?? "") ? (first(params.view) ?? "") : "",
+    // Only a page on a saved view says so (TrafficState.view is optional).
+    ...(VIEW_RE.test(first(params.view) ?? "") ? { view: first(params.view) ?? "" } : {}),
   };
 }
 

@@ -27,7 +27,7 @@ describe("Traffic saved views", () => {
 
   it("keeps ?view= on every link, and only a UUID", () => {
     expect(parseTrafficQuery({ view: id }).view).toBe(id);
-    expect(parseTrafficQuery({ view: "nope" }).view).toBe("");
+    expect(parseTrafficQuery({ view: "nope" }).view).toBeUndefined();
     expect(trafficHref("shop", { range: "24h", env: "", view: id })).toContain(`view=${id}`);
   });
 });
