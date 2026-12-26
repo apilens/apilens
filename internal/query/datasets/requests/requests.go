@@ -130,7 +130,10 @@ var requestFields = []schema.Field{
 		Columns: []string{"consumer_group"}, Group: "consumer_group", Select: "consumer_group",
 		Facet: &schema.Facet{Value: "consumer_group", NonEmpty: "consumer_group != ''", Search: "consumer_group ILIKE ?"},
 	},
-	{Key: "ip", Label: "IP address", Description: "The client IP address, when captured.", Synonyms: []string{"ip_address", "client_ip"}, Type: schema.TypeString, Ops: textOps, Match: schema.MatchText, Columns: []string{"ip_address"}, Select: "ip_address"},
+	{
+		Key: "ip", Label: "IP address", Description: "The client IP address, when captured.", Synonyms: []string{"ip_address", "client_ip"}, Type: schema.TypeString, Ops: textOps, Match: schema.MatchText,
+		Columns: []string{"ip_address"}, Group: "ip_address", Select: "ip_address", Facet: &schema.Facet{Value: "ip_address", NonEmpty: "ip_address != ''", Search: "ip_address ILIKE ?"},
+	},
 	{Key: "user_agent", Label: "User agent", Description: "The client's User-Agent header.", Synonyms: []string{"ua", "browser"}, Type: schema.TypeString, Ops: textOps, Match: schema.MatchText, Columns: []string{"user_agent"}, Select: "user_agent"},
 	{Key: "trace_id", Label: "Trace id", Description: "The W3C trace id of the request.", Synonyms: []string{"trace"}, Type: schema.TypeString, Ops: textOps, Match: schema.MatchText, Columns: []string{"trace_id"}, Select: "trace_id"},
 	{
