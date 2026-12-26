@@ -11,10 +11,10 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/apps"
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/controlplane/projects"
-	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/testutil"
 )
 

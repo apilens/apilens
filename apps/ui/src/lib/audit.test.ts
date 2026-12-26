@@ -23,8 +23,8 @@ import type { AuditAction, AuditEvent } from "./identity";
 
 const repoFile = (path: string) => readFileSync(fileURLToPath(new URL(`../../../../${path}`, import.meta.url)), "utf8");
 
-/** Every `Kind` constant in internal/identity/audit/audit.go. */
-const catalogued = () => [...repoFile("internal/identity/audit/audit.go").matchAll(/^\s+\w+\s+Kind = "([a-z_]+\.[a-z_]+)"/gm)].map((m) => m[1]);
+/** Every `Kind` constant in internal/controlplane/identity/audit/audit.go. */
+const catalogued = () => [...repoFile("internal/controlplane/identity/audit/audit.go").matchAll(/^\s+\w+\s+Kind = "([a-z_]+\.[a-z_]+)"/gm)].map((m) => m[1]);
 
 const ev = (over: Partial<AuditEvent> & { time: string; id: string }): AuditEvent => ({
   action: "api_key.rotated",

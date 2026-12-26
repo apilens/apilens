@@ -99,7 +99,8 @@ task dev                   # datastores + hot reload backend + web + AI (mprocs)
 
 ```
 cmd/apilens          the single binary
-internal/            app (composition root), platform, ingest, pipeline, controlplane, migrations, gen
+internal/            app, platform, ingest, analytics, controlplane, features, migrations (see internal/README.md)
+pkg/apilens/         public Go API for extensions
 proto/ api/openapi/  contracts
 apps/ui apps/docs
 packages/sdk-python packages/sdk-typescript packages/sdk-java

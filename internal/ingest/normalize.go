@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
 // Limits mirror the v1 ingest service so SDK behaviour does not change.

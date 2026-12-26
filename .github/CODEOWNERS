@@ -5,7 +5,7 @@
 *                         @bhatt-neel-dev
 
 # Security-sensitive areas: changes always need a maintainer review.
-/internal/identity/       @bhatt-neel-dev
+/internal/controlplane/identity/       @bhatt-neel-dev
 /internal/ingest/         @bhatt-neel-dev
 /internal/migrations/     @bhatt-neel-dev
 /.github/                 @bhatt-neel-dev

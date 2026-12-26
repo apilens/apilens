@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/apilens/apilens/internal/replayscrub"
+	"github.com/apilens/apilens/internal/features/replayscrub"
 )
 
 // Where the payloads of session replay segments are kept (ADR 0021).

@@ -23,15 +23,16 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/apilens/apilens/authz"
-	authzclient "github.com/apilens/apilens/internal/authz"
+	"github.com/apilens/apilens/internal/analytics/query"
 	controlplaneapi "github.com/apilens/apilens/internal/controlplane/api"
+	authzclient "github.com/apilens/apilens/internal/controlplane/authz"
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
+	"github.com/apilens/apilens/internal/controlplane/identity"
+	"github.com/apilens/apilens/internal/controlplane/identity/oidcprovider"
+	identitydb "github.com/apilens/apilens/internal/controlplane/identity/store/db"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/purge"
-	"github.com/apilens/apilens/internal/identity"
-	"github.com/apilens/apilens/internal/identity/oidcprovider"
-	identitydb "github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/ingest"
 	"github.com/apilens/apilens/internal/migrations"
 	"github.com/apilens/apilens/internal/platform/buildinfo"
@@ -43,7 +44,6 @@ import (
 	"github.com/apilens/apilens/internal/platform/ratelimit"
 	"github.com/apilens/apilens/internal/platform/server"
 	"github.com/apilens/apilens/internal/platform/spicedb"
-	"github.com/apilens/apilens/internal/query"
 )
 
 const usage = `apilens — API observability platform (one binary, many roles)

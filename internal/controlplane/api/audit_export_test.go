@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/controlplane/auditlog"
-	"github.com/apilens/apilens/internal/identity/audit"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 )
 
 func TestCSVSafe(t *testing.T) {

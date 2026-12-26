@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc"
 
 	schema "github.com/apilens/apilens/authz"
-	"github.com/apilens/apilens/internal/authz"
+	"github.com/apilens/apilens/internal/controlplane/authz"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/platform/cache"
 	"github.com/apilens/apilens/internal/platform/spicedb"

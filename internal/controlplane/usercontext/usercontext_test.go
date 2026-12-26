@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/apilens/apilens/internal/authz"
+	"github.com/apilens/apilens/internal/controlplane/authz"
 )
 
 // fakeChecker grants the (permission, resource) pairs in allow and records

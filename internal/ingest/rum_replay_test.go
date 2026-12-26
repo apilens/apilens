@@ -16,9 +16,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
-	"github.com/apilens/apilens/internal/pipeline"
-	"github.com/apilens/apilens/internal/replayscrub"
-	"github.com/apilens/apilens/internal/replaystore"
+	"github.com/apilens/apilens/internal/features/replayscrub"
+	"github.com/apilens/apilens/internal/features/replaystore"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
 const replayEvents = `[{"type":4,"data":{"href":"https://app.example.com/orders/42","width":1280,"height":720},"timestamp":1792670340000},` +

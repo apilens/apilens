@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
 func TestDegraded(t *testing.T) {

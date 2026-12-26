@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
 // The golden table is the contract of dependency identity (ADR 0012).

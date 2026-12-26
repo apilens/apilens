@@ -1,4 +1,4 @@
--- Uptime from SDK heartbeats (internal/alerts: the alerts.uptime job).
+-- Uptime from SDK heartbeats (internal/features/alerts: the alerts.uptime job).
 
 -- name: ListUptimeTargets :many
 -- Every environment of an active app of an active project that sent a

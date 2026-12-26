@@ -36,4 +36,4 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Acceptance replay
-        run: go test -count=1 -timeout 30m -tags=integration,acceptance -run '^TestDiskFullAcceptanceReplay$' -v ./internal/alerts/
+        run: go test -count=1 -timeout 30m -tags=integration,acceptance -run '^TestDiskFullAcceptanceReplay$' -v ./internal/features/alerts/

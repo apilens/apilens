@@ -71,8 +71,8 @@ tasks:
       - "{{.BIN}}/buf generate"
 
   gen:sqlc:
-    desc: SQL queries -> internal/controlplane/store/db, internal/identity/store/db
-    sources: ["internal/controlplane/store/queries/*.sql", "internal/identity/store/queries/*.sql","internal/migrations/postgres/*.sql", sqlc.yaml]
+    desc: SQL queries -> internal/controlplane/store/db, internal/controlplane/identity/store/db
+    sources: ["internal/controlplane/store/queries/*.sql", "internal/controlplane/identity/store/queries/*.sql","internal/migrations/postgres/*.sql", sqlc.yaml]
     cmds:
       - docker run --rm -u "$(id -u):$(id -g)" -v "{{.ROOT_DIR}}:/src" -w /src {{.SQLC_IMAGE}} generate
 
@@ -86,7 +86,7 @@ tasks:
     desc: Fail when api/openapi/apilens.v1.json differs from the Huma operations, or a query operation is undocumented
     cmds:
       - go run ./cmd/apilens openapi | diff -u api/openapi/apilens.v1.json - || (echo "api/openapi/apilens.v1.json is out of date; run 'task gen:openapi'" >&2; exit 1)
-      - go test -count=1 -run TestOpenAPIDocumentsQueryOperations ./internal/query/
+      - go test -count=1 -run TestOpenAPIDocumentsQueryOperations ./internal/analytics/query/
 
   # ------------------------------------------------------------- quality
   lint:
@@ -131,7 +131,7 @@ tasks:
   test:acceptance:
     desc: The disk-full acceptance replay, about 60 hours replayed minute by minute (10+ min, needs Docker)
     cmds:
-      - go test -count=1 -timeout 30m -tags=integration,acceptance -run '^TestDiskFullAcceptanceReplay$' -v ./internal/alerts/
+      - go test -count=1 -timeout 30m -tags=integration,acceptance -run '^TestDiskFullAcceptanceReplay$' -v ./internal/features/alerts/
 
   test:e2e:
     desc: Black-box tests against a running stack (task e2e:up first)

@@ -17,7 +17,7 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
 	"github.com/apilens/apilens/internal/controlplane/privacy"
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 	"github.com/apilens/apilens/internal/platform/config"
 )
 

@@ -12,9 +12,9 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/email"
-	"github.com/apilens/apilens/internal/identity/audit"
+	"github.com/apilens/apilens/internal/platform/email"
 )
 
 // ExpiryInterval is how often the API key expiry job runs.

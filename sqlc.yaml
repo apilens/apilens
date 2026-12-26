@@ -32,11 +32,11 @@ sql:
     # Identity keeps its own query set so only identity reads credential
     # tables (ADR 0005).
     schema: internal/migrations/postgres
-    queries: internal/identity/store/queries
+    queries: internal/controlplane/identity/store/queries
     gen:
       go:
         package: db
-        out: internal/identity/store/db
+        out: internal/controlplane/identity/store/db
         sql_package: pgx/v5
         emit_interface: true
         emit_pointers_for_null_types: true

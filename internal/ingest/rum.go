@@ -17,9 +17,9 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
 	"github.com/apilens/apilens/internal/controlplane/privacy"
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/features/releases"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 	"github.com/apilens/apilens/internal/platform/server"
-	"github.com/apilens/apilens/internal/releases"
 )
 
 // Real user monitoring (ADR 0019): POST /v1/rum takes one batch of browser

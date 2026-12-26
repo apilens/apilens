@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
 // Dependencies (ADR 0012). A dependency is something a request calls: a

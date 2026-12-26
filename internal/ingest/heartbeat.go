@@ -18,9 +18,9 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/capture"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/features/releases"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 	"github.com/apilens/apilens/internal/platform/server"
-	"github.com/apilens/apilens/internal/releases"
 )
 
 const (

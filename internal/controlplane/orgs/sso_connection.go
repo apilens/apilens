@@ -17,10 +17,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/apilens/apilens/internal/controlplane/identity"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
+	idkeys "github.com/apilens/apilens/internal/controlplane/identity/keys"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/identity"
-	"github.com/apilens/apilens/internal/identity/audit"
-	idkeys "github.com/apilens/apilens/internal/identity/keys"
 )
 
 // SSOSecretMask is what a read of an SSO connection shows in place of its

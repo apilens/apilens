@@ -10,7 +10,7 @@
 package query
 
 import (
-	"github.com/apilens/apilens/internal/query/schema"
+	"github.com/apilens/apilens/internal/analytics/query/schema"
 )
 
 // The registry types, re-exported.

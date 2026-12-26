@@ -1212,7 +1212,7 @@ export interface AuditAction {
   label: string;
 }
 
-// Query role (internal/query, #295): with a session the project is the `project` query parameter
+// Query role (internal/analytics/query, #295): with a session the project is the `project` query parameter
 // and the caller needs `project.view`. Shapes as in api/openapi/apilens.v1.json.
 
 /** Time range of the traffic operations, ending now. */
@@ -2406,7 +2406,7 @@ export interface DeployComparison {
 
 // Releases (ADR 0026): a version of an app found in its data, with a state per environment, its
 // health against the previous release, deploys, commits and issues. Shapes as in
-// internal/query/releases.go.
+// internal/analytics/query/releases.go.
 
 /** The ranges the release reads take. */
 export type ReleaseRange = "1h" | "6h" | "24h" | "7d" | "30d";

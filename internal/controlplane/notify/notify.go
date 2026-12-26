@@ -24,10 +24,10 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/email"
+	"github.com/apilens/apilens/internal/platform/email"
 )
 
-// Changes an Event reports: the project_change values of internal/email,
+// Changes an Event reports: the project_change values of internal/platform/email,
 // and DeletionScheduled.
 const (
 	KeyCreated           = email.ProjectChangeKeyCreated

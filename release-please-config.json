@@ -41,7 +41,7 @@
       "package-name": "apilenss",
       "extra-files": [
         { "type": "generic", "path": "apilens/_version.py" },
-        { "type": "json", "path": "/internal/query/sdk_latest.json", "jsonpath": "$['apilenss']" }
+        { "type": "json", "path": "/internal/analytics/query/sdk_latest.json", "jsonpath": "$['apilenss']" }
       ]
     },
     "packages/sdk-typescript": {
@@ -49,7 +49,7 @@
       "component": "sdk-ts",
       "package-name": "apilens-js-sdk",
       "extra-files": [
-        { "type": "json", "path": "/internal/query/sdk_latest.json", "jsonpath": "$['apilens-js-sdk']" }
+        { "type": "json", "path": "/internal/analytics/query/sdk_latest.json", "jsonpath": "$['apilens-js-sdk']" }
       ]
     },
     "packages/sdk-browser": {
@@ -61,7 +61,7 @@
       "release-type": "maven",
       "component": "sdk-java",
       "extra-files": [
-        { "type": "json", "path": "/internal/query/sdk_latest.json", "jsonpath": "$['apilens-java-sdk']" }
+        { "type": "json", "path": "/internal/analytics/query/sdk_latest.json", "jsonpath": "$['apilens-java-sdk']" }
       ]
     }
   }

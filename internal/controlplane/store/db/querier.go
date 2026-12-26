@@ -75,8 +75,8 @@ type Querier interface {
 	// goes last in the project's order; production and prod are marked as
 	// production.
 	CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) (int64, error)
-	// Active HTTP health checks (internal/alerts: the alerts.health_checks job;
-	// internal/query: the health check operations).
+	// Active HTTP health checks (internal/features/alerts: the alerts.health_checks job;
+	// internal/analytics/query: the health check operations).
 	CreateHealthCheck(ctx context.Context, arg CreateHealthCheckParams) (HealthCheck, error)
 	CreateIncident(ctx context.Context, arg CreateIncidentParams) (Incident, error)
 	// token_hash is the SHA-256 of the emailed token, never the token itself.
@@ -93,7 +93,7 @@ type Querier interface {
 	CreateMembership(ctx context.Context, arg CreateMembershipParams) (Membership, error)
 	CreateMute(ctx context.Context, arg CreateMuteParams) (Mute, error)
 	// Notification channels. config_enc is the channel's JSON config sealed with
-	// the identity key-encryption key (internal/alerts: SealChannelConfig); it is
+	// the identity key-encryption key (internal/features/alerts: SealChannelConfig); it is
 	// never returned by the API.
 	CreateNotificationChannel(ctx context.Context, arg CreateNotificationChannelParams) (NotificationChannel, error)
 	// The caller adds the creator's owner membership in the same transaction.
@@ -587,7 +587,7 @@ type Querier interface {
 	// The response Fingerprints of the 4xx Issues of the apps that count as server
 	// failures: suggested or confirmed server-caused, never rejected.
 	ListServerCausedResponseFingerprints(ctx context.Context, arg ListServerCausedResponseFingerprintsParams) ([]string, error)
-	// Uptime from SDK heartbeats (internal/alerts: the alerts.uptime job).
+	// Uptime from SDK heartbeats (internal/features/alerts: the alerts.uptime job).
 	// Every environment of an active app of an active project that sent a
 	// heartbeat since @since, with its latest heartbeat: what the uptime job
 	// checks.

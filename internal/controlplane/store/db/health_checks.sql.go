@@ -30,8 +30,8 @@ type CreateHealthCheckParams struct {
 	CreatedBy      *uuid.UUID
 }
 
-// Active HTTP health checks (internal/alerts: the alerts.health_checks job;
-// internal/query: the health check operations).
+// Active HTTP health checks (internal/features/alerts: the alerts.health_checks job;
+// internal/analytics/query: the health check operations).
 func (q *Queries) CreateHealthCheck(ctx context.Context, arg CreateHealthCheckParams) (HealthCheck, error) {
 	row := q.db.QueryRow(ctx, createHealthCheck,
 		arg.ID,

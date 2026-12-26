@@ -44,10 +44,11 @@ own signal (edge on RPS, writers on Kafka lag, query on latency).
 ```
 cmd/apilens/            entrypoint (only imports internal/app)
 internal/app/           composition root: module registry, role targets, CLI
-internal/platform/      infrastructure only (config, server, modules, pg, ch, cache, otel)
-internal/ingest/        edge role
-internal/pipeline/      rows, batcher, sinks, ClickHouse inserters, event conversions
-internal/controlplane/  apikeys, catalog (apps), bootstrap (seed), store (sqlc)
+internal/platform/      infrastructure only (config, server, modules, pg, ch, cache, otel, email)
+internal/ingest/        write path, edge role (pipeline/ batches rows into ClickHouse)
+internal/analytics/     read path, query role (query/ engine and dashboard API, fields/)
+internal/controlplane/  tenants and access: identity/, authz/, orgs, projects, apikeys, apps
+internal/features/      one folder per product module (retention, alerts, releases, ...)
 internal/migrations/    embedded goose migrations for Postgres and ClickHouse
 internal/gen/pb/        generated protobuf (committed)
 proto/                  protobuf contracts (buf)
@@ -58,7 +59,9 @@ apps/ui, apps/docs, packages/sdk-*, deploy/
 ```
 
 `depguard` (in `.golangci.yml`) enforces the direction of imports: platform
-packages never import feature modules, and only `cmd/` imports `internal/app`.
+packages import no product code, ingest never imports the query role, and only
+`cmd/` imports `internal/app`. [`internal/README.md`](../../internal/README.md)
+describes each folder.
 
 ## Ingest path (M1)
 
@@ -90,7 +93,7 @@ SpiceDB grants `project.view` on it (404 otherwise, 503 when SpiceDB cannot
 answer: fail closed). Scripts and self-hosters can still use a project **read
 key** (scope `read`), whose project is the key's; ingest keys (`ingest`) cannot
 query and read keys cannot ingest. Either way every query filters on the
-resolved project first (`internal/query`), and integration tests prove two
+resolved project first (`internal/analytics/query`), and integration tests prove two
 projects sharing a trace id never see each other's data and that a user cannot
 read another organization's project.
 
@@ -111,8 +114,8 @@ read another organization's project.
 ### Access tokens (M2)
 
 The identity role signs short-lived access tokens with `token.Issuer.Issue`
-(`internal/identity/token`): RS256 JWTs signed by the active signing key
-(`internal/identity/keys`). They live `identity.access_token_ttl` (15 minutes
+(`internal/controlplane/identity/token`): RS256 JWTs signed by the active signing key
+(`internal/controlplane/identity/keys`). They live `identity.access_token_ttl` (15 minutes
 by default), so revoking a session takes effect within one TTL: the next
 refresh fails and no new access token is issued. Other roles verify them
 against the published JWKS; identity uses `token.Issuer.Verify`.
@@ -137,7 +140,7 @@ Verification tolerates 30 s of clock skew on `exp` and `iat`.
 ### Refresh tokens and sessions (M2)
 
 Every sign-in method ends with `session.Service.Create`
-(`internal/identity/session`), which starts a session family and returns
+(`internal/controlplane/identity/session`), which starts a session family and returns
 `{access_token, refresh_token, expires_in, user}`; the access token's `sid` is
 the session row id. The refresh token is 32 random bytes, base64url-encoded;
 only its SHA-256 is stored, and it lives `identity.refresh_token_ttl` (30 days)
@@ -173,7 +176,7 @@ vocabulary and the error catalogue are documented in
 
 Security-relevant account, organization and project actions are written to
 the Postgres `audit_events` table by `audit.Recorder.Record`
-(`internal/identity/audit`): one append-only store (D7 in #753), read as a
+(`internal/controlplane/identity/audit`): one append-only store (D7 in #753), read as a
 project's Access › Activity tab and as the organization's audit log. Each row holds whose account it is about
 (`user_id`), who did it (`actor_user_id`, NULL for the system or an anonymous
 caller), the event kind, event-specific metadata (never secrets), and the

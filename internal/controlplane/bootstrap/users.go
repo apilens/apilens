@@ -12,13 +12,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
+	"github.com/apilens/apilens/internal/controlplane/identity/emailauth"
+	identitydb "github.com/apilens/apilens/internal/controlplane/identity/store/db"
+	"github.com/apilens/apilens/internal/controlplane/identity/users"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/identity/audit"
-	"github.com/apilens/apilens/internal/identity/emailauth"
-	identitydb "github.com/apilens/apilens/internal/identity/store/db"
-	"github.com/apilens/apilens/internal/identity/users"
 )
 
 // DevUserEmail is the user `apilens seed` makes owner of the seeded

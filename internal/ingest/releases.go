@@ -11,9 +11,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/features/releases"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 	"github.com/apilens/apilens/internal/platform/server"
-	"github.com/apilens/apilens/internal/releases"
 )
 
 // Releases (ADR 0026). A release exists as soon as data names it: every

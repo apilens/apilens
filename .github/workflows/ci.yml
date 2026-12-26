@@ -130,7 +130,7 @@ jobs:
               - 'test/e2e/**'
               - 'apps/ui/e2e/**'
               - 'apps/ui/playwright*.config.ts'
-              - 'internal/identity/**'
+              - 'internal/controlplane/identity/**'
               - 'authz/**'
               - .github/workflows/ci.yml
             workflows:

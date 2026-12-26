@@ -1,6 +1,6 @@
 // Reading what Welcome and the home screen saved: the answers out of the user context (so a
 // refreshed screen starts from them), the home preference, and the sentence for a failed save.
-// Answer rules mirror `OnboardingPatchBody` in internal/identity/onboarding.go. Pure, so it can
+// Answer rules mirror `OnboardingPatchBody` in internal/controlplane/identity/onboarding.go. Pure, so it can
 // be unit tested.
 import { z } from "zod";
 import type { HomeScreen, OnboardingAnswers, UserContext } from "./identity";

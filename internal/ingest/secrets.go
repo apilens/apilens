@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/apilens/apilens/internal/controlplane/privacy"
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
 // secretPattern matches the values the edge always redacts in log bodies and

@@ -16,9 +16,9 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
+	"github.com/apilens/apilens/internal/features/retention"
 	"github.com/apilens/apilens/internal/migrations"
 	"github.com/apilens/apilens/internal/platform/ch"
-	"github.com/apilens/apilens/internal/retention"
 	"github.com/apilens/apilens/internal/testutil"
 )
 

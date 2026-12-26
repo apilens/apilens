@@ -24,28 +24,40 @@ linters:
   settings:
     depguard:
       rules:
-        # Infrastructure must never depend on feature modules.
+        # Infrastructure (internal/platform) imports no product code.
         platform:
           files:
             - "**/internal/platform/**"
+            # Replay scrub rules are validated with the config; this goes when
+            # the replay module leaves core.
+            - "!**/internal/platform/config/replay.go"
           deny:
             - pkg: github.com/apilens/apilens/internal/ingest
-              desc: platform packages must not import feature modules
-            - pkg: github.com/apilens/apilens/internal/pipeline
-              desc: platform packages must not import feature modules
+              desc: platform packages must not import product code
+            - pkg: github.com/apilens/apilens/internal/analytics
+              desc: platform packages must not import product code
             - pkg: github.com/apilens/apilens/internal/controlplane
-              desc: platform packages must not import feature modules
-            - pkg: github.com/apilens/apilens/internal/identity
-              desc: platform packages must not import feature modules
+              desc: platform packages must not import product code
+            - pkg: github.com/apilens/apilens/internal/features
+              desc: platform packages must not import product code
             - pkg: github.com/apilens/apilens/internal/app
               desc: platform packages must not import the composition root
-        # Feature modules talk to each other through interfaces, not the root.
+        # The write path (internal/ingest) never waits on the dashboard queries.
+        ingest:
+          files:
+            - "**/internal/ingest/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/apilens/apilens/internal/analytics/query
+              desc: ingest must not import the query role
+        # Layers talk to each other through interfaces, not the root.
         no-root:
           files:
             - "**/internal/ingest/**"
-            - "**/internal/pipeline/**"
+            - "**/internal/analytics/**"
             - "**/internal/controlplane/**"
-            - "**/internal/identity/**"
+            - "**/internal/features/**"
+            - "!$test"
           deny:
             - pkg: github.com/apilens/apilens/internal/app
               desc: only cmd/ may import the composition root
@@ -61,7 +73,7 @@ linters:
     paths:
       - internal/gen
       - internal/controlplane/store/db
-      - internal/identity/store/db
+      - internal/controlplane/identity/store/db
     rules:
       - path: _test\.go
         linters:

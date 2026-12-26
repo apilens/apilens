@@ -1,5 +1,5 @@
 -- Notification channels. config_enc is the channel's JSON config sealed with
--- the identity key-encryption key (internal/alerts: SealChannelConfig); it is
+-- the identity key-encryption key (internal/features/alerts: SealChannelConfig); it is
 -- never returned by the API.
 
 -- name: CreateNotificationChannel :one

@@ -139,7 +139,7 @@ removal is kept as `archive/google-github-oauth`. The audit kinds `oauth.linked`
 `oauth.unlinked` remain, without a writer, so events already logged still have a name.
 
 The provider-agnostic plumbing this shared with SSO lives in
-`internal/identity/browser_signin.go`.
+`internal/controlplane/identity/browser_signin.go`.
 
 ### Passkeys
 
@@ -147,7 +147,7 @@ Passkeys are discoverable WebAuthn credentials bound to
 `identity.webauthn.rp_id`. Sign-in is
 `POST /api/v1/auth/passkeys/login/options` → browser ceremony →
 `POST /api/v1/auth/passkeys/login/verify` `{challenge_id, response, remember, next}`
-(`internal/identity/passkey_login.go`, `internal/identity/passkey/login.go`).
+(`internal/controlplane/identity/passkey_login.go`, `internal/controlplane/identity/passkey/login.go`).
 Both are public and rate-limited per IP (`passkey_login_per_ip`). Options are
 discoverable (no `allowCredentials`), so the sign-in page can offer "Continue
 with a passkey" and conditional UI without an email; an optional `email` hint
@@ -175,7 +175,7 @@ identity provider (audited as `login.failed`, reason `sso_required`).
 Registration (`…/register/options`, `…/register/verify`) requires a session.
 
 Security settings manage the signed-in user's passkeys
-(`internal/identity/passkeys.go`, `internal/identity/passkey/manage.go`):
+(`internal/controlplane/identity/passkeys.go`, `internal/controlplane/identity/passkey/manage.go`):
 `GET /api/v1/users/me/passkeys` lists them oldest first (name, authenticator
 vendor from the AAGUID table, backup state, created and last used),
 `PATCH /api/v1/users/me/passkeys/{id}` `{name}` renames one (audited as
@@ -199,7 +199,7 @@ on load instead of showing a dead form. An active answer also carries `recovery`
 recovery request open, so the step can say so rather than offer a new one. Enabling TOTP returns 10 single-use
 backup codes once. TOTP secrets are encrypted with the KEK.
 
-**Exchanging** (`internal/identity/twofactor_exchange.go`) counts the attempt
+**Exchanging** (`internal/controlplane/identity/twofactor_exchange.go`) counts the attempt
 atomically in Valkey (a Lua script) before the factor is checked, so parallel
 guesses cannot exceed the cap. A wrong code or backup code answers
 `invalid_code`; a backup code of the user's that was already spent answers
@@ -214,8 +214,8 @@ the token is deleted (single use), the session keeps the first step's
 `remember` and `next`, and `login.succeeded` records `method` (the first
 factor), `second_factor` and `amr`.
 
-**Trusted browsers** (`internal/identity/twofactor/trusted.go`,
-`internal/identity/twofactor_trusted.go`). An exchange with `trust_browser`
+**Trusted browsers** (`internal/controlplane/identity/twofactor/trusted.go`,
+`internal/controlplane/identity/twofactor_trusted.go`). An exchange with `trust_browser`
 also answers `trusted_browser_token` (32 random bytes) and
 `trusted_browser_expires_at` (30 days); `trusted_browsers` stores only the
 token's SHA-256. The UI keeps it in an httpOnly cookie and, when a later
@@ -236,7 +236,7 @@ member of an organization with `require_two_factor` is asked for the second
 factor every time, so `/pending` leaves out `trust_allowed`, the exchange
 issues no token and `/trusted` refuses.
 
-**Enabling** (`internal/identity/twofactor.go`, `internal/identity/twofactor`)
+**Enabling** (`internal/controlplane/identity/twofactor.go`, `internal/controlplane/identity/twofactor`)
 is two session-authenticated calls. `POST /api/v1/auth/2fa/enable` needs a
 sign-in less than 10 minutes old (`reauth_required` otherwise), generates a
 secret (issuer `APILens`, account the user's email), stores it unconfirmed
@@ -251,7 +251,7 @@ one period of skew, confirms the secret and returns `{backup_codes}`: 10
 audits `totp.enabled` and enqueues the `security_change` email in the same
 transaction. Both answer `already_enabled` once 2FA is on.
 
-**Managing** (same files, `internal/identity/twofactor/manage.go`). All three
+**Managing** (same files, `internal/controlplane/identity/twofactor/manage.go`). All three
 calls need the session to be current (not revoked or expired;
 `session_expired` otherwise). `GET /api/v1/auth/2fa/status` returns
 `{enabled, confirmed_at, backup_codes_remaining}` (a pending, unconfirmed
@@ -267,7 +267,7 @@ email (`backup_codes_regenerated`). Each runs in one transaction that locks
 the confirmed `user_totp` row. A wrong code or a wrong or spent backup code
 answers `invalid_totp`; `not_enabled` when 2FA is off.
 
-**Replacing the authenticator app** (`internal/identity/twofactor/replace.go`)
+**Replacing the authenticator app** (`internal/controlplane/identity/twofactor/replace.go`)
 keeps 2FA on. `POST /api/v1/auth/2fa/replace` needs a sign-in less than 10
 minutes old, generates a new secret and stores it in
 `user_totp.pending_secret_enc` beside the confirmed one, returning
@@ -322,7 +322,7 @@ deletes the TOTP secret and backup codes, revokes every session
 `recovery.cancelled`; repeating it is a no-op). An unknown, used or cancelled
 token answers `invalid_token`. All four are rate-limited per IP
 (`recovery_per_ip`), and request per address (`recovery_request_per_email`)
-too (`internal/identity/recovery.go`, `internal/identity/recovery`).
+too (`internal/controlplane/identity/recovery.go`, `internal/controlplane/identity/recovery`).
 
 ### Per-org SSO (OIDC)
 
@@ -337,7 +337,7 @@ connection lists them. It is rate-limited per IP
 (`identity.rate_limits.sso_lookup_per_ip`, 60 / 15 min).
 `GET /api/v1/auth/sso/{org}/start` → IdP →
 `GET /api/v1/auth/sso/{org}/callback` uses the same state, PKCE, nonce and
-handoff mechanics as social sign-in (`internal/identity/sso.go`). The
+handoff mechanics as social sign-in (`internal/controlplane/identity/sso.go`). The
 provider's endpoints come from OIDC discovery on the connection's `issuer`
 (cached per issuer); the redirect URI registered with it is
 `{issuer}/api/v1/auth/sso/{org}/callback`. Start takes `next`, `remember`
@@ -376,7 +376,7 @@ the saved one) and reports the provider's metadata, or `ok: false` with
 
 Identity is also an OpenID Connect provider and OAuth 2.0 authorization
 server, for MCP clients, agents and service accounts (ADR 0005). It is built
-on `zitadel/oidc` (`internal/identity/oidcprovider`) and is off unless
+on `zitadel/oidc` (`internal/controlplane/identity/oidcprovider`) and is off unless
 `identity.oidc_provider.enabled` (`APILENS_IDENTITY__OIDC_PROVIDER__ENABLED`)
 is set. M2 ships the storage and the standard endpoints; M4 adds client
 registration (CIMD/DCR), API scopes and token exchange (RFC 8693).
@@ -549,7 +549,7 @@ Some API operations need a sign-in less than
 (D12 in #753): creating and rotating an API key, deleting and restoring a
 project, renaming its slug, granting, changing and removing a project role,
 and changing the default access. `authz.RequireRecentAuth(api, maxAge)` (beside
-`RequireProject` in `internal/authz/require.go`) compares the access token's
+`RequireProject` in `internal/controlplane/authz/require.go`) compares the access token's
 `auth_time` with the clock and answers `reauth_required` (403) when the
 sign-in is older, or when the token has no `auth_time` (issued before the
 claim existed; the next refresh adds it). The project access writes call
@@ -644,7 +644,7 @@ Rate limits are sliding windows in Valkey shared by every replica
 ## Account (`/api/v1/users/me`)
 
 Served by the identity role and authenticated with the session scheme
-(`internal/identity/me.go`, `internal/identity/account`).
+(`internal/controlplane/identity/me.go`, `internal/controlplane/identity/account`).
 
 - `GET` returns `id`, `email`, `email_verified`, `name`, `avatar_url`,
   `preferences`, `onboarding`, `created_at` and the current session's `amr`.
@@ -663,7 +663,7 @@ Served by the identity role and authenticated with the session scheme
   and a stored zone the database no longer knows reads as unset.
   Unknown fields fail validation (`422`). Audited as
   `user.updated` with the changed field names, never their values.
-- `PATCH /api/v1/users/me/onboarding` (`internal/identity/onboarding.go`)
+- `PATCH /api/v1/users/me/onboarding` (`internal/controlplane/identity/onboarding.go`)
   saves onboarding progress: `step` replaces the stored step, `answers`
   (`org_slug`, `project_slug`; other keys fail validation) is merged key by key into
   the stored `answers`, and `completed: true` stamps `completed_at` once
@@ -703,8 +703,8 @@ Served by the identity role and authenticated with the session scheme
 
 ### Changing the email (`/api/v1/users/me/email`)
 
-Implemented by `internal/identity/email_change.go` and
-`internal/identity/emailchange`.
+Implemented by `internal/controlplane/identity/email_change.go` and
+`internal/controlplane/identity/emailchange`.
 
 1. `POST /api/v1/users/me/email/change` `{new_email}` answers `202` with the
    pending address and `expires_at` after emailing a 6-digit `change_email`
@@ -801,7 +801,7 @@ SpiceDB holds the derived relationships that permission checks read
    once right after writing the schema, so an upgrade that adds
    relationships (the default relations of existing projects, #768) is one
    step; see `authz/README.md` for the upgrade order.
-4. **Read.** Checks go through `internal/authz.Client` with
+4. **Read.** Checks go through `internal/controlplane/authz.Client` with
    `at_least_as_fresh` the org's last ZedToken, so a user sees their own
    writes immediately. When SpiceDB cannot answer, the check **fails closed**
    (`503`, never an allow).
@@ -933,7 +933,7 @@ Rules:
   for an unknown address answers `invalid_code`, exactly like a wrong code.
   Identity never answers `404` for an account lookup.
 - **Static copy.** Handlers build problems with `identity.Err(code)` or
-  `identity.ErrRetryAfter(code, wait)` (`internal/identity/errors.go`). The
+  `identity.ErrRetryAfter(code, wait)` (`internal/controlplane/identity/errors.go`). The
   title and detail come from the catalogue, so a handler cannot echo request
   data (such as an email address) into an error. An unknown code collapses to
   `internal_error`.
@@ -941,7 +941,7 @@ Rules:
   no `code`; the UI shows its generic form error for them.
 - **Documented in the spec.** Identity and control-plane operations register
   through `identity.Operation(api, op, codes...)`
-  (`internal/identity/openapi.go`). It requires an `OperationID`, `Summary`
+  (`internal/controlplane/identity/openapi.go`). It requires an `OperationID`, `Summary`
   and a tag (`Auth`, `Users`, `Organizations` or `Projects`, declared with
   descriptions in `server.NewAPIConfig`), and adds one
   `application/problem+json` response per status with the `Problem` schema
@@ -1014,7 +1014,7 @@ Rules:
 | `authz_unavailable` | 503 Service Unavailable | We couldn't check your permissions. Try again in {retry_after} seconds. |
 | `internal_error` | 500 Internal Server Error | Something went wrong on our side. Please try again. |
 
-`internal/identity/errors_test.go` checks that this table lists every code
+`internal/controlplane/identity/errors_test.go` checks that this table lists every code
 with its status.
 
 ### Sign-in notices
