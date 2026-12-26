@@ -28,3 +28,10 @@
 .exp-menu--x .exp-menu__keys { bottom: -4px; justify-content: flex-start; gap: 10px; margin: 4px -4px -4px; padding: 8px 12px; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface-1); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exp-menu--x .exp-menu__keys span { display: inline-flex; align-items: center; gap: 4px; }
 .exp-menu--x .exp-menu__keys kbd { display: inline-block; min-width: 0; height: auto; margin: 0; padding: 1px 5px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--surface-2); color: var(--ink-soft); font: 400 12px/16px var(--font-mono); }
+
+/* A level's own dot in the value suggestions (Level = success / warning / error), the colours of
+   the sidebar's Level rows and the chart (explore.css .exf-dot). */
+.exp-dot { flex: none; width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; }
+.exp-dot--success { background: var(--chart-accent); }
+.exp-dot--warning { background: var(--chart-warn); }
+.exp-dot--error { background: var(--chart-error); }

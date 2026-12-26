@@ -705,8 +705,9 @@ export function statusHit(code: number, conds: readonly Cond[]): boolean {
 export const FACET_FIELDS = ["status", "app", "env", "method", "path", "consumer", "consumer_group"] as const;
 export type FacetField = (typeof FACET_FIELDS)[number];
 /** Fields the filter bar suggests values for (from the facets API): the facets, release, commit and extracted fields. */
-export type SuggestField = FacetField | "release" | "commit" | ExtractedField;
-export const suggestsValues = (f: string): f is SuggestField => (FACET_FIELDS as readonly string[]).includes(f) || f === "release" || f === "commit" || isExtracted(f);
+export type SuggestField = FacetField | "release" | "commit" | "ip" | ExtractedField;
+// Client IP suggests too: the busiest 20, or those matching what is typed, never the whole list.
+export const suggestsValues = (f: string): f is SuggestField => (FACET_FIELDS as readonly string[]).includes(f) || f === "release" || f === "commit" || f === "ip" || isExtracted(f);
 /**
  * The facet sidebar, in its order: Level first, then Status, as Supabase Unified Logs lists them
  * (UnifiedLogs.fields.tsx: Level, Status, Method, Pathname). Level has no counts of its own in the

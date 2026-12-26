@@ -152,6 +152,43 @@ function useValueOptions(project: string, q: ExploreQuery, field: FieldKey | nul
 }
 
 /**
+ * Consumers' names by id, for the Consumer pill: a consumer is filtered by its id (what the SDK
+ * reports), but people know it by its name. Names come from the suggestions already read and, for
+ * an id the page opened with, from one search of the Consumer facet. An id with no name stays as is.
+ */
+function useConsumerNames(project: string, conds: readonly Cond[], suggested: Values | null): (id: string) => string | null {
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!suggested?.length) return;
+    setNames((cur) => {
+      const next = new Map(cur);
+      for (const v of suggested) if (v.label && v.label !== v.value) next.set(v.value, v.label);
+      return next.size === cur.size ? cur : next;
+    });
+  }, [suggested]);
+  const ids = conds.filter((c) => c.field === "consumer" && (c.op === "eq" || c.op === "neq")).map((c) => c.value);
+  const missing = ids.filter((id) => !names.has(id) && !asked.current.has(id));
+  const key = missing.join("\u0000");
+  // Each id is asked once; the answer lands whenever it comes (asking marks the id, which changes
+  // `key`, so a cleanup here would drop every answer).
+  useEffect(() => {
+    if (!key) return;
+    for (const id of key.split("\u0000")) {
+      asked.current.add(id);
+      readFacetPage(`/api/projects/${encodeURIComponent(project)}/requests/facets?field=consumer&range=7d&limit=10&search=${encodeURIComponent(id)}`).then(
+        (page) => {
+          const hit = page.values.find((v) => v.value === id && v.label && v.label !== id);
+          if (hit) setNames((cur) => new Map(cur).set(id, hit.label));
+        },
+        () => {},
+      );
+    }
+  }, [key, project]);
+  return (id) => names.get(id) ?? null;
+}
+
+/**
  * Explore's filter bar (#1052), keyboard first after Supabase's FilterBar
  * (packages/ui-patterns/src/FilterBar): type to find a field, Enter, pick the operator, Enter,
  * then type or pick a value (the busiest ones, with counts) and Enter adds the pill. One field
@@ -186,7 +223,6 @@ export function PillBar({
   const id = useId();
   const menuRef = useRef<HTMLUListElement>(null);
   const appName = useAppNames();
-  const names = { app: appName };
   const [text, setText] = useState("");
   const [menu, setMenu] = useState(false);
   const [active, setActive] = useState(0);
@@ -199,6 +235,8 @@ export function PillBar({
   const t = text.trim();
   const valueField = stage === "value" && draft ? draft.field : null;
   const remote = useValueOptions(project, query, valueField, valueField && suggestsValues(valueField) ? t : "");
+  const consumerName = useConsumerNames(project, conds, valueField === "consumer" && remote.state === "ok" ? remote.values : null);
+  const names = { app: appName, consumer: consumerName };
   const catalog = useFieldCatalog(project, conds, menu && stage === "field");
 
   // Level and Status are one hierarchy (explore-query.ts): a ticked level's codes are shown in its
@@ -323,7 +361,8 @@ export function PillBar({
         detail: shownLabel !== v.value && field !== "level" && field !== "sampled" ? v.value.slice(0, 12) : undefined,
         count: v.count || undefined,
         mono: def.mono,
-        icon: <FieldIcon field={field} />,
+        // Each level shows its own colour (the sidebar's and the chart's dot), not one shared icon.
+        icon: field === "level" ? <span className={`exp-dot exp-dot--${v.value}`} aria-hidden="true" /> : <FieldIcon field={field} />,
         run: () => commit(field, op, v.value),
       });
     }

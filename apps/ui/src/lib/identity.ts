@@ -2140,6 +2140,7 @@ export type RequestFacetField =
   | "consumer_group"
   | "release"
   | "commit"
+  | "ip"
   // An extracted field: body.<path>, response.<path> or query.<name>.
   | `${"body" | "response" | "query"}${"." | "[]"}${string}`;
 

@@ -140,6 +140,8 @@ export function ExploreApp({
   const [timeline, setTimeline] = useState<RequestTimeline | null>(initialTimeline);
   const [now, setNow] = useState(serverNow);
   const [loadingMore, setLoadingMore] = useState(false);
+  /** The last Load more failed: the button says so and the next click retries. */
+  const [moreFailed, setMoreFailed] = useState(false);
   const [pollFailed, setPollFailed] = useState(false);
   const [live, setLive] = useState(true);
   const [dimBefore, setDimBefore] = useState<number | null>(null);
@@ -298,18 +300,19 @@ export function ExploreApp({
   const loadMore = useCallback(async () => {
     if (!cursor || loadingMore) return;
     setLoadingMore(true);
+    setMoreFailed(false);
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(project)}/requests${routeSearch(query, { cursor })}`, { cache: "no-store", headers: { accept: "application/json" } });
       const page = logPoll(res.status, await res.json().catch(() => null));
       if (page.kind === "expired") return window.location.assign(page.next);
-      if (page.kind === "error") return setPollFailed(true);
+      if (page.kind === "error") return setMoreFailed(true);
       setRows((cur) => {
         const seen = new Set((cur ?? []).map(rowKey));
         return [...(cur ?? []), ...page.rows.filter((r, i) => !seen.has(rowKey(r, i)))];
       });
       setCursor(page.older);
     } catch {
-      setPollFailed(true);
+      setMoreFailed(true);
     } finally {
       setLoadingMore(false);
     }
@@ -643,6 +646,7 @@ export function ExploreApp({
                 total={total}
                 hasMore={Boolean(cursor)}
                 loadingMore={loadingMore}
+                moreFailed={moreFailed}
                 onLoadMore={loadMore}
                 onOpen={onRow}
                 openId={q.id ?? null}

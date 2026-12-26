@@ -218,10 +218,10 @@ function DeclaredRoutes({ project, q, routes, apps, scope }: { project: string; 
                 <FieldMenu label="Method" shown={method} actions={[{ label: `Show only ${method}`, icon: "filter", href: trafficHref(project, { ...q, method }) }]} />
               </td>
               <td className="tr-ep has-menu" data-label="Endpoint">
-                <a className="tr-ep__link" href={endpointHref(project, ep, { ...q, app })} title="Open the endpoint page">
+                <a className="tr-ep__link" href={endpointHref(project, ep, { ...q, app })} title="Open it in Explore">
                   <code>{ep.path}</code>
                 </a>
-                <FieldMenu label="Endpoint" shown={`${method} ${ep.path}`} actions={[{ label: "Open endpoint page", icon: "apis", href: endpointHref(project, ep, { ...q, app }) }]} />
+                <FieldMenu label="Endpoint" shown={`${method} ${ep.path}`} actions={[{ label: "Open it in Explore", icon: "explore", href: endpointHref(project, ep, { ...q, app }) }]} />
               </td>
               {apps ? (
                 <td className="tr-app" data-label="App" data-col="app">
@@ -324,7 +324,6 @@ function EndpointsTable({
                   shown={`${method} ${ep.path}`}
                   actions={[
                     { label: "Show only this endpoint", icon: "filter", href: trafficHref(project, { ...q, method, path: ep.path, app: ep.app_id || q.app }) },
-                    { label: "Open endpoint page", icon: "apis", href: endpointHref(project, ep, { ...q, app: ep.app_id || q.app }) },
                     { label: "Open its requests in Explore", icon: "explore", href: drill({}) },
                   ]}
                 />

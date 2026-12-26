@@ -47,6 +47,7 @@ export function LogTable({
   total,
   hasMore,
   loadingMore,
+  moreFailed = false,
   onLoadMore,
   onOpen,
   caption,
@@ -66,6 +67,8 @@ export function LogTable({
   total: number | null;
   hasMore: boolean;
   loadingMore: boolean;
+  /** The last page failed to load: the button offers to try again. */
+  moreFailed?: boolean;
   onLoadMore: () => void;
   /** A click (or Enter) on a row; `how` says whether it selects instead of opening. */
   onOpen?: (row: RequestRow, how: RowClick) => void;
@@ -151,9 +154,9 @@ export function LogTable({
   // The next page, once the end is near (also when the first page does not fill the view).
   useEffect(() => {
     const el = scroller.current;
-    if (!el || !rows || !hasMore || loadingMore) return;
+    if (!el || !rows || !hasMore || loadingMore || moreFailed) return;
     if (el.scrollHeight - (scrollTop + el.clientHeight) < LOAD_AHEAD_PX) onLoadMore();
-  }, [scrollTop, rows, hasMore, loadingMore, onLoadMore, size.h]);
+  }, [scrollTop, rows, hasMore, loadingMore, moreFailed, onLoadMore, size.h]);
 
   const onScroll = useCallback(() => {
     cancelAnimationFrame(frame.current);
@@ -280,7 +283,7 @@ export function LogTable({
           {hasMore ? (
             <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn" disabled={loadingMore} onClick={onLoadMore}>
               <Icon name="chevronDown" />
-              {loadingMore ? "Loading…" : "Load more"}
+              {loadingMore ? "Loading…" : moreFailed ? "Couldn’t load. Try again" : "Load more"}
             </button>
           ) : null}
         </div>
