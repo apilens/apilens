@@ -16,7 +16,8 @@ type Field = "env" | "app" | "method" | "path" | "consumer" | "status";
 
 /**
  * Traffic's secondary sidebar, Explore's facet panel in look: the time range (Explore's button and
- * date picker), then a section per field the page can be narrowed by (environment, app, method),
+ * date picker), then a section per field the page can be narrowed by (app, method; environment is
+ * the title row's select),
  * as Explore lists them, then Level (success 2xx–3xx, warning 4xx, error 5xx) and Status (the
  * codes, with Explore's facet search), each value with its requests under the other filters.
  * Endpoints, consumers and the table's metric conditions (4xx, 5xx, p95, p50 with > < =) are
@@ -30,7 +31,6 @@ export function TrafficMenu({
   project,
   query: q,
   apps,
-  envs,
   appCounts,
   methods,
   statuses,
@@ -38,7 +38,6 @@ export function TrafficMenu({
   project: string;
   query: TrafficState;
   apps: NamedApp[] | null;
-  envs: FacetValue[] | null;
   appCounts: FacetValue[] | null;
   methods: FacetValue[] | null;
   /** Requests per status code under the other filters (request facets). */
@@ -66,7 +65,6 @@ export function TrafficMenu({
       <div className="exf exf--x" role="region" aria-label="Filters">
         <div className="exf-scroll">
           <TrafficTimeRange project={project} query={q} />
-          <FacetSection title="Environment" field="env" values={envs} current={current.env} hrefFor={hrefFor} onlyFor={onlyFor} />
           {apps && apps.length > 0 ? (
             <FacetSection title="App" field="app" values={appCounts?.map((a) => ({ ...a, label: appName(apps, a.value) })) ?? null} current={current.app} hrefFor={hrefFor} onlyFor={onlyFor} />
           ) : null}

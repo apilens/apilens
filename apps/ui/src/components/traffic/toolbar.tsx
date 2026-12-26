@@ -9,6 +9,7 @@ import { Tip } from "../explore/tip";
 import { Shortcuts } from "../explore/shortcuts";
 import { TrafficColumnsMenu } from "./columns";
 import { TrafficExport } from "./export";
+import { TrafficScopeSelect } from "./scope-select";
 import { TrafficFilterBar } from "./filter-bar";
 import "../explore/explore.css";
 
@@ -43,6 +44,8 @@ export function TrafficToolbar({
   paths,
   consumers = [],
   statuses = [],
+  envCounts = null,
+  appCounts = null,
   endpoints = [],
   rangeLabel,
 }: {
@@ -54,6 +57,9 @@ export function TrafficToolbar({
   paths: { value: string; label: string; count?: number }[];
   consumers?: { value: string; label: string; count?: number }[];
   statuses?: { value: string; label: string; count?: number }[];
+  /** Requests per environment and per app, for the title row's App and Environment selects. */
+  envCounts?: { value: string; label: string; count: number }[] | null;
+  appCounts?: { value: string; label: string; count: number }[] | null;
   /** The endpoints the table lists under the filters, in its order: what Export writes. */
   endpoints?: readonly EndpointTraffic[];
   /** The range in words ("last 24 hours"), for Export's menu and file name. */
@@ -143,6 +149,12 @@ export function TrafficToolbar({
     <div className="tr-head">
       <div className="exr-head">
         <h1 className="exr-title">Traffic</h1>
+        {/* App and Environment, as Explore's title row (Figma 5.10, 2026-12-27): they replace the
+            sidebar's Environment section. */}
+        <div className="exr-scopes" role="group" aria-label="Scope">
+          {apps && apps.length > 0 ? <TrafficScopeSelect project={project} query={q} field="app" values={appCounts} apps={apps} /> : null}
+          <TrafficScopeSelect project={project} query={q} field="env" values={envCounts} apps={apps} />
+        </div>
         <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Traffic actions">
           <Tip label="Refresh" keys={["⇧", "R"]}>
             <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon" aria-label="Refresh" aria-keyshortcuts="Shift+R" disabled={pending} onClick={refresh}>

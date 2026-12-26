@@ -70,6 +70,7 @@ export function TrafficView({
   apps = null,
   consumers = null,
   statuses = null,
+  envCounts = null,
   methods = null,
   appCounts = null,
   audience = null,
@@ -87,6 +88,8 @@ export function TrafficView({
   /** The busiest consumers and the status codes under the page's scope (request facets). */
   consumers?: FacetValue[] | null;
   statuses?: FacetValue[] | null;
+  /** Requests per environment under the other filters, for the title row's Environment select. */
+  envCounts?: FacetValue[] | null;
   /** Requests per method and per app under the page's scope (request facets), for the mix. */
   methods?: FacetValue[] | null;
   appCounts?: FacetValue[] | null;
@@ -131,6 +134,8 @@ export function TrafficView({
         paths={filterOptions(null, endpoints, "path")}
         consumers={(consumers ?? []).map((c) => ({ value: c.value, label: c.label || c.value, count: c.count }))}
         statuses={statusOptions(statuses)}
+        envCounts={envCounts}
+        appCounts={appCounts}
         endpoints={sorted}
         rangeLabel={rangeWords(q)}
       />

@@ -235,8 +235,9 @@ export function FacetPanel({
       <div className="exf-scroll">
         <ExploreTimeRange query={q} onRange={onRange} />
         {/* No Endpoint, Consumer or Consumer group sections: those are the filter bar's (and the ⋯ menus'). */}
+        {/* No Environment section: the title row's Environment select is it (Figma 5.10, 2026-12-27). */}
         {/* Status goes last (after Method), as on Traffic. */}
-        {[...PANEL_FIELDS.filter((f) => f !== "path" && f !== "consumer" && f !== "consumer_group" && f !== "status"), "status" as const].map((f) => (
+        {[...PANEL_FIELDS.filter((f) => f !== "path" && f !== "consumer" && f !== "consumer_group" && f !== "status" && f !== "env"), "status" as const].map((f) => (
           <Facet
             key={f}
             project={project}

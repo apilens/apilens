@@ -555,3 +555,9 @@ td.tbl-num .tr-cell { justify-content: center; }
 .exf--x .tr-facet__btn .cp-ic { width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-soft); transform: none; transition: transform .15s; }
 .exf--x .tr-facet[open] .tr-facet__btn .cp-ic { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .exf--x .tr-facet__btn, .exf--x .tr-facet__btn .cp-ic { transition: none; } }
+
+/* The title row's App and Environment selects (scope-select.tsx): Explore's look; a row is a link
+   with a tick for the picked value, since Traffic reads one app and one environment. */
+.exs .exs-pick { color: inherit; text-decoration: none; }
+.tr-scope-tick { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--accent-ink); }
+.tr-scope-tick .cp-ic { width: 14px; height: 14px; stroke-width: 2; }

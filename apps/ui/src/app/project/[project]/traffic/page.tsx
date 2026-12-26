@@ -117,7 +117,6 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
           project={project}
           query={q}
           apps={apps?.apps ?? null}
-          envs={facetValues(envCounts)}
           appCounts={facetValues(appCounts)}
           methods={facetValues(methods)}
           statuses={facetValues(statusCounts)}
@@ -139,6 +138,8 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
         methods={methods === null ? null : (methods.values ?? [])}
         consumers={facetValues(consumerCounts)}
         statuses={facetValues(statusCounts)}
+        envCounts={facetValues(envCounts)}
+        appCounts={facetValues(appCounts)}
         audience={consumers === null ? null : { ...consumers.summary, requests: consumers.totals.requests }}
 
         // Links and forms keep the URL form of the scope (`env=all` stays all environments).
