@@ -3,7 +3,11 @@ title: "Explore"
 description: "Every request your apps sent, in one searchable log, with the full request and response one click away."
 ---
 
-Traffic tells you that something is wrong. Explore shows you what happened. It lists each request apiLens kept, newest first, so you can go from "5xx jumped at 15:07" to the exact failing call. Open it at `/project/<project>/explore`.
+Traffic tells you that something is wrong. Explore shows you what happened. It lists each request apiLens kept, newest first, so you can go from "5xx jumped at 15:07" to the exact failing call. Open it from **API → Explore** in the sidebar, or at `/project/<project>/explore`.
+
+<Frame>
+  ![Explore: the title row with saved views, the filter row, the status chart with its totals line, and the log table](/images/explore.png)
+</Frame>
 
 ## The log table
 
@@ -11,7 +15,7 @@ Each row is one request. The columns are **Time**, **Status**, **Method**, **End
 
 The **Columns** menu turns columns on and off, changes their order and sets the row density (compact or comfortable). Your choice is kept in this browser. <kbd>⌘</kbd> <kbd>U</kbd> resets the columns.
 
-A small chart of requests over time sits above the table. The table loads more rows as you scroll.
+A chart of requests over time sits above the table, stacked by level. Its legend on the left gives each level's count; click one to filter to it. The line centred over the bars sums up what you are looking at, for example `1,003 requests · 1.5% errors · last 7 days`, where errors are the share of 5xx responses. Drag across the chart to pick a window. The table loads more rows as you scroll.
 
 <Tip>
 The Endpoint column groups paths by route template (`/products/{product_id}`). The exact URL of each request is kept too, and shows in the request drawer. See [Path templating](/sdk-reference/path-templating).
@@ -21,7 +25,7 @@ The Endpoint column groups paths by route template (`/products/{product_id}`). T
 
 There are three ways to filter, and they all edit the same set of filters:
 
-- **The sidebar** holds the time range and the facets: **Level**, **App**, **Environment**, **Method**, **Status**, **Endpoint**, **Consumer** and **Consumer group**, each with request counts. Click a value to filter to it, or **Only** to keep just that value.
+- **The sidebar** holds the time range and the facets: **Level** (Success 2xx, Warning 4xx, Error 5xx), **App**, **Environment**, **Method**, **Status**, **Endpoint**, **Consumer** and **Consumer group**, each with request counts. Click a value to filter to it, or **Only** to keep just that value. Click a section's name to fold it. The sidebar looks and works the same on [Traffic](/dashboard/traffic).
 - **The App and Environment selects** in the title row.
 - **The filter bar** takes any field: the facets above plus **URL**, **Client IP**, **User agent**, **Trace ID**, **Latency**, **Request size**, **Response size**, **DB time**, **Outbound time**, **Payload**, **Sampling**, **Release** and **Commit**. Text fields take is, is not, contains and does not contain. Number fields take greater than, less than and a range such as `100-500`.
 
@@ -33,7 +37,27 @@ Every filter is in the URL, so a filtered view is a link you can share.
 
 ## Saved views
 
-Save the page as a view to come back to it. The save button in the title row saves the current filters with a name. Tick **Share with the project** to let the rest of the project use it too. Click the page title to open the saved views. The menu lists **Your views** and **Shared with the project**.
+Save the page as a view to come back to it. **Save view** in the title row saves the current filters and columns under a name, and asks **Who can see it**:
+
+- **Only you**: the view shows under **Your views**.
+- **Everyone in the project**: your teammates find it under **Shared with the project**. Your own shared views show a people icon.
+
+<Frame>
+  ![The Save view form: a name, and who can see it](/images/explore-save-view.png)
+</Frame>
+
+Click the page title to open the saved views, find one by name and open it. Pick the open view again to leave it. When you change the filters of an open view, a dot appears by its name; **Save changes** writes them to the view.
+
+To rename a view, change who can see it, or delete it, open it and pick **Edit view…** in the same menu:
+
+| You want to | What happens |
+|---|---|
+| Rename it | Type the new name and **Save**. The view keeps its filters. |
+| Make a shared view private | Pick **Only you**. A warning says teammates who use the view will lose it. |
+| Share a private view | Pick **Everyone in the project**. |
+| Delete it | **Delete view**, then confirm. Deleting a shared view removes it for everyone in the project. Explore stays on the same filters, without the view. |
+
+Only a view's creator can change it, and project admins can also change and delete shared views. When the open view is a teammate's, the menu says so instead of offering **Edit view…**; use **Save as new view…** to keep your own copy.
 
 ## Export requests
 
