@@ -24,11 +24,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/apilens/apilens/internal/controlplane/identity"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/email"
-	"github.com/apilens/apilens/internal/identity"
-	"github.com/apilens/apilens/internal/identity/audit"
+	"github.com/apilens/apilens/internal/platform/email"
 )
 
 // SlugPattern is the slug rule of organizations.slug (migration 00001):

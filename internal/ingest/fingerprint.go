@@ -1,8 +1,8 @@
 package ingest
 
 import (
-	"github.com/apilens/apilens/internal/fingerprint"
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/ingest/fingerprint"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
 // stampFingerprints sets the Fingerprint of every exception log in rows, from

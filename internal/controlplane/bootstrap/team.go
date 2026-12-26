@@ -14,10 +14,10 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/access"
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
+	identitydb "github.com/apilens/apilens/internal/controlplane/identity/store/db"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/projects"
-	"github.com/apilens/apilens/internal/identity/audit"
-	identitydb "github.com/apilens/apilens/internal/identity/store/db"
 )
 
 // Demo data of `apilens seed -with-team` (#829): the people, the restricted

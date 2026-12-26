@@ -12,9 +12,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/apilens/apilens/internal/authz"
+	"github.com/apilens/apilens/internal/controlplane/authz"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/identity/audit"
 )
 
 // Checker answers permission checks in bulk; *authz.Client satisfies it.

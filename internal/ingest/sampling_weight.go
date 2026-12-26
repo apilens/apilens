@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
 // Span sampling weights (ADR 0018). A stored span stands for 1 / p calls,

@@ -10,9 +10,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
-	"github.com/apilens/apilens/internal/authz"
 	"github.com/apilens/apilens/internal/controlplane/access"
-	"github.com/apilens/apilens/internal/identity"
+	"github.com/apilens/apilens/internal/controlplane/authz"
+	"github.com/apilens/apilens/internal/controlplane/identity"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
 )

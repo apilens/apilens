@@ -16,8 +16,8 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/apilens/apilens/internal/controlplane/notify"
-	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/platform/config"
+	"github.com/apilens/apilens/internal/platform/email"
 	"github.com/apilens/apilens/internal/platform/jobs"
 	"github.com/apilens/apilens/internal/testutil"
 )

@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/apilens/apilens/internal/identity/emailauth"
+	"github.com/apilens/apilens/internal/controlplane/identity/emailauth"
 	"github.com/apilens/apilens/internal/testutil"
 )
 

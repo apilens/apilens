@@ -97,7 +97,7 @@ The `amr` claim records how the user signed in (`email`, `google`, `github`,
 
 ### 4.0 HTTP posture of identity endpoints (#246)
 
-`identity.Middleware` (`internal/identity/http.go`) wraps every request under
+`identity.Middleware` (`internal/controlplane/identity/http.go`) wraps every request under
 `/api/v1/auth/*`, including ones that match no operation:
 
 | Threat | Control |
@@ -108,7 +108,7 @@ The `amr` claim records how the user signed in (`email`, `google`, `github`,
 | Cross-origin scripts reading identity responses (A3) | CORS is deny-by-default. Only origins listed in `identity.cors_origins` (empty by default, validated as bare `scheme://host[:port]`) get `Access-Control-Allow-Origin`; credentials are never allowed; a preflight from any other origin gets `403` |
 | CSRF (A3) | Identity sets no cookies. The session cookie is sealed and set by the `apps/ui` server, so there is no ambient credential to ride. Defence in depth: a non-`GET`/`HEAD`/`OPTIONS` request whose `Origin` is neither the issuer's origin nor an allowed CORS origin (including `null`) gets `403`. Server-side callers send no `Origin` and are unaffected; top-level `GET` navigations (OAuth callbacks, magic-link redirect) still work |
 
-Tests: `internal/identity/http_test.go`.
+Tests: `internal/controlplane/identity/http_test.go`.
 
 ### 4.1 Email code (6 digits)
 
@@ -378,8 +378,8 @@ then restart (or reload) `identity`.
 
 ## Security checklist for identity changes
 
-Copy into the PR description of any change to `internal/identity`,
-`internal/authz`, the `api` role's membership code, or `apps/ui` session and
+Copy into the PR description of any change to `internal/controlplane/identity`,
+`internal/controlplane/authz`, the `api` role's membership code, or `apps/ui` session and
 auth code. Answer every line, or write "n/a" with a reason.
 
 - [ ] **Threat model.** This document still describes the change, or the PR

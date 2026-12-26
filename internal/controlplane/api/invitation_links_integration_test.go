@@ -13,11 +13,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
+	identitydb "github.com/apilens/apilens/internal/controlplane/identity/store/db"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
-	"github.com/apilens/apilens/internal/email"
-	"github.com/apilens/apilens/internal/identity/audit"
-	identitydb "github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/platform/cache"
+	"github.com/apilens/apilens/internal/platform/email"
 	"github.com/apilens/apilens/internal/platform/ratelimit"
 	"github.com/apilens/apilens/internal/testutil"
 )

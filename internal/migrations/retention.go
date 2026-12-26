@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/apilens/apilens/internal/features/retention"
 	"github.com/apilens/apilens/internal/platform/ch"
 	"github.com/apilens/apilens/internal/platform/config"
-	"github.com/apilens/apilens/internal/retention"
 )
 
 // ErrRetentionShortened is returned by ApplyRetention when the config

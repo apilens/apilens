@@ -19,17 +19,17 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	schema "github.com/apilens/apilens/authz"
-	"github.com/apilens/apilens/internal/authz"
+	"github.com/apilens/apilens/internal/controlplane/authz"
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/purge"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/identity/audit"
+	"github.com/apilens/apilens/internal/features/replaystore"
 	"github.com/apilens/apilens/internal/migrations"
 	"github.com/apilens/apilens/internal/platform/cache"
 	"github.com/apilens/apilens/internal/platform/ch"
 	"github.com/apilens/apilens/internal/platform/spicedb"
-	"github.com/apilens/apilens/internal/replaystore"
 	"github.com/apilens/apilens/internal/testutil"
 )
 

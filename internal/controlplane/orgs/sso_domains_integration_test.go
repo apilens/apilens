@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/apilens/apilens/internal/identity/audit"
-	idkeys "github.com/apilens/apilens/internal/identity/keys"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
+	idkeys "github.com/apilens/apilens/internal/controlplane/identity/keys"
 	"github.com/apilens/apilens/internal/testutil"
 )
 

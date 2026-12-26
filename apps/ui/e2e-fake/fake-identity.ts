@@ -3,7 +3,7 @@
 // profile (#340), sessions (#343), connected accounts (#344), Security → Passkeys (#341),
 // two-factor settings (#342), organization members (#345), invitations (#346) and project API keys (#350)
 // browser tests.
-// It mirrors the real contract (internal/identity/oauth.go, oauth_callback.go, handoff_redeem.go):
+// It mirrors the real contract (internal/controlplane/identity/oauth.go, oauth_callback.go, handoff_redeem.go):
 //
 //   GET  /api/v1/auth/providers                    google and github enabled
 //   GET  /api/v1/auth/oauth/{provider}/start       checks `next`, keeps a state, 302 to the provider;
@@ -33,7 +33,7 @@
 //                                                  list, rename, remove the signed-in user's passkeys
 //   GET  /api/v1/auth/2fa/status                   two-factor settings (#342), per access token:
 //   POST /api/v1/auth/2fa/enable                   enable, verify, disable and regenerate as in
-//   POST /api/v1/auth/2fa/verify                   internal/identity/twofactor.go
+//   POST /api/v1/auth/2fa/verify                   internal/controlplane/identity/twofactor.go
 //   POST /api/v1/auth/2fa/disable
 //   POST /api/v1/auth/2fa/backup-codes/regenerate
 //   POST /api/v1/auth/reauth/options              re-authentication (#803): passkey when the user has one, totp
@@ -71,7 +71,7 @@
 //   POST /api/v1/auth/email/start                  403 sso_required (+ start_url) on an enforced
 //                                                  domain, else {sent: true} (never sends mail) and keeps
 //                                                  an outstanding code for the address (with `next`)
-//   POST /api/v1/auth/email/verify                 {email, code, remember?} as internal/identity/email_verify.go:
+//   POST /api/v1/auth/email/verify                 {email, code, remember?} as internal/controlplane/identity/email_verify.go:
 //                                                  the code is 211226 (FAKE_IDENTITY_OTP overrides it; six
 //                                                  digits), spaces and hyphens ignored, for an address that
 //                                                  called email/start in the last 15 minutes. Answers the
@@ -374,7 +374,7 @@ const UI_URL = (process.env.FAKE_IDENTITY_UI_URL ?? "http://localhost:3210").rep
 const SELF = `http://localhost:${PORT}`;
 const PROVIDERS = new Set(["google", "github"]);
 
-/** Organizations with an SSO connection, by email domain (internal/identity/sso_lookup.go). */
+/** Organizations with an SSO connection, by email domain (internal/controlplane/identity/sso_lookup.go). */
 const SSO_ORGS: Record<string, { slug: string; name: string; enforce: boolean }> = {
   "acme.example.com": { slug: "acme", name: "Acme", enforce: true },
   "beta.example.com": { slug: "beta", name: "Beta", enforce: false },
@@ -488,7 +488,7 @@ function base32Decode(input: string): Buffer {
   return Buffer.from(out);
 }
 
-/** RFC 6238 TOTP (SHA-1, 6 digits, 30 s), like internal/identity/twofactor. */
+/** RFC 6238 TOTP (SHA-1, 6 digits, 30 s), like internal/controlplane/identity/twofactor. */
 function totp(secret: Buffer, step: number): string {
   const counter = Buffer.alloc(8);
   counter.writeBigUInt64BE(BigInt(step));
@@ -2065,7 +2065,7 @@ function issueHandoff(
 }
 
 /** The signed-in user's id, from `Authorization: Bearer at_…`. */
-// Explore's conditions (#1052): `filter=field:op:value`, as internal/query reads them. One field's
+// Explore's conditions (#1052): `filter=field:op:value`, as internal/analytics/query reads them. One field's
 // `eq` (and `contains`) values are alternatives; `neq` and `ncontains` each exclude; the rest AND.
 type FakeCond = { field: string; op: string; value: string };
 function fakeConds(url: URL, except = ""): FakeCond[] {
@@ -3361,7 +3361,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   // The Explore timeline (#587), as `GET /requests/timeline` answers it: the seeded rows inside the
   // window (the range ending now, narrowed by from/to) counted per bucket by status class. The
-  // bucket width follows internal/query's steps (at most 100 bars). `/__fake/timeline-down` makes
+  // bucket width follows internal/analytics/query's steps (at most 100 bars). `/__fake/timeline-down` makes
   // it alone answer 503.
   if (req.method === "GET" && path === "/api/v1/requests/timeline") {
     const user = signedInUser(req);
@@ -3469,7 +3469,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     });
   }
   // The errors dashboard (#594) over the seeded rows; same access rules as the traffic reads.
-  // Expected status codes of an endpoint are left out, as internal/query/error_status.go does.
+  // Expected status codes of an endpoint are left out, as internal/analytics/query/error_status.go does.
   const errorsStatus = path.match(/^\/api\/v1\/errors\/status(?:\/(\d{3}))?$/);
   if (req.method === "GET" && (errorsStatus || path === "/api/v1/errors")) {
     const user = signedInUser(req);
@@ -3518,7 +3518,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
           consumers: consumers(list),
           first_seen: firstSeen(list),
           last_seen: lastSeen(list),
-          // The only endpoint is named (#1002), as internal/query/error_status.go does.
+          // The only endpoint is named (#1002), as internal/analytics/query/error_status.go does.
           ...(new Set(list.map((r) => `${r.method} ${r.path}`)).size === 1 ? { endpoint: { method: list[0].method, path: list[0].path } } : {}),
         }))
         .sort((a, b) => b.count - a.count || a.status_code - b.status_code);
@@ -3589,7 +3589,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     for (const r of (b.rows as ErrorRow[] | undefined) ?? []) forgetSettings(r.method, r.path);
     return send(res, 204);
   }
-  // The Performance page's report (#595): the seed, its Apdex scored like internal/query does
+  // The Performance page's report (#595): the seed, its Apdex scored like internal/analytics/query does
   // (satisfied <= T, tolerating <= 4T) over the seeded response times against the threshold of
   // shop's first app, so a saved threshold changes what the next read answers.
   if (req.method === "GET" && path === "/api/v1/traffic/latency") {
@@ -3651,7 +3651,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return problem(res, 404, "not_found");
   }
   // The query role's dashboard reads as a session (#295, #335): the project in `?project=`; a
-  // project the user cannot view answers 404, as internal/query does.
+  // project the user cannot view answers 404, as internal/analytics/query does.
   if (req.method === "GET" && (path === "/api/v1/requests" || path === "/api/v1/traffic/summary" || path === "/api/v1/traffic/endpoints")) {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated");
@@ -3666,7 +3666,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         // The Explore filters (#586): method, path and status (codes and classes) narrow the seed.
         const method = (url.searchParams.get("method") ?? "").toUpperCase();
         const route = url.searchParams.get("path") ?? "";
-        // As internal/query (#983): a path that is not a route template also matches the raw URLs
+        // As internal/analytics/query (#983): a path that is not a route template also matches the raw URLs
         // containing it; a consumer filter matches the consumer's id or name.
         const template = /[{<]|\/:/.test(route);
         const consumer = url.searchParams.get("consumer_id") ?? "";
@@ -4231,7 +4231,7 @@ const REAUTH_EMAIL_CODE = "123456";
 
 const bearerOf = (req: IncomingMessage) => req.headers.authorization?.replace(/^Bearer /, "") ?? "";
 
-/** `POST /auth/reauth/{options|verify}` as in internal/identity/reauth.go. */
+/** `POST /auth/reauth/{options|verify}` as in internal/controlplane/identity/reauth.go. */
 async function reauth(req: IncomingMessage, res: ServerResponse, route: string) {
   const access = bearerOf(req);
   const user = userByAccess.get(access);
@@ -5299,7 +5299,7 @@ function limitOf(q: URLSearchParams): number | null {
   return Number.isInteger(n) && n >= 1 && n <= 200 ? n : null;
 }
 
-/** The labels of the org-scoped audit catalogue (internal/identity/audit/list.go), in catalogue order. */
+/** The labels of the org-scoped audit catalogue (internal/controlplane/identity/audit/list.go), in catalogue order. */
 const AUDIT_ACTIONS: [string, string][] = [
   ["org.created", "Organization created"], ["org.updated", "Organization updated"], ["org.deleted", "Organization deleted"],
   ["member.added", "Member added"], ["member.role_changed", "Member role changed"], ["member.removed", "Member removed"],
@@ -5605,7 +5605,7 @@ function measuredDeletedProjects(): Record<string, unknown>[] {
   ];
 }
 
-/** The signals as internal/retention lists them, at the install defaults. */
+/** The signals as internal/features/retention lists them, at the install defaults. */
 function measuredRetention(): Record<string, unknown>[] {
   return [
     { key: "requests", label: "Requests", period_days: 90, configurable: true, covers: "Individual requests: the request log, request detail with headers and bodies, consumers and exports." },

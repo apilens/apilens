@@ -46,11 +46,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/apilens/apilens/internal/controlplane/apps"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	"github.com/apilens/apilens/internal/controlplane/notify"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/identity/audit"
 )
 
 // EnvironmentPattern is the rule for environment names: letters, digits,

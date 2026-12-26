@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
 // Search inside recordings (ADR 0024): the clicks and console lines of a

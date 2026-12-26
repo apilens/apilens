@@ -17,10 +17,10 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/features/replayscrub"
+	"github.com/apilens/apilens/internal/features/replaystore"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 	"github.com/apilens/apilens/internal/platform/server"
-	"github.com/apilens/apilens/internal/replayscrub"
-	"github.com/apilens/apilens/internal/replaystore"
 )
 
 // Session replay (ADR 0020): POST /v1/rum/replay takes one segment of a

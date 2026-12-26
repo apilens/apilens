@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
 // TestSinkFailureAnswers503AndCountsInHealth (#922): when the sink cannot

@@ -3,7 +3,7 @@
 How a person gets from "I have a link or an email" to "I'm inside my organization", and what
 every screen on the way does. The UI lives in `apps/ui/src/app/(auth)`,
 `apps/ui/src/components/onboarding` and, for settings, `apps/ui/src/components/account` and
-`apps/ui/src/components/security`; identity is `internal/identity` (API details in
+`apps/ui/src/components/security`; identity is `internal/controlplane/identity` (API details in
 [`identity.md`](identity.md)).
 
 **Design source:** Figma file `3l2Rg6sLHuIB8eOZ0Jw9Lj`, page **6.1 Auth flow**. Every step below
@@ -709,7 +709,7 @@ so the gate decides again.
 ## Email touchpoints
 
 Every email these flows send, as designed in Figma page 6.2 Emails. Templates and the full send
-matrix are in `internal/email/templates/README.md`.
+matrix are in `internal/platform/email/templates/README.md`.
 
 | Step | Email | Notes |
 |---|---|---|

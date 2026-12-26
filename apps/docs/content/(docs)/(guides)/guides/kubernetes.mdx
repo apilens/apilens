@@ -49,7 +49,6 @@ spec:
 kubectl create secret generic apilens-ingest --from-literal=api-key=apl_live_...
 ```
 
-The same manifest, with the FastAPI example app and `gunicorn --preload -w 2`, is [`test/kind/example-fastapi.yaml`](https://github.com/apilens/apilens/blob/v2/test/kind/example-fastapi.yaml); the nightly [kind drill](#verify-it-on-kind) applies it.
 
 ### What the Downward API gives you
 
@@ -144,17 +143,3 @@ With `shareProcessNamespace: true`, every container of the pod shares one PID na
 
 `hostPID: true` exposes the node's processes. The SDK detects the host PID namespace and turns the process list off (flag `host_pid_namespace`). Set `capture_process_list` / `captureProcessList` to false (env `APILENS_CAPTURE_PROCESS_LIST=false`) to turn it off yourself.
 
-## Verify it on kind
-
-[`test/kind/drill.sh`](https://github.com/apilens/apilens/blob/v2/test/kind/drill.sh) (`task test:kind:drill`, nightly in `e2e-drills.yml`) runs the whole story against a local apiLens stack:
-
-1. Deploys the FastAPI example with the Downward API, 500m / 256Mi limits and two preloaded gunicorn workers.
-2. Checks that both workers report the pod name and uid, namespace, node, `platform: k8s`, one container id, `limit_source: cgroup_v2`, the 0.5-core and 256 MiB limits, and the same container memory.
-3. Drives `/leak` to 92 % of the limit, waits for a heartbeat to store it, then past the limit. Requires `OOMKilled` from the kubelet and an `oom` or `suspected_oom` event.
-4. SIGKILLs the new container through the node's CRI and requires a `restart` event.
-5. Deletes the pod and requires the old workers to end `graceful`, with no event.
-
-```bash
-task e2e:up
-task test:kind:drill
-```

@@ -133,7 +133,7 @@ type ListUptimeTargetsRow struct {
 	LastSeenAt  time.Time
 }
 
-// Uptime from SDK heartbeats (internal/alerts: the alerts.uptime job).
+// Uptime from SDK heartbeats (internal/features/alerts: the alerts.uptime job).
 // Every environment of an active app of an active project that sent a
 // heartbeat since @since, with its latest heartbeat: what the uptime job
 // checks.

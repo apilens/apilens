@@ -14,10 +14,10 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/identity/audit"
-	"github.com/apilens/apilens/internal/replaystore"
+	"github.com/apilens/apilens/internal/features/replaystore"
 )
 
 // How a project is purged.

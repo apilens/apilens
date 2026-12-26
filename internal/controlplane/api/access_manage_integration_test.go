@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apilens/apilens/internal/authz"
+	"github.com/apilens/apilens/internal/controlplane/authz"
 )
 
 // testMaxDirectMembers is access.max_direct_members_per_project in the

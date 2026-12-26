@@ -1,5 +1,5 @@
--- Active HTTP health checks (internal/alerts: the alerts.health_checks job;
--- internal/query: the health check operations).
+-- Active HTTP health checks (internal/features/alerts: the alerts.health_checks job;
+-- internal/analytics/query: the health check operations).
 
 -- name: CreateHealthCheck :one
 INSERT INTO health_checks (id, project_id, app_id, environment, url, expected_status, enabled, created_by)

@@ -24,28 +24,28 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	schema "github.com/apilens/apilens/authz"
-	"github.com/apilens/apilens/internal/authz"
+	"github.com/apilens/apilens/internal/analytics/query"
 	"github.com/apilens/apilens/internal/controlplane/access"
 	controlplaneapi "github.com/apilens/apilens/internal/controlplane/api"
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
 	appsvc "github.com/apilens/apilens/internal/controlplane/apps"
 	"github.com/apilens/apilens/internal/controlplane/auditlog"
+	"github.com/apilens/apilens/internal/controlplane/authz"
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/capture"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
+	idkeys "github.com/apilens/apilens/internal/controlplane/identity/keys"
+	identitydb "github.com/apilens/apilens/internal/controlplane/identity/store/db"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/controlplane/projects"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/controlplane/usercontext"
-	"github.com/apilens/apilens/internal/identity/audit"
-	idkeys "github.com/apilens/apilens/internal/identity/keys"
-	identitydb "github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/cache"
 	"github.com/apilens/apilens/internal/platform/ratelimit"
 	"github.com/apilens/apilens/internal/platform/spicedb"
-	"github.com/apilens/apilens/internal/query"
 	"github.com/apilens/apilens/internal/testutil"
 )
 
@@ -63,6 +63,7 @@ var notProjectScoped = []struct{ prefix, why string }{
 	{"/api/v1/meta", "install metadata"},
 	{"/api/v1/projects/slug-available", "global slug availability, no project data"},
 	{"/v1/", "ingest, authorized by the project's ingest key"},
+	{"/api/v1/integrations/github/callback", "GitHub's redirect after the App install, authorized by the signed state that connect-github (guarded) hands out"},
 }
 
 // exemptOperations are project-scoped operations that are authorized
@@ -418,6 +419,18 @@ func (f *restrictedFixture) resolve(path string) (string, bool, string) {
 			return "4bf92f3577b34da6a3ce929d0e0e4736"
 		case "code":
 			return "500"
+		case "dataset":
+			return "requests"
+		case "field":
+			return "method"
+		case "app":
+			return f.ids["apps"]
+		case "detector":
+			return "latency"
+		case "ref", "issue", "link", "session_id":
+			// Incident, issue, link and replay rows the fixture never
+			// creates; the guard answers before the handler looks them up.
+			return uuid.NewString()
 		case "id":
 			before := path[:strings.Index(path, m)]
 			parts := strings.Split(strings.TrimSuffix(before, "/"), "/")
@@ -425,8 +438,9 @@ func (f *restrictedFixture) resolve(path string) (string, bool, string) {
 			if id, ok := f.ids[segment]; ok {
 				return id
 			}
-			if segment == "deploys" || segment == "requests" {
-				return uuid.NewString() // rows of ClickHouse; the guard answers first
+			switch segment {
+			case "deploys", "requests", "logs", "releases", "mutes", "exclusions":
+				return uuid.NewString() // rows the fixture never creates; the guard answers first
 			}
 		}
 		unknown = name + " in " + path
@@ -457,6 +471,7 @@ var restrictedBodies = map[string]any{
 	"create-api-key":               map[string]any{"name": "CI", "scopes": []string{"ingest"}},
 	"merge-app":                    map[string]any{"into": uuid.NewString()},
 	"rename-app":                   map[string]any{"name": "Storefront"},
+	"rename-project":               map[string]any{"slug": "shop-two"},
 	"rotate-api-key":               map[string]any{"overlap": "none"},
 	"set-project-default-access":   map[string]any{"default_access": "org_role"},
 	"set-project-member-role":      map[string]any{"role": "admin"},
@@ -509,7 +524,8 @@ func TestRestrictedProjectHiddenFromEveryOperation(t *testing.T) {
 			t.Errorf("%s: no value for path parameter %s; teach resolve about it", op.ID, unknown)
 			continue
 		}
-		if op.Method != http.MethodGet || !strings.Contains(op.Path, "{id}") || strings.Contains(path, "/deploys/") || strings.Contains(path, "/requests/") {
+		if op.Method != http.MethodGet || !strings.Contains(op.Path, "{id}") || strings.Contains(path, "/deploys/") || strings.Contains(path, "/requests/") ||
+			strings.Contains(path, "/logs/") || strings.Contains(path, "/releases/") {
 			continue
 		}
 		if resp := f.call(op, path, f.outsider); resp.Code == http.StatusNotFound {

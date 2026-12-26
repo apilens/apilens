@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/apilens/apilens/internal/fingerprint"
+	"github.com/apilens/apilens/internal/ingest/fingerprint"
 )
 
 func exceptionRecord(message, payload string) string {

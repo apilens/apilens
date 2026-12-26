@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/apilens/apilens/internal/identity/audit"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 )
 
 // jsonEqual reports whether a and b hold the same JSON value: the export

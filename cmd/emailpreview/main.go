@@ -20,7 +20,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/apilens/apilens/internal/email"
+	"github.com/apilens/apilens/internal/platform/email"
 )
 
 const darkQuery = "@media (prefers-color-scheme: dark)"

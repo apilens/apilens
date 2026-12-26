@@ -59,7 +59,8 @@ It runs through the same services as the dashboard, so outbox rows and audit eve
 | Path | Contents |
 |---|---|
 | `cmd/apilens` | The single Go binary; `-target=` selects its roles (edge, query, api, …) |
-| `internal/` | All Go server code: `platform/` infrastructure plus one package per domain module |
+| `internal/` | All Go server code, grouped by layer: `platform/`, `ingest/` (write path), `analytics/` (read path), `controlplane/`, `features/` ([map](internal/README.md)) |
+| `pkg/apilens/` | Public Go API that extensions build on |
 | `proto/` | Protobuf contracts (source of truth for event schemas) |
 | `api/openapi/` | Committed OpenAPI spec generated from the Go API |
 | `apps/ui` | Next.js web UI |

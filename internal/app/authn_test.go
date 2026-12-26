@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apilens/apilens/internal/identity/keys"
+	"github.com/apilens/apilens/internal/controlplane/identity/keys"
 	"github.com/apilens/apilens/internal/platform/authn"
 )
 

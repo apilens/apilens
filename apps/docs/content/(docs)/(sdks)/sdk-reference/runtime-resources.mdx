@@ -52,7 +52,7 @@ There are two scopes:
 
 apiLens keeps **one container series per `container_id`** and never adds workers' memory together. Adding RSS overstates memory whenever workers share pages: gunicorn `--preload`, Celery prefork and Node cluster all fork from a parent and share its pages copy-on-write, and each worker's RSS counts those shared pages in full. PSS splits shared pages between the processes sharing them, which is why a preloaded worker's PSS is well under its RSS.
 
-Measured on the FastAPI example under `gunicorn --preload -w 4` with a 256 MiB limit (`deploy/compose/compose.examples.limits.yaml`):
+Measured on the FastAPI example under `gunicorn --preload -w 4` with a 256 MiB limit:
 
 | | Each of 4 workers | Sum of 4 workers | Container (`memory.current`) |
 |---|---|---|---|
@@ -108,7 +108,7 @@ Benchmarks (`packages/sdk-python/benchmarks/resources_overhead.py`, `packages/sd
 - At the production interval one sample every 15 seconds costs about **0.003 % of a core**, some 30× under the budget.
 - Node samples on the event loop, so a sample delays a request that arrives in the same ~0.4 ms. At the production rate that is about one request in 35,000. The Node figure counts the whole process's CPU, V8's GC threads included, so it is an upper bound.
 - Most of the cost is reading `/proc` and `/sys/fs/cgroup` files, which is faster on bare-metal x86 than in this VM.
-- CI runs these benchmarks nightly (`sdk-python-bench.yml`, the `sampler-overhead` job of `examples-bench.yml`) and fails when a median sample costs over 1 ms or the share exceeds 0.1 % of a core.
+- CI runs these benchmarks nightly (`sdk-python-bench.yml`) and fails when a median sample costs over 1 ms or the share exceeds 0.1 % of a core.
 
 ## Turning it off, and the remote policy
 
@@ -151,15 +151,3 @@ The `processes` list helps find what else is eating the container's memory (a si
 
 **Workers.** Each forked worker (gunicorn, uWSGI, Celery prefork, Node cluster, PM2) is its own instance with its own sampler. Node `worker_threads` workers do not sample, because the main thread already covers the process.
 
-## Try it
-
-The example apps run with real limits:
-
-```bash
-APILENS_EXAMPLES_LIMITS=1 task examples:up     # 0.5 core and 256 MiB per app
-APILENS_SMOKE_RESOURCES=1 task examples:smoke  # checks limits and one container figure
-curl "http://127.0.0.1:18001/leak?mb=32"       # memory that is never freed
-curl "http://127.0.0.1:18001/burn?ms=2000"     # 2 s of CPU
-```
-
-See [`examples/README.md`](https://github.com/apilens/apilens/blob/v2/examples/README.md#resource-limits-runtime-resources) and the [heartbeat contract](/ingest/heartbeat#runtime-resources) for the exact fields.

@@ -1,7 +1,7 @@
 // The project activity log (Access › Activity, #812): each audited action as a sentence and an
 // action group, the filters in the URL, and the paging. Pure; safe in Client Components.
 //
-// The audit API filters by one action, or one `noun.` prefix (internal/identity/audit/list.go). A
+// The audit API filters by one action, or one `noun.` prefix (internal/controlplane/identity/audit/list.go). A
 // group (Access, API keys, ...) spans several nouns, so a page of a group is read as one call per
 // noun (or lone action) with the same `to` bound, merged newest first. Paging therefore walks a
 // time bound instead of the API's cursor: the next page holds the events at or before the oldest
@@ -43,7 +43,7 @@ const roleChange: Sentence = (who, what, e) => {
 };
 
 /**
- * Every action in the audit catalogue (`Kind` in internal/identity/audit/audit.go), with its
+ * Every action in the audit catalogue (`Kind` in internal/controlplane/identity/audit/audit.go), with its
  * group and sentence. A test checks that the catalogue and this table list the same actions.
  */
 export const AUDIT_CATALOGUE: Record<string, { group: AuditGroup; sentence: Sentence }> = {

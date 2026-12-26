@@ -11,7 +11,7 @@ Run `task lint:authz` to validate both files with `zed validate`. It is also par
 
 ## Go client
 
-Code checks permissions only through `internal/authz.Client` (`Check`, `CheckBulk`, `LookupResources`, `WriteRelationships`). It fails closed: when SpiceDB cannot answer, the result is a denial with an error wrapping `authz.ErrUnavailable` (answer 503, not 403) and `apilens_authz_errors_total` goes up. ZedTokens from writes are stored per organization in Valkey and reads use `at_least_as_fresh`; allowed results are cached for `authz.cache_ttl` keyed by (subject, permission, resource, zedtoken).
+Code checks permissions only through `internal/controlplane/authz.Client` (`Check`, `CheckBulk`, `LookupResources`, `WriteRelationships`). It fails closed: when SpiceDB cannot answer, the result is a denial with an error wrapping `authz.ErrUnavailable` (answer 503, not 403) and `apilens_authz_errors_total` goes up. ZedTokens from writes are stored per organization in Valkey and reads use `at_least_as_fresh`; allowed results are cached for `authz.cache_ttl` keyed by (subject, permission, resource, zedtoken).
 
 ## Roles
 
@@ -95,7 +95,7 @@ The two tables above assume the default access `org_role`. With `viewer`, the or
 
 ## Enforcement in the API
 
-Typed API operations on one organization or project declare their permission with an `authz.Guard` middleware (`internal/authz/require.go`): `guard.RequireOrg(api, authz.OrgManage)` or `guard.RequireProject(api, authz.ProjectEdit)`. The guard reads the resource from the path (`{org}`, else `{slug}`, for the organization; `{project}`, else `{slug}` under `{org}`, for the project), resolves the slug to an id through a short-lived cache, and asks SpiceDB. The answers are stable:
+Typed API operations on one organization or project declare their permission with an `authz.Guard` middleware (`internal/controlplane/authz/require.go`): `guard.RequireOrg(api, authz.OrgManage)` or `guard.RequireProject(api, authz.ProjectEdit)`. The guard reads the resource from the path (`{org}`, else `{slug}`, for the organization; `{project}`, else `{slug}` under `{org}`, for the project), resolves the slug to an id through a short-lived cache, and asks SpiceDB. The answers are stable:
 
 | Situation | Answer |
 | --- | --- |

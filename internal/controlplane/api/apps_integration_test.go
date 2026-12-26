@@ -16,11 +16,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/apilens/apilens/internal/authz"
 	"github.com/apilens/apilens/internal/controlplane/apps"
+	"github.com/apilens/apilens/internal/controlplane/authz"
 	"github.com/apilens/apilens/internal/controlplane/catalog"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/ingest"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/testutil"

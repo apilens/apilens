@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
 // The v1 SDK wire format (apilenss <= 0.4, apilens-js-sdk, apilens-java-sdk).

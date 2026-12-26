@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
 // maxValidationDepth bounds recursion into nested class-validator children.

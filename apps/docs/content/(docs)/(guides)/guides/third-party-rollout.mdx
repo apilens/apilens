@@ -26,7 +26,7 @@ The rest of the rollout kit:
 - [SDK runbook](/guides/sdk-runbook): what the service's on-call does after phase 7.
 
 <Note>
-This guide was reviewed by running phases 2, 3 and 6 against the FastAPI [example app](https://github.com/apilens/apilens/tree/v2/examples) (`examples/fastapi`): the app ran under each posture with its SDK sending to a local recording endpoint, `examples/smoke.sh` drove every route, and the recorded request batches went to `apilens pii-audit -csv`. The findings marked **Seen in review** below come from that run.
+This guide was reviewed by running phases 2, 3 and 6 against a FastAPI service: the service ran under each posture with its SDK sending to a local recording endpoint, a script drove every route, and the recorded request batches went to `apilens pii-audit -csv`. The findings marked **Seen in review** below come from that run.
 </Note>
 
 ## Phase 0: Intake
@@ -145,7 +145,7 @@ Names that carry personal data in most APIs and are **not** in the built-ins. St
 
 `^code$` in a query string is usually an OAuth authorization code, a credential until it is redeemed. Form-encoded bodies are matched against **both** the body-field and the query-parameter patterns ([Which bodies are captured](/getting-started/data-privacy#which-bodies-are-captured)).
 
-As SDK configuration, for a service like the example app with phone and date-of-birth fields added:
+As SDK configuration, for a service with phone and date-of-birth fields added:
 
 ```bash
 APILENS_REDACT_BODY_FIELDS='^e-?mail$,^username$,^input$,^phone(_?number)?$,^(dob|date_?of_?birth|birth_?date)$'
@@ -174,7 +174,7 @@ Deploy the posture and patterns to **staging**, drive real or replayed traffic t
 apilens pii-audit -project=<staging-project> -since=1h -limit=10000 -patterns-file=pii-patterns.txt
 ```
 
-**Seen in review.** Driving the example app's endpoints under `redacted` with no extra patterns, the audit found three hits: an email in `raw_path` (`GET /orders/{order_id}`), in the `POST /orders` request body, and in the `POST /login` response body. The card number in `POST /orders` was already masked by the built-in `card.?number`. After adding `^email$` and `^username$` to the body fields and `^email$` to the query parameters, the same traffic audited at zero hits. Adding `^input$` as well masked the values FastAPI echoes in its 422 response. Those were an empty string and a zero in the review traffic, so the audit could not have flagged them; an invalid email in the same place would have been stored unmasked.
+**Seen in review.** Driving the reviewed service's endpoints under `redacted` with no extra patterns, the audit found three hits: an email in `raw_path` (`GET /orders/{order_id}`), in the `POST /orders` request body, and in the `POST /login` response body. The card number in `POST /orders` was already masked by the built-in `card.?number`. After adding `^email$` and `^username$` to the body fields and `^email$` to the query parameters, the same traffic audited at zero hits. Adding `^input$` as well masked the values FastAPI echoes in its 422 response. Those were an empty string and a zero in the review traffic, so the audit could not have flagged them; an invalid email in the same place would have been stored unmasked.
 
 Know what the audit cannot see, and check those by hand:
 
@@ -276,7 +276,6 @@ APILENS_RELEASE=${GIT_SHA}
 **Seen in review.** The FastAPI middleware refused to start with `APILENS_ENABLED=false` and no `APILENS_API_KEY` (`ValueError: api_key (or client_id) is required`). Keep a key set wherever the SDK is installed, including CI and the service's test environment, where any placeholder value works while capture is off.
 </Note>
 
-The example apps in the repository are wired exactly this way: one middleware line, posture from `EXAMPLE_POSTURE`, everything else from `APILENS_*` ([examples/README.md](https://github.com/apilens/apilens/blob/v2/examples/README.md)).
 
 **Checklist**
 
@@ -293,12 +292,12 @@ The example apps in the repository are wired exactly this way: one middleware li
 Deploy the pull request to staging with the phase 2 to 4 configuration, drive traffic through every route in the inventory, and collect evidence for each check.
 
 1. **The app is reporting.** Its requests show in **Explore** under the **App** filter, and **Project settings → Capture → What the SDKs run with** shows a fresh startup report for the environment. No report means the SDK never started or can't reach ingest: check the key and egress.
-2. **The SDK runs what you decided.** **Project settings → Capture → What the SDKs run with** shows the config each SDK reported at startup, per environment. Compare profile, patterns, exclusions, IP options, sample rate and queue sizes with the intake. In the review run, the example app's startup report (`POST /v1/metadata`) carried `max_payload_bytes: 16384` under `redacted`, the built-in masking and exclusion lists, and its queue and batch sizes: the same values this card shows.
+2. **The SDK runs what you decided.** **Project settings → Capture → What the SDKs run with** shows the config each SDK reported at startup, per environment. Compare profile, patterns, exclusions, IP options, sample rate and queue sizes with the intake. In the review run, the reviewed service's startup report (`POST /v1/metadata`) carried `max_payload_bytes: 16384` under `redacted`, the built-in masking and exclusion lists, and its queue and batch sizes: the same values this card shows.
 3. **Masking holds.** Open requests for each PII-tagged route in **Explore** and read the request detail: query strings, headers and bodies show `[redacted]` where the manifest says so, and the client IP matches the phase 2 decision.
 4. **Exclusions hold.** Excluded routes and health checks never appear in Explore.
 5. **The audit is clean.** `apilens pii-audit` on the new traffic exits `0` ([PII audit](/guides/pii-audit)).
 6. **Delivery is healthy.** **Project settings → Ingest health** shows **Accepted** growing and **Dropped** at zero. In the process, `client.stats()` shows `last_success_at` advancing ([Stats](/sdk-reference/delivery#stats)).
-7. **The kill switches work.** Turn **Capture requests** off in **Project settings → Capture** and confirm records stop within about 2 minutes while the app stays **Reporting**; turn it back on. Then deploy once with `APILENS_ENABLED=false` and confirm nothing is sent. In the review run, the example app with `APILENS_ENABLED=false` sent no records and no heartbeats.
+7. **The kill switches work.** Turn **Capture requests** off in **Project settings → Capture** and confirm records stop within about 2 minutes while the app stays **Reporting**; turn it back on. Then deploy once with `APILENS_ENABLED=false` and confirm nothing is sent. In the review run, the reviewed service with `APILENS_ENABLED=false` sent no records and no heartbeats.
 8. **Errors are captured, not caused.** Hit a route that fails: the 5xx appears with its error log on the request's **Trace** and **Logs**, and the service's own error handling is unchanged.
 
 **Checklist**

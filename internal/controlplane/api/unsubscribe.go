@@ -9,8 +9,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/apilens/apilens/internal/alerts"
-	"github.com/apilens/apilens/internal/identity"
+	"github.com/apilens/apilens/internal/controlplane/identity"
+	"github.com/apilens/apilens/internal/features/alerts"
 	"github.com/apilens/apilens/internal/platform/ratelimit"
 	"github.com/apilens/apilens/internal/platform/server"
 )

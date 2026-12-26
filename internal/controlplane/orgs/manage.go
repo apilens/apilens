@@ -13,11 +13,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"github.com/apilens/apilens/internal/controlplane/identity"
+	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/email"
-	"github.com/apilens/apilens/internal/identity"
-	"github.com/apilens/apilens/internal/identity/audit"
+	"github.com/apilens/apilens/internal/platform/email"
 )
 
 // RoleAdmin is the membership role that, like owner, may change an
