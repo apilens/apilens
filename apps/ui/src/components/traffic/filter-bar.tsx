@@ -1,15 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
-import type { ExploreRange } from "@/lib/explore-query";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ExploreRange, compactCount } from "@/lib/explore-query";
 import type { NamedApp } from "@/lib/identity";
 import { type TrafficState, appName, trafficHref } from "@/lib/traffic";
 import { type MetricField, OP_SYMBOL, metricText, metricValueText, parseMetricInput } from "@/lib/traffic-metrics";
 import { codeOn, levelState, statusText, toggleCode, toggleLevel } from "@/lib/traffic-status";
+import { FieldIcon, FilterIcon } from "../explore/filter-icons";
 import { rangeIsSet } from "../explore/time-range";
 import { Tip } from "../explore/tip";
 import { TrafficTimePill } from "./time-range";
+import "../explore/explore-filter.css";
 
 /**
  * The fields Traffic can filter by. The scope fields narrow every number (consumer from the raw
@@ -35,6 +37,18 @@ const isMetric = (f: Field): f is MetricField => f === "requests" || f === "clie
 const METRIC_HINT: Record<MetricField, string> = { requests: "> 1000, < 50", client_errors: "> 10, < 2%, = 0", server_errors: "> 0, < 1%", p95: "> 500 ms, < 1.5 s", p50: "> 200 ms" };
 
 type Option = { value: string; label: string; count?: number };
+
+/** A menu row: Explore's (an icon, the text, a compact count or a detail on the right). */
+type Row = { key: string; text: string; detail?: string; count?: number; mono?: boolean; icon?: ReactNode; run: () => void };
+
+/** A field's icon in the menu: Explore's for the fields both pages have, a gauge for the table's numbers. */
+const fieldIcon = (f: Field): ReactNode => (isMetric(f) ? <FilterIcon name="gauge" /> : <FieldIcon field={f} />);
+
+/** A status option's icon: a level's dot (2xx-3xx success, 4xx warning, 5xx error), else Status's. */
+function statusIcon(v: string): ReactNode {
+  const lvl = v.includes("xx") ? (v.startsWith("5") ? "error" : v.startsWith("4") ? "warning" : "success") : v.startsWith("5") ? "error" : v.startsWith("4") ? "warning" : "success";
+  return <span className={`exp-dot exp-dot--${lvl}`} aria-hidden="true" />;
+}
 
 /**
  * Traffic's filter bar, Explore's in look and keys, over the fields every Traffic number can be
@@ -126,11 +140,12 @@ export function TrafficFilterBar({
   // operators to start one with.
   const metricOptions = (f: MetricField) => {
     const c = text.trim() ? parseMetricInput(f, text) : null;
-    if (c) return [{ key: "apply", text: metricText(c), detail: "apply", run: () => go({ metrics: [...metrics.filter((m) => m.field !== f), c] }) }];
+    if (c) return [{ key: "apply", text: metricText(c), detail: "apply", icon: fieldIcon(f), run: () => go({ metrics: [...metrics.filter((m) => m.field !== f), c] }) }];
     return (["gt", "lt", "eq"] as const).map((op) => ({
       key: op,
       text: `${OP_SYMBOL[op]} ${op === "gt" ? "greater than" : op === "lt" ? "less than" : "equal to"}`,
       detail: undefined as string | undefined,
+      icon: fieldIcon(f),
       run: () => {
         setText(`${OP_SYMBOL[op]} `);
         input.current?.focus();
@@ -142,7 +157,7 @@ export function TrafficFilterBar({
   // Whether a status option is in the filter, for its ✓ in the menu.
   const statusOn = (v: string) => (v.includes("xx") ? levelState(current.status, v.split(",")) === "on" : codeOn(current.status, v));
   const t = text.trim().toLowerCase();
-  const options: { key: string; text: string; detail?: string; mono?: boolean; run: () => void }[] = field
+  const options: Row[] = field
     ? isMetric(field)
       ? metricOptions(field)
       : valuesOf(field)
@@ -151,7 +166,10 @@ export function TrafficFilterBar({
         .map((o) => ({
           key: o.value,
           text: o.label,
-          detail: `${field === "status" && statusOn(o.value) ? "✓ " : ""}${o.count !== undefined ? o.count.toLocaleString("en-US") : current[field] === o.value ? "current" : ""}` || undefined,
+          // A count as Explore shows it (compact, on the right); a value in force says so instead.
+          count: o.count !== undefined && !(field === "status" ? statusOn(o.value) : current[field] === o.value) ? o.count : undefined,
+          detail: (field === "status" ? statusOn(o.value) : current[field] === o.value) ? "✓ in filter" : undefined,
+          icon: field === "status" ? statusIcon(o.value) : fieldIcon(field),
           mono: FIELDS.find((x) => x.key === field)?.mono,
           // Status adds to (or takes from) the list, as Explore's Level and Status ticks; the rest set one value.
           run: () =>
@@ -163,7 +181,7 @@ export function TrafficFilterBar({
         .filter((f) => f.key !== "app" || (apps && apps.length > 0))
         .map((f) => {
           const on = pills.find((p) => p.key === f.key);
-          return { key: f.key, text: f.metric ? `${f.label} (endpoints)` : f.label, detail: on ? `${on.op === "=" ? "" : `${on.op} `}${on.value}` : undefined, run: () => pick(f.key) };
+          return { key: f.key, text: f.metric ? `${f.label} (endpoints)` : f.label, detail: on ? `${on.op === "=" ? "" : `${on.op} `}${on.value}` : undefined, icon: fieldIcon(f.key), run: () => pick(f.key) };
         });
   const at = Math.min(active, Math.max(0, options.length - 1));
 
@@ -293,12 +311,17 @@ export function TrafficFilterBar({
           onKeyDown={onKeyDown}
         />
         {showMenu ? (
-          <ul className="ah-pop exp-menu" id={`${id}-menu`} role="listbox" aria-label={fieldDef ? `${fieldDef.label} values` : "Fields"}>
-            {fieldDef ? (
-              <li className="exp-menu__head" role="presentation">
-                {isMetric(fieldDef.key) ? `Endpoints where ${fieldDef.label} is` : `${fieldDef.label} is`}
-              </li>
-            ) : null}
+          <ul className="ah-pop exp-menu exp-menu--x" id={`${id}-menu`} role="listbox" aria-label={fieldDef ? `${fieldDef.label} values` : "Fields"}>
+            <li className="exp-menu__input" role="presentation" aria-hidden="true">
+              <FilterIcon name="filter" />
+              <span className={text ? `exp-menu__typed${fieldDef?.mono ? " is-mono" : ""}` : "exp-menu__prompt"}>
+                {text || (fieldDef ? (isMetric(fieldDef.key) ? METRIC_HINT[fieldDef.key] : `${fieldDef.label}…`) : "Filter by App, Method, Endpoint, Consumer, Status, p95…")}
+              </span>
+            </li>
+            <li className="exp-menu__head" role="presentation">
+              {fieldDef ? (isMetric(fieldDef.key) ? `Endpoints where ${fieldDef.label} is` : "Values") : "Fields"}
+              {fieldDef && !isMetric(fieldDef.key) ? <span className="ex-sr">{` for ${fieldDef.label}`}</span> : null}
+            </li>
             {options.map((o, i) => (
               <li
                 key={o.key}
@@ -310,8 +333,9 @@ export function TrafficFilterBar({
                 onMouseMove={() => i !== at && setActive(i)}
                 onClick={() => o.run()}
               >
+                {o.icon ? <span className="exp-menu__ic">{o.icon}</span> : null}
                 <span className={`exp-menu__text${o.mono ? " is-mono" : ""}`}>{o.text}</span>
-                {o.detail ? <span className="exp-menu__count">{o.detail}</span> : null}
+                {o.count !== undefined ? <code className="exp-menu__count">{compactCount(o.count)}</code> : o.detail ? <span className="exp-menu__detail">{o.detail}</span> : null}
               </li>
             ))}
             {fieldDef && options.length === 0 ? (
@@ -321,17 +345,18 @@ export function TrafficFilterBar({
             ) : null}
             <li className="exp-menu__keys" role="presentation" aria-hidden="true">
               <span>
-                <kbd>↑</kbd>
-                <kbd>↓</kbd> move
+                <kbd>↑↓</kbd> move
               </span>
               <span>
-                <kbd>↵</kbd> pick
+                <kbd>↵</kbd> {fieldDef ? "add" : "pick"}
               </span>
+              {fieldDef ? (
+                <span>
+                  <kbd>⌫</kbd> back
+                </span>
+              ) : null}
               <span>
-                <kbd>⌫</kbd> {fieldDef ? "back" : "select pill"}
-              </span>
-              <span>
-                <kbd>esc</kbd> close
+                <kbd>Esc</kbd> close
               </span>
             </li>
           </ul>
