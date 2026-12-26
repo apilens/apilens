@@ -71,7 +71,7 @@ An unknown key is refused with a suggestion: `groupBy` answers `422` with `did y
 "filters": ["status:eq:5xx", "status:eq:429", "env:eq:production", "latency:gt:500", "body.customer.id:eq:42"]
 ```
 
-`where` takes an expression with `AND`, `OR`, `NOT`, parentheses, `=`, `!=`, `>`, `>=`, `<`, `<=` (here `>` and `<` are strict), `CONTAINS`, `IN (…)`, `BETWEEN a AND b` and `EXISTS`. A bare word searches the endpoint path.
+`where` takes an expression ([full grammar](/query/query-grammar)) with `AND`, `OR`, `NOT`, parentheses, `=`, `!=`, `>`, `>=`, `<`, `<=` (here `>` and `<` are strict), `CONTAINS`, `IN (…)`, `BETWEEN a AND b` and `EXISTS`. A bare word searches the endpoint path.
 
 ```json
 "where": "status = \"5xx\" OR (path = \"/checkout/{id}\" AND latency >= 1000)"

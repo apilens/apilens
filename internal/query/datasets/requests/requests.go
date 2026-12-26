@@ -20,11 +20,11 @@ const Name = "requests"
 const day = 24 * time.Hour
 
 var (
-	textOps   = []schema.Op{schema.OpEq, schema.OpNeq, schema.OpContains, schema.OpNContains}
+	textOps   = []schema.Op{schema.OpEq, schema.OpNeq, schema.OpContains, schema.OpNContains, schema.OpExists}
 	exactOps  = []schema.Op{schema.OpEq, schema.OpNeq}
 	numberOps = []schema.Op{schema.OpGt, schema.OpGte, schema.OpLt, schema.OpLte, schema.OpBetween}
 	// The operators of an extracted field (body.<path>, response.<path>, query.<name>).
-	extractedOps = []schema.Op{schema.OpEq, schema.OpNeq, schema.OpContains, schema.OpNContains, schema.OpGt, schema.OpGte, schema.OpLt, schema.OpLte, schema.OpBetween}
+	extractedOps = []schema.Op{schema.OpEq, schema.OpNeq, schema.OpContains, schema.OpNContains, schema.OpGt, schema.OpGte, schema.OpLt, schema.OpLte, schema.OpBetween, schema.OpExists}
 )
 
 // DepKindMs is the time a request row spent in dependencies of one kind: the

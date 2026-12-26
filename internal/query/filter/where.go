@@ -137,22 +137,22 @@ func ParseWhere(s string) (Expr, error) {
 		return And{}, nil
 	}
 	if len(s) > MaxWhere {
-		return nil, fmt.Errorf("where is longer than %d bytes", MaxWhere)
+		return nil, fmt.Errorf("longer than %d bytes", MaxWhere)
 	}
 	toks, err := lex(s)
 	if err != nil {
-		return nil, fmt.Errorf("where: %w", err)
+		return nil, err
 	}
 	p := &parser{toks: toks}
 	e, err := p.or()
 	if err != nil {
-		return nil, fmt.Errorf("where: %w", err)
+		return nil, err
 	}
 	if t := p.peek(); t.kind != tEOF {
-		return nil, fmt.Errorf("where: position %d: unexpected %q", t.pos, t.text)
+		return nil, fmt.Errorf("position %d: unexpected %q", t.pos, t.text)
 	}
 	if p.conds > MaxConditions {
-		return nil, fmt.Errorf("where: at most %d conditions", MaxConditions)
+		return nil, fmt.Errorf("at most %d conditions", MaxConditions)
 	}
 	return e, nil
 }

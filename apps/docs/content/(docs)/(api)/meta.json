@@ -10,6 +10,7 @@
     "./ingest/ingest-health",
     "---Query API---",
     "./query/query-api",
+    "./query/query-grammar",
     "./query/mcp",
     "---Endpoints---",
     "...api-reference"
