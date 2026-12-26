@@ -22,7 +22,7 @@ This guide takes you from an empty dashboard to live traffic and a log of every 
   <Step title="Install the SDK">
     apiLens creates an API key for this app and fills it into the code with the app name and environment, so you can paste it as is. The key stays masked; point at the code or click **Show key** to see it. **Copy** always copies the real code.
 
-    Paste the install command and the code, then restart your app. The page checks every few seconds and tells you when the app is connected and when the first request arrives. Then click **Open Traffic**.
+    Paste the install command and the code, then restart your app. The page checks every few seconds and tells you when the app is connected and when the first request arrives. Then click **Open Explore**.
 
     <Note>
     Not the one who deploys the code? **Send setup to a developer** invites a teammate to the project, and they land on these same steps. **Set up later** skips the wizard; it is always at `/project/<project>/connect`.
@@ -65,7 +65,7 @@ The wizard writes the same few lines you can write yourself. With FastAPI, for e
     )
     ```
 
-    Each app is one deployable service: `orders-api`, `payment-service`, and so on. `orders-api` is created as an app with its first request, and shows in the **App** filter on Traffic and Explore. Without an app name (no `app_id`, `APILENS_APP_ID` or `OTEL_SERVICE_NAME`) data goes to the project's default app.
+    Each app is one deployable service: `orders-api`, `payment-service`, and so on. `orders-api` is created as an app with its first request, and shows in the **App** filter in Explore. Without an app name (no `app_id`, `APILENS_APP_ID` or `OTEL_SERVICE_NAME`) data goes to the project's default app.
   </Step>
   <Step title="Send a few requests">
     Run your service and hit any endpoint a couple of times:
@@ -74,7 +74,7 @@ The wizard writes the same few lines you can write yourself. With FastAPI, for e
     curl http://localhost:8000/orders
     ```
 
-    The SDK batches telemetry in a background thread and flushes every 3 seconds, so data shows up on the **Traffic** page almost immediately. Endpoints are discovered automatically from traffic: there is nothing to pre-register.
+    The SDK batches telemetry in a background thread and flushes every 3 seconds, so data shows up in **Explore** almost immediately. Endpoints are discovered automatically from traffic: there is nothing to pre-register.
   </Step>
 </Steps>
 
@@ -84,14 +84,14 @@ With just the middleware in place, every request is captured with method, templa
 
 Two things need a line or two more from you:
 
-- **[Consumer identification](/sdk-reference/consumers)** — tell apiLens who is calling, so you can filter Traffic and Explore by consumer.
+- **[Consumer identification](/sdk-reference/consumers)** — tell apiLens who is calling, so you can filter Explore by consumer.
 - **[Capture tuning](/getting-started/data-privacy)** — bodies and headers are captured by default (with sensitive headers redacted); redact individual fields by name (`redact_body_fields=[r"^card_number$"]`) or turn capture off entirely.
 
 ## Next steps
 
 <CardGroup cols={2}>
   <Card title="Tour the dashboard" href="/dashboard/navigation" icon="chart-line">
-    The sidebar, Traffic and Explore, and how to filter them.
+    The sidebar, Explore, and how to filter it.
   </Card>
   <Card title="Full SDK configuration" href="/sdk-reference/python-configuration" icon="sliders">
     Every option, default, and environment variable.

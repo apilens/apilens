@@ -40,7 +40,7 @@ import {
 } from "@/lib/request-detail";
 import { EXCEPTION_LOGGER, type ExceptionBlock, type StackFrame, exceptionLog, exceptionLogs, frameLocation, parseException } from "@/lib/stack-trace";
 import { useTimeZone } from "@/lib/time-zone-context";
-import { formatLatency } from "@/lib/traffic";
+import { formatLatency } from "@/lib/format";
 import { isEventStream, parseEventStream } from "@/lib/event-stream";
 import { Icon } from "../icons";
 import { ObIcon } from "../onboarding/ob";

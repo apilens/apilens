@@ -25,7 +25,7 @@ The SDK sends a request's spans when one of these is true:
 - **Failed.** The request raised or answered 5xx. Failed requests are never sampled out.
 - **Slow.** The request took longer than twice its endpoint's recent p95 and longer than 1 s. Its spans are kept even when sampling dropped its detail. Its headers and bodies stay dropped. This is the `keep_slow_traces` option, on by default.
 
-Every other request still sends its request record, which carries the dependency counts, but no spans. So this list is not every request. Use it to find examples, and use the Dependencies tab or [Traffic](/dashboard/traffic) for counts.
+Every other request still sends its request record, which carries the dependency counts, but no spans. So this list is not every request. Use it to find examples, and use the Dependencies tab or [Explore](/dashboard/explore) for counts.
 
 ### Columns
 
@@ -63,7 +63,7 @@ When the stored data gives no reason, the page says only that the trace names no
 - **Duration**: at least 100 ms, 500 ms, 1 s or 5 s.
 - **Order**: latest first (the default) or slowest first.
 
-A link from another page can also narrow the list to one endpoint, one consumer, one app or one dependency. Each row of the endpoints table on the [Traffic page](/dashboard/traffic) has a **Traces** link that opens this list for that endpoint and app. Those show as chips above the table that you can remove. **Reset** clears the sidebar filters.
+A link from another page can also narrow the list to one endpoint, one consumer, one app or one dependency. Those show as chips above the table that you can remove. **Reset** clears the sidebar filters.
 
 The list shows 50 traces a page and reaches the first 10,000 traces that match.
 
@@ -77,7 +77,7 @@ Above the list, a bar chart shows how long the stored traces took. Each bar is o
 
 Click a bar to list only the traces in that range. Click it again to clear it. The chosen range shows as a chip above the table and in the URL as `min` and `max` in milliseconds.
 
-The chart counts stored traces only. It is not the latency distribution of all requests. For that, use [Traffic](/dashboard/traffic). The chart is hidden when no stored trace matches.
+The chart counts stored traces only. It is not the latency distribution of all requests. For that, use [Explore](/dashboard/explore). The chart is hidden when no stored trace matches.
 
 ### Search by span name
 

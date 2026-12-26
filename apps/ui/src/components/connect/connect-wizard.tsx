@@ -43,7 +43,7 @@ import { KEY_PLACEHOLDER } from "@/lib/install";
 import { useCan } from "@/lib/permissions";
 import { radioKeyTarget, radioTabStop } from "@/lib/radio-group";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
-import { trafficHref } from "@/lib/traffic";
+import { exploreHrefFor } from "@/lib/explore";
 import { FrameworkLogo } from "./framework-logo";
 import "./connect.css";
 
@@ -223,13 +223,13 @@ export function ConnectWizard(props: ConnectWizardProps) {
             </button>
           ) : null}
           {step === 3 && receivedApp ? (
-            <Link className="ah-btn ah-btn--primary" href={trafficHref(project, { app: receivedApp, env: p.environment })}>
-              Open Traffic
+            <Link className="ah-btn ah-btn--primary" href={exploreHrefFor(project, { range: "24h", app: receivedApp, env: p.environment })}>
+              Open Explore
             </Link>
           ) : null}
           {step === 3 && !receivedApp ? (
             <button type="button" className="ah-btn ah-btn--primary" disabled>
-              Open Traffic
+              Open Explore
             </button>
           ) : null}
         </div>

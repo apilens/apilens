@@ -15,7 +15,8 @@ type Status = { tone: "ok" | "err"; text: string } | null;
 export function PreferencesSettings({ home, emails }: { home: HomeScreen | null; emails: EmailPreferences }) {
   return (
     <div className="os acct-os">
-      <HomeScreenCard initial={home} />
+      {/* With one home screen left (Explore) there is nothing to pick. */}
+      {HOME_SCREEN_CHOICES.length > 1 ? <HomeScreenCard initial={home} /> : null}
       <EmailsCard initial={emails} />
     </div>
   );

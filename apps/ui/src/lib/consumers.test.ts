@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bucketTimes,
+  parseAppParam,
   consumerLabel,
   consumersHref,
   depTimeText,
@@ -187,5 +188,17 @@ describe("depTimeText", () => {
     expect(depTimeText(undefined, ms)).toBe("–");
     expect(depTimeText(null, ms)).toBe("–");
     expect(depTimeText(Number.NaN, ms)).toBe("–");
+  });
+});
+
+describe("parseAppParam (#976)", () => {
+  const SHOP = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
+  const BILLING = "8a2d3b4c-5e6f-4a71-9bac-1d2e3f4a5b6c";
+
+  it("reads an app id from the URL, all apps otherwise", () => {
+    expect(parseAppParam(BILLING.toUpperCase())).toBe(BILLING);
+    expect(parseAppParam([BILLING, SHOP])).toBe(BILLING);
+    expect(parseAppParam("billing")).toBe("");
+    expect(parseAppParam(undefined)).toBe("");
   });
 });

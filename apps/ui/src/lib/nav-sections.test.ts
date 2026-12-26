@@ -5,7 +5,7 @@ import { areaOf, navGroups, navTree, viewLabel, viewOffered } from "./nav-sectio
 describe("navGroups", () => {
   it("puts every page under Monitor, Catalog or Configure, in that order", () => {
     expect(navGroups().map((g) => [g.section, g.views.map((v) => v.label)])).toEqual([
-      ["Monitor", ["Explore", "Traffic"]],
+      ["Monitor", ["Explore"]],
       ["Catalog", []],
       ["Configure", ["Access"]],
     ]);
@@ -19,7 +19,7 @@ describe("navGroups", () => {
 describe("viewLabel", () => {
   const project = { orgScope: false, account: false };
   it("is the nav label of a project page", () => {
-    expect(viewLabel("traffic", project)).toBe("Traffic");
+    expect(viewLabel("explore", project)).toBe("Explore");
     expect(viewLabel("settings", project)).toBe("Project settings");
   });
 
@@ -53,29 +53,29 @@ describe("viewOffered", () => {
 describe("navTree", () => {
   const all = [
     { slug: "incidents", label: "Incidents" }, { slug: "releases", label: "Releases" }, { slug: "apps", label: "Apps" },
-    { slug: "explore", label: "Explore" }, { slug: "traffic", label: "Traffic" }, { slug: "performance", label: "Performance" }, { slug: "errors", label: "Errors" }, { slug: "consumers", label: "Consumers" },
+    { slug: "explore", label: "Explore" }, { slug: "performance", label: "Performance" }, { slug: "errors", label: "Errors" }, { slug: "consumers", label: "Consumers" },
     { slug: "logs", label: "Logs" }, { slug: "traces", label: "Traces" }, { slug: "spans", label: "Spans" }, { slug: "rum", label: "Real users" }, { slug: "access", label: "Access" },
   ];
   const data = { rum: true, logs: true };
-  it("shows only what this build has: API (Explore, Traffic), then Access and Project settings", () => {
-    const t = navTree({ rum: false }, "traffic");
-    expect(t.main).toEqual([{ kind: "area", id: "api", label: "API", icon: "api", pages: [{ slug: "explore", label: "Explore" }, { slug: "traffic", label: "Traffic" }] }]);
+  it("shows only what this build has: API (Explore), then Access and Project settings", () => {
+    const t = navTree({ rum: false }, "explore");
+    expect(t.main).toEqual([{ kind: "item", slug: "explore", label: "API", icon: "api" }]);
     expect(t.foot.map((f) => f.label)).toEqual(["Access", "Project settings"]);
   });
   it("orders plain rows, areas and Real users as the design does", () => {
-    const t = navTree(data, "traffic", all);
+    const t = navTree(data, "explore", all);
     expect(t.main.map((e) => e.label)).toEqual(["Incidents", "Releases", "Apps", "API", "Logs", "Traces", "Real users"]);
   });
   it("turns an area with one page into a plain row named after the area", () => {
-    const logs = navTree(data, "traffic", all).main.find((e) => e.label === "Logs");
+    const logs = navTree(data, "explore", all).main.find((e) => e.label === "Logs");
     expect(logs).toEqual({ kind: "item", slug: "logs", label: "Logs", icon: "logs" });
   });
   it("keeps a view it does not place yet, as a plain row at the end", () => {
-    const t = navTree(data, "traffic", [...all, { slug: "uptime", label: "Uptime" }]);
+    const t = navTree(data, "explore", [...all, { slug: "uptime", label: "Uptime" }]);
     expect(t.main.at(-1)).toEqual({ kind: "item", slug: "uptime", label: "Uptime", icon: "uptime" });
   });
   it("drops gated views until released, but keeps the open one", () => {
-    expect(navTree({ rum: false, logs: false }, "traffic", all).main.map((e) => e.label)).not.toContain("Real users");
+    expect(navTree({ rum: false, logs: false }, "explore", all).main.map((e) => e.label)).not.toContain("Real users");
     expect(navTree({ rum: false, logs: false }, "rum", all).main.map((e) => e.label)).toContain("Real users");
   });
   it("finds the area that holds the page", () => {

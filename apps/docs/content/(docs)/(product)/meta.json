@@ -5,7 +5,6 @@
   "pages": [
     "---Dashboard---",
     "./dashboard/navigation",
-    "./dashboard/traffic",
     "./dashboard/explore",
     "---Organization and projects---",
     "./platform/organization",

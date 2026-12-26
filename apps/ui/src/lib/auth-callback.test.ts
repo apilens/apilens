@@ -179,7 +179,7 @@ describe("GET /auth/callback", () => {
       },
     });
     const { location } = await callback({ code: CODE });
-    expect(location).toBe("/project/checkout/traffic");
+    expect(location).toBe("/project/checkout/explore");
     expect(seen.some((r) => r.path === "/api/v1/auth/invitations/tok123/accept" && r.headers.authorization === `Bearer ${ACCESS}`)).toBe(true);
   });
 

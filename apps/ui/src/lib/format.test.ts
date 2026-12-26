@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatBytes, formatPercent, ratio } from "./format";
+import { formatBytes, formatLatency, formatPercent, ratio } from "./format";
 
 describe("formatPercent", () => {
   it("renders one decimal by default", () => {
@@ -40,5 +40,16 @@ describe("ratio", () => {
 describe("formatBytes", () => {
   it("formats bytes in binary units", () => {
     expect([0, -1, 512, 1024, 1536, 10 * 1024, 5 * 1024 * 1024 + 1].map(formatBytes)).toEqual(["0 B", "0 B", "512 B", "1 KB", "1.5 KB", "10 KB", "5 MB"]);
+  });
+});
+
+describe("formatLatency", () => {
+  it("formats latencies in ms and seconds", () => {
+    expect(formatLatency(0)).toBe("0 ms");
+    expect(formatLatency(0.4)).toBe("<1 ms");
+    expect(formatLatency(42.4)).toBe("42 ms");
+    expect(formatLatency(999.7)).toBe("1.00 s");
+    expect(formatLatency(1240)).toBe("1.24 s");
+    expect(formatLatency(12_500)).toBe("12.5 s");
   });
 });

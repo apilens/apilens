@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import type { RequestDetail, TraceSpan } from "@/lib/identity";
 import { type MapEdge, type MapNode, type NodeKind, serviceMap } from "@/lib/service-map";
-import { formatLatency } from "@/lib/traffic";
+import { formatLatency } from "@/lib/format";
 import { useAppIdByService, useAppName } from "./app-names";
 
 const KIND_LABEL: Record<NodeKind, string> = {
