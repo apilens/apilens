@@ -22,6 +22,8 @@ import {
   formatLatency,
   nextEndpointSort,
   parseEndpointSort,
+  rangeWords,
+  trafficTotals,
   scopeText,
   sortEndpoints,
   splitDeclared,
@@ -32,8 +34,9 @@ import { type SearchParams, hrefWithoutPage, parsePage, slicePage } from "@/lib/
 import { Pagination } from "../pagination/pagination";
 import { TrafficTimeline } from "./timeline";
 import { meetsMetrics, metricText } from "@/lib/traffic-metrics";
-import { LiveNumber } from "./live";
 import { TrafficToolbar } from "./toolbar";
+import { FieldMenu } from "../explore/field-menu";
+import { DeclaredToggle } from "./declared-toggle";
 import "./traffic.css";
 import { ErrorState } from "../states";
 import { Notice } from "../notice";
@@ -104,7 +107,8 @@ export function TrafficView({
   const split = splitDeclared(endpoints ?? []);
   const active = metrics.length ? split.active.filter((ep) => meetsMetrics(ep, metrics)) : split.active;
   const declared = metrics.length ? [] : split.declared;
-  const page = slicePage(sortEndpoints(active, sort, (id) => appName(apps, id)), parsePage(params));
+  const sorted = sortEndpoints(active, sort, (id) => appName(apps, id));
+  const page = slicePage(sorted, parsePage(params));
   const sortHref = (key: EndpointSortKey) => hrefWithoutPage(trafficHref(project, {}), params, nextEndpointSort(sort, key));
   const scope = scopeText(q, q.app ? appName(apps, q.app) : undefined);
   // The App column (#976): which app serves each row, when the rows can be of several apps.
@@ -127,6 +131,8 @@ export function TrafficView({
         paths={filterOptions(null, endpoints, "path")}
         consumers={(consumers ?? []).map((c) => ({ value: c.value, label: c.label || c.value, count: c.count }))}
         statuses={statusOptions(statuses)}
+        endpoints={sorted}
+        rangeLabel={rangeWords(q)}
       />
 
       {summary === null ? (
@@ -143,7 +149,11 @@ export function TrafficView({
           {points === null ? (
             <ErrorState text={TIMESERIES_LOAD_FAILED} href={trafficHref(project, q)} />
           ) : (
-            <RedCharts summary={summary} points={points} select={select} audience={audience} />
+            <section className="tr-over" aria-label="Requests over time">
+              {/* Under the header, edge to edge, as in Explore: the chart doesn't move between pages, and
+                  the totals sit over the bars where Explore's do. */}
+              <TrafficTimeline points={points} page={select.page} summary={trafficTotals(summary, audience?.consumers ?? null, rangeWords(q))} />
+            </section>
           )}
 
 
@@ -162,10 +172,10 @@ export function TrafficView({
                   <p className="tr-empty" role="status">
                     {metrics.length ? <>No endpoints in {scope} where {metrics.map(metricText).join(" and ")}.</> : <>No endpoints with requests in {scope}.</>}
                   </p>
-                ) : (
-                  <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} />
-                )}
-                {declared.length > 0 ? <DeclaredRoutes project={project} q={q} routes={declared} apps={appColumn} scope={scope} open={false} /> : null}
+                ) : null}
+                {active.length > 0 || declared.length > 0 ? (
+                  <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} declared={declared} scope={scope} />
+                ) : null}
                 {endpoints.length >= ENDPOINTS_LIMIT ? <p className="tr-cap">The {formatCount(ENDPOINTS_LIMIT)} busiest endpoints are listed.</p> : null}
                 </div>
                 {active.length > 0 ? <Pagination pathname={trafficHref(project, {})} params={params} total={page.window.total} label="Endpoints pages" always className="tr-pg" /> : null}
@@ -179,91 +189,53 @@ export function TrafficView({
 }
 
 /**
- * The routes an app declared without traffic in the range (#1003), collapsed into one line under
- * the table so their zero counts never read like fast endpoints.
+ * The routes an app declared without traffic in the range (#1003), the endpoints table's last
+ * group so their zero counts never read like fast endpoints: a header row (DeclaredToggle: chevron,
+ * title, count, why they're here) that shows their rows in the table's own columns (method,
+ * endpoint and app with their ⋯ menus), each marked "No requests". Folded at first.
  */
-function DeclaredRoutes({ project, q, routes, apps, scope, open }: { project: string; q: TrafficState; routes: EndpointTraffic[]; apps: NamedApp[] | null; scope: string; open: boolean }) {
+function DeclaredRoutes({ project, q, routes, apps, scope }: { project: string; q: TrafficState; routes: EndpointTraffic[]; apps: NamedApp[] | null; scope: string }) {
+  // Method, Endpoint, App (when shown) and the seven number columns.
+  const span = (apps ? 3 : 2) + 7;
+  const target = "tr-declared-rows";
   return (
-    <details className="tr-declared" open={open}>
-      <summary>{declaredLabel(routes.length)}</summary>
-      <p className="tr-declared__lead">Your apps declared these routes, but none was called in {scope}.</p>
-      <ul aria-label="Declared routes without traffic">
-        {routes.map((ep) => (
-          <li key={`${ep.app_id} ${ep.method} ${ep.path}`}>
-            <a className="tr-declared__link" href={endpointHref(project, ep, { ...q, app: ep.app_id || q.app })}>
-              <b>{ep.method.toUpperCase()}</b> <code>{ep.path}</code>
-            </a>
-            {apps ? <span className="tr-muted"> · {appName(apps, ep.app_id)}</span> : null}
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
-
-/**
- * Rate, errors, duration: the three signals of an API's health side by side, as service
- * dashboards lay them out (Datadog's service page, Apitally's traffic), so none hides behind a
- * switch. Each card is its label with one aside, its number and a small chart without axes (the
- * tooltip reads each bucket): requests as one series (throughput now aside), errors by class
- * (4xx, 5xx), p95 (p50 and p99 aside). A drag or click on
- * any chart picks a window that filters the page (select mode).
- */
-function RedCharts({
-  summary: s,
-  points,
-  select,
-  audience,
-}: {
-  summary: TrafficSummary;
-  points: TrafficPoint[];
-  select: { page: string; explore: string };
-  audience: Audience | null;
-}) {
-  const errors = s.client_errors + s.server_errors;
-  return (
-    <section className="tr-over" aria-label="Requests, errors, response time and consumers">
-      {/* First under the toolbar, edge to edge, as in Explore: the chart doesn't move between pages. */}
-      <TrafficTimeline points={points} page={select.page} />
-      <dl className="tr-strip">
-        <div className="tr-strip__item">
-          <dt>Requests</dt>
-          <dd>
-            <LiveNumber text={formatCount(s.requests)} />
-            <span className="tr-strip__aside">{formatCount(s.current_per_minute ?? 0)}/min now</span>
-          </dd>
-        </div>
-        <div className="tr-strip__item">
-          <dt>Errors</dt>
-          <dd>
-            <LiveNumber text={formatPercent(ratio(errors, s.requests))} />
-            <span className="tr-strip__aside tr-strip__split">
-              <span className="tr-4xx">{formatCount(s.client_errors)} 4xx</span>
-              <span className="tr-5xx">{formatCount(s.server_errors)} 5xx</span>
-            </span>
-          </dd>
-        </div>
-        <div className="tr-strip__item">
-          <dt>Response time</dt>
-          <dd>
-            <LiveNumber text={formatLatency(s.p95_ms)} />
-            <span className="tr-strip__aside">p95</span>
-          </dd>
-        </div>
-        {audience ? (
-          <div className="tr-strip__item">
-            <dt title="Users the SDK identified, in this range and scope">Consumers</dt>
-            <dd>
-              <LiveNumber text={formatCount(audience.consumers)} />
-              <span className="tr-strip__aside">
-                {formatCount(audience.new)} new · {formatCount(audience.returning)} returning
-              </span>
-            </dd>
-          </div>
-        ) : null}
-      </dl>
-    </section>
+    <>
+      <tbody className="tr-declared">
+        <tr>
+          <td colSpan={span} className="tr-declared__cell">
+            <DeclaredToggle target={target} count={routes.length} lead={`Your apps declared these, but none was called in ${scope}.`} />
+          </td>
+        </tr>
+      </tbody>
+      <tbody id={target} className="tr-declared__rows" aria-label={declaredLabel(routes.length)} hidden>
+        {routes.map((ep) => {
+          const method = ep.method.toUpperCase();
+          const app = ep.app_id || q.app;
+          return (
+            <tr key={`${ep.app_id} ${ep.method} ${ep.path}`} className="tr-row">
+              <td className="tr-method has-menu" data-label="Method">
+                <span>{method}</span>
+                <FieldMenu label="Method" shown={method} actions={[{ label: `Show only ${method}`, icon: "filter", href: trafficHref(project, { ...q, method }) }]} />
+              </td>
+              <td className="tr-ep has-menu" data-label="Endpoint">
+                <a className="tr-ep__link" href={endpointHref(project, ep, { ...q, app })} title="Open the endpoint page">
+                  <code>{ep.path}</code>
+                </a>
+                <FieldMenu label="Endpoint" shown={`${method} ${ep.path}`} actions={[{ label: "Open endpoint page", icon: "apis", href: endpointHref(project, ep, { ...q, app }) }]} />
+              </td>
+              {apps ? (
+                <td className="tr-app" data-label="App" data-col="app">
+                  <span title={appName(apps, ep.app_id)}>{appName(apps, ep.app_id)}</span>
+                </td>
+              ) : null}
+              <td colSpan={7} className="tr-declared__none">
+                No requests
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </>
   );
 }
 
@@ -289,10 +261,15 @@ function EndpointsTable({
   sort,
   sortHref,
   total,
+  declared = [],
+  scope = "",
 }: {
   project: string;
   q: TrafficState;
   endpoints: EndpointTraffic[];
+  /** Routes declared without traffic, folded under the rows (DeclaredRoutes). */
+  declared?: EndpointTraffic[];
+  scope?: string;
   /** The page's requests, for each row's share bar. */
   total: number;
   /** The project's apps when the table shows the App column; null leaves it out. */
@@ -310,6 +287,9 @@ function EndpointsTable({
     <table className="tr-table" aria-label="Endpoints">
       <thead>
         <tr>
+          <th scope="col" className="tr-method">
+            Method
+          </th>
           {header("endpoint", "Endpoint", false)}
           {apps ? header("app", "App", false) : null}
           {header("requests", "Requests")}
@@ -326,20 +306,33 @@ function EndpointsTable({
       <tbody>
         {endpoints.map((ep) => {
           // The row's requests in Explore (#977): this endpoint of the row's app, in the page's scope.
+          const method = ep.method.toUpperCase();
           const drill = (s: { status?: string; latency_min?: number }) =>
             exploreHrefFor(project, { range: q.range, env: q.env, app: ep.app_id || q.app, method: ep.method, path: ep.path, ...s });
           return (
             <tr key={`${ep.app_id} ${ep.method} ${ep.path}`} className="tr-row">
-              <td className="tr-ep" data-label="Endpoint">
-                <span className="tr-cell">
-                  <a className="tr-ep__link" href={drill({})} title="Open its requests in Explore">
-                    <b>{ep.method.toUpperCase()}</b> <code>{ep.path}</code>
-                  </a>
-                </span>
+              <td className="tr-method has-menu" data-label="Method">
+                <span>{method}</span>
+                <FieldMenu label="Method" shown={method} actions={[{ label: `Show only ${method}`, icon: "filter", href: trafficHref(project, { ...q, method }) }]} />
+              </td>
+              <td className="tr-ep has-menu" data-label="Endpoint">
+                <a className="tr-ep__link" href={drill({})} title="Open its requests in Explore">
+                  <code>{ep.path}</code>
+                </a>
+                <FieldMenu
+                  label="Endpoint"
+                  shown={`${method} ${ep.path}`}
+                  actions={[
+                    { label: "Show only this endpoint", icon: "filter", href: trafficHref(project, { ...q, method, path: ep.path, app: ep.app_id || q.app }) },
+                    { label: "Open endpoint page", icon: "apis", href: endpointHref(project, ep, { ...q, app: ep.app_id || q.app }) },
+                    { label: "Open its requests in Explore", icon: "explore", href: drill({}) },
+                  ]}
+                />
               </td>
               {apps ? (
-                <td className="tr-app" data-label="App" data-col="app">
-                  {appName(apps, ep.app_id)}
+                <td className="tr-app has-menu" data-label="App" data-col="app">
+                  <span title={appName(apps, ep.app_id)}>{appName(apps, ep.app_id)}</span>
+                  {ep.app_id ? <FieldMenu label="App" shown={appName(apps, ep.app_id)} actions={[{ label: "Show only this app", icon: "filter", href: trafficHref(project, { ...q, app: ep.app_id }) }]} /> : null}
                 </td>
               ) : null}
               <td className="tbl-num" data-label="Requests" data-col="requests" title={total > 0 ? `${formatPercent(ep.requests / total)} of all requests` : undefined}>
@@ -378,6 +371,7 @@ function EndpointsTable({
           );
         })}
       </tbody>
+      {declared.length > 0 ? <DeclaredRoutes project={project} q={q} routes={declared} apps={apps} scope={scope} /> : null}
     </table>
   );
 }

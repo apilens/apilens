@@ -556,8 +556,10 @@ button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); ou
 .exf--x .exf-link:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
 /* The facet search (10+ values; Figma "Search (10+ values)"): the shared .ah-search. */
 /* A plain text input: no native clear button (Escape clears the search). */
-.exf--x .exf-list { max-height: 215px; overflow-y: auto; margin: 0; padding: 0; border: 0; border-radius: 0; list-style: none; }
-.exf--x .exf-list > li:not(:last-child) { border-bottom: 0; }
+/* A facet's values in one bordered group, a hairline between rows (Explore and Traffic alike). */
+.exf--x .exf-list { max-height: 215px; overflow-y: auto; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--bg); list-style: none; }
+.exf--x .exf-list > li:not(:last-child) { border-bottom: 1px solid var(--border); }
+.exf--x .exf-list .exf-item { border-radius: 0; }
 /* A row (Figma 54:200): 6px 8px, the control corner, 8px gaps; hover surface-2 at 50%. */
 .exf--x .exf-item { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-control); color: var(--ink); transition: background-color .12s; }
 .exf--x .exf-item:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
@@ -580,6 +582,7 @@ button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); ou
 .exf--x .exf-level { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; max-width: none; font: inherit; }
 .exf--x .exf-level__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exf--x .exf-level__name::first-letter { text-transform: uppercase; }
+.exf--x .exf-level__cls { flex: none; font: 400 11px/16px var(--font-mono); color: var(--ink-muted); }
 .exf--x .exf-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .exf--x .exf-dot--success { background: var(--chart-accent); }
 .exf--x .exf-dot--warning { background: var(--chart-warn); }

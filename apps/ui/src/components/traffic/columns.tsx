@@ -36,7 +36,7 @@ function readHidden(): ColumnId[] {
 }
 
 /**
- * The Columns menu, Explore's (the 26px sliders button, a find box, a checkbox per column, Reset
+ * The Columns menu, Explore's (the labelled Columns button, a find box, a checkbox per column, Reset
  * columns ⌘U), for the endpoints table: show or hide each column, remembered in this browser.
  * p50 and Time spent start hidden (TRAFFIC_HIDDEN_COLUMNS); the page renders them hidden from the server.
  * The table stays server-rendered; hidden columns are named on the page (`data-hide`) and CSS
@@ -84,13 +84,13 @@ export function TrafficColumnsMenu() {
         <button
           ref={trigger}
           type="button"
-          className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon"
+          className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn"
           aria-haspopup="dialog"
           aria-expanded={open}
-          aria-label="Columns"
           onClick={() => setOpen((o) => !o)}
         >
-          <Icon name="sliders" />
+          <Icon name="columns" />
+          Columns
         </button>
       </Tip>
       <PopMenu open={open} onClose={() => setOpen(false)} triggerRef={trigger} label="Columns" role="dialog" align="end">

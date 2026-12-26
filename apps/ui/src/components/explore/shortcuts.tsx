@@ -25,17 +25,17 @@ const KEYS: [string, string[]][] = [
  * popover, each action on the left and its keys as mono caps on the right, anchored at the
  * title row's end.
  */
-export function Shortcuts({ open, onClose, anchor }: { open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null> }) {
+export function Shortcuts({ open, onClose, anchor, keys = KEYS }: { open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; /** Another page's list (Traffic); Explore's by default. */ keys?: readonly [string, string[]][] }) {
   return (
     <PopMenu open={open} onClose={onClose} triggerRef={anchor} label="Keyboard shortcuts" role="dialog" align="end" width={360} className="exk-pop">
       <table className="exk">
         <caption className="exk__title">Keyboard shortcuts</caption>
         <tbody>
-          {KEYS.map(([what, keys]) => (
+          {keys.map(([what, caps]) => (
             <tr key={what}>
               <th scope="row">{what}</th>
               <td>
-                {keys.map((k) => (
+                {caps.map((k) => (
                   <kbd key={k}>{k}</kbd>
                 ))}
               </td>

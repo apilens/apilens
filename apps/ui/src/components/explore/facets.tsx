@@ -465,12 +465,13 @@ function levelValues(list: Values, statusConds: Cond[]): Values {
   return LEVELS.map((l) => ({ value: l, label: "", count: sum[l] }));
 }
 
-/** A Level option (Figma's facet row with its level dot): an 8px dot in the level's colour, then its name. */
+/** A Level option (Figma's facet row with its level dot): an 8px dot in the level's colour, its name, then its class tag. */
 function LevelBody({ level }: { level: Level }) {
   return (
     <span className="exf-level">
       <span className={`exf-dot exf-dot--${level}`} aria-hidden="true" />
       <span className="exf-level__name">{level}</span>
+      <span className="exf-level__cls">{LEVEL_CLASS[level]}</span>
     </span>
   );
 }

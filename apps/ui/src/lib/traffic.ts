@@ -2,9 +2,10 @@
 // environment, a status-split timeseries and the endpoints table. Pure helpers (URL state,
 // formatting, chart geometry), unit-tested in traffic.test.ts.
 import { isAppId } from "./capture-policy";
-import { RANGE_LABEL, niceMax } from "./consumers";
+import { RANGE_LABEL, formatCount, niceMax } from "./consumers";
 import { exploreHrefFor } from "./explore";
-import type { EndpointTraffic, NamedApp, QueryRange, TrafficPoint } from "./identity";
+import { errorShare } from "./explore-timeline";
+import type { EndpointTraffic, NamedApp, QueryRange, TrafficPoint, TrafficSummary } from "./identity";
 import { envParam } from "./scope-defaults";
 import { projectHref } from "./routes";
 import { type MetricCond, metricParam, parseMetricParams } from "./traffic-metrics";
@@ -445,3 +446,63 @@ export const ENDPOINTS_LOAD_FAILED = "We couldn’t load endpoints just now.";
 /** Endpoints-table columns hidden until shown from the Columns menu: p95 is the table's latency,
  * p50 and time spent are opt-in. The page renders them hidden from the server. */
 export const TRAFFIC_HIDDEN_COLUMNS = ["p50", "spent"] as const;
+
+/** One endpoints-table row as exported (Traffic's Export, CSV and JSON alike). */
+export interface EndpointExportRow {
+  app: string;
+  method: string;
+  path: string;
+  requests: number;
+  client_errors: number;
+  server_errors: number;
+  error_rate: number;
+  p50_ms: number;
+  p95_ms: number;
+  apdex: number | null;
+  total_time_ms: number | null;
+}
+
+/** The endpoints table's rows for Export, in the table's order, each app named. */
+export function endpointExportRows(endpoints: readonly EndpointTraffic[], appLabel: (id: string) => string = (id) => id): EndpointExportRow[] {
+  return endpoints.map((ep) => ({
+    app: ep.app_id ? appLabel(ep.app_id) : "",
+    method: ep.method.toUpperCase(),
+    path: ep.path,
+    requests: ep.requests,
+    client_errors: ep.client_errors,
+    server_errors: ep.server_errors,
+    error_rate: ep.error_rate,
+    p50_ms: ep.p50_ms,
+    p95_ms: ep.p95_ms,
+    apdex: ep.apdex ?? null,
+    total_time_ms: ep.total_time_ms ?? null,
+  }));
+}
+
+/** Export rows as CSV: a header line, then one line per row; fields with commas, quotes or newlines are quoted. */
+export function endpointsCsv(rows: readonly EndpointExportRow[]): string {
+  const cols: (keyof EndpointExportRow)[] = ["app", "method", "path", "requests", "client_errors", "server_errors", "error_rate", "p50_ms", "p95_ms", "apdex", "total_time_ms"];
+  const cell = (v: unknown) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return `${[cols.join(","), ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\n")}\n`;
+}
+
+/** The range in words without "the": `last 24 hours`, `selected window` (Export, the totals line). */
+export function rangeWords(q: Pick<TrafficState, "range" | "from" | "to">): string {
+  return q.from && q.to ? "selected window" : `last ${RANGE_LABEL[q.range]}`;
+}
+
+/**
+ * The totals line over Traffic's bars, Explore's (StatusChart `summary`): requests, the error
+ * share (5xx, as Explore), p95 and the consumers when known, then the range.
+ * `1,003 requests · 1.5% errors · p95 132 ms · 6 consumers · last 7 days`.
+ */
+export function trafficTotals(s: Pick<TrafficSummary, "requests" | "client_errors" | "server_errors" | "p95_ms">, consumers: number | null, range: string): string {
+  const parts = [`${formatCount(s.requests)} ${s.requests === 1 ? "request" : "requests"}`];
+  // "errors" as Explore counts them (exploreSummary): the 5xx share; 4xx stay in the legend.
+  if (s.requests > 0) parts.push(`${errorShare(s.server_errors / s.requests)} errors`, `p95 ${formatLatency(s.p95_ms)}`);
+  if (consumers !== null) parts.push(`${formatCount(consumers)} ${consumers === 1 ? "consumer" : "consumers"}`);
+  return [...parts, range].join(" · ");
+}

@@ -37,34 +37,6 @@ const SAID_MS = 2000;
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * The Time Range facet (Supabase Unified Logs' first sidebar filter, DataTableFilterTimerange in
- * its `h-8` block button): a collapsible section holding one full-width bordered button, a clock
- * and the range (`Last 24 hours`, the default), that opens the date picker under it. The range is
- * always here; the filter bar adds a Time range pill only while it differs from the default
- * (TimeRangePill).
- */
-export function TimeRangeFacet({ query, onRange, open, onToggle }: { query: ExploreQuery; onRange: (r: RangePick) => void; open: boolean; onToggle: () => void }) {
-  const id = useId();
-  return (
-    <section className={`exf-facet${open ? " is-open" : ""}`} aria-labelledby={`${id}-h`}>
-      <div className="exf-facet__head">
-        <h3 className="exf-facet__title" id={`${id}-h`}>
-          <button type="button" aria-expanded={open} aria-controls={`${id}-b`} onClick={onToggle}>
-            <span className="exf-facet__name">Time Range</span>
-            <Icon name="chevronDown" />
-          </button>
-        </h3>
-      </div>
-      {open ? (
-        <div className="exf-facet__body" id={`${id}-b`}>
-          <TimeRangeButton query={query} onRange={onRange} />
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
-/**
  * Explore's Time range (Figma 5.1 Final · Explore, 219:5422): a "Time range" label over a
  * select-like trigger (clock, the range, a chevron) that opens the same date picker.
  */
