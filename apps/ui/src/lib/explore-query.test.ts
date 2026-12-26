@@ -443,6 +443,7 @@ describe("extracted fields (body., response., query.)", () => {
     expect(fieldDef("body.customer.id").label).toBe("body.customer.id");
     expect(suggestsValues("body.customer.id")).toBe(true);
     expect(suggestsValues("release")).toBe(true);
+    expect(suggestsValues("ip")).toBe(true);
     expect(suggestsValues("latency")).toBe(false);
   });
 

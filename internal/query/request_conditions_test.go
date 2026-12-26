@@ -115,8 +115,13 @@ func TestFacetQuery(t *testing.T) {
 	if strings.Contains(q, "ILIKE") || len(args) != 3 {
 		t.Fatalf("status facet: %s %v", q, args)
 	}
-	if _, _, err := facetQuery("ip", "", 10, 0, nil, nil); err == nil {
+	if _, _, err := facetQuery("user_agent", "", 10, 0, nil, nil); err == nil {
 		t.Fatal("unknown facet accepted")
+	}
+	// Client IPs are a facet, searched as typed and never listed without a limit.
+	q, args, err = facetQuery("ip", "10.0", 20, 0, []string{"project_id = ?"}, []any{"p"})
+	if err != nil || !strings.Contains(q, "SELECT ip_address AS v") || !strings.Contains(q, "ip_address != ''") || !strings.Contains(q, "ip_address ILIKE ?") || args[1] != "%10.0%" || args[2] != 21 {
+		t.Fatalf("ip facet: %s %v %v", q, args, err)
 	}
 }
 

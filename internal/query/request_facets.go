@@ -34,6 +34,8 @@ var facetColumns = map[string]struct{ value, label, nonEmpty, search string }{
 	"consumer_group": {value: "consumer_group", nonEmpty: "consumer_group != ''", search: "consumer_group ILIKE ?"},
 	"release":        {value: "release", nonEmpty: "release != ''", search: "release ILIKE ?"},
 	"commit":         {value: "commit", nonEmpty: "commit != ''", search: "commit ILIKE ?"},
+	// Client IPs are many: the filter bar asks for the busiest few, or those matching what is typed.
+	"ip": {value: "ip_address", nonEmpty: "ip_address != ''", search: "ip_address ILIKE ?"},
 }
 
 func registerRequestFacets(api huma.API, s *Service) {
@@ -41,10 +43,10 @@ func registerRequestFacets(api huma.API, s *Service) {
 		OperationID: "list-request-facets", Method: http.MethodGet, Path: "/api/v1/requests/facets",
 		Summary: "Request facets: requests per value of one field of the filtered request log",
 		Description: "How many requests of the range carry each value of field (status code, method, app id, environment, route " +
-			"template, consumer id or consumer group, release, commit, or an extracted field such as body.customer.id), most first, " +
+			"template, consumer id or consumer group, release, commit, client IP, or an extracted field such as body.customer.id), most first, " +
 			"at most limit values. Takes the filters of list-requests; " +
 			"the filter conditions on field itself are left out, so every value of the field is counted under the other filters. " +
-			"search narrows path, consumer and consumer_group to values containing it, ignoring case. offset skips that many " +
+			"search narrows path, consumer, consumer_group, ip, release and commit to values containing it, ignoring case. offset skips that many " +
 			"values of the same order, so a long list pages; has_more says whether values follow this page." + readAccess,
 		Tags: []string{"Dashboard"}, Security: security,
 	}, s.requestFacets)
@@ -52,7 +54,7 @@ func registerRequestFacets(api huma.API, s *Service) {
 
 type requestFacetsInput struct {
 	RangeInput
-	Field  string    `query:"field" required:"true" maxLength:"256" pattern:"^(status|method|app|env|path|consumer|consumer_group|release|commit|(body|response|query)(\\.|\\[\\]).*)$" example:"body.customer.id" doc:"The field to count values of: status, method, app, env, path, consumer, consumer_group, release, commit, or an extracted field (body.<path>, response.<path>, query.<name>)."`
+	Field  string    `query:"field" required:"true" maxLength:"256" pattern:"^(status|method|app|env|path|consumer|consumer_group|release|commit|ip|(body|response|query)(\\.|\\[\\]).*)$" example:"body.customer.id" doc:"The field to count values of: status, method, app, env, path, consumer, consumer_group, release, commit, ip (the client IP address), or an extracted field (body.<path>, response.<path>, query.<name>)."`
 	Search string    `query:"search" maxLength:"256" doc:"Only values containing this text, ignoring case (path, consumer, consumer_group, release, commit and extracted fields)."`
 	Limit  int       `query:"limit" minimum:"1" maximum:"50" default:"50" doc:"Most values to list."`
 	Offset int       `query:"offset" minimum:"0" maximum:"1000" default:"0" doc:"Values to skip, in the same order (most requests first, then by value), to page a long list."`

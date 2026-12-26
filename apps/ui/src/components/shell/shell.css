@@ -60,6 +60,9 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 .tb-icon:hover { border-color: var(--ink-muted); color: var(--ink); }
 .tb-icon .cp-ic, .tb-icon .rl-svg { width: var(--icon-nav); height: var(--icon-nav); stroke-width: 1.5; }
 .tb-icon.is-open { border-color: var(--ink-muted); color: var(--ink); }
+/* An icon-only button with no outline (Notifications): the hover and open fill mark it instead. */
+.tb-icon--plain, .tb-icon--plain:hover, .tb-icon--plain.is-open { border-color: transparent; }
+.tb-icon--plain:hover, .tb-icon--plain.is-open { background: var(--surface-2); }
 .tb-empty { margin: 0; padding: 8px 10px; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
 .tb-menu { display: none; }
 /* UserDropdown.tsx:69-79: border, rounded-full, h-8 w-8, overflow hidden; the picture fills it. */
