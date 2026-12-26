@@ -14,6 +14,45 @@ import { Tip } from "./tip";
 /** The page's title: its own name, or the saved view it is on. */
 export const TITLE = "API requests";
 
+type Result = { ok: true; id: string } | { ok: false; error: string };
+
+/**
+ * What the saved views of one page need to know about it: its title, its state as a view keeps it,
+ * how to tell a view still matches, the page of a view, and the Server Actions that store views of
+ * its surface. Explore's is exploreSurface; Traffic's is in components/traffic/views.tsx.
+ */
+export type ViewSurface = {
+  title: string;
+  /** The page's state as a view keeps it (the URL's search params). */
+  query: string;
+  /** Whether the page still shows what `v` keeps. */
+  same: (v: SavedView) => boolean;
+  /** The page of `v`, on that view. */
+  href: (v: SavedView) => string;
+  /** The page without any filter, where leaving a view goes. */
+  base: string;
+  /** The page as it is, without a view (where deleting the open view leaves you). */
+  here: string;
+  save: (name: string, query: string, shared: boolean) => Promise<Result>;
+  update: (id: string, name: string, query: string, shared: boolean) => Promise<Result>;
+  remove: (id: string) => Promise<Result>;
+};
+
+/** Explore's views: surface "explore", the Explore URL's state. */
+export function exploreSurface(project: string, query: ExploreQuery): ViewSurface {
+  return {
+    title: TITLE,
+    query: viewQuery(query),
+    same: (v) => sameView(v, query),
+    href: (v) => viewHref(project, v),
+    base: exploreUrl(project, {}),
+    here: exploreUrl(project, query),
+    save: (name, q, shared) => saveExploreView(project, name, q, shared),
+    update: (id, name, q, shared) => updateExploreView(project, id, name, q, shared),
+    remove: (id) => deleteExploreView(project, id),
+  };
+}
+
 /**
  * Explore's title as the saved-views select (Figma 5.1 Final · Explore, Popover/Explore/Views):
  * "API requests" on a fresh visit, the view's name once one is open (`current`, from `?view=`),
@@ -25,8 +64,7 @@ export const TITLE = "API requests";
  * it and saves a copy instead.
  */
 export function ViewTitle({
-  project,
-  query,
+  surface,
   views,
   userId,
   current,
@@ -34,8 +72,7 @@ export function ViewTitle({
   onCurrent,
   onSaveNew,
 }: {
-  project: string;
-  query: ExploreQuery;
+  surface: ViewSurface;
   views: readonly SavedView[] | null;
   userId: string;
   current: string | null;
@@ -54,7 +91,7 @@ export function ViewTitle({
   const [pending, start] = useTransition();
   const list = views ?? [];
   const active = current ? (list.find((v) => v.id === current) ?? null) : null;
-  const edited = active !== null && !sameView(active, query);
+  const edited = active !== null && !surface.same(active);
   const mayEdit = active !== null && (active.created_by === userId || (active.shared && admin));
   const groups = viewGroups(list, userId, find);
 
@@ -62,16 +99,16 @@ export function ViewTitle({
     setMenu(false);
     if (active?.id === v.id) {
       onCurrent(null);
-      router.push(exploreUrl(project, {}), { scroll: false });
+      router.push(surface.base, { scroll: false });
       return;
     }
     onCurrent(v.id);
-    router.push(viewHref(project, v), { scroll: false });
+    router.push(surface.href(v), { scroll: false });
   };
   const saveChanges = () => {
     if (!active) return;
     start(async () => {
-      const r = await updateExploreView(project, active.id, active.name, viewQuery(query), active.shared);
+      const r = await surface.update(active.id, active.name, surface.query, active.shared);
       if (!r.ok) return setError(r.error);
       setError("");
       setMenu(false);
@@ -87,13 +124,13 @@ export function ViewTitle({
         className="exr-viewtitle"
         aria-haspopup="menu"
         aria-expanded={menu}
-        aria-label={active ? `View: ${active.name}${edited ? ", unsaved changes" : ""}. Saved views` : `${TITLE}. Saved views`}
+        aria-label={active ? `View: ${active.name}${edited ? ", unsaved changes" : ""}. Saved views` : `${surface.title}. Saved views`}
         onClick={() => {
           setError("");
           setMenu((o) => !o);
         }}
       >
-        <span className="exr-viewtitle__name">{active ? active.name : TITLE}</span>
+        <span className="exr-viewtitle__name">{active ? active.name : surface.title}</span>
         {edited ? <span className="exr-viewtitle__edited" aria-hidden="true" /> : null}
         <Icon name="chevronDown" />
       </button>
@@ -165,7 +202,7 @@ export function ViewTitle({
         {active ? (
           <ViewForm
             key={active.id}
-            project={project}
+            surface={surface}
             view={active}
             onCancel={() => setEditing(false)}
             onDone={(gone) => {
@@ -173,7 +210,7 @@ export function ViewTitle({
               if (!gone) return router.refresh();
               // The open view is gone: stay on its filters, as the page without a view.
               onCurrent(null);
-              router.push(exploreUrl(project, query), { scroll: false });
+              router.push(surface.here, { scroll: false });
             }}
           />
         ) : null}
@@ -193,7 +230,7 @@ function ViewItem({ view: v, icon, on, onPick }: { view: SavedView; icon: "bookm
 }
 
 /** Save view in the title row's actions: a form for the page as a new view (name, shared). */
-export function SaveView({ project, query, open, onOpen, onSaved }: { project: string; query: ExploreQuery; open: boolean; onOpen: (open: boolean) => void; onSaved: (id: string) => void }) {
+export function SaveView({ surface, open, onOpen, onSaved }: { surface: ViewSurface; open: boolean; onOpen: (open: boolean) => void; onSaved: (id: string) => void }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   return (
@@ -205,7 +242,7 @@ export function SaveView({ project, query, open, onOpen, onSaved }: { project: s
         </button>
       </Tip>
       <PopMenu open={open} onClose={() => onOpen(false)} triggerRef={trigger} label="Save view" role="dialog" width={300} className="exv" id={`${id}-save`} align="end">
-        <ViewForm project={project} query={query} onSaved={onSaved} onCancel={() => onOpen(false)} />
+        <ViewForm surface={surface} onSaved={onSaved} onCancel={() => onOpen(false)} />
       </PopMenu>
     </>
   );
@@ -214,20 +251,18 @@ export function SaveView({ project, query, open, onOpen, onSaved }: { project: s
 /**
  * Save view and Edit view (Figma Popover/Explore/View form): the view's name and who sees it, and
  * for a saved view (`view`) Delete with a confirming step. Without `view` it saves the page
- * (`query`) as a new view; with one it keeps that view's filters and changes only these settings.
+ * (`surface.query`) as a new view; with one it keeps that view's filters and changes only these settings.
  * Making a shared view private warns that teammates lose it; deleting a shared one says it goes
  * for everyone. `onDone(true)` once the view is deleted.
  */
 function ViewForm({
-  project,
-  query,
+  surface,
   view,
   onSaved,
   onCancel,
   onDone,
 }: {
-  project: string;
-  query?: ExploreQuery;
+  surface: ViewSurface;
   view?: SavedView;
   onSaved?: (id: string) => void;
   onCancel?: () => void;
@@ -248,9 +283,9 @@ function ViewForm({
     });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!view) return run(() => saveExploreView(project, name, query ? viewQuery(query) : "", shared), (v) => onSaved?.(v));
+    if (!view) return run(() => surface.save(name, surface.query, shared), (v) => onSaved?.(v));
     const saved = typeof view.filter?.query === "string" ? view.filter.query : "";
-    run(() => updateExploreView(project, view.id, name, saved, shared), () => onDone?.(false));
+    run(() => surface.update(view.id, name, saved, shared), () => onDone?.(false));
   };
   const err = error ? (
     <p className="exv-err" id={`${id}-err`} role="alert">
@@ -276,7 +311,7 @@ function ViewForm({
             disabled={pending}
             // biome-ignore lint/a11y/noAutofocus: the confirming step has one decision; focus starts on it
             autoFocus
-            onClick={() => run(() => deleteExploreView(project, view.id), () => onDone?.(true))}
+            onClick={() => run(() => surface.remove(view.id), () => onDone?.(true))}
           >
             {pending ? "Deleting…" : "Delete view"}
           </button>

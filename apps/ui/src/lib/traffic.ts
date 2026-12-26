@@ -39,6 +39,8 @@ export interface TrafficState {
   status?: string;
   /** Conditions on the endpoints table's numbers (`?m=p95:gt:500`): rows that don't meet them are left out. */
   metrics?: MetricCond[];
+  /** The saved view the page is on (`?view=`, a UUID); every link keeps it, as Explore's do. */
+  view?: string;
 }
 
 /** The longest consumer id the API takes. */
@@ -87,8 +89,11 @@ export function parseTrafficQuery(params: SearchParams): TrafficState {
       const v = (first(params.status) ?? "").trim().toLowerCase();
       return v.length <= 256 && STATUS_RE.test(v) ? v : "";
     })(),
+    view: VIEW_RE.test(first(params.view) ?? "") ? (first(params.view) ?? "") : "",
   };
 }
+
+const VIEW_RE = /^[0-9a-f-]{36}$/i;
 
 /** A page's `?app=` (#976): an app id, lower-cased, else "" for all apps. */
 export function parseAppParam(v: string | string[] | undefined): string {
@@ -134,6 +139,7 @@ export function trafficHref(project: string, q: Partial<TrafficState>): string {
   if (q.consumer) p.set("consumer", q.consumer);
   if (q.status) p.set("status", q.status);
   for (const m of q.metrics ?? []) p.append("m", metricParam(m));
+  if (q.view) p.set("view", q.view);
   const all = p.toString();
   return `${projectHref(project, "traffic")}${all ? `?${all}` : ""}`;
 }

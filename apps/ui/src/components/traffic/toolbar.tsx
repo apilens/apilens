@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import type { EndpointTraffic, NamedApp } from "@/lib/identity";
+import type { EndpointTraffic, NamedApp, SavedView } from "@/lib/identity";
 import { LIVE_INTERVAL_MS, type TrafficState } from "@/lib/traffic";
 import { Icon } from "../icons";
 import { Tip } from "../explore/tip";
@@ -10,6 +10,7 @@ import { Shortcuts } from "../explore/shortcuts";
 import { TrafficColumnsMenu } from "./columns";
 import { TrafficExport } from "./export";
 import { TrafficScopeSelect } from "./scope-select";
+import { TrafficSaveView, TrafficViewTitle } from "./views";
 import { TrafficFilterBar } from "./filter-bar";
 import "../explore/explore.css";
 
@@ -46,6 +47,9 @@ export function TrafficToolbar({
   statuses = [],
   envCounts = null,
   appCounts = null,
+  views = null,
+  userId = "",
+  admin = false,
   endpoints = [],
   rangeLabel,
 }: {
@@ -60,6 +64,10 @@ export function TrafficToolbar({
   /** Requests per environment and per app, for the title row's App and Environment selects. */
   envCounts?: { value: string; label: string; count: number }[] | null;
   appCounts?: { value: string; label: string; count: number }[] | null;
+  /** Traffic's saved views (null when unread), the signed-in user, and whether they are a project admin. */
+  views?: SavedView[] | null;
+  userId?: string;
+  admin?: boolean;
   /** The endpoints the table lists under the filters, in its order: what Export writes. */
   endpoints?: readonly EndpointTraffic[];
   /** The range in words ("last 24 hours"), for Export's menu and file name. */
@@ -77,6 +85,7 @@ export function TrafficToolbar({
   const [pending, startTransition] = useTransition();
   const toolsEnd = useRef<HTMLDivElement>(null);
   const [shortcuts, setShortcuts] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
   const refresh = () => startTransition(() => router.refresh());
 
   useEffect(() => {
@@ -148,7 +157,9 @@ export function TrafficToolbar({
   return (
     <div className="tr-head">
       <div className="exr-head">
-        <h1 className="exr-title">Traffic</h1>
+        <h1 className="exr-title">
+          <TrafficViewTitle project={project} query={q} views={views} userId={userId} admin={admin} onSaveNew={() => setSaveOpen(true)} />
+        </h1>
         {/* App and Environment, as Explore's title row (Figma 5.10, 2026-12-27): they replace the
             sidebar's Environment section. */}
         <div className="exr-scopes" role="group" aria-label="Scope">
@@ -156,6 +167,8 @@ export function TrafficToolbar({
           <TrafficScopeSelect project={project} query={q} field="env" values={envCounts} apps={apps} />
         </div>
         <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Traffic actions">
+          <TrafficSaveView project={project} query={q} open={saveOpen} onOpen={setSaveOpen} />
+          <span className="exr-divider" aria-hidden="true" />
           <Tip label="Refresh" keys={["⇧", "R"]}>
             <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon" aria-label="Refresh" aria-keyshortcuts="Shift+R" disabled={pending} onClick={refresh}>
               {pending ? (

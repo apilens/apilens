@@ -47,7 +47,7 @@ import { Tip } from "./tip";
 import { FACETS_ACTIONS_ID, FACETS_SLOT_ID } from "./slots";
 import { StatusChart } from "./status-chart";
 import { useStored } from "./use-stored";
-import { SaveView, ViewTitle } from "./views-menu";
+import { SaveView, ViewTitle, exploreSurface } from "./views-menu";
 import { Notice } from "../notice";
 
 /** At and under this viewport width the shell's sidebar (and so the facets) sits in its drawer (shell.css). */
@@ -163,6 +163,7 @@ export function ExploreApp({
   viewRef.current = currentView;
   useEffect(() => setCurrentView(initialView), [initialView]);
   const [saveOpen, setSaveOpen] = useState(false);
+  const viewSurface = exploreSurface(project, q);
 
   // The sidebar toggle (UnifiedLogs.tsx's DataTableSideBarLayout toggle) folds the shell's menu
   // holding the facets away on wide screens; on phones the facets are in the drawer it opens.
@@ -508,8 +509,7 @@ export function ExploreApp({
           <div className="exr-head">
             <h1 className="exr-title">
               <ViewTitle
-                project={project}
-                query={q}
+                surface={viewSurface}
                 views={views}
                 userId={userId}
                 admin={admin}
@@ -525,8 +525,7 @@ export function ExploreApp({
             </div>
             <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Explore actions">
               <SaveView
-                project={project}
-                query={q}
+                surface={viewSurface}
                 open={saveOpen}
                 onOpen={setSaveOpen}
                 onSaved={(id) => {

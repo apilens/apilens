@@ -6,6 +6,7 @@ import { SetupReminder } from "@/components/onboarding/setup-reminder";
 import { TrafficView } from "@/components/traffic/traffic";
 import { TrafficMenu } from "@/components/traffic/menu";
 import { getContext, getSession } from "@/lib/auth/server";
+import { can } from "@/lib/capabilities";
 import { visibleEnvironments } from "@/lib/environments";
 import {
   type CallOptions,
@@ -14,6 +15,7 @@ import {
   type EnvironmentsList,
   type ProjectApps,
   type RequestFacets,
+  type SavedView,
   type TrafficSummary,
   type TrafficTimeseries,
   identity,
@@ -87,7 +89,7 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
       identity().requestFacets(project, { range: q.range, field, limit, ...(q.from && q.to ? { from: q.from, to: q.to } : {}), ...(filter.length ? { filter } : {}) }, o),
     );
   };
-  const [summary, series, endpoints, apps, envs, methods, envCounts, appCounts, consumers, consumerCounts, statusCounts] = await Promise.all([
+  const [summary, series, endpoints, apps, envs, methods, envCounts, appCounts, consumers, consumerCounts, statusCounts, savedViews] = await Promise.all([
     read<TrafficSummary>(next, (o) => identity().trafficSummary(project, scope, o)),
     read<TrafficTimeseries>(next, (o) => identity().trafficTimeseries(project, scope, o)),
     read<{ endpoints: EndpointTraffic[] | null }>(next, (o) => identity().listEndpoints(project, { ...scope, limit: ENDPOINTS_LIMIT }, o)),
@@ -104,6 +106,8 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
     facet("consumer", 12),
     // The sidebar's Level and Status sections: requests per status code under the other filters.
     facet("status", 30),
+    // Saved views of Traffic (surface "endpoints"): the title's views select.
+    read<{ views: SavedView[] | null }>(next, (o) => identity().listSavedViews(project, "endpoints", o)),
   ]);
   const facetValues = (f: RequestFacets | null) => (f === null ? null : (f.values ?? []));
 
@@ -140,6 +144,9 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
         statuses={facetValues(statusCounts)}
         envCounts={facetValues(envCounts)}
         appCounts={facetValues(appCounts)}
+        views={savedViews === null ? null : (savedViews.views ?? [])}
+        userId={context.user.id}
+        admin={can(context.capabilities, project, "capture.manage")}
         audience={consumers === null ? null : { ...consumers.summary, requests: consumers.totals.requests }}
 
         // Links and forms keep the URL form of the scope (`env=all` stays all environments).

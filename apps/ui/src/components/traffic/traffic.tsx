@@ -2,7 +2,7 @@ import { formatCount, formatPerMinute } from "@/lib/consumers";
 import { bucketHrefs, exploreHrefFor } from "@/lib/explore";
 import { formatPercent, formatSpan, ratio } from "@/lib/format";
 import type { ReactNode } from "react";
-import type { EndpointTraffic, NamedApp, TrafficPoint, TrafficSummary } from "@/lib/identity";
+import type { EndpointTraffic, NamedApp, SavedView, TrafficPoint, TrafficSummary } from "@/lib/identity";
 import {
   ENDPOINTS_LIMIT,
   ENDPOINTS_LOAD_FAILED,
@@ -71,6 +71,9 @@ export function TrafficView({
   consumers = null,
   statuses = null,
   envCounts = null,
+  views = null,
+  userId = "",
+  admin = false,
   methods = null,
   appCounts = null,
   audience = null,
@@ -90,6 +93,10 @@ export function TrafficView({
   statuses?: FacetValue[] | null;
   /** Requests per environment under the other filters, for the title row's Environment select. */
   envCounts?: FacetValue[] | null;
+  /** Traffic's saved views (null when unread), the user, and whether they are a project admin. */
+  views?: SavedView[] | null;
+  userId?: string;
+  admin?: boolean;
   /** Requests per method and per app under the page's scope (request facets), for the mix. */
   methods?: FacetValue[] | null;
   appCounts?: FacetValue[] | null;
@@ -135,6 +142,9 @@ export function TrafficView({
         consumers={(consumers ?? []).map((c) => ({ value: c.value, label: c.label || c.value, count: c.count }))}
         statuses={statusOptions(statuses)}
         envCounts={envCounts}
+        views={views}
+        userId={userId}
+        admin={admin}
         appCounts={appCounts}
         endpoints={sorted}
         rangeLabel={rangeWords(q)}
