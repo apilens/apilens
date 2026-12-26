@@ -22,8 +22,8 @@ import "./shell/shell.css";
  * pages in project scope (`project`), and the organization's (Projects, Team, Organization
  * settings) in organization scope (`org`, where `view` is the org page's section). Account scope
  * (`account`: `/settings/*` and `/organizations`) has no rail and no organization crumb (#1051).
- * The rail is expanded, collapsed or expands on hover (the sidebar control at its foot, remembered;
- * `[` flips expanded and collapsed). Below 860px the rail is a drawer opened from the top bar, and
+ * The rail is expanded or expands on hover (the sidebar control at its foot, remembered;
+ * `[` flips between the two). Below 860px the rail is a drawer opened from the top bar, and
  * the bar also names the page and the open incidents (#998).
  * ⌘K opens the scope switcher. `context` is the signed-in user's `GET /users/me/context`; the page
  * has already checked that `project` or `org` is in it. The page renders inside
@@ -90,7 +90,7 @@ export function AppShell({
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSwitcher((s) => !s);
-      } else if (e.key === "[" && !typing && !mod) setMode(mode === "expanded" ? "collapsed" : "expanded");
+      } else if (e.key === "[" && !typing && !mod) setMode(mode === "expanded" ? "hover" : "expanded");
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

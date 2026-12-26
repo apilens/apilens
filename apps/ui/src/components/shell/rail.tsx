@@ -11,12 +11,11 @@ import { Icon } from "../icons";
 import { PopMenu } from "../pop-menu";
 import { RailIcon, type RailIconName, isRailIcon } from "./rail-icons";
 
-/** Supabase's sidebar behaviours: always open, icons only, or icons that open while hovered. */
-export type RailMode = "expanded" | "collapsed" | "hover";
+/** The two sidebar behaviours: always open, or icons that open while hovered. There is no collapsed mode. */
+export type RailMode = "expanded" | "hover";
 
 const MODES: { value: RailMode; label: string }[] = [
   { value: "expanded", label: "Expanded" },
-  { value: "collapsed", label: "Collapsed" },
   { value: "hover", label: "Expand on hover" },
 ];
 
@@ -31,7 +30,9 @@ export function useRailMode(fallback: RailMode = "hover"): [RailMode, (m: RailMo
   useEffect(() => {
     try {
       const saved = localStorage.getItem(KEY);
-      if (saved === "expanded" || saved === "collapsed" || saved === "hover") setMode(saved);
+      // "collapsed" was a third mode once; it reads as expand on hover now.
+      if (saved === "expanded") setMode("expanded");
+      else if (saved === "hover" || saved === "collapsed") setMode("hover");
     } catch {}
   }, []);
   const set = (m: RailMode) => {
@@ -53,7 +54,7 @@ const ORG_ICONS: Record<OrgNavItem, RailIconName> = { projects: "boxes", team: "
  * sidebar control sit at the foot. Page links keep the current `range` and `env` (#992). In
  * organization and account scope (no `project`): Projects, Team and Organization settings, with
  * `orgSection` naming the one on. Labels and pages show when expanded, while hovered in "Expand on
- * hover", and in the phone drawer; collapsed, an area is its icon and links to its page.
+ * hover", and in the phone drawer.
  */
 export function Rail({
   project,
@@ -78,11 +79,9 @@ export function Rail({
   const search = useSearchParams();
   const [control, setControl] = useState(false);
   const controlRef = useRef<HTMLButtonElement>(null);
-  const tips = mode !== "expanded" && !drawer;
-
   const link = (key: string, href: string, on: boolean, label: string, icon: RailIconName) => {
     return (
-      <Link key={key} href={href} className={`rl-item${on ? " on" : ""}`} aria-current={on ? "page" : undefined} data-tip={tips && mode === "collapsed" ? label : undefined}>
+      <Link key={key} href={href} className={`rl-item${on ? " on" : ""}`} aria-current={on ? "page" : undefined}>
         <span className="rl-ic">
           <RailIcon name={icon} />
         </span>
@@ -100,8 +99,6 @@ export function Rail({
   const leaf = (p: ContextProject, e: NavLeaf) => link(e.slug, sidebarHref(p.slug, e.slug, search), view === e.slug, e.label, iconOf(e.icon));
   const area = (p: ContextProject, a: NavArea) => {
     const holds = current === a.id;
-    // Collapsed for good (no hover): the area is its icon, a link to its page (the open one or the first).
-    if (mode === "collapsed" && !drawer) return link(a.id, sidebarHref(p.slug, holds ? view : a.pages[0].slug, search), holds, a.label, iconOf(a.icon));
     const isOpen = open === a.id;
     return (
       <div key={a.id} className="rl-areawrap">
@@ -146,7 +143,7 @@ export function Rail({
         <div className="rl-foot">
           {project && tree ? tree.foot.map((e) => leaf(project, e)) : null}
           {drawer ? null : (
-            <button ref={controlRef} type="button" className={`rl-item rl-control${control ? " is-open" : ""}`} aria-haspopup="menu" aria-expanded={control} aria-label="Sidebar control" data-tip={tips && mode === "collapsed" && !control ? "Sidebar control" : undefined} onClick={() => setControl((c) => !c)}>
+            <button ref={controlRef} type="button" className={`rl-item rl-control${control ? " is-open" : ""}`} aria-haspopup="menu" aria-expanded={control} aria-label="Sidebar control" onClick={() => setControl((c) => !c)}>
               <span className="rl-ic">
                 <RailIcon name="panel" />
               </span>
