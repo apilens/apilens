@@ -1,0 +1,46 @@
+---
+title: "MCP server"
+description: "Let an AI agent query your API traffic through apiLens's Model Context Protocol endpoint."
+---
+
+apiLens serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint, so an AI agent (Claude, Cursor, or any MCP client) can answer questions such as "which endpoints got slower today?" from your real traffic.
+
+The agent writes the same [query](/query/query-api) the Query API and Explore use. You can open what it ran, check it, and save it as a view.
+
+## Connect
+
+**URL:** `https://api.apilens.ai/api/v1/mcp` (or your self-hosted dashboard API).
+
+Authenticate with a project **read key**: `Authorization: Bearer <read_key>`. The agent can read only that key's project, and only read.
+
+```json title="mcp.json"
+{
+  "mcpServers": {
+    "apilens": {
+      "type": "http",
+      "url": "https://api.apilens.ai/api/v1/mcp",
+      "headers": {"Authorization": "Bearer apl_live_…"}
+    }
+  }
+}
+```
+
+The endpoint speaks streamable HTTP with plain JSON responses and keeps no session.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `list_datasets` | The datasets the agent can read and their measures |
+| `describe_fields` | A dataset's fields (type, unit, operators, description), its measures, and the body/response/query fields seen in your data |
+| `get_field_values` | The values of one field with request counts, such as status codes, endpoints or consumers |
+| `run_query` | Runs a query and returns the frame as structured content, a short text summary, and a link that opens the rows in Explore |
+| `validate_query` | Checks a query and says which table it would read, without running it |
+
+All tools are read-only. A mistake, such as an unknown field or a misspelled key, comes back as a tool error that names the problem and suggests the fix, so the agent can correct its own call.
+
+The server also serves a guide, `apilens://guide/query`, with the query format and worked examples.
+
+## Limits
+
+Agent queries run with tighter limits than the dashboard: a shorter time limit, fewer rows read, and at most 200 rows per call. When more rows exist, the result says so instead of cutting them silently.

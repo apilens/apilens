@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,6 +21,8 @@ import (
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
+	"github.com/apilens/apilens/internal/query/engine"
+	"github.com/apilens/apilens/internal/query/spec"
 )
 
 // Saved views: named filter sets of a dashboard surface, kept per project.
@@ -56,7 +60,7 @@ type SavedView struct {
 	ID        string         `json:"id" format:"uuid" doc:"The view's id."`
 	Name      string         `json:"name" doc:"Display name."`
 	Surface   string         `json:"surface" enum:"explore,endpoints,errors,performance,consumers,apps,logs" doc:"The dashboard surface the view belongs to."`
-	Filter    map[string]any `json:"filter" doc:"The surface's filter state, as saved. The server stores it as is."`
+	Filter    map[string]any `json:"filter" doc:"The surface's filter state, as saved. The server checks the field:op:value conditions of an Explore view's query string, and a query document under spec (POST /api/v1/query's body) on any surface; the rest is stored as is."`
 	Shared    bool           `json:"shared" doc:"Whether everyone who can view the project sees the view; false means only its creator does."`
 	CreatedBy *string        `json:"created_by" required:"true" nullable:"true" format:"uuid" doc:"The user who created the view; null once that user is gone."`
 	CreatedAt time.Time      `json:"created_at" doc:"When the view was created."`
@@ -262,6 +266,9 @@ func (s *Service) createSavedView(ctx context.Context, in *createSavedViewInput)
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkViewFilter(t.ProjectID, in.Body.Surface, in.Body.Filter); err != nil {
+		return nil, err
+	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return nil, internalError("view id", err)
@@ -298,6 +305,9 @@ func (s *Service) updateSavedView(ctx context.Context, projects ProjectAuthorize
 	}
 	cur, err := editableView(ctx, store, projects, p, t, in.Project, in.ID)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkViewFilter(t.ProjectID, cur.Surface, in.Body.Filter); err != nil {
 		return nil, err
 	}
 	row, err := store.UpdateSavedView(ctx, db.UpdateSavedViewParams{
@@ -390,6 +400,54 @@ func editableView(ctx context.Context, store SavedViewStore, projects ProjectAut
 
 func ownsView(r db.SavedView, user *uuid.UUID) bool {
 	return user != nil && r.CreatedBy != nil && *r.CreatedBy == *user
+}
+
+// checkViewFilter checks what the query engine can read of a view's filter
+// before it is stored (ADR 0027), so a view never saves a filter its page
+// would refuse: an Explore view's field:op:value conditions (the filter
+// parameters of its query string), and a query document under spec, which
+// any surface may keep. Everything else is stored as is.
+func (s *Service) checkViewFilter(project uuid.UUID, surface string, filter map[string]any) error {
+	if raw, ok := filter["query"].(string); ok && surface == "explore" {
+		vals, err := url.ParseQuery(raw)
+		if err != nil {
+			return huma.Error422UnprocessableEntity("filter.query must be a URL query string")
+		}
+		if _, err := parseConditions(vals["filter"]); err != nil {
+			return huma.Error422UnprocessableEntity("filter.query: " + err.Error())
+		}
+	}
+	if doc, ok := filter["spec"]; ok {
+		b, err := json.Marshal(doc)
+		if err != nil {
+			return huma.Error422UnprocessableEntity("filter.spec must be a query document")
+		}
+		q, err := spec.Decode(b)
+		if err != nil {
+			return huma.Error422UnprocessableEntity("filter.spec: " + err.Error())
+		}
+		if _, err := s.queryEngine().Prepare(engine.Request{Project: project, Query: q}); err != nil {
+			return huma.Error422UnprocessableEntity("filter.spec: " + err.Error())
+		}
+	}
+	return nil
+}
+
+// parseConditions reads conditions the way the request log does, answering
+// the first invalid one.
+func parseConditions(raw []string) ([]condition, error) {
+	if len(raw) > maxConditions {
+		return nil, fmt.Errorf("at most %d filter conditions", maxConditions)
+	}
+	out := make([]condition, 0, len(raw))
+	for _, c := range raw {
+		pc, err := parseCondition(c)
+		if err != nil {
+			return nil, fmt.Errorf("invalid filter: %w", err)
+		}
+		out = append(out, pc)
+	}
+	return out, nil
 }
 
 // normalizeView trims and checks a view's name and encodes its filter.

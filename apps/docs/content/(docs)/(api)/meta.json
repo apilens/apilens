@@ -1,6 +1,6 @@
 {
   "title": "API",
-  "description": "The ingest API the SDKs call",
+  "description": "The ingest API the SDKs call, and the Query API and MCP server that read your data",
   "root": true,
   "pages": [
     "---Ingest API---",
@@ -8,6 +8,9 @@
     "./ingest/request-schema",
     "./ingest/heartbeat",
     "./ingest/ingest-health",
+    "---Query API---",
+    "./query/query-api",
+    "./query/mcp",
     "---Endpoints---",
     "...api-reference"
   ]

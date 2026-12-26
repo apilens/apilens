@@ -1,0 +1,110 @@
+---
+title: "Query API"
+description: "Read your API traffic with one query document: totals, trends, top endpoints, raw requests and field values."
+---
+
+The Query API reads the data behind Traffic and Explore. You send one JSON document, the **query**, and get back a **frame**: typed columns plus a note of how the result was read. Explore's filters, saved views and the [MCP server](/query/mcp) all use the same query.
+
+**Host:** your dashboard API, for example `https://api.apilens.ai`.
+
+## Authentication
+
+Use a project **read key** (scope `read`) as `Authorization: Bearer <read_key>`; the query reads that key's project. A signed-in session works too, with `?project=<slug>`. The project always comes from the key or session, never from the query.
+
+## Run a query
+
+```bash
+curl -s https://api.apilens.ai/api/v1/query \
+  -H "Authorization: Bearer $APILENS_READ_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "dataset": "requests",
+    "request_type": "scalar",
+    "time": {"range": "24h"},
+    "filters": ["status:eq:5xx"],
+    "aggregations": [{"measure": "requests"}, {"measure": "p95_latency_ms", "as": "p95"}],
+    "group_by": ["method", "path"],
+    "order": [{"by": "requests", "desc": true}],
+    "limit": 10
+  }'
+```
+
+The answer is a frame:
+
+```json
+{
+  "fields": [
+    {"name": "method", "type": "enum", "role": "group", "label": "Method"},
+    {"name": "path", "type": "string", "role": "group", "label": "Endpoint"},
+    {"name": "requests", "type": "number", "role": "measure", "label": "Requests"},
+    {"name": "p95", "type": "number", "unit": "ms", "role": "measure", "label": "p95 response time"}
+  ],
+  "values": [["POST", "GET"], ["/orders", "/orders/{id}"], [42, 7], [1480.2, 702.5]],
+  "meta": {"source": "api_requests", "reason": "read raw rows: the rollups are not kept by status", "rows": 2, "truncated": false, "query_id": "…"}
+}
+```
+
+`values` holds one array per column, all the same length. `meta` says which table was read and why, the window, whether more rows exist (`truncated`), and the ClickHouse `query_id`.
+
+## The query
+
+| Key | What it does |
+|---|---|
+| `dataset` | What to read. `requests` is every API request. `GET /api/v1/datasets` lists them. |
+| `request_type` | `raw` rows (newest first), `timeseries` (measures per time bucket), `scalar` (measures over the window, per group with `group_by`), or `facet` (the values of one field with counts). |
+| `time` | `{"range": "15m" \| "1h" \| "6h" \| "24h" \| "7d" \| "30d"}` or `{"from": "…", "to": "…"}` (RFC 3339). At most 31 days. |
+| `filters` | `field:op:value` conditions, exactly as in an Explore link. |
+| `where` | An expression, for what `filters` cannot say (OR across fields, nesting). |
+| `aggregations` | Measures to compute: `[{"measure": "error_rate", "as": "errors"}]`. |
+| `group_by` | Fields to group by, or the one field a `facet` counts. |
+| `select` | Fields a `raw` read returns. |
+| `order`, `limit`, `offset` | Sort, size and paging. `raw` pages with `cursor`, the last frame's `meta.next_cursor`. |
+| `step` | Timeseries bucket width (`1m` to `1d`). Omitted, one is picked that draws the window in at most 100 buckets. |
+| `v` | The document version, `1`. Saved queries keep theirs; the server upgrades older ones. |
+
+An unknown key is refused with a suggestion: `groupBy` answers `422` with `did you mean "group_by"?`.
+
+## Filters
+
+`filters` takes the Explore syntax. The values of one field's `eq` (or `contains`) are alternatives; everything else must all match. `gt` and `lt` mean **at least** and **at most**.
+
+```json
+"filters": ["status:eq:5xx", "status:eq:429", "env:eq:production", "latency:gt:500", "body.customer.id:eq:42"]
+```
+
+`where` takes an expression with `AND`, `OR`, `NOT`, parentheses, `=`, `!=`, `>`, `>=`, `<`, `<=` (here `>` and `<` are strict), `CONTAINS`, `IN (…)`, `BETWEEN a AND b` and `EXISTS`. A bare word searches the endpoint path.
+
+```json
+"where": "status = \"5xx\" OR (path = \"/checkout/{id}\" AND latency >= 1000)"
+```
+
+`filters` and `where` are combined with AND.
+
+## Fields and measures
+
+`GET /api/v1/datasets/requests/fields` lists every field with its type, unit, operators and description, plus the body, response and query fields seen in your data. The main ones:
+
+| Field | Meaning |
+|---|---|
+| `path` | Route template, e.g. `/orders/{id}` |
+| `method`, `status`, `level` | HTTP method; status code, class (`4xx`) or range (`500-503`); `success`, `warning` (4xx) or `error` (5xx) |
+| `app`, `env` | The app (by id) and environment |
+| `consumer`, `consumer_group` | Who called |
+| `latency`, `request_size`, `response_size`, `db_ms`, `http_ms` | Numbers, in ms or bytes |
+| `body.<path>`, `response.<path>`, `query.<name>` | Fields extracted from the request |
+
+| Measure | Meaning |
+|---|---|
+| `requests` | Requests |
+| `client_errors`, `server_errors` | 4xx and 5xx counts |
+| `error_rate`, `client_error_rate` | 5xx and 4xx share, 0 to 1 |
+| `p50_latency_ms` … `p99_latency_ms`, `avg_latency_ms`, `max_latency_ms` | Response time |
+| `time_spent_ms`, `request_bytes`, `response_bytes` | Totals |
+| `consumers` | Unique consumers |
+
+`GET /api/v1/datasets/requests/fields/{field}/values` lists a field's values with counts: what a filter on it can name.
+
+## Rollups and limits
+
+Charts and totals read per-minute and per-hour rollups when every filter and group field is kept there (app, environment, method, route template). Anything else, such as a status, consumer or body filter, reads raw requests, which reach back at most 7 days per query. `meta.source` and `meta.reason` say which happened.
+
+Queries run with a time limit and a cap on rows read. A query over a limit fails with an error instead of returning partial numbers. `POST /api/v1/query/validate?estimate=true` checks a query without running it and estimates the rows it would read.

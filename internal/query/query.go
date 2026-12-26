@@ -27,6 +27,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/platform/authn"
+	"github.com/apilens/apilens/internal/query/exec"
 )
 
 // Scope required on keys that read data.
@@ -63,6 +64,8 @@ type Service struct {
 	healthChecksPrivate bool // health check URLs may point to private addresses
 
 	audit *auditDeps // nil: changes are not audited
+
+	engine engineState // the query engine, built on first use (query_engine.go)
 }
 
 // NewService builds a Service.
@@ -334,12 +337,24 @@ func (w window) previous() window {
 	return window{name: w.name, from: w.from.Add(-span), to: w.from, bucket: w.bucket, table: w.table}
 }
 
-// queryCtx bounds every dashboard query.
+// queryCtx bounds every dashboard query that has not moved onto the query
+// engine yet, and tags it with the log_comment the engine's executor writes
+// (project, caller, surface), so system.query_log can answer per-project
+// cost for every read. It sets no query_id: several handlers run parallel
+// queries on one context, and ClickHouse refuses a second running query
+// with the same id. It keeps the old
+// result_overflow_mode=break until each read moves onto the engine, whose
+// executor throws instead of truncating.
 func queryCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	tags := exec.Tags{Principal: principalTag(ctx), Surface: "dashboard", Workload: exec.Interactive}
+	if p, err := principalFrom(ctx); err == nil {
+		tags.Project = p.ProjectID
+	}
 	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
 		"max_execution_time":   15,
 		"max_result_rows":      100_000,
 		"result_overflow_mode": "break",
+		"log_comment":          tags.Comment(),
 	}))
 	return context.WithTimeout(ctx, 20*time.Second)
 }
