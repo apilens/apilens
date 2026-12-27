@@ -146,7 +146,16 @@ export function ExploreApp({
   const [live, setLive] = useState(true);
   const [dimBefore, setDimBefore] = useState<number | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [selected, setSelectedState] = useState<ReadonlySet<string>>(() => new Set());
+  // The selection as of the last key press: a held Shift+↑/↓ repeats faster than React renders,
+  // and each press must extend the range the previous one made, not start a new one.
+  const selectedNow = useRef(selected);
+  selectedNow.current = selected;
+  const setSelected = (next: ReadonlySet<string> | ((s: ReadonlySet<string>) => ReadonlySet<string>)) => {
+    const value = typeof next === "function" ? next(selectedNow.current) : next;
+    selectedNow.current = value;
+    setSelectedState(value);
+  };
   const anchor = useRef<string | null>(null);
   const facetSlot = useSlot(FACETS_SLOT_ID);
   const [shortcuts, setShortcuts] = useState(false);
@@ -348,7 +357,7 @@ export function ExploreApp({
   };
   const onExtend = (from: RequestRow, to: RequestRow) => {
     // A fresh selection starts at the focused row, not at an anchor left from an earlier one.
-    const a = selected.size && anchor.current ? anchor.current : rowKey(from, 0);
+    const a = selectedNow.current.size && anchor.current ? anchor.current : rowKey(from, 0);
     anchor.current = a;
     selEnd.current = rowKey(to, 0);
     setSelected(new Set(rangeKeys(keys, a, rowKey(to, 0))));
@@ -424,13 +433,13 @@ export function ExploreApp({
       // moving end, or from the open request, as they do inside the table.
       if (e.shiftKey && (e.key === "ArrowDown" || e.key === "ArrowUp") && !(e.target as HTMLElement).closest?.(".exl-grid") && keys.length) {
         const openKey = qRef.current.id ? keys.find((k, i) => rows?.[i]?.id === qRef.current.id) : undefined;
-        const end = (selected.size ? selEnd.current : null) ?? openKey ?? anchor.current;
+        const end = (selectedNow.current.size ? selEnd.current : null) ?? openKey ?? anchor.current;
         const at = end ? keys.indexOf(end) : -1;
         if (at < 0) return;
         e.preventDefault();
         const ni = Math.max(0, Math.min(keys.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)));
         const next = keys[ni];
-        const a = selected.size && anchor.current ? anchor.current : keys[at];
+        const a = selectedNow.current.size && anchor.current ? anchor.current : keys[at];
         anchor.current = a;
         selEnd.current = next;
         setSelected(new Set(rangeKeys(keys, a, next)));

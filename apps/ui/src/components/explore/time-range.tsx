@@ -95,21 +95,15 @@ function TimeRangeButton({ query: q, onRange, chevron = false }: { query: Explor
   );
 }
 
-/** Whether the range is not Explore's default (the last 24 hours, live): the filter bar then shows it as a pill. */
+/** Whether the range is not Explore's default (the last 24 hours, live): the pill then offers × to reset it. */
 export const rangeIsSet = (q: Pick<ExploreQuery, "range" | "from" | "to">) => isCustom(q) || q.range !== DEFAULT_RANGE;
 
 /**
- * The filter bar's Time range pill (`Time range = Last 7 days`, or the custom window), shown only
- * while the range differs from the default 24 hours. Its body opens the same date picker as the
- * sidebar's button; its × goes back to the default.
+ * The filter bar's Time range pill (`Last 24 hours`, `Last 7 days`, or the custom window), always
+ * shown so the bar says what time it reads. Its body opens the same date picker as the sidebar's
+ * button; away from the default 24 hours its × goes back to it.
  */
 export function TimeRangePill({ query: q, onRange }: { query: ExploreQuery; onRange: (r: RangePick) => void }) {
-  // At the default 24 hours there is no pill: the sidebar's Time range shows it and opens the picker.
-  if (!rangeIsSet(q)) return null;
-  return <TimeRangePillShown query={q} onRange={onRange} />;
-}
-
-function TimeRangePillShown({ query: q, onRange }: { query: ExploreQuery; onRange: (r: RangePick) => void }) {
   const tz = useTimeZone();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -135,13 +129,15 @@ function TimeRangePillShown({ query: q, onRange }: { query: ExploreQuery; onRang
         <Icon name="clock" />
         <span className="exp-pill__value">{text}</span>
       </button>
-      <Tip label="Reset to the last 24 hours">
-        <button type="button" className="exp-pill__x" aria-label="Reset time range to the last 24 hours" onClick={() => onRange({ range: DEFAULT_RANGE })}>
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-          </svg>
-        </button>
-      </Tip>
+      {rangeIsSet(q) ? (
+        <Tip label="Reset to the last 24 hours">
+          <button type="button" className="exp-pill__x" aria-label="Reset time range to the last 24 hours" onClick={() => onRange({ range: DEFAULT_RANGE })}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+            </svg>
+          </button>
+        </Tip>
+      ) : null}
       {open ? (
         <Popover id={`${id}-pop`} anchor={trigger} onClose={close}>
           <DatePicker

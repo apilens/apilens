@@ -21,13 +21,13 @@ const KEYS: [string, string[]][] = [
 ];
 
 /**
- * Explore's keyboard shortcuts (#1053), opened with "?" or the title row's key cap: a titled 360px
+ * Explore's keyboard shortcuts (#1053), opened with "?" or the title row's key cap: a titled 392px
  * popover, each action on the left and its keys as mono caps on the right, anchored at the
  * title row's end.
  */
 export function Shortcuts({ open, onClose, anchor, keys = KEYS }: { open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; /** Another page's list (Traffic); Explore's by default. */ keys?: readonly [string, string[]][] }) {
   return (
-    <PopMenu open={open} onClose={onClose} triggerRef={anchor} label="Keyboard shortcuts" role="dialog" align="end" width={360} className="exk-pop">
+    <PopMenu open={open} onClose={onClose} triggerRef={anchor} label="Keyboard shortcuts" role="dialog" align="end" width={392} className="exk-pop">
       <table className="exk">
         <caption className="exk__title">Keyboard shortcuts</caption>
         <tbody>

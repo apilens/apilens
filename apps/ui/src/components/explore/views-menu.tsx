@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type FormEvent, useId, useRef, useState, useTransition } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState, useTransition } from "react";
 import { deleteExploreView, saveExploreView, updateExploreView } from "@/app/project/[project]/explore/actions";
 import { type ExploreQuery, exploreUrl } from "@/lib/explore-query";
 import { VIEW_NAME_MAX, sameView, viewGroups, viewHref, viewQuery } from "@/lib/explore-views";
@@ -37,6 +37,26 @@ export type ViewSurface = {
   update: (id: string, name: string, query: string, shared: boolean) => Promise<Result>;
   remove: (id: string) => Promise<Result>;
 };
+
+/**
+ * The page as the user last left it outside any view (its filters, range and columns), per page,
+ * so leaving a view comes back to it rather than to an empty page. Browser storage only: it can be
+ * missing or blocked, and then the page without filters stands in.
+ */
+const DEFAULT_KEY = (base: string) => `apilens.views.default:${base}`;
+function rememberDefault(base: string, href: string) {
+  try {
+    localStorage.setItem(DEFAULT_KEY(base), href);
+  } catch {}
+}
+function defaultHref(base: string): string {
+  try {
+    const href = localStorage.getItem(DEFAULT_KEY(base));
+    // Only a link to this same page counts: a stored value must not lead anywhere else.
+    if (href && href.split("?")[0] === base.split("?")[0]) return href;
+  } catch {}
+  return base;
+}
 
 /** Explore's views: surface "explore", the Explore URL's state. */
 export function exploreSurface(project: string, query: ExploreQuery): ViewSurface {
@@ -95,11 +115,22 @@ export function ViewTitle({
   const mayEdit = active !== null && (active.created_by === userId || (active.shared && admin));
   const groups = viewGroups(list, userId, find);
 
+  // Outside a view, the page as it stands is the default view to come back to.
+  useEffect(() => {
+    if (!current) rememberDefault(surface.base, surface.here);
+  }, [current, surface.base, surface.here]);
+
+  /** Leaves the open view for the default view, with the filters it last had. */
+  const leave = () => {
+    setMenu(false);
+    onCurrent(null);
+    router.push(defaultHref(surface.base), { scroll: false });
+  };
+
   const pick = (v: SavedView) => {
     setMenu(false);
     if (active?.id === v.id) {
-      onCurrent(null);
-      router.push(surface.base, { scroll: false });
+      leave();
       return;
     }
     onCurrent(v.id);
@@ -134,6 +165,13 @@ export function ViewTitle({
         {edited ? <span className="exr-viewtitle__edited" aria-hidden="true" /> : null}
         <Icon name="chevronDown" />
       </button>
+      {active ? (
+        <Tip label={`Back to ${surface.title}`}>
+          <button type="button" className="exr-viewback" aria-label={`Leave this view, back to ${surface.title}`} onClick={leave}>
+            <Icon name="x" />
+          </button>
+        </Tip>
+      ) : null}
       <PopMenu open={menu} onClose={() => setMenu(false)} triggerRef={trigger} label="Saved views" width={300} className="exv" id={`${id}-menu`}>
         <label className="ah-search exv-find">
           <Icon name="explore" />
