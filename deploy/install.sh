@@ -28,10 +28,18 @@ set -eu
 
 REPO="apilens/apilens"
 
-say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
-warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
+# Colours only on a terminal, and never with NO_COLOR.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+	B=$(printf '\033[1m') D=$(printf '\033[2m') G=$(printf '\033[32m') C=$(printf '\033[36m')
+	Y=$(printf '\033[33m') E=$(printf '\033[31m') R=$(printf '\033[0m')
+else
+	B='' D='' G='' C='' Y='' E='' R=''
+fi
+
+say() { printf '%s==>%s %s\n' "$B" "$R" "$*"; }
+warn() { printf '%swarning:%s %s\n' "$Y" "$R" "$*" >&2; }
 die() {
-	printf '\033[31merror:\033[0m %s\n' "$*" >&2
+	printf '%serror:%s %s\n' "$E" "$R" "$*" >&2
 	exit 1
 }
 
@@ -96,6 +104,16 @@ main() {
 	need docker "install Docker from https://docs.docker.com/get-docker/"
 	docker info >/dev/null 2>&1 || die "cannot reach the Docker daemon: is it running, and may this user use it?"
 	docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required (the 'docker compose' plugin)"
+
+	# On a terminal, offer to create the first owner now, before the long part.
+	if [ -z "$email" ] && [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
+		printf '%sEmail for the first owner%s (Enter to skip and sign up in the browser): ' "$B" "$R"
+		read -r email </dev/tty || email=""
+	fi
+	case "$email" in
+	"" | *@*.*) ;;
+	*) die "not an email address: $email" ;;
+	esac
 
 	# Run from a checkout: use it. Otherwise download the source.
 	here=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
@@ -178,20 +196,54 @@ main() {
 		key=$(printf '%s\n' "$out" | tail -n 1 | sed -n 's/.*"api_key":"\([^"]*\)".*/\1/p')
 	fi
 
-	printf '\n\033[1mapiLens is running.\033[0m\n\n'
-	printf '  Dashboard   http://localhost:%s\n' "$web_port"
-	printf '  Ingest      http://localhost:%s/v1   (OpenTelemetry: /otlp)\n' "$ingest_port"
-	printf '  Files       %s\n\n' "$compose_dir"
+	# The summary: where to go, how to sign in, where the secrets are.
+	short() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
+	cdir=$(short "$compose_dir")
+	cenv=$(short "$env_file")
+	section() { printf '\n  %s%s%s\n' "$B" "$1" "$R"; }
+	row() { printf '    %s%-10s%s %s\n' "$D" "$1" "$R" "$2"; }
+
+	printf '\n  %s✔ apiLens is ready%s\n' "$G$B" "$R"
+	printf '  %sFolder  %s%s   %s(run the commands below in it)%s\n' "$D" "$R" "$cdir" "$D" "$R"
+
+	section "Open the dashboard"
+	printf '    %shttp://localhost:%s%s\n' "$C" "$web_port" "$R"
+
+	section "Sign in"
 	if [ -n "$link" ]; then
-		printf '  Sign in as %s (works once, for 15 minutes):\n    %s\n\n' "$email" "$link"
-		[ -n "${key:-}" ] && printf '  Ingest API key for the SDK:\n    %s\n\n' "$key"
+		row "Email" "$email"
+		row "Link" "$C$link$R"
+		row "" "${D}opens once, within 15 minutes$R"
 	else
-		printf '  Open the dashboard and create an account. No email is sent until you\n'
-		printf '  configure SMTP; read the sign-in code with:\n'
-		printf '    cd %s && docker compose logs apilens | grep -i "not delivered"\n\n' "$compose_dir"
+		row "Account" "Create one in the dashboard with your email."
+		row "Code" "No email is sent until SMTP is set up; read the 6-digit code with:"
+		row "" "${C}docker compose logs apilens | grep -i \"not delivered\"$R"
 	fi
-	printf '  Upgrade: run this installer again.  Stop: cd %s && docker compose down\n' "$compose_dir"
-	printf '  Back up %s: it holds the keys to your data.\n' "$env_file"
+	row "Password" "none: apiLens signs in with an email code, a link or a passkey"
+	[ -n "$link" ] && row "New link" "${C}docker compose run --rm --entrypoint /apilens apilens user magic-link -email=$email$R"
+
+	section "Send data"
+	if [ -n "${key:-}" ]; then
+		row "API key" "$key"
+	else
+		row "API key" "create one in the dashboard: Access → API keys"
+	fi
+	row "Ingest" "http://localhost:$ingest_port/v1   ${D}OpenTelemetry: /otlp$R"
+
+	section "Passwords and secrets"
+	row "File" "$cenv   ${D}only you can read it$R"
+	row "Holds" "POSTGRES_PASSWORD, CLICKHOUSE_PASSWORD, VALKEY_PASSWORD,"
+	row "" "SESSION_SECRET, SPICEDB_PRESHARED_KEY, APILENS_IDENTITY__KEY_ENCRYPTION_KEY"
+	row "Show" "${C}grep -E 'PASSWORD|SECRET|_KEY=' .env$R"
+	row "" "${Y}Back it up with your data: losing it signs everyone out.$R"
+
+	section "Manage"
+	row "Status" "docker compose ps"
+	row "Logs" "docker compose logs -f apilens"
+	row "Stop" "docker compose down        ${D}data is kept; down -v deletes it$R"
+	row "Upgrade" "run the installer again    ${D}secrets and data are kept$R"
+	row "Docs" "https://docs.apilens.ai/self-host/install"
+	printf '\n'
 }
 
 main "$@"

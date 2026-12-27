@@ -46,8 +46,10 @@ One command installs and starts apiLens with Docker Compose:
 curl -fsSL https://raw.githubusercontent.com/apilens/apilens/main-sandbox/deploy/install.sh | sh
 ```
 
-Then open http://localhost:3000. Add `-s -- --email you@example.com` after `sh` to get a
-sign-in link without setting up email.
+It asks for your email, builds or pulls the images and starts everything. When it finishes it
+prints the dashboard URL (http://localhost:3000), a one-time sign-in link and an API key.
+There is no account password: you sign in with an email code, a link or a passkey. The
+database and service passwords it generated are in `apilens/deploy/compose/.env`.
 
 - [Install guide](https://docs.apilens.ai/self-host/install): options, upgrades, your own domain
 - [`deploy/install.sh`](deploy/install.sh): the script, to read before you run it
