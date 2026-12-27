@@ -109,12 +109,19 @@ main() {
 		if [ -f "$root/deploy/compose/compose.yaml" ]; then
 			say "Updating $root to $ref"
 		else
-			say "Downloading apiLens ($ref, about 70 MB) into $root"
+			say "Downloading apiLens ($ref, about 45 MB) into $root"
 		fi
 		mkdir -p "$root"
 		root=$(cd "$root" && pwd)
-		curl -fsSL "https://codeload.github.com/$REPO/tar.gz/$ref" | tar -xz -C "$root" --strip-components=1 ||
+		# To a file first, so a stalled or cut connection is retried instead of
+		# leaving a half-unpacked tree; a transfer under 1 KB/s for 30s counts as stalled.
+		tgz=$(mktemp "${TMPDIR:-/tmp}/apilens.XXXXXX")
+		trap 'rm -f "$tgz"' EXIT
+		curl -fSL --retry 5 --retry-delay 2 --speed-limit 1024 --speed-time 30 \
+			--progress-bar -o "$tgz" "https://codeload.github.com/$REPO/tar.gz/$ref" ||
 			die "could not download $REPO at $ref"
+		tar -xzf "$tgz" -C "$root" --strip-components=1 || die "could not unpack the download"
+		rm -f "$tgz"
 	fi
 
 	compose_dir="$root/deploy/compose"
