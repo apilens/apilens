@@ -120,6 +120,7 @@ jobs:
               - .github/workflows/ci.yml
             compose:
               - 'deploy/compose/**'
+              - 'deploy/install.sh'
               - 'deploy/docker/**'
               - 'apps/ui/Dockerfile'
               - .github/workflows/ci.yml
@@ -443,6 +444,38 @@ jobs:
       - name: ct lint
         run: ct lint --charts deploy/helm/apilens --validate-maintainers=false --check-version-increment=false
 
+  installer:
+    name: One-step installer (deploy/install.sh)
+    needs: changes
+    if: needs.changes.outputs.compose == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck -s sh deploy/install.sh
+      - name: Install from the checkout
+        run: ./deploy/install.sh --build --email owner@example.com --org acme | tee install.log
+      - name: The stack serves and the first owner can sign in
+        run: |
+          curl -fsS http://localhost:8080/readyz
+          curl -fsS -o /dev/null http://localhost:3000/
+          grep -q 'http://localhost:3000/verify?' install.log
+      - name: A re-run keeps the secrets
+        run: |
+          cp deploy/compose/.env env.before
+          ./deploy/install.sh --build
+          cmp deploy/compose/.env env.before
+          test "$(stat -c %a deploy/compose/.env)" = 600
+      - name: Logs on failure
+        if: failure()
+        working-directory: deploy/compose
+        run: docker compose logs --no-color --tail=200
+
   e2e:
     name: End-to-end (compose all-in-one)
     needs: changes
@@ -596,6 +629,7 @@ jobs:
       - sdk-java
       - action-release
       - helm
+      - installer
       - e2e
       - security
     runs-on: ubuntu-24.04

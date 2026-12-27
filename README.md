@@ -36,8 +36,19 @@ app = FastAPI()
 app.add_middleware(ApiLensMiddleware, api_key=os.environ["APILENS_API_KEY"], app_id="orders-api")
 ```
 
-SDKs for Python, Node.js and Java, plus any OpenTelemetry exporter. Self-host
-with Docker Compose or Helm: see the [docs](https://docs.apilens.ai).
+SDKs for Python, Node.js and Java, plus any OpenTelemetry exporter.
+
+## Self-host
+
+One command installs and starts apiLens with Docker Compose:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/apilens/apilens/main-sandbox/deploy/install.sh | sh
+```
+
+Then open http://localhost:3000. Add `-s -- --email you@example.com` after `sh` to get a
+sign-in link without setting up email. Options, upgrades and Helm:
+[Install](https://docs.apilens.ai/self-host/install).
 
 ## Contributing
 
