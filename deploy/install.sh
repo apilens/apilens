@@ -109,7 +109,7 @@ main() {
 		if [ -f "$root/deploy/compose/compose.yaml" ]; then
 			say "Updating $root to $ref"
 		else
-			say "Downloading apiLens ($ref) into $root"
+			say "Downloading apiLens ($ref, about 70 MB) into $root"
 		fi
 		mkdir -p "$root"
 		root=$(cd "$root" && pwd)
