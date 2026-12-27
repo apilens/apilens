@@ -1,7 +1,7 @@
 #!/bin/sh
 # apiLens one-step installer: self-hosts apiLens with Docker Compose.
 #
-#   curl -fsSL https://raw.githubusercontent.com/apilens/apilens/main-sandbox/deploy/install.sh | sh
+#   curl -fsSL https://docs.apilens.ai/install.sh | sh
 #
 # or, from a checkout of the repository:
 #
@@ -220,7 +220,10 @@ main() {
 		row "" "${C}docker compose logs apilens | grep -i \"not delivered\"$R"
 	fi
 	row "Password" "none: apiLens signs in with an email code, a link or a passkey"
-	[ -n "$link" ] && row "New link" "${C}docker compose run --rm --entrypoint /apilens apilens user magic-link -email=$email$R"
+	if [ -n "$link" ]; then
+		row "New link" "${C}docker compose run --rm --entrypoint /apilens apilens \\$R"
+		row "" "${C}  user magic-link -email=$email$R"
+	fi
 
 	section "Send data"
 	if [ -n "${key:-}" ]; then
@@ -233,7 +236,8 @@ main() {
 	section "Passwords and secrets"
 	row "File" "$cenv   ${D}only you can read it$R"
 	row "Holds" "POSTGRES_PASSWORD, CLICKHOUSE_PASSWORD, VALKEY_PASSWORD,"
-	row "" "SESSION_SECRET, SPICEDB_PRESHARED_KEY, APILENS_IDENTITY__KEY_ENCRYPTION_KEY"
+	row "" "SESSION_SECRET, SPICEDB_PRESHARED_KEY,"
+	row "" "APILENS_IDENTITY__KEY_ENCRYPTION_KEY"
 	row "Show" "${C}grep -E 'PASSWORD|SECRET|_KEY=' .env$R"
 	row "" "${Y}Back it up with your data: losing it signs everyone out.$R"
 

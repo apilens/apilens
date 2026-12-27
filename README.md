@@ -33,7 +33,12 @@ from fastapi import FastAPI
 from apilens.fastapi import ApiLensMiddleware
 
 app = FastAPI()
-app.add_middleware(ApiLensMiddleware, api_key=os.environ["APILENS_API_KEY"], app_id="orders-api")
+app.add_middleware(
+    ApiLensMiddleware,
+    api_key=os.environ["APILENS_API_KEY"],  # project API key
+    app_id="orders-api",                    # your service's name
+    env="production",                       # environment (default "production")
+)
 ```
 
 SDKs for Python, Node.js and Java, plus any OpenTelemetry exporter.
@@ -43,7 +48,7 @@ SDKs for Python, Node.js and Java, plus any OpenTelemetry exporter.
 One command installs and starts apiLens with Docker Compose:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/apilens/apilens/main-sandbox/deploy/install.sh | sh
+curl -fsSL https://docs.apilens.ai/install.sh | sh
 ```
 
 It asks for your email, builds or pulls the images and starts everything. When it finishes it
