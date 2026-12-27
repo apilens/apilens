@@ -217,13 +217,19 @@ describe("Supabase TimelineChart formats (#1061)", () => {
 });
 
 describe("exploreSummary", () => {
-  it("reads requests, the 5xx share and the range", () => {
-    expect(exploreSummary({ requests: 48219, server_errors: 212 }, "last 24 hours")).toBe("48,219 requests · 0.44% errors · last 24 hours");
+  it("reads requests and the 5xx share", () => {
+    expect(exploreSummary({ requests: 48219, server_errors: 212 })).toEqual([
+      { n: "48,219", word: "requests" },
+      { n: "0.44%", word: "errors" },
+    ]);
   });
-  it("leaves the share out without requests, and everything but the range without totals", () => {
-    expect(exploreSummary({ requests: 0, server_errors: 0 }, "last 1 hour")).toBe("0 requests · last 1 hour");
-    expect(exploreSummary({ requests: 1, server_errors: 0 }, "last 1 hour")).toBe("1 request · 0% errors · last 1 hour");
-    expect(exploreSummary(null, "last 1 hour")).toBe("last 1 hour");
+  it("leaves the share out without requests, and the whole line without totals", () => {
+    expect(exploreSummary({ requests: 0, server_errors: 0 })).toEqual([{ n: "0", word: "requests" }]);
+    expect(exploreSummary({ requests: 1, server_errors: 0 })).toEqual([
+      { n: "1", word: "request" },
+      { n: "0%", word: "errors" },
+    ]);
+    expect(exploreSummary(null)).toBeNull();
   });
 });
 

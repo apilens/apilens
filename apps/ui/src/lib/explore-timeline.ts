@@ -213,16 +213,19 @@ export function timelineTotals(t: Pick<RequestTimeline, "buckets">): Pick<Reques
   return sum;
 }
 
+/** One part of the chart's totals line: a number and the word after it ("48,219" "requests"). */
+export type SummaryPart = { n: string; word: string };
+
 /**
- * The title row's summary (Explore, Figma 5.1 Final): `48,219 requests · 0.44% errors · last 24
- * hours`, errors being 5xx. Without totals (the timeline could not be read) only the range shows;
- * without requests the error share is left out.
+ * The chart's totals line (Figma 630:11790): `48,219 requests · 0.44% errors`, errors being 5xx.
+ * Without totals (the timeline could not be read) there is no line; without requests the error
+ * share is left out.
  */
-export function exploreSummary(t: Pick<RequestTimelineBucket, "requests" | "server_errors"> | null, range: string): string {
-  if (!t) return range;
-  const n = `${t.requests.toLocaleString("en-US")} ${t.requests === 1 ? "request" : "requests"}`;
-  if (t.requests === 0) return `${n} · ${range}`;
-  return `${n} · ${errorShare(t.server_errors / t.requests)} errors · ${range}`;
+export function exploreSummary(t: Pick<RequestTimelineBucket, "requests" | "server_errors"> | null): SummaryPart[] | null {
+  if (!t) return null;
+  const parts: SummaryPart[] = [{ n: t.requests.toLocaleString("en-US"), word: t.requests === 1 ? "request" : "requests" }];
+  if (t.requests > 0) parts.push({ n: errorShare(t.server_errors / t.requests), word: "errors" });
+  return parts;
 }
 
 /** A share as a percentage with two significant decimals at most: 0.44%, 12.5%, <0.01%, 0%. */
