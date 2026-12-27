@@ -3,6 +3,7 @@
   "description": "Run apiLens on your own servers",
   "root": true,
   "pages": [
+    "./self-host/install",
     "./self-host/first-admin",
     "./self-host/email",
     "./self-host/sso-oidc",

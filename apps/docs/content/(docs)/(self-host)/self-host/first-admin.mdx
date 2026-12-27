@@ -7,7 +7,7 @@ A fresh self-hosted apiLens has no users. The first person to sign up names an o
 
 ## Before you start
 
-Run the stack (`deploy/compose`, see the self-host quickstart in `deploy/README.md`) with every required secret set, including `APILENS_IDENTITY__KEY_ENCRYPTION_KEY`:
+[Install apiLens](/self-host/install). The installer sets every required secret, including `APILENS_IDENTITY__KEY_ENCRYPTION_KEY`, and can create the first owner for you with `--email`. Setting up `deploy/compose/.env` by hand instead? Make the key with:
 
 ```bash
 openssl rand -base64 32   # 32 random bytes, base64

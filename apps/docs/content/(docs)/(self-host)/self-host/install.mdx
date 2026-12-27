@@ -1,0 +1,148 @@
+---
+title: "Install"
+description: "Run apiLens on your own server with one command."
+---
+
+apiLens runs as one Docker Compose stack: the apiLens server, the dashboard, Postgres, ClickHouse, Valkey and SpiceDB. One command installs and starts it.
+
+## Before you start
+
+- **Docker** with the **Compose v2** plugin (`docker compose version` works).
+- **4 GB of memory** or more for Docker. ClickHouse is the largest user.
+- Ports **3000** (dashboard) and **8080** (API and ingest) free.
+
+## Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/apilens/apilens/main-sandbox/deploy/install.sh | sh
+```
+
+The script:
+
+1. Downloads apiLens into `./apilens`.
+2. Writes `apilens/deploy/compose/.env` with new random passwords and keys (readable only by you).
+3. Pulls the images, or builds them from source when they can't be pulled.
+4. Starts the stack and waits until every service is healthy.
+
+On a terminal it first asks for the **email of the first owner**. Type yours and the script makes you the owner of an organization and prints a one-time sign-in link, so you never need email set up. Press Enter to skip and create your account in the browser instead.
+
+## When it finishes
+
+The last screen has everything you need:
+
+```text
+  ✔ apiLens is ready
+  Folder  ~/apilens/deploy/compose   (run the commands below in it)
+
+  Open the dashboard
+    http://localhost:3000
+
+  Sign in
+    Email      you@example.com
+    Link       http://localhost:3000/verify?email=you%40example.com&token=…
+               opens once, within 15 minutes
+    Password   none: apiLens signs in with an email code, a link or a passkey
+    New link   docker compose run --rm --entrypoint /apilens apilens user magic-link -email=you@example.com
+
+  Send data
+    API key    apl_live_…
+    Ingest     http://localhost:8080/v1   OpenTelemetry: /otlp
+
+  Passwords and secrets
+    File       ~/apilens/deploy/compose/.env   only you can read it
+    Holds      POSTGRES_PASSWORD, CLICKHOUSE_PASSWORD, VALKEY_PASSWORD,
+               SESSION_SECRET, SPICEDB_PRESHARED_KEY, APILENS_IDENTITY__KEY_ENCRYPTION_KEY
+    Show       grep -E 'PASSWORD|SECRET|_KEY=' .env
+               Back it up with your data: losing it signs everyone out.
+
+  Manage
+    Status     docker compose ps
+    Logs       docker compose logs -f apilens
+    Stop       docker compose down        data is kept; down -v deletes it
+    Upgrade    run the installer again    secrets and data are kept
+```
+
+### Where is the password?
+
+There is no account password. apiLens signs people in with a 6-digit email code, a one-time link or a passkey. The passwords the installer makes are for the services behind apiLens (Postgres, ClickHouse, Valkey, SpiceDB) plus the keys that encrypt sessions and secrets. They are all in `deploy/compose/.env`, readable only by the user who ran the installer:
+
+```bash
+cd apilens/deploy/compose
+grep -E 'PASSWORD|SECRET|_KEY=' .env
+```
+
+Skipped the email? Create your account at http://localhost:3000. Until you [set up email](/self-host/email) nothing is sent, so read the sign-in code from the logs:
+
+```bash
+cd apilens/deploy/compose && docker compose logs apilens | grep -i "not delivered"
+```
+
+<Tip>
+Not on a terminal (a script, CI or cloud-init)? Pass the email as an option instead:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/apilens/apilens/main-sandbox/deploy/install.sh | sh -s -- --email you@example.com --org acme
+```
+</Tip>
+
+Prefer to read the script first? Download it, look, then run it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/apilens/apilens/main-sandbox/deploy/install.sh
+less install.sh
+sh install.sh
+```
+
+From a clone of the repository, run `./deploy/install.sh`: it uses that checkout instead of downloading.
+
+## Options
+
+| Option | Environment variable | Default | What it does |
+|---|---|---|---|
+| `--dir DIR` | `APILENS_DIR` | `./apilens` | Where to install |
+| `--ref REF` | `APILENS_REF` | `main-sandbox` | Branch or tag to install |
+| `--email EMAIL` | `APILENS_EMAIL` | asked on a terminal | Create `EMAIL` as the first owner and print a sign-in link. No email is sent |
+| `--org SLUG` | `APILENS_ORG` | `default` | The organization (and first project) the owner gets with `--email` |
+| `--build` | `APILENS_BUILD=1` | | Build the images from source instead of pulling them |
+| | `APILENS_WEB_PORT` | `3000` | Dashboard port, set on the first install |
+| | `APILENS_INGEST_PORT` | `8080` | API and ingest port, set on the first install |
+
+Pass options after `sh -s --` when piping, for example `curl … | sh -s -- --dir /opt/apilens`.
+
+## Send data
+
+Point an SDK at `http://<host>:8080/v1` with an API key from **Access → API keys** (or the one `--email` printed), or an OpenTelemetry exporter at `http://<host>:8080/otlp`. The [Quickstart](/getting-started/quickstart) has the SDK code.
+
+## Upgrade, stop, uninstall
+
+```bash
+# Upgrade: run the installer again. It keeps .env, so your data and sign-ins stay.
+curl -fsSL https://raw.githubusercontent.com/apilens/apilens/main-sandbox/deploy/install.sh | sh
+
+cd apilens/deploy/compose
+docker compose down      # stop (data is kept in Docker volumes)
+docker compose down -v   # stop and delete all data
+```
+
+<Warning>
+Back up `deploy/compose/.env` together with your database backups. `APILENS_IDENTITY__KEY_ENCRYPTION_KEY` in it encrypts token signing keys and two-factor secrets: losing it signs everyone out and makes two-factor secrets unreadable.
+</Warning>
+
+## On a server with a domain
+
+The installer sets everything up for `localhost`. Behind a TLS proxy on your own domain, edit `deploy/compose/.env`, then run `docker compose up -d` in that folder:
+
+```bash
+APILENS_PUBLIC_URL=https://apilens.example.com
+APILENS_PUBLIC_INGEST_URL=https://api.apilens.example.com
+APILENS_IDENTITY__ISSUER=https://api.apilens.example.com
+APILENS_IDENTITY__WEBAUTHN__RP_ID=apilens.example.com
+```
+
+Every setting is listed with comments in `deploy/compose/.env.example`. For Kubernetes, use the Helm chart in `deploy/helm/apilens`.
+
+## Next steps
+
+- [First admin](/self-host/first-admin): other ways to sign in for the first time.
+- [Email](/self-host/email): deliver sign-in codes and invitations.
+- [SSO](/self-host/sso-oidc): sign in with your company's identity provider.

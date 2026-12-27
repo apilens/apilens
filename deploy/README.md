@@ -2,6 +2,7 @@
 
 | Path | What it is |
 |---|---|
+| `install.sh` | One-step installer: writes `compose/.env` with new secrets and starts the Compose stack |
 | `docker/Dockerfile` | One image for every role: a static Go binary on distroless, running as non-root |
 | `compose/compose.yaml` | Self-hosted all-in-one: Postgres, ClickHouse, Valkey, SpiceDB, migrate, apilens (`-target=all`) and web (the dashboard, `apps/ui`) |
 | `compose/compose.dev.yaml` | Datastores only, for local development (ports bound to 127.0.0.1) |
@@ -9,6 +10,16 @@
 | `helm/apilens/` | Kubernetes chart: one Deployment per role, migrations as a hook Job |
 
 ## Self-host quickstart (Docker Compose)
+
+One command does all of the below: it downloads apiLens (or uses this checkout), writes `.env` with new secrets, pulls or builds the images and waits until the stack is healthy. Re-run it to upgrade; it keeps `.env`.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/apilens/apilens/main-sandbox/deploy/install.sh | sh
+# or, from a checkout:
+./deploy/install.sh --email you@example.com   # also creates you as owner and prints a sign-in link
+```
+
+`./deploy/install.sh --help` lists the options (`--dir`, `--ref`, `--email`, `--org`, `--build`). By hand:
 
 ```bash
 cd deploy/compose
