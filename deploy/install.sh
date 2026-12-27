@@ -159,10 +159,12 @@ main() {
 	fi
 	if [ "$build" = 1 ]; then
 		say "Building and starting apiLens"
-		docker compose up -d --wait --build
+		docker compose up -d --wait --build ||
+			die "apiLens did not start. See why: cd $compose_dir && docker compose logs"
 	else
 		say "Starting apiLens"
-		docker compose up -d --wait --no-build
+		docker compose up -d --wait --no-build ||
+			die "apiLens did not start. See why: cd $compose_dir && docker compose logs"
 	fi
 
 	link=""
