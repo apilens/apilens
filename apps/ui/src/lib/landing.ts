@@ -19,14 +19,15 @@ export function landingAfterJoin(org: ContextOrg): string {
 
 /** The view each home screen (`preferences.home`, picked in Account settings) opens (#994). */
 export const HOME_SCREEN_VIEW: Readonly<Record<HomeScreen, ViewSlug>> = {
-  // Every home screen opens Explore: Traffic was folded into it and Errors is not live.
-  endpoints: "explore",
+  endpoints: "traffic",
   requests: "explore",
-  exceptions: "explore",
+  // Errors is "Coming soon": until it ships, Exceptions opens Traffic.
+  exceptions: "traffic",
 };
 
 /** The home screens Account settings offers. */
 export const HOME_SCREEN_CHOICES: readonly { id: HomeScreen; label: string; help: string }[] = [
+  { id: "endpoints", label: "Slow or failing endpoints", help: "Every API, with its latency and error rate. Opens Traffic." },
   { id: "requests", label: "Requests across services", help: "One request, followed through every service. Opens Explore." },
 ];
 
