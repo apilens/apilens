@@ -98,6 +98,12 @@ export function LogTable({
   const count = rows?.length ?? SKELETON_ROWS;
   const keys = rows?.map(rowKey) ?? [];
   const focusIndex = Math.max(0, focusKey === null ? 0 : keys.indexOf(focusKey));
+  // A held ↑/↓ repeats faster than React renders: the index a key press moved to counts at once,
+  // until the render that shows it.
+  const pendingFocus = useRef<number | null>(null);
+  useEffect(() => {
+    pendingFocus.current = null;
+  }, [focusKey]);
   const auto = autoHidden(rows ?? []);
   const cols = visibleColumns(prefs, auto, size.w);
   const template = phone ? "40px minmax(0, 1fr)" : gridTemplate(cols);
@@ -172,6 +178,7 @@ export function LogTable({
     if (top < el.scrollTop) el.scrollTop = top;
     else if (top + rowH > el.scrollTop + el.clientHeight - head) el.scrollTop = top + rowH + head - el.clientHeight;
     setScrollTop(el.scrollTop);
+    pendingFocus.current = index;
     setFocusKey(keys[index]);
     requestAnimationFrame(() => el.querySelector<HTMLElement>(`[data-index="${index}"]`)?.focus({ preventScroll: true }));
   };
@@ -190,18 +197,19 @@ export function LogTable({
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey || !rows) return;
     if ((e.target as HTMLElement).dataset.index === undefined) return;
-    if (e.key === "Enter" && onOpen && rows[focusIndex]) {
+    const at = pendingFocus.current ?? focusIndex;
+    if (e.key === "Enter" && onOpen && rows[at]) {
       e.preventDefault();
-      onOpen(rows[focusIndex], { shift: false, toggle: false });
+      onOpen(rows[at], { shift: false, toggle: false });
       return;
     }
     const key = e.key === "j" ? "ArrowDown" : e.key === "k" ? "ArrowUp" : e.key;
     const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / rowH) - 1);
-    const next = moveFocus(key, focusIndex, rows.length, page);
+    const next = moveFocus(key, at, rows.length, page);
     if (next === null) return;
     e.preventDefault();
     e.stopPropagation();
-    if (e.shiftKey && onExtend && rows[focusIndex] && rows[next]) onExtend(rows[focusIndex], rows[next]);
+    if (e.shiftKey && onExtend && rows[at] && rows[next]) onExtend(rows[at], rows[next]);
     // With a request open, moving the focus moves the panel with it.
     else if (openId && onOpen && rows[next]?.id) onOpen(rows[next], { shift: false, toggle: false });
     focusRow(next);

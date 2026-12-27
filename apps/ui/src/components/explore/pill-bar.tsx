@@ -201,8 +201,8 @@ function useConsumerNames(project: string, conds: readonly Cond[], suggested: Va
  * Backspace in the empty input steps back (value → operator → field) and Esc drops the draft.
  * ↑/↓ move through the suggestions, Enter picks. ⇧F or / focuses the bar from anywhere.
  *
- * The time range lives in the sidebar's Time Range facet; while it differs from the default 24
- * hours a Time range pill leads the pills (TimeRangePill: click to change it, × to reset).
+ * The time range lives in the sidebar's Time Range facet, and a Time range pill always leads the
+ * pills (TimeRangePill: click to change it, × to reset when it is not the default 24 hours).
  */
 export function PillBar({
   project,

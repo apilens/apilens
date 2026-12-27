@@ -27,6 +27,10 @@
 .exr-viewtitle:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .exr-viewtitle__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exr-viewtitle__edited { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.exr-viewback { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: -2px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-muted); cursor: pointer; }
+.exr-viewback:hover { background: var(--surface-2); color: var(--ink); }
+.exr-viewback:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.exr-viewback svg { width: 14px; height: 14px; }
 .exr-viewtitle .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-soft); }
 /* The Views menu and the Save view form (Figma 63:3701): 300px, a 32px find field, 12px group
    labels, 32px items (13px medium, a 16px icon, a check on the current view). */
@@ -822,7 +826,9 @@ span.rd-j-tog { cursor: default; }
    and its keys right-aligned as mono caps (12/16, hairline, subtle fill), 30px apart. */
 .exk { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--ink); }
 .exk__title { padding: 6px 6px 8px; text-align: left; font: 500 13px/16px var(--font-sans); color: var(--ink); }
-.exk th { padding: 5px 6px; text-align: left; white-space: nowrap; font-weight: 400; }
+.exk th { padding: 5px 6px; text-align: left; font-weight: 400; }
+/* The keys never wrap; a long action wraps instead, so the popover never scrolls sideways. */
+.exk-pop { overflow-x: hidden; }
 .exk td { padding: 5px 6px; text-align: right; white-space: nowrap; }
 .exk kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--surface-2); color: var(--ink-soft); font: 400 12px/16px var(--font-mono); }
 
