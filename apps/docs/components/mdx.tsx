@@ -118,6 +118,22 @@ function AccordionGroup({ children }: { children?: ReactNode }) {
   return <Accordions multiple>{children}</Accordions>;
 }
 
+/**
+ * A screenshot in the reader's theme: `src` is the light picture and the dark one sits beside it as
+ * `<name>-dark.png`. Both are rendered and CSS shows one (`.dark` on <html>, set by the theme toggle),
+ * so it switches instantly and works without JavaScript. scripts/check-images.mjs fails the build when
+ * a dark picture is missing.
+ */
+function ThemeImage({ src, alt }: { src: string; alt: string }) {
+  const dark = src.replace(/\.png$/, "-dark.png");
+  return (
+    <>
+      <img src={src} alt={alt} className="dark:hidden" decoding="async" />
+      <img src={dark} alt={alt} className="hidden dark:block" decoding="async" />
+    </>
+  );
+}
+
 function Frame({ caption, children }: { caption?: ReactNode; children?: ReactNode }) {
   return (
     <figure className="not-prose my-6 overflow-hidden rounded-xl border bg-fd-card p-2">
@@ -149,6 +165,7 @@ export function getMDXComponents(components?: MDXComponents) {
     Accordion: MintlifyAccordion,
     AccordionGroup,
     Frame,
+    ThemeImage,
     ...components,
   } satisfies MDXComponents;
 }

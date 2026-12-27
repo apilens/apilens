@@ -17,7 +17,10 @@
 </p>
 
 <p align="center">
-  <img src="apps/docs/public/images/explore-dark.png" alt="Explore in dark mode: every request, with every filter open" width="900">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/images/explore-dark.png">
+    <img src="apps/docs/public/images/explore.png" alt="Explore: every request, with every filter open" width="900">
+  </picture>
 </p>
 
 ## Get started

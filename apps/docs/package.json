@@ -7,10 +7,11 @@
     "openapi": "node scripts/openapi.mjs",
     "predev": "node scripts/openapi.mjs",
     "dev": "next dev -p 3300",
-    "prebuild": "node scripts/openapi.mjs",
+    "prebuild": "node scripts/openapi.mjs && node scripts/check-images.mjs",
     "build": "next build",
     "start": "next start -p 3300",
-    "typecheck": "node scripts/openapi.mjs && next typegen && tsc --noEmit"
+    "typecheck": "node scripts/openapi.mjs && next typegen && tsc --noEmit",
+    "check-images": "node scripts/check-images.mjs"
   },
   "dependencies": {
     "fumadocs-core": "17.0.3",

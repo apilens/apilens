@@ -22,3 +22,12 @@ training data; check its docs for the task at hand (https://fumadocs.dev/llms.tx
   `tab="..."` for code tabs and `title="..."` for a file name.
 - SDK tests read some pages from disk (`packages/sdk-*/tests/*docs*`); keep their paths and the
   ```` ```log tab="Python" ```` fences they parse.
+
+## Screenshots
+
+Every screenshot has a light and a dark picture: `public/images/<name>.png` and
+`public/images/<name>-dark.png`, same size, taken from the app in each theme (1440x900 at 2x for
+full pages). Pages show them with `<ThemeImage src="/images/<name>.png" alt="…" />`, which shows
+the one that matches the reader's theme. `pnpm check-images` (run before every build) fails on a
+plain Markdown image from `/images/` or a missing `-dark.png`.
+
