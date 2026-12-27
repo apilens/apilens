@@ -47,8 +47,11 @@ curl -fsSL https://raw.githubusercontent.com/apilens/apilens/main-sandbox/deploy
 ```
 
 Then open http://localhost:3000. Add `-s -- --email you@example.com` after `sh` to get a
-sign-in link without setting up email. Options, upgrades and Helm:
-[Install](https://docs.apilens.ai/self-host/install).
+sign-in link without setting up email.
+
+- [Install guide](https://docs.apilens.ai/self-host/install): options, upgrades, your own domain
+- [`deploy/install.sh`](deploy/install.sh): the script, to read before you run it
+- [`deploy/README.md`](deploy/README.md): manual Docker Compose setup, every setting, Helm
 
 ## Contributing
 
