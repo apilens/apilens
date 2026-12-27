@@ -151,8 +151,9 @@ main() {
 	# Prefer the published images; build from source when they cannot be pulled.
 	if [ "$build" != 1 ]; then
 		say "Pulling images"
-		if ! docker compose pull --quiet --ignore-buildable >/dev/null 2>&1 &&
-			! docker compose pull --quiet apilens web >/dev/null 2>&1; then
+		# Name the services: a bare pull (or --ignore-buildable) skips images
+		# that can be built, so it succeeds without them.
+		if ! docker compose pull --quiet apilens web >/dev/null 2>&1; then
 			warn "could not pull the apiLens images; building them from source (takes a few minutes)"
 			build=1
 		fi
