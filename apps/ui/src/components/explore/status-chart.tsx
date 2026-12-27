@@ -1,10 +1,10 @@
 "use client";
 
-import { type KeyboardEvent, type PointerEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type PointerEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { formatCount, niceMax } from "@/lib/consumers";
 import { spanLabel } from "@/lib/explore";
 import { compactCount } from "@/lib/explore-query";
-import { type ChartPeriod, bucketAt, bucketSpan, chartPeriod, chartTick, chartTickIndices, formatInstant, isoSecond, moveBucket, selectionWindow, timelineTotals, windowText } from "@/lib/explore-timeline";
+import { type ChartPeriod, bucketAt, bucketSpan, chartPeriod, chartTick, chartTickIndices, formatInstant, isoSecond, moveBucket, type SummaryPart, selectionWindow, timelineTotals, windowText } from "@/lib/explore-timeline";
 import type { RequestTimeline } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
 
@@ -48,7 +48,7 @@ function useMeasuredWidth<T extends HTMLElement>() {
 
 /**
  * Explore's status timeline (Figma 219:7511): a legend of the levels with their totals and the
- * "drag to zoom" hint, a 60px plot of stacked bars (success in the accent at the bottom, then
+ * totals line on the right (Figma 630:11790), a 60px plot of stacked bars (success in the accent at the bottom, then
  * warning, then error on top) and the time axis under it. Hover shows the bucket under a muted
  * cursor with its counts; drag across bars, or click one, highlights a range and opens the
  * "Filter requests to selected range" menu where the drag started (`onRange`). Keyboard: arrows
@@ -69,8 +69,8 @@ export function StatusChart({
   levels?: Record<"success" | "warning" | "error", LegendLevel>;
   /** Adds or removes a level from the filter, as the Level facet's checkbox does. */
   onLevel?: (level: "success" | "warning" | "error") => void;
-  /** The totals line ("62,293 requests · 1.23% errors · last 24 hours"), centred over the bars. */
-  summary?: string;
+  /** The totals line ("62,293 requests · 1.23% errors"), right-aligned in the legend row. */
+  summary?: SummaryPart[] | null;
 }) {
   const tz = useTimeZone();
   const id = useId();
@@ -227,14 +227,21 @@ export function StatusChart({
           );
         })}
         </div>
-        {summary ? <p className="exc-legend__sum">{summary}</p> : null}
-        <p className="exc-legend__hint" aria-hidden="true">
-          Drag across the chart to zoom
-        </p>
+        {summary ? (
+          <p className="exc-legend__sum">
+            {summary.map((p, i) => (
+              <Fragment key={p.word}>
+                {i > 0 ? <span className="exc-legend__sep"> · </span> : null}
+                <span className="exc-legend__n">{p.n}</span> {p.word}
+              </Fragment>
+            ))}
+          </p>
+        ) : null}
       </div>
       <div
         className="exc-plot"
         ref={ref}
+        title={sel || tipIndex !== null ? undefined : "Drag across the chart to zoom"}
         role="group"
         tabIndex={0}
         aria-label={`Requests over time: ${formatCount(total)} ${total === 1 ? "request" : "requests"} from ${windowText(timeline.from, timeline.to, tz)}`}

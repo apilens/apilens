@@ -617,7 +617,7 @@ export function ExploreApp({
               onRange={(from, to) => setRange({ range: q.range, from, to })}
               levels={legendLevels}
               onLevel={(l) => setConds(toggleLevel(q.conds, l))}
-              summary={exploreSummary(timeline ? timelineTotals(timeline) : null, isCustom(q) ? rangeText(q, tz) : rangeSentence(q, tz).replace(/^the /, ""))}
+              summary={exploreSummary(timeline ? timelineTotals(timeline) : null)}
             />
             {rows === null && !stale ? (
               <Notice tone="error" className="ex-notice">
