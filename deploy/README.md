@@ -14,7 +14,7 @@
 One command does all of the below: it downloads apiLens (or uses this checkout), writes `.env` with new secrets, pulls or builds the images and waits until the stack is healthy. Re-run it to upgrade; it keeps `.env`.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/apilens/apilens/main-sandbox/deploy/install.sh | sh
+curl -fsSL https://docs.apilens.ai/install.sh | sh
 # or, from a checkout:
 ./deploy/install.sh --email you@example.com   # also creates you as owner and prints a sign-in link
 ```
