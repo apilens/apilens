@@ -28,9 +28,9 @@ export default async function ConnectPage({ params }: { params: Promise<{ projec
   });
   const appSlugs = (apps?.apps ?? []).filter((a) => !a.is_default && !a.deleted_at).map((a) => a.slug);
   return (
-    // Explore is the active sidebar item: this is what a project shows until its first request. The
+    // Traffic is the active sidebar item: this is what Traffic shows until the first request. The
     // sidebar opens expanded (until the user picks a mode) so Project settings is in sight.
-    <AppShell context={context} project={project} view="explore" rail="expanded">
+    <AppShell context={context} project={project} view="traffic" rail="expanded">
       <Suspense fallback={null}>
         <ConnectWizard
           project={project}
@@ -39,7 +39,7 @@ export default async function ConnectPage({ params }: { params: Promise<{ projec
           orgName={found.org.name}
           ingestUrl={env().publicIngestUrl}
           appSlugs={appSlugs}
-          laterHref={withSetupReminder(projectHref(project, "explore"))}
+          laterHref={withSetupReminder(projectHref(project, "traffic"))}
         />
       </Suspense>
     </AppShell>

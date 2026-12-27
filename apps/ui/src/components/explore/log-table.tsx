@@ -9,7 +9,7 @@ import { statusText } from "@/lib/http-status";
 import type { RequestRow } from "@/lib/identity";
 import { zoneLabel } from "@/lib/time-zone";
 import { useTimeZone } from "@/lib/time-zone-context";
-import { formatLatency } from "@/lib/format";
+import { formatLatency } from "@/lib/traffic";
 import { Icon } from "../icons";
 import { useAppName } from "./app-names";
 import { TimeHover } from "./time-hover";
