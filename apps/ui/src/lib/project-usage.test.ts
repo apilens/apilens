@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QuotaUsage, UsageDay } from "./identity";
-import { quotaMeter, recordsLimitLine, rejectReasons, usageBars, usageSummary } from "./project-usage";
+import { quotaMeter, recordsLimitLine, rejectReasons, usageBars, usageHref, usageSummary, usageWindow } from "./project-usage";
 
 const day = (date: string, accepted: number, rejected = 0): UsageDay => ({
   date,
@@ -89,5 +89,22 @@ describe("recordsLimitLine", () => {
   it("names the limit or says unlimited", () => {
     expect(recordsLimitLine(quota({ records_per_minute: 1000 }))).toBe("1,000 records a minute");
     expect(recordsLimitLine(quota({}))).toBe("Unlimited");
+  });
+});
+
+describe("usage window", () => {
+  it("reads ?days=, defaulting to 30", () => {
+    expect(usageWindow("7")).toBe(7);
+    expect(usageWindow("30")).toBe(30);
+    expect(usageWindow(undefined)).toBe(30);
+    expect(usageWindow(["7"])).toBe(30);
+    expect(usageWindow("14")).toBe(30);
+  });
+
+  it("builds the section link, keeping the app", () => {
+    expect(usageHref("/project/shop/settings/usage", 30)).toBe("/project/shop/settings/usage");
+    expect(usageHref("/project/shop/settings/usage", 7)).toBe("/project/shop/settings/usage?days=7");
+    expect(usageHref("/project/shop/settings/usage", 7, "web api")).toBe("/project/shop/settings/usage?days=7&app=web+api");
+    expect(usageHref("/project/shop/settings/usage", 30, "web")).toBe("/project/shop/settings/usage?app=web");
   });
 });
