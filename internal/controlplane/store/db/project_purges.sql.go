@@ -396,6 +396,18 @@ func (q *Queries) PurgeProjectHealthChecks(ctx context.Context, projectID uuid.U
 	return result.RowsAffected(), nil
 }
 
+const purgeProjectInboundFilters = `-- name: PurgeProjectInboundFilters :execrows
+DELETE FROM inbound_filters WHERE project_id = $1
+`
+
+func (q *Queries) PurgeProjectInboundFilters(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeProjectInboundFilters, projectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const purgeProjectIncidentRefs = `-- name: PurgeProjectIncidentRefs :execrows
 DELETE FROM incident_refs WHERE project_id = $1
 `

@@ -354,6 +354,7 @@ var postgresDeletes = []struct {
 	{"health_checks", (*db.Queries).PurgeProjectHealthChecks},
 	{"uptime_monitors", (*db.Queries).PurgeProjectUptimeMonitors},
 	{"privacy_policies", (*db.Queries).PurgeProjectPrivacyPolicies},
+	{"inbound_filters", (*db.Queries).PurgeProjectInboundFilters},
 	{"capture_policies", (*db.Queries).PurgeProjectCapturePolicies},
 	{"endpoint_settings", (*db.Queries).PurgeProjectEndpointSettings},
 	{"app_metadata", (*db.Queries).PurgeProjectAppMetadata},

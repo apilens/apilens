@@ -369,6 +369,17 @@ type HealthCheck struct {
 	UpdatedAt      time.Time
 }
 
+type InboundFilter struct {
+	ProjectID    uuid.UUID
+	HealthChecks bool
+	Bots         bool
+	Localhost    bool
+	Paths        []string
+	Ips          []string
+	UpdatedAt    time.Time
+	UpdatedBy    *uuid.UUID
+}
+
 type Incident struct {
 	ID                 uuid.UUID
 	ProjectID          uuid.UUID
@@ -492,6 +503,12 @@ type Issue struct {
 	ServerCaused       *string
 	Example            string
 	Detector           string
+	FirstRelease       *string
+	LastRelease        *string
+	Resolution         string
+	ResolvedInRelease  *string
+	ResolvedInCommit   *string
+	RegressedInRelease *string
 }
 
 type IssueEnvironmentCount struct {
@@ -507,6 +524,34 @@ type IssueEscalationLimit struct {
 	Environment string
 	HourlyLimit float64
 	ComputedAt  time.Time
+}
+
+type IssueSuspect struct {
+	IssueID        uuid.UUID
+	ProjectID      uuid.UUID
+	ReleaseID      *uuid.UUID
+	ReleaseVersion string
+	BasisRelease   string
+	Sha            *string
+	Repository     string
+	AuthorName     string
+	AuthorEmail    string
+	Message        string
+	CommittedAt    *time.Time
+	FilesChanged   int32
+	Path           string
+	Line           int32
+	Function       string
+	CommitPath     string
+	Source         *string
+	ComputedAt     time.Time
+}
+
+type IssueSuspectDismissal struct {
+	IssueID     uuid.UUID
+	Sha         string
+	DismissedBy *uuid.UUID
+	DismissedAt time.Time
 }
 
 type IssueUpkeepState struct {
@@ -750,6 +795,15 @@ type ReleaseCommit struct {
 	Files       []byte
 }
 
+type ReleaseCommitFetch struct {
+	ReleaseID     uuid.UUID
+	Attempts      int32
+	Done          bool
+	NextAttemptAt time.Time
+	LastError     string
+	UpdatedAt     time.Time
+}
+
 type ReleaseEnvironment struct {
 	ReleaseID     uuid.UUID
 	Environment   string
@@ -778,6 +832,16 @@ type ReleaseHealthCheck struct {
 	Verdict           string
 	Reasons           []byte
 	Evidence          []byte
+}
+
+type RepositoryConnection struct {
+	ProjectID      uuid.UUID
+	Provider       string
+	InstallationID int64
+	Owner          string
+	Repo           string
+	ConnectedBy    *uuid.UUID
+	CreatedAt      time.Time
 }
 
 type RequestExport struct {
