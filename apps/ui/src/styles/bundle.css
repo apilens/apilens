@@ -18,7 +18,7 @@
 .ah-btn--primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.04); }
 .ah-btn--primary:hover, .ah-btn--primary[aria-expanded="true"] { background: var(--accent-hover); border-color: var(--accent-hover); }
 .ah-btn--primary:active { background: var(--accent-pressed); border-color: var(--accent-pressed); }
-.ah-btn--secondary { background: var(--surface-2); color: var(--ink); border-color: var(--border); box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.04); }
+.ah-btn--secondary { background: var(--surface-2); color: var(--ink); border-color: var(--control-border); box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.04); }
 [data-theme="light"] .ah-btn--secondary { background: var(--surface-1); }
 .ah-btn--secondary:hover, .ah-btn--secondary[aria-expanded="true"] { background: var(--border); }
 [data-theme="light"] .ah-btn--secondary:hover, [data-theme="light"] .ah-btn--secondary[aria-expanded="true"] { background: var(--surface-2); }
