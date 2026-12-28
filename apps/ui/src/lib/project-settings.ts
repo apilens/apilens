@@ -19,6 +19,7 @@ export interface ProjectSection {
 
 export const PROJECT_SECTIONS: readonly ProjectSection[] = [
   { slug: "", label: "General", group: "Project", summary: "The project's name and identifiers; pause, rename or delete it." },
+  { slug: "apps", label: "Apps", group: "Project", summary: "The services that send data here; rename or remove them." },
   { slug: "environments", label: "Environments", group: "Project", summary: "The environments your SDKs report from." },
   { slug: "sdk", label: "SDK setup", group: "Project", summary: "Install and configure an SDK for this project." },
   { slug: "capture", label: "Capture", group: "Data", summary: "What each app's SDKs capture and send." },

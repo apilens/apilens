@@ -5,6 +5,7 @@ describe("PROJECT_SECTIONS", () => {
   it("lists the sections in order and grouped", () => {
     expect(PROJECT_SECTIONS.map((s) => `${s.group}: ${s.label}`)).toEqual([
       "Project: General",
+      "Project: Apps",
       "Project: Environments",
       "Project: SDK setup",
       "Data: Capture",
