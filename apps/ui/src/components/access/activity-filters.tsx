@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
-import { type ActivityFilters as Filters, AUDIT_GROUPS, groupLabel } from "@/lib/audit";
+import { useEffect, useId, useRef, useState } from "react";
+import { type ActivityFilters as Filters, AUDIT_GROUPS, AUDIT_SEARCH_MAX, groupLabel } from "@/lib/audit";
+import { Icon } from "../icons";
 import { hrefWithoutPage, type SearchParams } from "@/lib/pagination";
 
 /** The range presets (Figma 09 "Last 30 days"): days back from today, or "" for any time. */
@@ -41,7 +42,7 @@ export interface ProjectOption {
 }
 
 /**
- * The Activity filters (#812, Figma 09): on the organization's audit log a project (#813), then person, kind of change and a date range (a preset, or From/To for a custom one), all in the URL. Each change
+ * The Activity filters (#812, Figma 09): on the organization's audit log a project (#813), then a search of what changed (`q`), person, kind of change and a date range (a preset, or From/To for a custom one), all in the URL. Each change
  * navigates to the URL with the new filter and without the page cursor, so the reader starts
  * again on the newest events. A filter value the lists no longer hold (a shared link) stays
  * selectable.
@@ -67,7 +68,21 @@ export function ActivityFilters({
   const go = (patch: Partial<Record<keyof Filters, string>>) => router.push(hrefWithoutPage(pathname, params, { cursor: null, ...patch }), { scroll: false });
   const unknownPerson = filters.who && !people.some((p) => p.id === filters.who);
   const unknownGroup = filters.group && !groups.some((g) => g.slug === filters.group);
-  const any = !!(filters.who || filters.project || filters.group || filters.from || filters.to);
+  const any = !!(filters.who || filters.project || filters.group || filters.from || filters.to || filters.q);
+  // Search: typed text goes to the URL (`q`) 400ms after the last key, or at once on Enter.
+  const [text, setText] = useState(filters.q ?? "");
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => setText(filters.q ?? ""), [filters.q]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const search = (v: string, now = false) => {
+    setText(v);
+    window.clearTimeout(timer.current);
+    const send = () => {
+      if (v.trim() !== (filters.q ?? "")) go({ q: v.trim() });
+    };
+    if (now) send();
+    else timer.current = window.setTimeout(send, 400);
+  };
   const [custom, setCustom] = useState(false);
   const range = custom ? "custom" : rangeOf(filters);
   const pickRange = (v: string) => {
@@ -78,6 +93,23 @@ export function ActivityFilters({
   };
   return (
     <div className="acl-filters" role="group" aria-label="Filter activity">
+      <span className="st-input acl-search">
+        <Icon name="search" />
+        <label htmlFor={`${id}-q`} className="sr-only">
+          Search activity
+        </label>
+        <input
+          id={`${id}-q`}
+          type="search"
+          placeholder="Search what changed…"
+          value={text}
+          maxLength={AUDIT_SEARCH_MAX}
+          onChange={(e) => search(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") search(text, true);
+          }}
+        />
+      </span>
       {projects ? (
         <span className="st-input acl-select">
           <label htmlFor={`${id}-project`} className="sr-only">
