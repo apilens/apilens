@@ -1,13 +1,13 @@
 /* Project settings → Privacy (#599, Figma 5.13 screen 05). Layout is the settings kit (settings.css);
    these are the page's few own pieces: the chip list, the SDK tip's flow and footnote. */
-.prv-form { display: flex; flex-direction: column; gap: 20px; }
+.prv-form { display: flex; flex-direction: column; gap: var(--card-pad); }
 .prv-field { flex: 1; min-width: 0; }
 .prv-chips { margin: 0; padding: 0; list-style: none; }
-.prv-note { margin: 6px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.prv-note { margin: var(--space-2) 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .prv-form .st-card__head p svg { vertical-align: -1px; color: var(--ink-soft); }
 
-.prv-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font: 500 13px/20px var(--font-sans); color: var(--ink-muted); }
-.prv-flow__n { padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-1); color: var(--ink); }
+.prv-flow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0; font: 500 13px/20px var(--font-sans); color: var(--ink-muted); }
+.prv-flow__n { padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-1); color: var(--ink); }
 .prv-flow__v { font: 400 12px/20px var(--font-mono); color: var(--ok); }
 .prv-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2) var(--space-4); }
 .prv-foot p { margin: 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }

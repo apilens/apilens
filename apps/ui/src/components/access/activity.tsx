@@ -14,7 +14,7 @@ import "./activity.css";
 /** Access › Activity's page (Figma 09): the title, its lead and the export; the section menu is the layout's (#1051). */
 export function ActivityFrame({ projectName, actions, children }: { projectName: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <SettingsPage wide title="Activity" lead={`Everything that changed in ${projectName} and who did it.`} actions={actions}>
+    <SettingsPage title="Activity" lead={`Everything that changed in ${projectName} and who did it.`} actions={actions}>
       {children}
     </SettingsPage>
   );

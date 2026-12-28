@@ -5,7 +5,7 @@ import "@/components/settings/settings.css";
 // menu (from `../layout.tsx`) stay as they are. The tab's own title comes with the tab.
 export default function Loading() {
   return (
-    <div className="page page--measure st st--wide">
+    <div className="page page--measure st">
       <LoadingState label="Loading…" />
     </div>
   );

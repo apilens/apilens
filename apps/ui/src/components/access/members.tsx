@@ -20,7 +20,7 @@ import { type Announce, MemberActions, RoleCell, useAddPeople } from "./manage";
 /** Access › Members' page (Figma 07): the title, its lead and the one primary action; the section menu is the layout's (#1051). */
 export function MembersFrame({ projectName, actions, children }: { projectName: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <SettingsPage wide title="Members" lead={`Who can see ${projectName}, and what they can change.`} actions={actions}>
+    <SettingsPage title="Members" lead={`Who can see ${projectName}, and what they can change.`} actions={actions}>
       {children}
     </SettingsPage>
   );

@@ -12,12 +12,12 @@ import "./settings.css";
 
 /**
  * A settings page: the section's title as the H1 with its one-line lead, at most one primary
- * action at the right (`actions`), then the cards in one 720px column (`wide`: 880px, for pages
- * that are mostly a table, like Access).
+ * action at the right (`actions`), then the cards, in the page frame's settings width
+ * (`.page--measure`, --page-narrow: page.css forbids a page its own width).
  */
-export function SettingsPage({ title, lead, actions, wide, children }: { title: string; lead?: ReactNode; actions?: ReactNode; wide?: boolean; children: ReactNode }) {
+export function SettingsPage({ title, lead, actions, children }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
-    <div className={`page page--measure st${wide ? " st--wide" : ""}`}>
+    <div className="page page--measure st">
       <PageHeader title={title} lead={lead} actions={actions} className="st-head" />
       <div className="st-stack">{children}</div>
     </div>
@@ -260,7 +260,7 @@ export function SaveBar({
       </span>
       {dirty ? (
         <>
-          <button type="button" className="ah-btn ah-btn--sm st-savebar__discard" onClick={onDiscard} disabled={pending}>
+          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onDiscard} disabled={pending}>
             Discard
           </button>
           <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending || disabled}>
@@ -285,7 +285,7 @@ export function ReadOnlyNote({ children }: { children: ReactNode }) {
 /** An info line under a card (what a menu holds, a tip): the read-only note's look with an ⓘ. */
 export function SettingsNote({ children }: { children: ReactNode }) {
   return (
-    <p className="st-readonly st-note" role="note">
+    <p className="st-readonly st-readonly--info" role="note">
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5" />
         <path d="M8 7.25v4M8 4.75v.01" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />

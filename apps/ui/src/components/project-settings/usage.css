@@ -4,7 +4,7 @@
 .ih-plot.us-plot svg { height: 96px; }
 .us-bar { fill: color-mix(in srgb, var(--chart-accent) 45%, transparent); }
 .us-bar--last { fill: var(--chart-accent); background: var(--chart-accent); }
-.us-axis-x { display: flex; justify-content: space-between; margin-top: 6px; font: 400 11px/16px var(--font-mono); color: var(--ink-muted); }
+.us-axis-x { display: flex; justify-content: space-between; margin-top: var(--space-2); font: 400 11px/16px var(--font-mono); color: var(--ink-muted); }
 
 .us-v { font: 500 13px/20px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink); }
 .us-v--hot { color: var(--warn); }

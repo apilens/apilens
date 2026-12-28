@@ -10,14 +10,14 @@
 .ih-v { font: 500 13px/20px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink); }
 .ih-drops { margin: 0; font: 600 15px/22px var(--font-sans); color: var(--warn); }
 .ih-note { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
-.st-card__body.ih-after { padding-top: 12px; border-top: 1px solid var(--border); }
+.st-card__body.ih-after { padding-top: var(--space-3); border-top: 1px solid var(--border); }
 
 /* Records received per day: accepted with rejected on top; hover is the shared chart tooltip. */
 .ih-chart { margin: var(--space-6) 0 0; min-width: 0; }
 .ih-chart__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-6); }
 .ih-chart__t { font: 500 13px/20px var(--font-sans); color: var(--ink); }
 .ih-legend { display: flex; gap: var(--space-4); margin: 0; padding: 0; list-style: none; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
-.ih-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.ih-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
 .ih-swatch { display: inline-block; width: 10px; height: 10px; border-radius: var(--radius-mark); }
 .ih-fill-acc { fill: var(--chart-accent); background: var(--chart-accent); }
 .ih-fill-rej { fill: var(--chart-warn); background: var(--chart-warn); }
@@ -25,7 +25,7 @@
 .ih-plot svg { display: block; width: 100%; height: 120px; overflow: visible; }
 .ih-base { stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .ih-axis-top { position: absolute; top: -20px; left: 0; font: 400 11px/14px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
-.ih-axis-x { display: grid; margin-top: 4px; font: 400 11px/16px var(--font-mono); color: var(--ink-muted); text-align: center; }
+.ih-axis-x { display: grid; margin-top: var(--space-1); font: 400 11px/16px var(--font-mono); color: var(--ink-muted); text-align: center; }
 .ih-axis-x span { overflow: hidden; white-space: nowrap; text-overflow: clip; }
 
 @media (max-width: 720px) {
