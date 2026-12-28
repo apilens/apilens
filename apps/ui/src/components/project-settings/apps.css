@@ -1,0 +1,4 @@
+/* Project settings → Apps (Figma 01b). The page is the settings kit (settings.css); this is the app cell. */
+.sa-app { display: flex; flex-direction: column; min-width: 0; }
+.sa-slug { font: 400 13px/20px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
+.sa-name { font: 400 12px/18px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
