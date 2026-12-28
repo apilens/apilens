@@ -4,10 +4,10 @@ import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useM
 import { createPortal } from "react-dom";
 import { copyText } from "@/lib/clipboard";
 import { consumerOf, formatBytes, isSampledOut, latencyTone, logTime, stampText, statusClass } from "@/lib/explore";
-import { TIMELINE_FIRST, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
+import { errorSummary, leadSection, queryPairs, sameWindow } from "@/lib/explore-detail";
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
-import type { RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
+import type { RequestDetail, RequestDetailRead, RequestRow, TraceLog } from "@/lib/identity";
 import {
   type Body,
   type BodyCut,
@@ -32,13 +32,12 @@ import {
   markerSegments,
   moveTab,
   nestedPath,
-  offsetMs,
   parseBody,
   parseHeaders,
   requestDetailPath,
   sizeLabel,
 } from "@/lib/request-detail";
-import { EXCEPTION_LOGGER, type ExceptionBlock, type StackFrame, exceptionLog, exceptionLogs, frameLocation, parseException } from "@/lib/stack-trace";
+import { type StackFrame, exceptionLog, exceptionLogs, frameLocation, parseException } from "@/lib/stack-trace";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { isEventStream, parseEventStream } from "@/lib/event-stream";
@@ -46,7 +45,6 @@ import { Icon } from "../icons";
 import { ObIcon } from "../onboarding/ob";
 import { capturePath } from "@/lib/capture-policy";
 import { useAppName, useAppSlug } from "./app-names";
-import { ServicesTab } from "./service-map";
 import { CopyAction } from "../copy-action";
 import { SseEvents } from "./sse-view";
 import { type FilterApi, filterActions } from "./field-actions";
@@ -100,7 +98,7 @@ export function RequestDrawer({ label, onClose, children }: { label: string; onC
  * link, Copy as cURL, Copy JSON and Close (Esc). Tabs as Supabase's `ui` Tabs
  * (ServiceFlowPanel.tsx:120 `gap-x-5 px-4`, triggers `py-2.5`, tabs.tsx:69 `text-sm`, a 2px
  * underline on the active one): Request (summary, client, query, headers, body), Response (the
- * failure first, then status, headers and body), Timeline, Consumer and Raw. It opens on Response
+ * failure first, then status, headers and body) and Raw. It opens on Response
  * when the request failed (#988). The footer (`border-t py-1.5 pl-4 pr-3 text-xs`) holds the keys
  * and previous / next. `row` is the loaded row when the request is in the list; `inList` false
  * says it is outside it, with "Show it in the list".
@@ -173,7 +171,6 @@ export function RequestPanel({
   };
 
   const path = r ? shownPath(r) : "";
-  const counts: Partial<Record<DrawerTab, number>> = detail ? { timeline: (detail.spans?.length ?? 0) + (detail.logs?.length ?? 0) } : {};
 
   return (
     <section className="exd" aria-labelledby={titleId}>
@@ -242,7 +239,6 @@ export function RequestPanel({
             onClick={() => setPicked(x.slug)}
           >
             <span>{x.label}</span>
-            {counts[x.slug] ? <span className="exd-menu__n">{counts[x.slug]}</span> : null}
           </button>
         ))}
       </div>
@@ -273,16 +269,6 @@ export function RequestPanel({
             <RequestTab key={id} data={load.data} project={project} api={api} />
           ) : tab === "response" ? (
             <ResponseTab key={id} data={load.data} project={project} api={api} />
-          ) : tab === "timeline" ? (
-            <Timeline
-              spans={load.data.spans ?? []}
-              logs={load.data.logs ?? []}
-              at={load.data.request.timestamp}
-              requestSpanId={load.data.request.span_id}
-              traced={Boolean(load.data.request.trace_id)}
-            />
-          ) : tab === "services" ? (
-            <ServicesTab key={id} project={project} request={load.data.request} spans={load.data.spans ?? []} />
           ) : (
             <RawTab data={load.data} />
           )}
@@ -842,169 +828,6 @@ function ErrorBody({ text, start, more }: { text: string; start: string; more: b
   );
 }
 
-// ---------------------------------------------------------------- timeline
-
-/** A performance finding as a span's row shows it: the detector's label, a sentence, and its Issue's page (empty until the Issue exists). */
-export interface SpanFinding {
-  label: string;
-  text: string;
-  href: string;
-}
-
-/**
- * The Timeline tab: the trace as a tree, spans under their parent and logs under their span,
- * siblings by time. A row is its marker (a span's bar, a log's dot), its name, its place on the
- * waterfall, its duration and its start from the request. The first TIMELINE_FIRST show, then
- * "Show N more" under them. A row opens what it reported (attributes, events, payload).
- */
-export function Timeline({
-  spans,
-  logs,
-  at: requestAt,
-  requestSpanId,
-  traced,
-  empty,
-  openHref,
-  inlineExceptions = false,
-  serviceFills,
-  findings,
-  focusSpanId = "",
-}: {
-  spans: TraceSpan[];
-  logs: TraceLog[];
-  at: string;
-  requestSpanId: string;
-  traced: boolean;
-  /** What to say when there is nothing to show, in place of the request drawer's wording (the trace page). */
-  empty?: string;
-  /** The trace's own page, linked from the head as "Open trace"; left out on that page. */
-  openHref?: string;
-  /** Show an exception log's stack trace in the log itself: the trace page has no Response tab to point at. */
-  inlineExceptions?: boolean;
-  /**
-   * The trace page of a trace with more than one service: the fill class of each service name.
-   * Each span row then carries its service's colour, on its label and on its bar (a failed span
-   * keeps the error colour). Left out by the request drawer, which draws rows as before.
-   */
-  serviceFills?: ReadonlyMap<string, string>;
-  /**
-   * The trace page's performance findings (ADR 0018) by the span they sit on: the span's row
-   * carries a badge per finding, and its detail says what was found and links to the Issue.
-   */
-  findings?: ReadonlyMap<string, SpanFinding[]>;
-  /** A span to open when the Timeline mounts (the trace page's `?span=`); rows up to it are shown. */
-  focusSpanId?: string;
-}) {
-  const at = useMemo(() => timelineOrigin(spans, requestSpanId, requestAt), [spans, requestSpanId, requestAt]);
-  const steps = useMemo(() => timelineSteps(spans, logs, at), [spans, logs, at]);
-  const focus = focusSpanId ? steps.findIndex((s) => s.kind === "span" && s.span.span_id === focusSpanId) : -1;
-  const [all, setAll] = useState(focus >= TIMELINE_FIRST);
-  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(focus >= 0 ? [focus] : []));
-  const id = useId();
-  if (!steps.length) {
-    return <p className="rd-empty">{empty ? empty : traced ? "No spans or logs were reported for this request’s trace." : "This request has no trace id, so there are no spans or logs to show."}</p>;
-  }
-  const shown = all ? steps : steps.slice(0, TIMELINE_FIRST);
-  // The waterfall's scale: from the earliest step (or the request) to the latest end.
-  const dur = (s: (typeof steps)[number]) => (s.kind === "span" ? s.span.duration_ms : 0);
-  const lo = Math.min(0, ...steps.map((s) => s.offset));
-  const hi = Math.max(1, ...steps.map((s) => s.offset + dur(s)));
-  const range = hi - lo;
-  const toggle = (i: number) =>
-    setOpen((cur) => {
-      const next = new Set(cur);
-      if (next.has(i)) next.delete(i);
-      else next.add(i);
-      return next;
-    });
-  const nSpans = steps.filter((s) => s.kind === "span").length;
-  const nLogs = steps.filter((s) => s.kind === "log").length;
-  return (
-    <section className="rd-section exd-tl" aria-label="Timeline">
-      <p className="exd-tl__head">
-        <span>
-          {nSpans} {nSpans === 1 ? "span" : "spans"} · {nLogs} {nLogs === 1 ? "log" : "logs"}
-        </span>
-        <span>
-          {formatLatency(range)}
-          {openHref ? (
-            <>
-              {" · "}
-              <a className="exd-tl__open" href={openHref}>
-                Open trace
-              </a>
-            </>
-          ) : null}
-        </span>
-      </p>
-      <ol className="exd-rail">
-        {shown.map((s, i) => {
-          const tone = s.kind === "log" ? s.level : s.failed ? "error" : "plain";
-          const isOpen = open.has(i);
-          const name = stepName(s);
-          const fill = serviceFills && s.kind === "span" ? (serviceFills.get(s.span.service_name) ?? "") : "";
-          const found = (s.kind === "span" && findings?.get(s.span.span_id)) || [];
-          return (
-            <li key={`${s.kind}${s.at}#${i}`} className={`exd-step exd-step--${s.kind} exd-step--${tone}${isOpen ? " is-open" : ""}`}>
-              <button type="button" className="exd-step__row" aria-expanded={isOpen} aria-controls={`${id}-${i}`} onClick={() => toggle(i)}>
-                <span className="exd-step__name" style={{ paddingLeft: `${s.depth * 14}px` }} title={name}>
-                  <span className="exd-step__mark" aria-hidden="true" />
-                  {s.kind === "log" && s.level !== "plain" ? <span className="exd-step__lvl">{s.log.level.toLowerCase()}</span> : null}
-                  <span className="exd-step__text">{s.kind === "log" ? <Marked text={name} /> : name}</span>
-                  {s.kind === "span" && s.span.service_name ? (
-                    <span className="exd-step__svc">
-                      {fill ? <span className={`tr-swatch exd-step__swatch ${fill}`} aria-hidden="true" /> : null}
-                      {s.span.service_name}
-                    </span>
-                  ) : null}
-                  {found.map((f) => (
-                    <span key={f.label} className="exd-perf-chip" title={f.text}>
-                      {f.label}
-                    </span>
-                  ))}
-                </span>
-                <span className="exd-step__track" aria-hidden="true">
-                  <span
-                    className={`exd-step__bar${s.kind === "log" ? " is-tick" : ""}${fill && tone !== "error" ? ` ${fill}` : ""}`}
-                    style={{ left: `${((s.offset - lo) / range) * 100}%`, width: s.kind === "log" ? undefined : `max(2px, ${(dur(s) / range) * 100}%)` }}
-                  />
-                </span>
-                <span className="exd-step__dur">{s.kind === "log" ? "" : formatLatency(dur(s))}</span>
-                <span className="exd-step__off">{offsetText(s.offset)}</span>
-              </button>
-              {isOpen ? (
-                <div className="exd-step__detail" id={`${id}-${i}`} style={{ marginLeft: `${s.depth * 14 + 16}px` }}>
-                  {found.map((f) => (
-                    <p key={f.label} className="exd-tl__note exd-perf-note">
-                      <strong>{f.label}.</strong> {f.text}{" "}
-                      {f.href ? (
-                        <a className="exd-tl__open" href={f.href}>
-                          Open issue
-                        </a>
-                      ) : null}
-                    </p>
-                  ))}
-                  {s.kind === "span" ? <SpanDetail span={s.span} at={at} /> : <LogDetail log={s.log} inlineException={inlineExceptions} />}
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
-      </ol>
-      {!all && steps.length > TIMELINE_FIRST ? (
-        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm exd-tl__more" onClick={() => setAll(true)}>
-          Show {steps.length - TIMELINE_FIRST} more
-        </button>
-      ) : null}
-    </section>
-  );
-}
-
-/** A Timeline row's name: a log's message, else the span's name. */
-function stepName(s: ReturnType<typeof timelineSteps>[number]): string {
-  return s.kind === "log" ? s.log.message : s.span.name || s.span.span_id;
-}
-
 // ---------------------------------------------------------------- consumer
 
 type ConsumerRead =
@@ -1414,64 +1237,6 @@ function ValidationTable({ errors }: { errors: { loc: string; msg: string; type:
 }
 
 /**
- * One exception: type and message, then each exception of the chain as a collapsible block of
- * frames (the raised one open), the app's own frames emphasised. A payload that parses as no
- * known stack shows as raw text. Copy copies the payload exactly as stored.
- */
-export function ExceptionView({
-  label,
-  payload,
-  type,
-  message,
-  autoFocus = false,
-}: {
-  label: string;
-  payload: string;
-  type?: string;
-  message?: string;
-  /** Focus the section when it mounts: a log's "View the exception" link opened it. */
-  autoFocus?: boolean;
-}) {
-  const sectionRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!autoFocus) return;
-    const el = sectionRef.current;
-    el?.focus({ preventScroll: true });
-    el?.scrollIntoView({ block: "start" });
-  }, [autoFocus]);
-  const parsed = useMemo(() => parseException(payload), [payload]);
-  const head = parsed.blocks[0];
-  const shownType = type || head?.type || "";
-  const shownMessage = message ?? head?.message ?? "";
-  return (
-    <section ref={sectionRef} className="rd-section rd-exc" aria-label={label} tabIndex={autoFocus ? -1 : undefined}>
-      <div className="rd-exc__bar">
-        <h3 className="rd-h">{label}</h3>
-        <SectionCopy text={() => payload} what="the full exception" disabled={!payload} />
-      </div>
-      {shownType || shownMessage ? (
-        <p className="rd-exc__title">
-          {shownType ? <code className="rd-exc__type">{shownType}</code> : null}
-          {shownMessage ? <span className="rd-exc__msg">{shownMessage}</span> : null}
-        </p>
-      ) : null}
-      {parsed.truncated !== null ? (
-        <Notice className="ex-notice">
-          {parsed.truncated.toLocaleString("en-US")} chars were cut from the middle of this exception to fit the 64 KiB limit. The start and the root cause are kept.
-        </Notice>
-      ) : null}
-      {parsed.format === "raw" ? (
-        payload ? (
-          <pre className="rd-pre">{payload}</pre>
-        ) : null
-      ) : (
-        parsed.blocks.map((b, i) => <ExceptionBlockView key={i} block={b} open={i === 0} />)
-      )}
-    </section>
-  );
-}
-
-/**
  * One exception in the Response tab's Exceptions: its type and message once, as the card's head
  * (with Copy), the raised exception's frames under it, then each cause folded. Runs of library
  * frames between the app's own fold into one "N library frames" line.
@@ -1561,127 +1326,5 @@ function CardFrame({ frame: f }: { frame: StackFrame }) {
       {f.fn && where ? <span className="rd-cframe__at">{where}</span> : null}
       {f.code ? <code className="rd-cframe__code">{f.code}</code> : null}
     </li>
-  );
-}
-
-function ExceptionBlockView({ block: b, open }: { block: ExceptionBlock; open: boolean }) {
-  return (
-    <details className={`rd-exb rd-exb--${b.relation}`} open={open}>
-      <summary>
-        <span className="rd-exb__label">{b.label}</span>
-        <code className="rd-exb__type">{b.type}</code>
-        {b.message ? <span className="rd-exb__msg">{b.message}</span> : null}
-      </summary>
-      {b.frames.length ? (
-        <ol className="rd-frames">
-          {b.frames.map((f, i) => (
-            <FrameLine key={i} frame={f} />
-          ))}
-        </ol>
-      ) : (
-        <p className="rd-empty rd-exb__none">No frames were reported for this exception.</p>
-      )}
-    </details>
-  );
-}
-
-function FrameLine({ frame: f }: { frame: StackFrame }) {
-  if (f.note) return <li className="rd-frame rd-frame--note">{f.note}</li>;
-  return (
-    <li className={`rd-frame${f.inApp ? " is-app" : ""}`}>
-      <span className="rd-frame__loc">{frameLocation(f)}</span>
-      {f.inApp ? <span className="ah-badge ah-badge--error">app</span> : null}
-      {f.code ? <code className="rd-frame__code">{f.code}</code> : null}
-    </li>
-  );
-}
-
-const EXCEPTION_EVENT_KEYS = new Set(["exception.type", "exception.message", "exception.stacktrace"]);
-
-function SpanDetail({ span: s, at }: { span: TraceSpan; at: string }) {
-  const tz = useTimeZone();
-  const items: [string, ReactNode][] = [
-    ["Span ID", <code key="id">{s.span_id}</code>],
-    ["Kind", s.kind],
-    ["Service", s.service_name],
-    ["Started", <time key="start" dateTime={s.start} title={formatExact(s.start, tz)}>{offsetMs(s.start, at)}</time>],
-    ["Duration", formatLatency(s.duration_ms)],
-    ["Status", `${s.status || "unset"}${s.status_code ? ` (${s.status_code})` : ""}`],
-    ["Status message", s.status_message ? <Marked key="msg" text={s.status_message} /> : null],
-  ];
-  const attrs = Object.entries(s.attributes ?? {});
-  const events = s.events ?? [];
-  return (
-    <section className="rd-section rd-span" aria-label={`Span ${s.name || s.span_id}`}>
-      <dl className="rd-dl">
-        {items
-          .filter(([, v]) => v !== null && v !== undefined && v !== "")
-          .map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </div>
-          ))}
-      </dl>
-      {attrs.length ? (
-        <>
-          <h4 className="rd-h rd-h--sub">Attributes</h4>
-          <AttrTable attrs={attrs} label="Span attributes" />
-        </>
-      ) : null}
-      {events.length ? <h4 className="rd-h rd-h--sub">Events</h4> : null}
-      {events.length ? (
-        <ol className="rd-spanevents">
-          {events.map((e, i) => {
-            const ea = e.attributes ?? {};
-            const isExc = e.name === "exception";
-            const rest = Object.entries(ea).filter(([k]) => !isExc || !EXCEPTION_EVENT_KEYS.has(k));
-            return (
-              <li key={`${e.time}#${i}`} className="rd-event">
-                <p className="rd-event__head">
-                  <code>{e.name}</code>
-                  <time className="rd-num" dateTime={e.time} title={formatExact(e.time, tz)}>
-                    {offsetMs(e.time, at)}
-                  </time>
-                </p>
-                {isExc ? (
-                  <ExceptionView label="Exception event" payload={ea["exception.stacktrace"] ?? ""} type={ea["exception.type"]} message={ea["exception.message"]} />
-                ) : null}
-                {rest.length ? <AttrTable attrs={rest} label={`${e.name} attributes`} /> : null}
-              </li>
-            );
-          })}
-        </ol>
-      ) : null}
-    </section>
-  );
-}
-
-function AttrTable({ attrs, label }: { attrs: [string, string][]; label: string }) {
-  return <KvTable pairs={attrs} label={label} />;
-}
-
-export function LogDetail({ log: l, inlineException = false }: { log: TraceLog; inlineException?: boolean }) {
-  const attrs = Object.entries(l.attributes ?? {});
-  const payload = l.payload ?? "";
-  if (!payload && !attrs.length && l.logger_name !== EXCEPTION_LOGGER) return <p className="rd-empty">This log reported only its message.</p>;
-  if (inlineException && l.logger_name === EXCEPTION_LOGGER && payload) {
-    return (
-      <div className="rd-logdetail">
-        <ExceptionCard index={null} payload={payload} type={l.attributes?.["exception.type"]} message={l.attributes?.["exception.message"]} />
-      </div>
-    );
-  }
-  return (
-    <div className="rd-logdetail">
-      {l.logger_name === EXCEPTION_LOGGER ? <p className="rd-logdetail__exc">This log is the request’s exception; Response shows it in full.</p> : null}
-      {payload ? <RawText text={payload} what="the payload" /> : null}
-      {attrs.length ? (
-        <>
-          <h3 className="rd-h rd-h--sub">Attributes</h3>
-          <AttrTable attrs={attrs} label="Log attributes" />
-        </>
-      ) : null}
-    </div>
   );
 }

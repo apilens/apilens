@@ -1,10 +1,10 @@
 // Explore's request panel and power features (#1053): which section a request opens on (the
-// failure first, #988), the error summary, the Timeline rail of spans and logs, row navigation and
+// failure first, #988), the error summary, row navigation and
 // multi-select, the CSV/JSON export of loaded rows, and the time windows the field menus offer.
 // Pure helpers, unit-tested in explore-detail.test.ts.
 import { isoSecond } from "./explore-timeline";
 import { reasonPhrase, statusText } from "./http-status";
-import type { RequestDetail, RequestRow, TraceLog, TraceSpan } from "./identity";
+import type { RequestDetail, RequestRow } from "./identity";
 
 /** The Overview section a request opens on: the failure first (#988), else the summary. */
 export type LeadSection = "validation" | "exception" | "response" | "summary";
@@ -44,84 +44,6 @@ export function queryPairs(rawPath: string): [string, string][] {
   const i = rawPath.indexOf("?");
   if (i < 0) return [];
   return [...new URLSearchParams(rawPath.slice(i + 1)).entries()];
-}
-
-/** One step of the Timeline rail: a span or a log of the request's trace. */
-export type Step =
-  | { kind: "span"; at: string; offset: number; depth: number; span: TraceSpan; failed: boolean }
-  | { kind: "log"; at: string; offset: number; depth: number; log: TraceLog; level: "error" | "warn" | "plain" };
-
-/**
- * The spans and logs of a request on one rail as a tree: each span under its parent and each log
- * under the span it was written in (`depth` says how deep), siblings by time, a span before a log
- * at the same time. Spans whose parent is not in the trace, and logs outside any span, are roots.
- * Every step has its offset (ms) from the request.
- */
-export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceLog[], requestAt: string): Step[] {
-  const t0 = Date.parse(requestAt);
-  const off = (at: string) => (Number.isNaN(t0) ? 0 : Date.parse(at) - t0);
-  const level = (l: string): "error" | "warn" | "plain" => {
-    const v = l.toLowerCase();
-    if (v === "error" || v === "fatal" || v === "critical") return "error";
-    if (v === "warn" || v === "warning") return "warn";
-    return "plain";
-  };
-  type Bare<S> = S extends Step ? Omit<S, "depth"> : never;
-  type Node = Bare<Step> & { key: string; parent: string };
-  const ids = new Set(spans.map((s) => s.span_id).filter(Boolean));
-  const nodes: Node[] = [
-    ...spans.map((s) => ({ kind: "span" as const, at: s.start, offset: off(s.start), span: s, failed: s.status.toLowerCase() === "error" || s.status_code >= 500, key: s.span_id, parent: ids.has(s.parent_span_id) && s.parent_span_id !== s.span_id ? s.parent_span_id : "" })),
-    ...logs.map((l) => ({ kind: "log" as const, at: l.timestamp, offset: off(l.timestamp), log: l, level: level(l.level), key: "", parent: ids.has(l.span_id) ? l.span_id : "" })),
-  ];
-  const rank = { span: 0, log: 1 } as const;
-  const byTime = (a: Node, b: Node) => a.offset - b.offset || rank[a.kind] - rank[b.kind];
-  const children = new Map<string, Node[]>();
-  for (const n of nodes) {
-    const list = children.get(n.parent);
-    if (list) list.push(n);
-    else children.set(n.parent, [n]);
-  }
-  const out: Step[] = [];
-  const seen = new Set<string>();
-  const walk = (parent: string, depth: number) => {
-    for (const n of (children.get(parent) ?? []).sort(byTime)) {
-      const { key, parent: _p, ...step } = n;
-      out.push({ ...step, depth } as Step);
-      if (n.kind === "span" && key && !seen.has(key)) {
-        seen.add(key);
-        walk(key, depth + 1);
-      }
-    }
-  };
-  walk("", 0);
-  return out;
-}
-
-/**
- * Where the Timeline's offsets count from: the start of the request's own span, else the earliest
- * span, else the request's timestamp. SDKs stamp a request when it finishes, so counting from its
- * timestamp would put every span before zero.
- */
-export function timelineOrigin(spans: readonly TraceSpan[], requestSpanId: string, requestAt: string): string {
-  const own = requestSpanId ? spans.find((s) => s.span_id === requestSpanId) : undefined;
-  if (own) return own.start;
-  const starts = spans.filter((s) => !Number.isNaN(Date.parse(s.start)));
-  if (!starts.length) return requestAt;
-  return starts.reduce((a, b) => (Date.parse(b.start) < Date.parse(a.start) ? b : a)).start;
-}
-
-/** How many Timeline steps show before "Show N more". */
-export const TIMELINE_FIRST = 50;
-
-/** An offset in words: `0 ms`, `+5.2 ms`, `+120 ms`, `+1.4 s`, `−0.8 ms`. */
-export function offsetText(ms: number): string {
-  if (!Number.isFinite(ms)) return "";
-  const a = Math.abs(ms);
-  if (a < 0.05) return "0 ms";
-  const sign = ms < 0 ? "−" : "+";
-  if (a < 10) return `${sign}${a.toFixed(1)} ms`;
-  if (a < 1000) return `${sign}${Math.round(a)} ms`;
-  return `${sign}${(a / 1000).toFixed(a < 10_000 ? 2 : 1)} s`;
 }
 
 /** The id `delta` rows from `id` in the loaded rows (clamped), or null when `id` is not among them. */

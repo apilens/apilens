@@ -20,7 +20,7 @@ One request produces at most one exception log from the middleware: the exceptio
 
 ## What an exception contains
 
-Each exception is sent as a log record with logger name `apilens.exception`, the request's `trace_id` and, when span capture is on, the `span_id` of the failing span. In the app, open the request in [Explore](/dashboard/explore#the-request-drawer): the exception shows on the drawer's **Timeline** tab, next to the span that failed.
+Each exception is sent as a log record with logger name `apilens.exception`, the request's `trace_id` and, when span capture is on, the `span_id` of the failing span. In the app, open the request in [Explore](/dashboard/explore#the-request-drawer): the exception shows on the drawer's **Response** tab.
 
 | Field | Content |
 |---|---|

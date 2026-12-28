@@ -1,6 +1,6 @@
 ---
 title: "Troubleshooting"
-description: "Fast checks for no data, an empty request timeline, missing consumers, and sign-in problems."
+description: "Fast checks for no data, missing consumers, and sign-in problems."
 ---
 
 ## No data on the dashboard
@@ -13,14 +13,6 @@ Work top-down — each check takes seconds:
 4. **Time range & filters.** Widen the range, clear the filter bar, and check the App and Environment filters (SDK default environment is `production` — local runs often set `development`).
 5. **Process long-lived enough to flush?** The SDK flushes every 3 seconds in a background thread. A script that exits immediately should use the client as a context manager so it flushes on exit.
 6. **Egress.** Your service must reach `https://ingest.apilens.ai`. For private CAs set `ca_bundle_path`; check proxy/firewall rules.
-
-## A request's Timeline is empty
-
-Open the request in **Explore** and look at its **Timeline** tab. It lists the request's spans and logs.
-
-- *This request has no trace id*: the request was not traced. Check `capture_spans=True` isn't overridden and `APILENS_CAPTURE_SPANS` isn't set to a falsey value in the deploy environment (the env var wins over code).
-- A clean request shows no exception on its **Response** tab. That's expected: exceptions are recorded only on unhandled exceptions or 5xx responses.
-- The **Services** tab shows other services only if every hop runs the middleware and your HTTP client is `requests` or `httpx` (that's where `traceparent` is injected).
 
 ## No consumers
 

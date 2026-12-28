@@ -266,9 +266,9 @@ describe("small readers", () => {
 
   it("moves between tabs with arrows, Home and End", () => {
     expect(moveTab("ArrowRight", "request")).toBe("response");
-    expect(moveTab("ArrowRight", "response")).toBe("timeline");
+    expect(moveTab("ArrowRight", "response")).toBe("raw");
     expect(moveTab("ArrowLeft", "request")).toBe("raw");
-    expect(moveTab("End", "timeline")).toBe("raw");
+    expect(moveTab("End", "response")).toBe("raw");
     expect(moveTab("Home", "raw")).toBe("request");
     expect(moveTab("Enter", "raw")).toBeNull();
   });

@@ -43,7 +43,7 @@ When a request **raises an exception** or **returns 5xx**, the SDK emits exactly
 | Exception (unhandled, or turned into a 5xx by the framework's error handler) | `apilens.exception` | The full stack trace with every chained cause, capped at 64 KiB keeping head and tail |
 | 5xx without an exception | `apilens.http` | `HTTP <code> on <method> <path>` |
 
-The span's status is marked `error` in both cases. These records show on the **Timeline** tab of the request's [Explore](/dashboard/explore#the-request-drawer) drawer, next to the failing span. A failing request is never sampled out, and its exception log is sent even with span capture off. [Exception capture](/sdk-reference/exceptions) covers the payload, frame locals (`capture_locals`), the logging integration (`capture_logs`) and retention.
+The span's status is marked `error` in both cases. The exception shows on the **Response** tab of the request's [Explore](/dashboard/explore#the-request-drawer) drawer. A failing request is never sampled out, and its exception log is sent even with span capture off. [Exception capture](/sdk-reference/exceptions) covers the payload, frame locals (`capture_locals`), the logging integration (`capture_logs`) and retention.
 
 ## Background jobs
 
@@ -87,5 +87,3 @@ from apilens import install_apilens_exporter
 
 install_apilens_exporter(client, app_id="orders-api", service_name="orders", environment="production")
 ```
-
-In the app, a request's spans show as a waterfall on the **Timeline** tab of its [Explore](/dashboard/explore#the-request-drawer) drawer.

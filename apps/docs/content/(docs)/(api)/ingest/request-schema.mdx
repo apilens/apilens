@@ -82,7 +82,7 @@ A span of kind `db` or `http` (or an OpenTelemetry `client`, `producer` or `cons
 
 ## LogRecord — `POST /v1/logs`
 
-Log records show on the **Timeline** tab of the request's drawer in Explore. The SDKs use this exclusively for automatic error capture; if you ingest directly you can send your own.
+The SDKs use this exclusively for automatic error capture; if you ingest directly you can send your own.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
@@ -96,7 +96,7 @@ Log records show on the **Timeline** tab of the request's drawer in Explore. The
 | `endpoint_method` / `endpoint_path` | string | No | Correlate to an endpoint. |
 | `status_code` | integer | No | |
 | `consumer_id` / `consumer_name` / `consumer_group` | string | No | |
-| `trace_id` / `span_id` | string | No | Needed for the record to show on its request's **Timeline** tab in Explore. |
+| `trace_id` / `span_id` | string | No | Links the record to its request's trace. |
 | `release` / `commit` | string | No | Version and commit of the app. |
 | `attributes` | object | No | Free-form key/values. Exception logs carry `exception.type`, `exception.message` and `exception.chain_depth`. |
 
