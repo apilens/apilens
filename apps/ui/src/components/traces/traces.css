@@ -1,0 +1,138 @@
+/* The Traces explorer (Figma 637:15 and the frames beside it). Tokens from tokens.css only; the
+   fixed heights and column widths are the frame's. A full-height page like Explore: the title row
+   (52px), the filter row (48px), the chart, then the table, whose rows alone scroll, and the footer
+   (44px). The chips, menu and selects are Explore's (explore.css, explore-filter.css). */
+.trx { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); color: var(--ink); font: 400 13px/20px var(--font-sans); }
+.trx p, .trx h1, .trx h2 { margin: 0; }
+.trx-inert { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+.trx-head { flex: none; display: flex; align-items: center; gap: 10px; box-sizing: border-box; min-height: 52px; padding: 0 var(--space-5); border-bottom: 1px solid var(--border); }
+.trx-head h1 { flex: none; font: var(--font-display-weight) 16px/24px var(--font-display); letter-spacing: var(--font-display-tracking); }
+.trx-head > p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.trx-head__end { flex: none; display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
+.trx-head .exr-scope { height: 28px; padding: 0 var(--space-3); font: 500 13px/16px var(--font-sans); }
+.trx-head .ah-btn--secondary { border-color: var(--control-border); background: var(--bg); }
+.trx-head .ah-btn--secondary:hover { background: var(--surface-2); }
+.trx-ic { display: grid; }
+
+.trx-tools { flex: none; display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; height: 48px; padding: 0 var(--space-5); border-bottom: 1px solid var(--border); }
+.trx-exp, .trx-exp .exp-pills { gap: var(--space-2); }
+.trx-exp .exp-pill__op { font-family: inherit; }
+.trx-exp .exp-pill.is-paused { opacity: .45; }
+.trx-exp .exp-pill.is-paused button { cursor: default; }
+.trx-search { flex: 0 1 300px; min-width: 160px; border-color: var(--control-border); background: var(--bg); }
+.trx-search:focus-within { border-color: var(--accent-ink); outline: 1px solid var(--accent-ink); }
+.trx-search input::placeholder, .trx-search .is-prompt { color: var(--ink-muted); }
+.trx-search__x { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-right: -4px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-muted); cursor: pointer; }
+.trx-search__x:hover { background: var(--surface-2); color: var(--ink); }
+.trx-search__x:focus-visible { outline: 2px solid var(--accent-ink); }
+.trx-search__x .cp-ic { width: 14px; height: 14px; }
+
+/* Add filter (Figma 645:2239): the filters in a 300px panel, the open one's values in one beside it. */
+.trx-add { position: relative; flex: none; }
+.trx-add__btn { height: 26px; padding: 0 2px; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.trx-add__btn:hover, .trx-add__btn[aria-expanded="true"] { color: var(--ink); }
+.trx-add__btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.trx-menu { position: absolute; top: calc(100% + 4px); z-index: 40; display: flex; align-items: flex-start; gap: 6px; }
+.exp-menu.exp-menu--x.trx-panel { position: relative; inset: auto; flex: none; }
+.trx-panel ul, .trx-values ul { margin: 0; padding: 0; list-style: none; }
+.trx-panel .exp-menu__input, .trx-panel .exp-menu__head, .trx-panel .exp-menu__keys, .trx-panel .exp-menu__note { display: flex; align-items: center; margin-inline: 0; }
+.trx-panel .exp-menu__keys { margin-inline: -4px; }
+.trx-panel .exp-menu__input input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 400 13px/20px var(--font-sans); }
+.trx-panel .exp-menu__input input::placeholder { color: var(--ink-muted); }
+.trx-panel li[aria-disabled="true"] { opacity: .5; cursor: default; }
+.trx-values { box-sizing: border-box; width: 220px; max-height: min(460px, 70vh); overflow-y: auto; }
+.trx-values li { display: grid; align-content: center; box-sizing: border-box; min-height: 32px; padding: 6px var(--space-2); border-radius: var(--radius-control); font: 500 13px/16px var(--font-sans); color: var(--ink); cursor: pointer; }
+.trx-values li.is-active { background: var(--surface-2); }
+.trx-values li > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trx-values li .is-mono { font: 400 12px/16px var(--font-mono); }
+.trx-values small { margin-top: 2px; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.trx-values .exp-menu__note { padding: 6px var(--space-2); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.trx-values .exp-menu__note.is-error { color: var(--error); }
+
+/* The chart (Figma 637:322): a 96px row of 16 columns, each its count, its bar (54px at most) and
+   its label. A selected bar takes the accent, the others the quiet chart tone. */
+.trx-chart { flex: none; padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--border); }
+.trx-chart__head { display: flex; align-items: baseline; gap: 10px; min-height: 16px; margin-bottom: var(--space-2); }
+.trx-chart__head h2 { flex: none; font: 500 13px/16px var(--font-sans); }
+.trx-chart__head p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.trx-chart__head .trx-chart__hint { margin-left: auto; }
+.trx-bars { display: grid; grid-template-columns: repeat(16, minmax(44px, 1fr)); gap: 6px; height: 96px; overflow-x: auto; }
+.trx-bar { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--space-1); min-width: 0; }
+.trx-bar__n { font: 400 12px/16px var(--font-sans); font-variant-numeric: tabular-nums; }
+.trx-bar__label { font: 400 12px/16px var(--font-sans); color: var(--ink-soft); white-space: nowrap; }
+.trx-bar__fill { flex: none; width: 100%; height: var(--h); padding: 0; border: 0; background: var(--chart-muted); cursor: pointer; }
+.trx-bar__fill::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-label); }
+.trx-bar__fill:disabled { cursor: default; }
+.trx-bar__fill[aria-pressed="true"] { background: var(--accent); }
+.trx-bar__fill:focus-visible { outline: none; }
+.trx-bar__fill:focus-visible::after { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.trx-bar:has(.trx-bar__fill:hover:enabled) .trx-bar__label { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.trx-chart__error { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); height: 96px; color: var(--ink-soft); }
+.trx .ob-notice.trx-notice { flex: none; margin: var(--space-3) var(--space-5); }
+.trx-notice + .trx-scroll { border-top: 1px solid var(--border); }
+
+/* The tables (Figma 637:389 and 637:575): a 36px header that stays, then 40px rows. */
+.trx-scroll { flex: 1; min-height: 0; overflow: auto; }
+.trx-table { width: 100%; min-width: 1080px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.trx-table th, .trx-table td { box-sizing: border-box; padding: 0 6px; border-bottom: 1px solid var(--border); overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.trx-table :is(th, td):first-child { padding-left: var(--space-5); }
+.trx-table :is(th, td):last-child { padding-right: var(--space-5); }
+.trx-table th { position: sticky; top: 0; z-index: 2; height: 36px; background: var(--bg); font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.trx-table td { height: 40px; font: 400 12px/16px var(--font-mono); color: var(--ink-soft); }
+/* The frames' columns with the gaps between them; the name takes the room that is left. */
+.trx-table--traces th:nth-child(1) { width: 176px; }
+.trx-table--traces th:nth-child(2) { width: 76px; }
+.trx-table--traces th:nth-child(4) { width: 202px; }
+.trx-table--traces th:nth-child(5) { width: 100px; }
+.trx-table--traces th:nth-child(6) { width: 100px; }
+.trx-table--traces th:nth-child(7) { width: 76px; }
+.trx-table--traces th:nth-child(8) { width: 76px; }
+.trx-table--traces th:nth-child(9) { width: 118px; }
+.trx-table--spans th:nth-child(2) { width: 192px; }
+.trx-table--spans th:nth-child(3) { width: 132px; }
+.trx-table--spans th:nth-child(4) { width: 212px; }
+.trx-table--spans th:nth-child(5) { width: 84px; }
+.trx-table--spans th:nth-child(6) { width: 76px; }
+.trx-table--spans th:nth-child(7) { width: 100px; }
+.trx-table--spans th:nth-child(8) { width: 114px; }
+.trx-table .trx-num { text-align: right; font-variant-numeric: tabular-nums; }
+.trx-table .is-strong { color: var(--ink); }
+.trx-table .is-failed { color: var(--error); }
+.trx-table tbody tr { position: relative; }
+.trx-table tbody tr:not([aria-hidden]):hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.trx-table tbody tr:has(.trx-link:focus-visible) { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent-ink); }
+.trx-sort { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+button.trx-sort { cursor: pointer; }
+button.trx-sort:hover { color: var(--ink); }
+.trx-sort.is-on { font-weight: 500; color: var(--ink); }
+.trx-sort:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -1px; border-radius: var(--radius-label); }
+.trx-arrow { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.trx-link { color: var(--ink); text-decoration: none; }
+.trx-link::after { content: ""; position: absolute; inset: 0; }
+.trx-link:focus-visible { outline: none; }
+.trx-text { position: relative; z-index: 1; color: inherit; font: 400 13px/20px var(--font-sans); text-decoration: none; }
+.trx-text.is-mono { font: inherit; }
+.trx-bone { display: block; width: 86%; height: 10px; border-radius: var(--radius-label); background: var(--surface-2); animation: obSk 1.4s ease-in-out infinite; }
+.trx-bone--1 { width: 76%; }
+.trx-bone--2 { width: 58%; }
+.trx-bar__fill.is-bone { display: block; border-radius: var(--radius-label); background: var(--surface-2); animation: obSk 1.4s ease-in-out infinite; }
+
+.trx-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); box-sizing: border-box; min-height: 44px; padding: 0 var(--space-5); border-top: 1px solid var(--border); font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.trx-foot .ah-btn { border-color: var(--control-border); background: var(--bg); }
+.trx-foot .ah-btn:hover { background: var(--surface-2); }
+
+/* No narrow layout is designed: the rows wrap and the tables scroll sideways, so it stays readable. */
+@media (max-width: 860px) {
+  .trx-head { flex-wrap: wrap; padding-block: var(--space-2); }
+  .trx-head > p { flex-basis: 100%; order: 3; white-space: normal; }
+  .trx-tools { flex-wrap: wrap; height: auto; padding-block: var(--space-2); gap: var(--space-2); }
+  .trx-tools .trx-exp { flex-basis: 100%; height: auto; }
+  .trx-search { flex: 1 1 100%; }
+  .trx-chart__head .trx-chart__hint { display: none; }
+  .trx-scroll { min-height: 240px; }
+}
+@media (max-width: 560px) {
+  .trx-menu { flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) { .trx-bone, .trx-bar__fill.is-bone { animation: none; } }

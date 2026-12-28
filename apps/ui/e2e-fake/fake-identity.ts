@@ -15,6 +15,8 @@
 //   DELETE /api/v1/users/me/identities/{id}        204, or 410 oauth_identity_gone
 //   POST /api/v1/auth/handoff                      redeems a one-time code (session bundle or 2fa_required)
 //   POST /api/v1/auth/2fa/exchange                 spends a pre-auth token with a TOTP or backup code
+//   POST /api/v1/auth/refresh                      {refresh_token}: a new token pair for the same user, once;
+//                                                  401 invalid_token for an unknown or spent one, or a revoked session
 //   POST /api/v1/auth/logout                       204
 //   GET  /api/v1/users/me/context                  one org (acme) with one project (shop); the
 //                                                  role and capabilities follow the fake user's role,
@@ -206,6 +208,12 @@
 //                                                  `environments` sets shop's in the context (#975)
 //   GET  /api/v1/requests/{id}?project=            one request (#588): the seeded row with that `id`, merged with
 //                                                  its `detail` ({request?, spans?, logs?}); 404 for any other id
+//   GET  /api/v1/traces[/histogram|/spans]?project=  stored traces, their durations and the span search, from
+//                                                  what /__fake/traces seeded (e2e-fake/fake-traces.ts)
+//   POST /__fake/traces {rows?, fail?, delay_ms?, apps_down?}
+//                                                  test hook: those traces; which reads fail or wait; `apps_down`
+//                                                  makes GET /api/v1/project answer 503. An omitted field is empty,
+//                                                  so {} resets. GET answers the reads since then
 //   POST /__fake/query-down {project, down}        test hook: those reads answer 503 for `project`
 //   GET  /api/v1/requests/timeline?project=        the Explore timeline (#587): the seeded request rows in the
 //                                                  window counted per bucket by status class; the log's seed
@@ -296,7 +304,7 @@
 //                                                  unless seeded; POST answers 422 for a private address
 //   POST /__fake/health-checks {checks, events?}   test hook: replaces shop's health checks and, by
 //                                                  check id, their failures
-//   POST /__fake/handoff {next, role?, totp_secret?, backup_codes?, passkeys?, capabilities?, api_keys?, sso?, stale?, extra?, invitations?, no_orgs?}
+//   POST /__fake/handoff {next, role?, totp_secret?, backup_codes?, passkeys?, capabilities?, api_keys?, sso?, stale?, extra?, invitations?, no_orgs?, expires_in?, refreshable?}
 //                                                  `extra: {members?, invitations?, sessions?}` adds that many
 //                                                  numbered @example.com rows to each list (paging tests);
 //                                                  test hook: a code whose bundle carries any `next`;
@@ -315,7 +323,10 @@
 //                                                  `invitations` [{org_slug, org_name?, role?,
 //                                                  invited_by_name?, projects?: [slug]}] seeds the invitations
 //                                                  waiting for their address; `no_orgs` gives them no
-//                                                  organization at all, as a first sign-in has
+//                                                  organization at all, as a first sign-in has;
+//                                                  `expires_in` is the access token's life in seconds
+//                                                  (default 900), `refreshable: false` a session that
+//                                                  /auth/refresh refuses to renew
 //   GET  /__fake/orgs-created                      test hook: the slugs of the organizations `POST /orgs` made,
 //                                                  seeded `orgs` included
 //   POST /__fake/invitations {id, state}          test hook: "revoked" drops that invitation (accepting it
@@ -368,6 +379,7 @@
 // `node --experimental-strip-types e2e-fake/fake-identity.ts` (Playwright starts it).
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
+import { seedTraces, traceAppsDown, traceReads, tracesAnswer } from "./fake-traces.ts";
 
 const PORT = Number(process.env.FAKE_IDENTITY_PORT ?? 18080);
 const UI_URL = (process.env.FAKE_IDENTITY_UI_URL ?? "http://localhost:3210").replace(/\/+$/, "");
@@ -1748,6 +1760,10 @@ interface Seeds {
   invitations?: Record<string, unknown>[];
   /** A brand-new user: no acme, no shop, as a first sign-in really is (the Welcome screen). */
   noOrgs?: boolean;
+  /** Seconds the access token lasts (default 900). */
+  expiresIn?: number;
+  /** False: `POST /auth/refresh` refuses the session. */
+  refreshable?: boolean;
 }
 
 /** An organization a fake user may join by verified email domain (#329). */
@@ -1879,9 +1895,44 @@ function seedExtra(id: string, extra: Seeds["extra"]) {
 /** The user's actions on shop: seeded ones, else what their role allows. */
 const capabilitiesOf = (id: string): string[] => capabilities.get(id) ?? capabilitiesFor(roleOf(id));
 
+/** Refresh token → the access token it was issued with; each works once. */
+const refreshTokens = new Map<string, string>();
+
+/** The user of a session bundle. */
+const bundleUser = (id: string) => ({
+  id,
+  email: "you@example.com",
+  email_verified: true,
+  name: "Fake User",
+  avatar_url: null,
+  preferences: {},
+  onboarding: { step: null, completed: false },
+  created_at: new Date().toISOString(),
+});
+
+/** A new token pair for the session of `spent`, as identity rotates it; null when it is unknown, spent or revoked. */
+function refreshed(spent: unknown) {
+  const old = typeof spent === "string" ? refreshTokens.get(spent) : undefined;
+  const user = old ? userByAccess.get(old) : undefined;
+  if (!old || !user) return null;
+  refreshTokens.delete(spent as string);
+  const access = `at_${token()}`;
+  const refresh = `rt_${token()}`;
+  refreshTokens.set(refresh, access);
+  userByAccess.set(access, user);
+  userByAccess.delete(old);
+  const totp = totps.get(old);
+  if (totp) totps.set(access, totp);
+  const mine = sessionsByUser.get(user)?.find((s) => s.access === old);
+  if (mine) mine.access = access;
+  return { access_token: access, refresh_token: refresh, expires_in: 900, user: bundleUser(user), next: "/" };
+}
+
 function bundle(next: string, seeds: Seeds = {}, role: Role = "owner") {
   const id = randomUUID();
   const access = `at_${token()}`;
+  const refresh = `rt_${token()}`;
+  if (seeds.refreshable !== false) refreshTokens.set(refresh, access);
   seedSessions(id, access);
   seedMembers(id, role);
   seedInvitations(id);
@@ -1896,18 +1947,9 @@ function bundle(next: string, seeds: Seeds = {}, role: Role = "owner") {
   for (const o of seeds.orgs ?? []) createdOrgs.set(o.slug, { id: `org_${randomUUID()}`, slug: o.slug, name: o.name, role: "owner", owner: id });
   return {
     access_token: access,
-    refresh_token: `rt_${token()}`,
-    expires_in: 900,
-    user: {
-      id,
-      email: "you@example.com",
-      email_verified: true,
-      name: "Fake User",
-      avatar_url: null,
-      preferences: {},
-      onboarding: { step: null, completed: false },
-      created_at: new Date().toISOString(),
-    },
+    refresh_token: refresh,
+    expires_in: seeds.expiresIn ?? 900,
+    user: bundleUser(id),
     next,
   };
 }
@@ -2355,6 +2397,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     preAuths.delete(raw as string);
     return send(res, 200, bundle(pre.next));
+  }
+  if (req.method === "POST" && path === "/api/v1/auth/refresh") {
+    const next = refreshed((await readBody(req)).refresh_token);
+    return next ? send(res, 200, next) : problem(res, 401, "invalid_token");
   }
   if (req.method === "POST" && path === "/api/v1/auth/logout") return send(res, 204);
   if (req.method === "GET" && path === "/api/v1/users/me/context") {
@@ -2902,6 +2948,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated");
     if (url.searchParams.get("project") !== PROJECT) return problem(res, 404, "not_found");
+    if (traceAppsDown()) return problem(res, 503, "unavailable");
     return send(res, 200, { org: { id: "org_acme", slug: "acme", name: "Acme" }, project: { id: "prj_shop", slug: PROJECT, name: "Shop" }, apps: shopApps.filter(isActive).map(({ id, slug, name }) => ({ id, slug, name })), environments: ["production"] });
   }
   const appPath = path.match(/^\/api\/v1\/apps\/([^/]+)\/(capture-policy|metadata)$/);
@@ -4016,6 +4063,19 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     externalLinks.clear();
     return send(res, 204);
   }
+  // The stored traces (e2e-fake/fake-traces.ts); same access rules as the traffic reads.
+  if (path === "/__fake/traces") {
+    if (req.method === "GET") return send(res, 200, { reads: traceReads() });
+    seedTraces(await readBody(req));
+    return send(res, 204);
+  }
+  if (req.method === "GET" && /^\/api\/v1\/traces(\/histogram|\/spans)?$/.test(path)) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if (url.searchParams.get("project") !== PROJECT) return problem(res, 404, "not_found");
+    const answer = await tracesAnswer(path, url.searchParams);
+    return answer.status === 200 ? send(res, 200, answer.body) : problem(res, answer.status, answer.code);
+  }
   if (req.method === "POST" && path === "/__fake/query-down") {
     // Test hook: the query API answers 503 for `project` (#335's error state), or again normally.
     const { project, down } = await readBody(req);
@@ -4199,6 +4259,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       orgs: seedOrgs,
       invitations: seedInvites,
       no_orgs: noOrgs,
+      expires_in: expiresIn,
+      refreshable,
     } = await readBody(req);
     const codes = Array.isArray(backups) ? backups.map(String) : [];
     const seeded: Seeds = {
@@ -4211,6 +4273,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       orgs: Array.isArray(seedOrgs) ? (seedOrgs as { slug: string; name: string }[]) : [],
       invitations: Array.isArray(seedInvites) ? (seedInvites as Record<string, unknown>[]) : [],
       noOrgs: noOrgs === true,
+      expiresIn: typeof expiresIn === "number" ? expiresIn : undefined,
+      refreshable: refreshable !== false,
     };
     const r = ROLES.has(role as Role) ? (role as Role) : "owner";
     const code = issueHandoff(String(next ?? "/"), typeof secret === "string" ? secret : undefined, codes, seeded, stale === true, r);
@@ -4285,6 +4349,7 @@ async function reauth(req: IncomingMessage, res: ServerResponse, route: string) 
   const fresh = `at_${token()}`;
   userByAccess.set(fresh, user);
   totps.set(fresh, t);
+  for (const [refresh, of] of refreshTokens) if (of === access) refreshTokens.set(refresh, fresh);
   const mine = sessionsByUser.get(user)?.find((s) => s.access === access);
   if (mine) mine.access = fresh;
   return send(res, 200, { access_token: fresh, expires_in: 900, auth_time: new Date().toISOString() });

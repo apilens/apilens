@@ -1,0 +1,104 @@
+"use client";
+
+import { type CSSProperties, useEffect, useRef } from "react";
+import type { TraceHistogram } from "@/lib/identity";
+import { type TracesQuery, bucketLabel, bucketName, durationCaption, pickBucket, selectedBuckets } from "@/lib/traces";
+import { compactCount } from "@/lib/explore-query";
+
+/** The tallest bar, and the shortest of a bucket that is not empty, in px (Figma 637:322). */
+const BAR_MAX = 54;
+const BAR_MIN = 2;
+/** The API's bucket bounds, for the bars drawn before it answers, and their heights (Figma 647:1914). */
+const BOUNDS = [0, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10_000, 30_000, 60_000];
+const BONES = [10, 15, 20, 26, 33, 43, 54, 58, 47, 45, 34, 26, 18, 13, 11, 9];
+
+const barStyle = (height: number) => ({ "--h": `${height}px` }) as CSSProperties;
+
+/**
+ * How long the stored traces took: one bar per bucket of the API's answer. The chart ignores the
+ * duration filter, so a selected bar stands among the others; picking one filters to exactly its
+ * bucket, and picking the only selected one clears the filter.
+ */
+export function DurationChart({
+  query: q,
+  histogram,
+  failed = false,
+  matching,
+  onChange,
+  onRetry,
+}: {
+  query: TracesQuery;
+  /** Null until it is read. */
+  histogram: TraceHistogram | null;
+  failed?: boolean;
+  /** The list's total, null until it is known. */
+  matching: number | null;
+  onChange: (next: TracesQuery) => void;
+  onRetry: () => void;
+}) {
+  const buckets = histogram?.buckets ?? [];
+  const top = Math.max(1, ...buckets.map((b) => b.traces));
+  const on = selectedBuckets(q, buckets);
+  // Picking a bar reads the chart again, which takes the bar away: the focus returns to it after.
+  const bars = useRef<HTMLDivElement>(null);
+  const picked = useRef<number | null>(null);
+  useEffect(() => {
+    if (!histogram || picked.current === null) return;
+    if (document.activeElement === document.body) bars.current?.querySelectorAll("button")[picked.current]?.focus({ preventScroll: true });
+    picked.current = null;
+  }, [histogram]);
+  return (
+    <section className="trx-chart" aria-labelledby="trx-chart-title" aria-busy={(!histogram && !failed) || undefined}>
+      <div className="trx-chart__head">
+        <h2 id="trx-chart-title">Trace duration</h2>
+        {histogram ? <p>{durationCaption(q, matching, histogram.total)}</p> : null}
+        <p className="trx-chart__hint">Select a bar to filter by duration</p>
+      </div>
+      {failed ? (
+        <div className="trx-chart__error" role="alert">
+          <p>Couldn’t load trace durations.</p>
+          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onRetry}>
+            Try again
+          </button>
+        </div>
+      ) : histogram ? (
+        <div ref={bars} className="trx-bars" role="group" aria-label="Trace duration">
+          {buckets.map((b, i) => (
+            // The button is the bar, stretched over its column; its name says the range and the count.
+            <div key={b.min_ms} className="trx-bar">
+              {b.traces ? (
+                <span className="trx-bar__n" aria-hidden="true">
+                  {b.traces < 100_000 ? b.traces.toLocaleString("en-US") : compactCount(b.traces)}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                className="trx-bar__fill"
+                style={barStyle(b.traces ? Math.max(BAR_MIN, Math.round((b.traces / top) * BAR_MAX)) : 0)}
+                aria-pressed={on[i]}
+                aria-label={bucketName(b)}
+                disabled={b.traces === 0}
+                onClick={() => {
+                  picked.current = i;
+                  onChange(pickBucket(q, buckets, i));
+                }}
+              />
+              <span className="trx-bar__label" aria-hidden="true">
+                {bucketLabel(b)}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="trx-bars" aria-hidden="true">
+          {BOUNDS.map((min, i) => (
+            <div key={min} className="trx-bar">
+              <span className="trx-bar__fill is-bone" style={barStyle(BONES[i])} />
+              <span className="trx-bar__label">{bucketLabel({ min_ms: min, max_ms: BOUNDS[i + 1] ?? null })}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

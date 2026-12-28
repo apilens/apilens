@@ -11,6 +11,8 @@ import "./states.css";
  * - LoadingState: skeleton blocks for a page's content while it loads (`aria-busy`), named by
  *   `label` for assistive tech; `variant` picks the shape (a table's rows, a settings form's cards,
  *   or a dashboard's tiles and chart). Every section's `loading.tsx` renders one.
+ * - StateBox: the same news for a page that has nothing else to show: a bordered box with an icon,
+ *   a title, one line and an optional action, centred in the room it is given.
  */
 export function EmptyState({ children }: { children: ReactNode }) {
   return (
@@ -64,6 +66,33 @@ export function LoadingState({ label, variant = "rows" }: { label: string; varia
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+export interface StateBoxProps {
+  icon: ReactNode;
+  title: string;
+  text: string;
+  /** An error is announced at once (`role="alert"`), anything else politely. */
+  tone?: "neutral" | "error";
+  /** The four corner marks of a page nobody has used yet (Figma 647:2557). */
+  marks?: boolean;
+  action?: ReactNode;
+}
+
+export function StateBox({ icon, title, text, tone = "neutral", marks = false, action }: StateBoxProps) {
+  return (
+    <div className="ps-boxwrap">
+      <div className={`ps-box ps-box--${tone}`} role={tone === "error" ? "alert" : "status"}>
+        {marks ? <span className="ps-box__marks" aria-hidden="true" /> : null}
+        <span className="ps-box__icon" aria-hidden="true">
+          {icon}
+        </span>
+        <h2 className="ps-box__title">{title}</h2>
+        <p className="ps-box__text">{text}</p>
+        {action}
+      </div>
     </div>
   );
 }
