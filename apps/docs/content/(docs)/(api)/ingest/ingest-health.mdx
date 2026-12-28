@@ -3,7 +3,7 @@ title: "Ingest health"
 description: "What the ingest health counters mean, and what to do when one of them moves."
 ---
 
-**Project settings → Ingest health** shows, per app, what reached apiLens and what was lost on the way. It has two parts:
+**Project settings → Usage** (**Per app**) shows, per app, what reached apiLens and what was lost on the way. It has two parts:
 
 - **At the ingest edge**: what the edge did with the records the app sent, per UTC day over the last 7 days, and what the app's SDKs reported dropping before sending (**Dropped by the SDK**). Read from `GET /api/v1/apps/{id}/ingest-stats`.
 - **In the SDKs**: what the app's SDKs could not deliver, summed over the instances that sent a heartbeat in the last hour. Read from `sdk_stats` of `GET /api/v1/apps/{id}/status` (see [Heartbeat](/ingest/heartbeat)). These counters run since each process started.
