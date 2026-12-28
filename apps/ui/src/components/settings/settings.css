@@ -3,8 +3,10 @@
    rows 14/24 split by hairlines, the control at the row's right edge. */
 
 .st { max-width: calc(720px + 2 * var(--page-gutter)); }
+.st--wide { max-width: calc(880px + 2 * var(--page-gutter)); }
 .st-stack { display: flex; flex-direction: column; gap: 20px; }
 .st-stack > .pk-load-err { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--error); }
+.st .sr-only, .st-card .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* Card */
 .st-card { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); overflow: hidden; scroll-margin-top: var(--space-8); }
@@ -53,6 +55,7 @@
 .st-status:empty { padding: 0; border-top: 0; }
 .st-status--ok { color: var(--ok); }
 .st-status--err { color: var(--error); }
+.st-help { margin: 6px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 
 /* Switch: 32×18, knob slides right when on. */
 .st-switch { position: relative; flex: none; width: 32px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-pill); background: var(--border-strong); cursor: pointer; transition: background .12s; }
@@ -113,6 +116,40 @@
 /* Read-only note */
 .st-readonly { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: 10px 14px; border: 1px solid var(--info-border); border-radius: var(--radius-card); background: var(--info-soft); font: 400 13px/20px var(--font-sans); color: var(--info); }
 .st-readonly svg { flex: none; }
+
+/* Info note and footnote */
+.st-note { align-items: flex-start; }
+.st-note svg { margin-top: 3px; }
+.st-foot { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+
+/* Avatar and person */
+.st-av { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--surface-1); font: 600 11px/1 var(--font-sans); }
+.st-av--warn { background: var(--warn); }
+.st-av--ok { background: var(--ok); }
+.st-av--info { background: var(--info); }
+.st-av--muted { background: var(--ink-muted); }
+.st-person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.st-person__t { display: flex; flex-direction: column; min-width: 0; }
+.st-person__n { font: 500 13px/20px var(--font-sans); color: var(--ink); overflow-wrap: anywhere; }
+.st-person__s { font: 400 12px/18px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
+
+/* A compact select (a role in a table cell, a filter). */
+.st-input--select { width: 116px; padding-right: 6px; }
+.st-input--select select { cursor: pointer; }
+
+/* Status line: takes no room while empty, but stays in the tree so screen readers hear it fill. */
+.st-status { display: block; margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.st-status:empty { position: absolute; }
+.st-status--ok { color: var(--ok); }
+.st-status--err { color: var(--error); }
+
+/* Loading rows */
+.st-bone-row { display: flex; align-items: center; gap: 12px; padding: 16px 24px; border-top: 1px solid var(--border); }
+.st-bone-row:first-child { border-top: 0; }
+.st-bone { display: block; width: 40%; height: 10px; border-radius: var(--radius-label); background: var(--surface-2); animation: st-pulse 1.4s ease-in-out infinite; }
+.st-bone--av { flex: none; width: 28px; height: 28px; border-radius: 50%; }
+@keyframes st-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .st-bone { animation: none; } }
 
 /* Empty */
 .st-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 32px; border-top: 1px solid var(--border); text-align: center; }

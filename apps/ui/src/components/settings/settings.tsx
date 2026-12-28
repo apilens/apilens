@@ -12,11 +12,12 @@ import "./settings.css";
 
 /**
  * A settings page: the section's title as the H1 with its one-line lead, at most one primary
- * action at the right (`actions`), then the cards in one 720px column.
+ * action at the right (`actions`), then the cards in one 720px column (`wide`: 880px, for pages
+ * that are mostly a table, like Access).
  */
-export function SettingsPage({ title, lead, actions, children }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function SettingsPage({ title, lead, actions, wide, children }: { title: string; lead?: ReactNode; actions?: ReactNode; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="page page--measure st">
+    <div className={`page page--measure st${wide ? " st--wide" : ""}`}>
       <PageHeader title={title} lead={lead} actions={actions} className="st-head" />
       <div className="st-stack">{children}</div>
     </div>
@@ -281,15 +282,83 @@ export function ReadOnlyNote({ children }: { children: ReactNode }) {
   );
 }
 
+/** An info line under a card (what a menu holds, a tip): the read-only note's look with an ⓘ. */
+export function SettingsNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="st-readonly st-note" role="note">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M8 7.25v4M8 4.75v.01" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** A muted sentence at the end of the column. */
+export function Footnote({ children }: { children: ReactNode }) {
+  return <p className="st-foot">{children}</p>;
+}
+
+const AVATAR_TONES = ["accent", "warn", "ok", "info"] as const;
+
+/** A round avatar with initials; `seed` (an id or email) picks one of a few tones, the same every time. */
+export function Avatar({ initials, seed, muted }: { initials: string; seed?: string; muted?: boolean }) {
+  let h = 0;
+  for (const c of seed ?? initials) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const tone = muted ? "muted" : AVATAR_TONES[h % AVATAR_TONES.length];
+  return (
+    <span className={`st-av st-av--${tone}`} aria-hidden="true">
+      {initials}
+    </span>
+  );
+}
+
+/** A person in a table cell or a feed row: avatar, name, and a muted line (their email). */
+export function Person({ initials, seed, name, sub, muted }: { initials: string; seed?: string; name: ReactNode; sub?: ReactNode; muted?: boolean }) {
+  return (
+    <span className="st-person">
+      <Avatar initials={initials} seed={seed} muted={muted} />
+      <span className="st-person__t">
+        <span className="st-person__n">{name}</span>
+        {sub ? <span className="st-person__s">{sub}</span> : null}
+      </span>
+    </span>
+  );
+}
+
 /** A plain table inside a card: header row tinted, rows split by hairlines. */
-export function SettingsTable({ label, head, children }: { label: string; head: ReactNode; children: ReactNode }) {
+export function SettingsTable({ label, head, id, children }: { label: string; head: ReactNode; id?: string; children: ReactNode }) {
   return (
     <div className="st-table-wrap">
-      <table className="st-table" aria-label={label}>
+      <table id={id} className="st-table" aria-label={label}>
         <thead>{head}</thead>
         <tbody>{children}</tbody>
       </table>
     </div>
+  );
+}
+
+/** The polite line a page's results go to (never a toast); `status` null keeps it empty but present. */
+export function StatusLine({ status }: { status: { tone: "ok" | "err" | ""; text: string } | null }) {
+  return (
+    <span className={`st-status${status?.tone ? ` st-status--${status.tone}` : ""}`} role="status" aria-live="polite">
+      {status?.text ?? ""}
+    </span>
+  );
+}
+
+/** A card of placeholder rows while its content loads; `label` is read out instead. */
+export function SettingsSkeleton({ label, rows = 5 }: { label: string; rows?: number }) {
+  return (
+    <section className="st-card" aria-busy="true" aria-label={label}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="st-bone-row" aria-hidden="true">
+          <span className="st-bone st-bone--av" />
+          <span className="st-bone" />
+        </div>
+      ))}
+    </section>
   );
 }
 

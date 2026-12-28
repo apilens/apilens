@@ -1,14 +1,8 @@
-/* Access › Members changes (#807): Add people, the row menu and their dialogs. Tokens from tokens.css only. */
-.am-status { min-height: 18px; margin: 0 0 var(--space-3); }
-.am-status:empty { margin: 0; min-height: 0; }
-
-.am-menu-btn { min-width: 32px; min-height: 28px; justify-content: center; letter-spacing: 1px; }
-/* A locked role (org owners and admins) is information, not a dead button: full-strength muted text and a lock (#999). */
-.om .ah-btn.am-locked:disabled { opacity: 1; color: var(--ink-muted); letter-spacing: 0; gap: 4px; cursor: default; }
-
+/* Access › Members dialogs (#807, #809): the people picker of "Invite people". Tokens from tokens.css only. */
 .am-dialog fieldset { margin: var(--space-4) 0 0; padding: 0; border: 0; min-width: 0; }
 .am-dialog legend { padding: 0; margin-bottom: var(--space-2); }
 .am-dialog legend small { margin-left: var(--space-2); font-weight: 400; color: var(--ink-muted); }
+.am-dialog .ob-f + .ob-f, .am-dialog fieldset + .ob-f, .am-invite-opt + .ob-f { margin-top: var(--space-4); }
 
 .am-pick__list { max-height: 232px; margin: 0; padding: 4px; overflow-y: auto; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-card); }
 .am-pick__row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 8px; border-radius: var(--radius-control); cursor: pointer; }
@@ -17,13 +11,5 @@
 .am-pick__row input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .am-pick__none { padding: 10px 8px; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 
-.am-roles { display: grid; gap: var(--space-2); }
-.am-roleopt { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); cursor: pointer; }
-.am-roleopt.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: var(--accent-soft); }
-.am-roleopt input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
-.am-roleopt > span { display: flex; flex-direction: column; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
-.am-roleopt b { font-weight: 500; color: var(--ink); }
-.am-roles:disabled .am-roleopt { cursor: not-allowed; opacity: .7; }
-
-.am-consequence { min-height: 20px; margin: var(--space-3) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink); }
-.am-consequence:empty { min-height: 0; margin: 0; }
+.am-invite-opt { margin-top: var(--space-3); }
+.am-invite-opt .ah-btn { max-width: 100%; white-space: normal; text-align: left; }
