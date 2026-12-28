@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
-import { createApiKey, revokeApiKey, rotateApiKey, updateApiKeyAccess } from "@/app/project/[project]/settings/actions";
+import { createApiKey, revokeApiKey, rotateApiKey, updateApiKeyAccess } from "@/app/project/[project]/access/keys-actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { type RowAction, RowMenu } from "@/components/row-menu";
 import { Dialog } from "@/components/dialog";

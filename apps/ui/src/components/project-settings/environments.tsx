@@ -195,7 +195,6 @@ function Row({ env: e, first, last, manage, busy, pending, actions }: { env: Env
   const tz = useTimeZone();
   const titleId = rowId(e.name, "title");
   const colour = e.color ? ENVIRONMENT_COLOR_LABELS[e.color] : "No colour";
-  const canNotify = useCan("alerts.manage").allowed && !e.is_production;
   return (
     <li className="env-row" aria-labelledby={titleId}>
       <div className="env-row__main">
@@ -211,7 +210,6 @@ function Row({ env: e, first, last, manage, busy, pending, actions }: { env: Env
             {sourceLabel(e.source)} · {e.last_seen_at ? <time dateTime={e.last_seen_at}>{lastSeenText(e.last_seen_at, tz)}</time> : lastSeenText(null, tz)} · {keysText(e.api_keys)}
             {/* The controls say these for whoever may change them. */}
             {manage ? null : ` · ${colour}`}
-            {(manage && canNotify) || e.is_production ? null : ` · ${e.incident_notifications ? "Incident notifications on" : "Incident notifications off"}`}
           </p>
         </div>
         {manage ? (
@@ -255,24 +253,6 @@ function Row({ env: e, first, last, manage, busy, pending, actions }: { env: Env
             >
               {e.is_production ? "Unmark production" : "Mark as production"}
             </button>
-            {canNotify ? (
-              <button
-                type="button"
-                id={rowId(e.name, "notify")}
-                className="ah-btn ah-btn--ghost ah-btn--sm env-notify"
-                disabled={busy}
-                onClick={() =>
-                  actions.patch(
-                    e,
-                    { incident_notifications: !e.incident_notifications },
-                    e.incident_notifications ? `Incidents in ${e.name} no longer notify.` : `Incidents in ${e.name} notify now.`,
-                  )
-                }
-                aria-label={e.incident_notifications ? `Stop notifying incidents in ${e.name}` : `Notify incidents in ${e.name}`}
-              >
-                {e.incident_notifications ? "Stop notifying" : "Notify on incidents"}
-              </button>
-            ) : null}
             {e.hidden ? (
               <button type="button" id={rowId(e.name, "show")} className="ah-btn ah-btn--ghost ah-btn--sm env-hide" disabled={busy} onClick={() => actions.show(e)} aria-label={`Show ${e.name}`}>
                 Show

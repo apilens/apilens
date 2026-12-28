@@ -1,6 +1,8 @@
 import { type GeneralLoad, ProjectGeneralSettings } from "@/components/project-settings/general";
 import { getSession } from "@/lib/auth/server";
 import { identity, isApiError } from "@/lib/identity";
+import { PROJECT_SLUG } from "@/lib/project-general";
+import { findProject } from "@/lib/scope";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 import type { SectionContext } from "./types";
 
@@ -35,6 +37,9 @@ export async function load({ project, next }: SectionContext): Promise<GeneralLo
   }
 }
 
-export function render(loaded: GeneralLoad, { project, projectName }: SectionContext) {
-  return <ProjectGeneralSettings project={project} projectName={projectName} loaded={loaded} />;
+export function render(loaded: GeneralLoad, { project, projectName, context, search }: SectionContext) {
+  const org = findProject(context, project)?.org.slug ?? loaded?.project.org_slug ?? "";
+  // `?renamed=<old slug>`: the page the slug change landed on says so (#821).
+  const renamed = typeof search.renamed === "string" && PROJECT_SLUG.test(search.renamed) ? search.renamed : null;
+  return <ProjectGeneralSettings project={project} projectName={projectName} org={org} loaded={loaded} renamedFrom={renamed} />;
 }

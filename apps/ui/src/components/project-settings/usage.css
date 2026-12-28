@@ -19,3 +19,4 @@
   .us-split { grid-template-columns: minmax(0, 1fr); }
   .us-facts { grid-template-columns: minmax(0, 1fr); }
 }
+.us-retention { margin-top: var(--space-8); }

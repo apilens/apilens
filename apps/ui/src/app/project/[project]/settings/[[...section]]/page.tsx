@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
-import { NotBuiltSection } from "@/components/project-settings/not-built";
 import { movedKeysHref } from "@/lib/access";
 import { KEYS_SECTION, keysPath } from "@/lib/api-keys";
 import { getContext } from "@/lib/auth/server";
 import { PROJECT_SETTINGS } from "@/lib/data";
 import type { SearchParams } from "@/lib/pagination";
-import { projectSection, projectSectionTitle } from "@/lib/project-settings";
+import { movedSection, projectSection, projectSectionHref, projectSectionTitle } from "@/lib/project-settings";
 import { findProject } from "@/lib/scope";
 import { SECTION_CONTENT } from "../sections";
 import type { SectionContext } from "../sections/types";
@@ -24,10 +23,12 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
 }
 
 // The page looks the section up: its content comes from `sections/<slug>.tsx` via the registry
-// (`sections/index.ts`); a section without content shows "Nothing here yet".
+// (`sections/index.ts`). A section that was folded into another one redirects there.
 export default async function SettingsPage({ params, searchParams }: { params: Promise<Params>; searchParams: Promise<SearchParams> }) {
   const { project, section } = await params;
   if (isKeys(section)) permanentRedirect(movedKeysHref(keysPath(project), await searchParams));
+  const moved = movedSection(section);
+  if (moved) permanentRedirect(`${movedKeysHref(projectSectionHref(project, moved), await searchParams)}${moved.hash ? `#${moved.hash}` : ""}`);
   const found = projectSection(section);
   if (!found) notFound();
   const next = `${projectHref(project, "settings")}${section?.[0] ? `/${section[0]}` : ""}`;
@@ -37,6 +38,5 @@ export default async function SettingsPage({ params, searchParams }: { params: P
   const ctx: SectionContext = { project, projectName: scoped.project.name, context, search: await searchParams, next };
 
   // The shell and the section menu come from `../layout.tsx` (#1051); this is the content pane.
-  const content = SECTION_CONTENT[found.slug];
-  return content ? await content(ctx) : <NotBuiltSection project={project} projectName={ctx.projectName} section={found} />;
+  return await SECTION_CONTENT[found.slug](ctx);
 }

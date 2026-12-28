@@ -288,7 +288,7 @@ describe("revealSnippet", () => {
 
   it("shows the key and a placeholder app name to replace", () => {
     expect(revealSnippet("apl_live_x", { canCreateApps: true, appIds: null }, slugs)).toBe(`export APILENS_API_KEY=apl_live_x\nexport APILENS_APP_ID=${APP_NAME_PLACEHOLDER}`);
-    expect(revealAppHint({ canCreateApps: true, appIds: null })).toContain("The app appears in Apps automatically");
+    expect(revealAppHint({ canCreateApps: true, appIds: null })).toContain("The app is created automatically");
   });
 
   it("names an allowed app for a key limited to apps", () => {

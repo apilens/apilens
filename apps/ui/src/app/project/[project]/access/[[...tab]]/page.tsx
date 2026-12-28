@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ActivityFrame, ActivityNotAllowed, ActivitySkeleton } from "@/components/access/activity";
-import { NotBuiltAccessTab } from "@/components/access/not-built";
 import { accessTab, accessTitle, visibleAccessTabs } from "@/lib/access";
 import { getContext } from "@/lib/auth/server";
 import type { SearchParams } from "@/lib/pagination";
@@ -49,9 +48,7 @@ export default async function AccessPage({ params, searchParams }: { params: Pro
     </ActivityFrame>
   ) : found.slug === "keys" ? (
     keys.render(await keys.load(ctx), ctx)
-  ) : found.slug === "" ? (
-    members.render(ctx)
   ) : (
-    <NotBuiltAccessTab project={ctx.project} projectName={ctx.projectName} tab={found} />
+    members.render(ctx)
   );
 }

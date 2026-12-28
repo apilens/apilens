@@ -1,7 +1,5 @@
-/* Project settings › Retention (#818). Cards from Organization settings (.os-card), the table from
+/* Project settings › Usage › Retention card (#818). Cards from Organization settings (.os-card), the table from
    Security › Passkeys (.pk-table, rows become stacked cards on narrow screens). */
-.rt-lede { margin: var(--space-2) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
-.rt > .pk-load-err { margin-bottom: var(--space-6); }
 .rt .os-card__head code { font: 400 12px/18px var(--font-mono); color: var(--ink); }
 
 .rt-table th[scope="row"] { width: 44%; padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--border); white-space: normal; }

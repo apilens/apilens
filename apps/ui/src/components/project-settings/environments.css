@@ -27,13 +27,12 @@
 /* Controls sit in fixed columns, so they line up from row to row whichever of them a row has. */
 .env-row__main { display: flex; align-items: center; gap: var(--space-3) var(--space-6); }
 .env-id { flex: 1; min-width: 0; }
-.env-actions { flex: none; display: grid; grid-template-columns: 28px 28px 112px 128px 128px 52px 68px; align-items: center; gap: var(--space-2); }
+.env-actions { flex: none; display: grid; grid-template-columns: 28px 28px 112px 128px 52px 68px; align-items: center; gap: var(--space-2); }
 .env-actions > * { grid-row: 1; padding-inline: 0; justify-content: center; }
 .env-pick { display: flex; grid-column: 3; }
 .env-mark { grid-column: 4; }
-.env-notify { grid-column: 5; }
-.env-hide { grid-column: 6; }
-.env-remove { grid-column: 7; }
+.env-hide { grid-column: 5; }
+.env-remove { grid-column: 6; }
 .env-pick select { width: 100%; }
 .env-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-3) 0 0 18px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-2); font: 400 13px/20px var(--font-sans); color: var(--ink); }
 .env-confirm > span { flex: 1 1 240px; }

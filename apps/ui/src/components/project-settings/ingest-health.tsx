@@ -23,8 +23,6 @@ import {
   shortenedRecords,
 } from "@/lib/ingest-health";
 import { formatDay } from "@/lib/passkey-settings";
-import { PROJECT_SETTINGS } from "@/lib/data";
-import { PageHeader } from "../page-header";
 import "../org-settings/org-settings.css";
 import "../security/security.css";
 import "./capture.css";
@@ -41,36 +39,30 @@ export interface IngestLoad {
 }
 
 /**
- * `/project/<project>/settings/ingest` (#602): per app, what the ingest edge did with its records over the
- * last 7 UTC days (accepted, rejected, truncated, masked) and what its SDKs dropped before sending,
- * by reason, over the instances seen in the last hour. Read-only for everyone who can view the
- * project; links to the runbook that says what to do when a counter moves.
+ * The per-app part of `/project/<project>/settings/usage` (#602, formerly the Ingest health page):
+ * what the ingest edge did with one app's records over the last 7 UTC days (accepted, rejected,
+ * truncated, masked) and what its SDKs dropped before sending, by reason, over the instances seen
+ * in the last hour. Read-only for everyone who can view the project.
  */
-export function IngestHealth({ project, projectName, load }: { project: string; projectName: string; load: IngestLoad }) {
+export function AppHealth({ project, projectName, load }: { project: string; projectName: string; load: IngestLoad }) {
   const { apps, app } = load;
   return (
-    <div className="page page--measure os cps ih">
-      <PageHeader title={PROJECT_SETTINGS.label} lead={PROJECT_SETTINGS.lead} section="Ingest health" className="os-head">
-        <p className="ih-lede">
+    <div id="apps" className="ih-apps">
+      <div className="ih-apps__head">
+        <h2>Per app</h2>
+        <p>
           What reached APILens from each app and what was lost on the way.{" "}
           <a className="cp-link" href={INGEST_RUNBOOK} target="_blank" rel="noreferrer">
             What to do when a counter moves
           </a>
         </p>
-      </PageHeader>
-
+      </div>
       {apps === null ? (
         <p className="pk-load-err" role="alert">
           Couldn’t load this project’s apps. Reload the page to try again.
         </p>
       ) : app === null ? (
-        <section className="os-card" aria-labelledby="ih-none">
-          <div className="os-card__head">
-            <h2 id="ih-none">No apps yet</h2>
-            <p>Ingest counters are kept per app. An app appears here once it is registered on {projectName}.</p>
-          </div>
-          <div className="os-card__body" />
-        </section>
+        <p className="cps-empty">Ingest counters are kept per app. An app appears here once it is registered on {projectName}.</p>
       ) : (
         <>
           {apps.length > 1 ? <AppPicker project={project} apps={apps} current={app} /> : null}

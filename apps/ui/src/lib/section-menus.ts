@@ -51,22 +51,13 @@ export function activeHref(path: string, items: readonly Pick<SectionMenuItem, "
   return best;
 }
 
-/**
- * Project settings (`/project/<project>/settings/*`), grouped as `lib/project-settings.ts` groups
- * them. A section the user may not open is hidden, and so is one with no content yet (`built`
- * lists the slugs that have some): the menu never offers "Nothing here yet".
- */
-export function projectSettingsMenu(project: string, capabilities: Capabilities | null | undefined, built: ReadonlySet<string>): SectionMenuSpec {
+/** Project settings (`/project/<project>/settings/*`), grouped as `lib/project-settings.ts` groups them. */
+export function projectSettingsMenu(project: string): SectionMenuSpec {
   return {
     title: PROJECT_SETTINGS.label,
     groups: PROJECT_SETTINGS_GROUPS.map((group) => ({
       title: group,
-      items: PROJECT_SECTIONS.filter((s) => s.group === group).map((s) => ({
-        label: s.label,
-        href: projectSectionHref(project, s),
-        hidden: !built.has(s.slug) || (s.capability !== undefined && !can(capabilities, project, s.capability)),
-        tone: s.danger ? ("danger" as const) : undefined,
-      })),
+      items: PROJECT_SECTIONS.filter((s) => s.group === group).map((s) => ({ label: s.label, href: projectSectionHref(project, s) })),
     })),
   };
 }

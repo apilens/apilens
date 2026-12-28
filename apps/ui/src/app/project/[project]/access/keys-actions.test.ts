@@ -43,7 +43,7 @@ vi.mock("@/lib/server-session", async (orig) => {
   };
 });
 
-const actions = await import("./actions");
+const actions = await import("./keys-actions");
 
 const ID = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
 const listed = {

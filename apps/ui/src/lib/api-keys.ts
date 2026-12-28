@@ -422,7 +422,7 @@ export function accessBody(a: KeyAccess): { can_create_apps: boolean; app_ids: s
 }
 
 /** What a reader without key permissions sees instead of the create, edit and revoke controls. */
-export const KEYS_READ_ONLY = "You can see this project’s keys but not change them. Project owners, admins and members can create, edit and revoke keys.";
+export const KEYS_READ_ONLY = "You can see this project’s keys but not change them. Project admins and editors can create, edit and revoke keys.";
 
 /** The app name the snippet after creating a key shows. */
 export const APP_NAME_PLACEHOLDER = "your-service-name";
@@ -440,7 +440,7 @@ export function revealSnippet(raw: string, access: KeyAccess, slugs: ReadonlyMap
 export function revealAppHint(access: KeyAccess): string {
   if (access.appIds !== null) return "Use the name of an app this key is limited to; data with any other app name is rejected.";
   if (!access.canCreateApps) return "Use the name of an app the project already has: this key doesn’t create apps. Without a name, data goes to the project’s default app.";
-  return "Name your service with APILENS_APP_ID (or app_id in the SDK config). The app appears in Apps automatically when its first data arrives; without a name, data goes to the project’s default app.";
+  return "Name your service with APILENS_APP_ID (or app_id in the SDK config). The app is created automatically when its first data arrives; without a name, data goes to the project’s default app.";
 }
 
 /** The keys list's page sizes. */

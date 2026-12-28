@@ -7,6 +7,7 @@ import { formatDay, formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
 import { type GeneralDraft, type GeneralErrors, PROJECT_DESCRIPTION_MAX, PROJECT_NAME_MAX, checkGeneral, generalDraftOf } from "@/lib/project-general";
 import { CopyValue } from "../copy-value";
+import { DangerCard } from "./danger";
 import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { PROJECT_SETTINGS } from "@/lib/data";
@@ -22,12 +23,25 @@ export type GeneralLoad = { project: ProjectDetail; names: Record<string, string
 type Status = { tone: "ok" | "err"; text: string } | null;
 
 /**
- * `/project/<project>/settings` (#815): the project's details (name and description) and its identifiers
- * (slug, project ID, who created it and when). A paused project shows a notice at the top with
- * Resume for those who may resume it. Holders of `project.update` (project admins and editors)
- * edit the details; everyone else sees them read-only.
+ * `/project/<project>/settings` (#815): the project's details (name and description), its identifiers
+ * (slug, project ID, who created it and when) and, for holders of `project.delete`, the Danger
+ * zone (pause, change slug, delete). A paused project shows a notice at the top with Resume for
+ * those who may resume it. Holders of `project.update` (project admins and editors) edit the
+ * details; everyone else sees them read-only.
  */
-export function ProjectGeneralSettings({ project, projectName, loaded }: { project: string; projectName: string; loaded: GeneralLoad }) {
+export function ProjectGeneralSettings({
+  project,
+  projectName,
+  org,
+  loaded,
+  renamedFrom = null,
+}: {
+  project: string;
+  projectName: string;
+  org: string;
+  loaded: GeneralLoad;
+  renamedFrom?: string | null;
+}) {
   const edit = useCan("project.update").allowed;
   return (
     <div className="page page--measure os pgen">
@@ -37,13 +51,27 @@ export function ProjectGeneralSettings({ project, projectName, loaded }: { proje
           Couldn’t load this project’s settings. Reload the page to try again.
         </p>
       ) : (
-        <GeneralBody key={loaded.project.id} project={project} initial={loaded.project} names={loaded.names} edit={edit} />
+        <GeneralBody key={loaded.project.id} project={project} org={org} initial={loaded.project} names={loaded.names} edit={edit} renamedFrom={renamedFrom} />
       )}
     </div>
   );
 }
 
-function GeneralBody({ project, initial, names, edit }: { project: string; initial: ProjectDetail; names: Record<string, string>; edit: boolean }) {
+function GeneralBody({
+  project,
+  org,
+  initial,
+  names,
+  edit,
+  renamedFrom,
+}: {
+  project: string;
+  org: string;
+  initial: ProjectDetail;
+  names: Record<string, string>;
+  edit: boolean;
+  renamedFrom: string | null;
+}) {
   const [current, setCurrent] = useState(initial);
   return (
     <>
@@ -55,6 +83,7 @@ function GeneralBody({ project, initial, names, edit }: { project: string; initi
       )}
       <DetailsCard project={project} current={current} edit={edit} onSaved={setCurrent} />
       <IdentifiersCard detail={current} names={names} />
+      <DangerCard project={project} org={org} current={current} onChange={setCurrent} renamedFrom={renamedFrom} />
     </>
   );
 }
@@ -245,7 +274,7 @@ function IdentifiersCard({ detail, names }: { detail: ProjectDetail; names: Reco
     <section className="os-card" aria-labelledby="pgen-ids">
       <div className="os-card__head">
         <h2 id="pgen-ids">Identifiers</h2>
-        <p>Use these in SDK configuration, the CLI and API calls. The project ID never changes.</p>
+        <p>Use these in the CLI and API calls; SDKs use an API key instead. The project ID never changes.</p>
       </div>
       <div className="os-card__body">
         <dl className="pgen-ids">

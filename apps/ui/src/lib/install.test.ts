@@ -65,7 +65,7 @@ describe("snippetsFor: SDK", () => {
     expect(code("java")).toContain(`# ${APP_NAME_COMMENT}\napilens.app-id=checkout`);
     expect(APP_NAME_COMMENT).toContain("APILENS_APP_ID");
     expect(appNameNote("checkout")).toBe(
-      "The app name (checkout here) picks the app. It appears in Apps automatically when its first data arrives; name each service differently. Without a name, data goes to the project’s default app.",
+      "The app name (checkout here) picks the app. It is created automatically when its first data arrives; name each service differently. Without a name, data goes to the project’s default app.",
     );
   });
 

@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState, useTransition } from "react";
 import { inviteToProject } from "@/app/project/[project]/access/invite-actions";
-import { createApiKey } from "@/app/project/[project]/settings/actions";
+import { createApiKey } from "@/app/project/[project]/access/keys-actions";
 import { CodeBlock } from "@/components/code-block";
 import { CopyValue } from "@/components/copy-value";
 import { Dialog } from "@/components/dialog";
