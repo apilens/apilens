@@ -1,0 +1,244 @@
+// The settings anatomy (Figma 5.13 "Settings, made lean", 2026-12-28), shared by Project settings and
+// Access: a page is a title, one sentence and a few cards; a card is a list of rows with what it is
+// on the left and its control on the right. Every settings page builds from these, and their look
+// lives in settings.css only (the `st-` classes), so a change here changes every page.
+
+import type { ReactNode } from "react";
+import { PageHeader } from "../page-header";
+import "./settings.css";
+
+/**
+ * A settings page: the section's title as the H1 with its one-line lead, at most one primary
+ * action at the right (`actions`), then the cards in one 720px column.
+ */
+export function SettingsPage({ title, lead, actions, children }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="page page--measure st">
+      <PageHeader title={title} lead={lead} actions={actions} className="st-head" />
+      <div className="st-stack">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * A card: a title and an optional sentence, then rows (SettingRow), a list, or free content.
+ * `tone="danger"` is the Danger zone; `tone="accent"` a highlighted tip. `actions` sit at the
+ * right of the title; `id` is an anchor other pages link to (`#danger`).
+ */
+export function SettingsCard({
+  title,
+  description,
+  tone,
+  actions,
+  id,
+  children,
+}: {
+  title?: ReactNode;
+  description?: ReactNode;
+  tone?: "danger" | "accent";
+  actions?: ReactNode;
+  id?: string;
+  children?: ReactNode;
+}) {
+  const headId = id ? `${id}-title` : undefined;
+  return (
+    <section id={id} className={`st-card${tone ? ` st-card--${tone}` : ""}`} aria-labelledby={title ? headId : undefined}>
+      {title || description || actions ? (
+        <div className="st-card__head">
+          <div className="st-card__text">
+            {title ? <h2 id={headId}>{title}</h2> : null}
+            {description ? <p>{description}</p> : null}
+          </div>
+          {actions ? <div className="st-card__actions">{actions}</div> : null}
+        </div>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+/**
+ * One row of a card: label and an optional description on the left, the control on the right.
+ * `align="top"` keeps the label at the top for a tall control (a wrap of chips). `htmlFor` ties
+ * the label to the control's input.
+ */
+export function SettingRow({
+  label,
+  description,
+  htmlFor,
+  align,
+  children,
+}: {
+  label: ReactNode;
+  description?: ReactNode;
+  htmlFor?: string;
+  align?: "top";
+  children?: ReactNode;
+}) {
+  return (
+    <div className={`st-row${align === "top" ? " st-row--top" : ""}`}>
+      <div className="st-row__text">
+        {htmlFor ? (
+          <label className="st-row__label" htmlFor={htmlFor}>
+            {label}
+          </label>
+        ) : (
+          <span className="st-row__label">{label}</span>
+        )}
+        {description ? <span className="st-row__desc">{description}</span> : null}
+      </div>
+      {children !== undefined ? <div className="st-row__control">{children}</div> : null}
+    </div>
+  );
+}
+
+/** A switch control for a SettingRow: `role="switch"`, labelled by the row's label through `label`. */
+export function Switch({ on, disabled, label, onChange }: { on: boolean; disabled?: boolean; label: string; onChange: (on: boolean) => void }) {
+  return (
+    <button type="button" className={`st-switch${on ? " on" : ""}`} role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}>
+      <span className="st-switch__knob" aria-hidden="true" />
+    </button>
+  );
+}
+
+/** A segmented control: one of a few options, the picked one raised. */
+export function Segmented<T extends string>({
+  value,
+  options,
+  label,
+  disabled,
+  onChange,
+}: {
+  value: T;
+  options: readonly { value: T; label: string }[];
+  label: string;
+  disabled?: boolean;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="st-seg" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className={o.value === value ? "on" : undefined} disabled={disabled} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A chip: a mono value; `locked` for a built-in one (no remove), else `onRemove` shows ×. */
+export function Chip({ children, locked, onRemove, removeLabel }: { children: ReactNode; locked?: boolean; onRemove?: () => void; removeLabel?: string }) {
+  return (
+    <span className={`st-chip${locked ? " st-chip--locked" : ""}`}>
+      <span className="st-chip__v">{children}</span>
+      {locked ? (
+        <span className="st-chip__lock" aria-label="Built in">
+          <LockGlyph />
+        </span>
+      ) : onRemove ? (
+        <button type="button" className="st-chip__x" aria-label={removeLabel ?? "Remove"} onClick={onRemove}>
+          ×
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+function LockGlyph() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+/** A number tile: label, the value large, and a line under it (`tone` colours that line). */
+export function StatTile({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: "ok" | "warn" | "err" }) {
+  return (
+    <div className="st-tile">
+      <span className="st-tile__l">{label}</span>
+      <span className="st-tile__v">{value}</span>
+      {sub ? <span className={`st-tile__s${tone ? ` st-tile__s--${tone}` : ""}`}>{sub}</span> : null}
+    </div>
+  );
+}
+
+/** A row of StatTiles, equal widths. */
+export function StatTiles({ children }: { children: ReactNode }) {
+  return <div className="st-tiles">{children}</div>;
+}
+
+/**
+ * The save bar: shows only while something changed (`dirty`), with what changed, Discard and
+ * Save. `status` replaces the line after a save or an error.
+ */
+export function SaveBar({
+  dirty,
+  pending,
+  text,
+  status,
+  onDiscard,
+  saveLabel = "Save",
+  disabled,
+}: {
+  dirty: boolean;
+  pending?: boolean;
+  text?: string;
+  status?: { tone: "ok" | "err"; text: string } | null;
+  onDiscard: () => void;
+  saveLabel?: string;
+  disabled?: boolean;
+}) {
+  if (!dirty && !status) return null;
+  return (
+    <div className={`st-savebar${status && !dirty ? ` st-savebar--${status.tone}` : ""}`} role="region" aria-label="Unsaved changes">
+      <span className="st-savebar__t" role="status" aria-live="polite">
+        {dirty ? (text ?? "You have unsaved changes") : status?.text}
+      </span>
+      {dirty ? (
+        <>
+          <button type="button" className="ah-btn ah-btn--sm st-savebar__discard" onClick={onDiscard} disabled={pending}>
+            Discard
+          </button>
+          <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending || disabled}>
+            {saveLabel}
+          </button>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** The one line a read-only reader sees at the top: same page, controls greyed. */
+export function ReadOnlyNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="st-readonly" role="note">
+      <LockGlyph />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** A plain table inside a card: header row tinted, rows split by hairlines. */
+export function SettingsTable({ label, head, children }: { label: string; head: ReactNode; children: ReactNode }) {
+  return (
+    <div className="st-table-wrap">
+      <table className="st-table" aria-label={label}>
+        <thead>{head}</thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/** An empty card body: an icon, a title, one line and an optional action. */
+export function SettingsEmpty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="st-empty">
+      <b>{title}</b>
+      {children ? <p>{children}</p> : null}
+      {action ? <div className="st-empty__a">{action}</div> : null}
+    </div>
+  );
+}

@@ -145,7 +145,8 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 .rl--hover .rl-panel:hover .rl-lb, .rl--hover .rl-panel:hover .rl-ct, .rl--hover .rl-panel:hover .rl-chev,
 .rl--hover .rl-panel:has(:focus-visible) .rl-lb, .rl--hover .rl-panel:has(:focus-visible) .rl-ct, .rl--hover .rl-panel:has(:focus-visible) .rl-chev { opacity: 1; }
 .rl--expanded .rl-dot, .rl--drawer .rl-dot, .rl--hover .rl-panel:hover .rl-dot, .rl--hover .rl-panel:has(:focus-visible) .rl-dot { display: none; }
-/* Access, Project settings and the sidebar control, pinned to the bottom (SidebarFooter p-2). */
+/* The sidebar control, pinned to the bottom (SidebarFooter p-2). Access and Project settings sit
+   right under the pages, after a divider (.rl-group--settings). */
 .rl-foot { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px; }
 /* The sidebar control is a full row (panel icon + "Sidebar"), the same size as the rows above it. */
 .rl-control.is-open { background: var(--surface-2); color: var(--ink); }
