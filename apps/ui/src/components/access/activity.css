@@ -5,17 +5,17 @@
 .acl-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .acl-select { width: 156px; }
 .acl-select select { cursor: pointer; }
-.acl-date { gap: 6px; color: var(--ink-muted); cursor: text; }
+.acl-date { gap: var(--space-2); color: var(--ink-muted); cursor: text; }
 .acl-date input { color: var(--ink); color-scheme: light dark; }
 .acl-clear { font-size: 13px; }
 /* On the organization's audit log the parts sit in the org settings frame, not the kit's stack. */
 .acl .acl-bar ~ * { margin-top: var(--space-4); }
 
 /* The feed: a tinted day header, then one row per event. */
-.acl-day__h { margin: 0; padding: 8px 20px; background: var(--surface-2); border-top: 1px solid var(--border); font: 500 12px/18px var(--font-sans); color: var(--ink-muted); }
+.acl-day__h { margin: 0; padding: var(--space-2) var(--card-pad); background: var(--surface-2); border-top: 1px solid var(--border); font: 500 12px/18px var(--font-sans); color: var(--ink-muted); }
 .acl-day:first-of-type .acl-day__h { border-top: 0; }
 .acl-list { margin: 0; padding: 0; list-style: none; }
-.acl-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 10px 20px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--ink); font: 400 13px/20px var(--font-sans); text-align: left; cursor: pointer; }
+.acl-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 52px; padding: var(--space-3) var(--card-pad); border: 0; border-top: 1px solid var(--border); background: none; color: var(--ink); font: 400 13px/20px var(--font-sans); text-align: left; cursor: pointer; }
 .acl-row:hover { background: var(--surface-2); }
 .acl-row:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .acl-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -28,7 +28,7 @@
 /* The detail panel: a modal side sheet. */
 .acl-fields { display: grid; gap: var(--space-3); margin: 0; }
 .acl-fields > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: var(--space-3); }
-.acl-fields dt { font: 500 12px/20px var(--font-sans); color: var(--ink-muted); }
+.acl-fields dt { font: 500 12px/18px var(--font-sans); color: var(--ink-muted); }
 .acl-fields dd { margin: 0; font: 400 13px/20px var(--font-sans); overflow-wrap: anywhere; }
 .acl-id { display: block; }
 .acl-ua { font-size: 12px; color: var(--ink-muted); }
@@ -36,7 +36,7 @@
 .acl-none { margin: 0; font: 400 13px/20px var(--font-sans); }
 .acl-changes { width: 100%; border-collapse: collapse; table-layout: fixed; font: 400 13px/20px var(--font-sans); }
 .acl-changes th, .acl-changes td { padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-.acl-changes thead th { font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
+.acl-changes thead th { font: 500 12px/18px var(--font-sans); color: var(--ink-muted); }
 .acl-changes tbody th { font-weight: 500; color: var(--ink); }
 .acl-changes tbody tr:last-child > * { border-bottom: 0; }
 .acl-before { color: var(--ink-muted); }

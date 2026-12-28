@@ -100,13 +100,13 @@ export function DangerCard({
       <SettingsCard id="danger" title="Danger zone" description="Only project admins see this." tone="danger">
         {paused ? null : (
           <SettingRow label="Pause data collection" description="Ingest refuses new data until you resume.">
-            <button type="button" className="ah-btn ah-btn--sm" onClick={() => open("pause")} disabled={pending}>
+            <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => open("pause")} disabled={pending}>
               Pause
             </button>
           </SettingRow>
         )}
         <SettingRow label="Change slug" description="Old links redirect for 30 days.">
-          <button type="button" className="ah-btn ah-btn--sm" onClick={() => open("rename")} disabled={pending}>
+          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => open("rename")} disabled={pending}>
             Change slug
           </button>
         </SettingRow>
@@ -115,7 +115,7 @@ export function DangerCard({
             Delete project
           </button>
         </SettingRow>
-        <p className={`st-status${status ? ` st-status--${status.tone}` : ""}`} role="status" aria-live="polite">
+        <p className={`st-card__status${status ? ` st-card__status--${status.tone}` : ""}`} role="status" aria-live="polite">
           {status?.text ?? ""}
         </p>
       </SettingsCard>

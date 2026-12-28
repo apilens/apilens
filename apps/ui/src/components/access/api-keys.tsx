@@ -181,7 +181,7 @@ export function ApiKeysSettings({
   ) : null;
 
   return (
-    <SettingsPage wide title="API keys" lead="Keys let your SDKs send data and your scripts read it. A key is shown once." actions={initial !== null ? createButton : null}>
+    <SettingsPage title="API keys" lead="Keys let your SDKs send data and your scripts read it. A key is shown once." actions={initial !== null ? createButton : null}>
       {readOnly && initial !== null ? <ReadOnlyNote>{KEYS_READ_ONLY}</ReadOnlyNote> : null}
       <StatusLine status={status} />
       {initial === null ? (

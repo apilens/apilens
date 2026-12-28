@@ -1,13 +1,13 @@
 /* Project settings › Usage › Retention card (#818, Figma 5.13 screen 06): one small tile per signal
    inside a kit card (settings.css). */
-.rt-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
-.rt-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border-radius: var(--radius-control); background: var(--surface-2); }
+.rt-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: 0; }
+.rt-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--surface-2); }
 .rt-tile dt { font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .rt-tile dd { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 600 14px/20px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink); }
-.rt-fixed { font: 500 11px/16px var(--font-sans); color: var(--ink-soft); }
+.rt-fixed { font: 500 12px/18px var(--font-sans); color: var(--ink-soft); }
 
 .rt-bone { display: block; height: 10px; border-radius: var(--radius-label); background: var(--border); animation: rt-pulse 1.4s ease-in-out infinite; }
-.rt-bone--l { width: 50%; margin: 4px 0; }
+.rt-bone--l { width: 50%; margin: var(--space-1) 0; }
 .rt-bone--v { width: 35%; margin: 5px 0; }
 @keyframes rt-pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .rt-bone { animation: none; } }

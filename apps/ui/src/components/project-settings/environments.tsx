@@ -230,7 +230,7 @@ function Editor({
             </details>
           ) : null}
         </div>
-        <p className={`st-status${status ? ` st-status--${status.tone}` : ""}`} role="status" aria-live="polite">
+        <p className={`st-card__status${status ? ` st-card__status--${status.tone}` : ""}`} role="status" aria-live="polite">
           {status?.text ?? ""}
         </p>
       </SettingsCard>

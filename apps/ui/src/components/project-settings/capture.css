@@ -4,7 +4,7 @@
    `.cps-empty` (Ingest health, Usage, Environments, Retention), so keep those rules. */
 .cps .os-card__head p b { font-weight: 500; color: var(--ink); }
 .cps-app { margin: 0 0 var(--space-6); max-width: 360px; }
-.cps-app .ob-in { padding: 0 10px; }
+.cps-app .ob-in { padding: 0 var(--space-3); }
 .cps-app select { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background-color: transparent; color: inherit; font: inherit; }
 .cps .ob-in.ro { background: var(--surface-2); }
 .cps .ob-in input:disabled { color: var(--ink-muted); cursor: not-allowed; }
@@ -16,17 +16,17 @@
 }
 
 /* The Capture page itself. */
-.cps-pick { gap: 4px; width: 240px; }
+.cps-pick { gap: var(--space-1); width: 240px; }
 .cps-pick label { flex: none; color: var(--ink-muted); }
 .st-row__control .cps-bytes, .st-row__control .cps-ms { width: 160px; }
 .cps-fields.is-off { opacity: .55; }
-.cps-sdk-cap { display: flex; gap: var(--space-2); align-items: flex-start; margin: 0; padding: 10px 24px; border-top: 1px solid var(--border); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.cps-sdk-cap { display: flex; gap: var(--space-2); align-items: flex-start; margin: 0; padding: var(--space-3) var(--card-pad); border-top: 1px solid var(--border); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .cps-sdk-cap svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }
 .cps-sdk-cap b { font-weight: 500; color: var(--ink); }
 .cps-sdk-cap code { font: 400 12px/1 var(--font-mono); color: var(--ink); }
 .cps-env { font-family: var(--font-mono); }
 .cps-applies { font-weight: 500; }
-.cps-why { display: block; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.cps-why { display: block; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 
 @media (max-width: 720px) {
   .cps-pick { width: 100%; }

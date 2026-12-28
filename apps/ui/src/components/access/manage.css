@@ -4,12 +4,12 @@
 .am-dialog legend small { margin-left: var(--space-2); font-weight: 400; color: var(--ink-muted); }
 .am-dialog .ob-f + .ob-f, .am-dialog fieldset + .ob-f, .am-invite-opt + .ob-f { margin-top: var(--space-4); }
 
-.am-pick__list { max-height: 232px; margin: 0; padding: 4px; overflow-y: auto; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-card); }
-.am-pick__row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 8px; border-radius: var(--radius-control); cursor: pointer; }
+.am-pick__list { max-height: 232px; margin: 0; padding: var(--space-1); overflow-y: auto; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-card); }
+.am-pick__row { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: var(--space-2) var(--space-2); border-radius: var(--radius-control); cursor: pointer; }
 .am-pick__row:hover { background: var(--surface-2); }
 .am-pick__row.on { background: var(--accent-soft); }
 .am-pick__row input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-.am-pick__none { padding: 10px 8px; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.am-pick__none { padding: var(--space-3) var(--space-2); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 
 .am-invite-opt { margin-top: var(--space-3); }
 .am-invite-opt .ah-btn { max-width: 100%; white-space: normal; text-align: left; }
