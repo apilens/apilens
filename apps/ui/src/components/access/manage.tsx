@@ -1,14 +1,15 @@
 "use client";
 
-// Changing access on Access › Members (#807): "Add people" (org members without a direct role,
-// searched and multi-selected, one role for all of them), and a row menu to change a person's role
-// or remove them from the project. Before a change is confirmed the dialog says what the person
-// keeps through the organization or the project default. Holders of `access.manage` use them;
-// everyone else sees them disabled with the reason. Org owners and admins show a locked role.
+// Changing access on Access › Members (#807, Figma 07 Members): "Invite people" (organization
+// members without a direct role, searched and multi-selected, one role for all of them; an address
+// that matches nobody goes on to the invite step, #809), the role select in each row, and the row
+// menu's "Remove from project". The dialog says what the person keeps through the organization or
+// the project default. Holders of `access.manage` use them; everyone else sees the role as a label
+// and the page's read-only note. Org owners and admins show an Admin label with the reason.
 // Sensitive (D12): a `reauth_required` answer opens the re-authentication dialog and retries once.
 // Results go to the page's status line, never a toast.
 import { useRouter } from "next/navigation";
-import { type FormEvent, useId, useRef, useState, useTransition } from "react";
+import { type FormEvent, type ReactNode, useId, useRef, useState, useTransition } from "react";
 import { addProjectMembers, changeProjectRole, removeProjectMember } from "@/app/project/[project]/access/actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Dialog } from "@/components/dialog";
@@ -23,44 +24,57 @@ import { inviteSuggestions } from "@/lib/project-invite";
 import { useCan } from "@/lib/permissions";
 import { PROJECT_ROLES, ROLE_DESCRIPTIONS, ROLE_LABELS, memberChange } from "@/lib/project-access";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
+import { Avatar } from "../settings/settings";
 import { INVITE_DENIED, InviteToProject, type OrgRef } from "./invite";
+import "../org-settings/members.css";
 import "./manage.css";
 
 export type Announce = (status: { tone: "ok" | "err"; text: string }) => void;
 
 const gateOf = (allowed: boolean, reason: string | undefined): Gate => (allowed ? { allowed: true } : { allowed: false, reason: reason ?? "You can’t change this." });
 
-/** The role picker: one radio per role with its one-line description (ROLE_DESCRIPTIONS). */
+/** The role field of a dialog: a select, and the picked role's one line under it (ROLE_DESCRIPTIONS). */
 export function RolePicker({ value, onChange, name, disabled, legend = "Role" }: { value: ProjectRole; onChange: (r: ProjectRole) => void; name: string; disabled: boolean; legend?: string }) {
+  const id = useId();
   return (
-    <fieldset className="am-roles" disabled={disabled}>
-      <legend className="ob-l">{legend}</legend>
-      {PROJECT_ROLES.map((r) => (
-        <label key={r} className={`am-roleopt${value === r ? " on" : ""}`}>
-          <input type="radio" name={name} value={r} checked={value === r} onChange={() => onChange(r)} />
-          <span>
-            <b>{ROLE_LABELS[r]}</b>
-            <span>{ROLE_DESCRIPTIONS[r]}</span>
-          </span>
-        </label>
-      ))}
-    </fieldset>
+    <div className="ob-f">
+      <label className="ob-l" htmlFor={id}>
+        {legend}
+      </label>
+      <span className="st-input">
+        <select id={id} name={name} value={value} disabled={disabled} aria-describedby={`${id}-help`} onChange={(e) => onChange(e.target.value as ProjectRole)}>
+          {PROJECT_ROLES.map((r) => (
+            <option key={r} value={r}>
+              {ROLE_LABELS[r]}
+            </option>
+          ))}
+        </select>
+      </span>
+      <p className="st-help" id={`${id}-help`}>
+        {ROLE_DESCRIPTIONS[value]}
+      </p>
+    </div>
   );
 }
 
 /**
- * "Add people": the button above the list and its dialog. `candidates` is null when the
- * organization's members could not be loaded. An address typed in the search that matches none of
- * them offers "Invite to <org> and this project" (#809), which needs `members.invite` too.
+ * "Invite people": the page's primary button and its dialog (`trigger`, `dialog`), and `open` for a
+ * second button (the empty state's). `candidates` is null when the organization's members could not
+ * be loaded. An address typed in the search that matches none of them offers "Invite to <org> and
+ * this project" (#809), which needs `members.invite` too.
  */
-export function AddPeople({ project, projectName, org, candidates, announce }: { project: string; projectName: string; org: OrgRef; candidates: Candidate[] | null; announce: Announce }) {
+export function useAddPeople({ project, projectName, org, candidates, announce }: { project: string; projectName: string; org: OrgRef; candidates: Candidate[] | null; announce: Announce }): {
+  trigger: ReactNode;
+  open: (() => void) | null;
+  dialog: ReactNode;
+} {
   const can = useCan("access.manage");
   const canInvite = useCan("members.invite");
   const [inviting, setInviting] = useState<string[] | null>(null);
   const [invitePending, setInvitePending] = useState(false);
   const router = useRouter();
   const button = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [isOpen, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [role, setRole] = useState<ProjectRole>("viewer");
@@ -113,16 +127,18 @@ export function AddPeople({ project, projectName, org, candidates, announce }: {
   };
 
   const count = picked.length;
-  return (
+  const trigger = (
+    <Gated gate={gateOf(can.allowed, "Only project admins can invite people.")}>
+      {(describedBy, disabled) => (
+        <button ref={button} type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={() => setOpen(true)} disabled={disabled} aria-describedby={describedBy}>
+          Invite people
+        </button>
+      )}
+    </Gated>
+  );
+  const dialog = (
     <>
-      <Gated gate={gateOf(can.allowed, "Only project admins can add people.")}>
-        {(describedBy, disabled) => (
-          <button ref={button} type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={() => setOpen(true)} disabled={disabled} aria-describedby={describedBy}>
-            Add people
-          </button>
-        )}
-      </Gated>
-      <Dialog className="am-dialog" open={open} title={inviting ? `Invite to ${org.name} and ${projectName}` : `Add people to ${projectName}`} onClose={close} locked={pending || invitePending} returnFocus={button}>
+      <Dialog className="am-dialog" open={isOpen} title={inviting ? `Invite to ${org.name} and ${projectName}` : `Invite to ${projectName}`} onClose={close} locked={pending || invitePending} returnFocus={button}>
         {inviting ? (
           <InviteToProject project={project} projectName={projectName} org={org} emails={inviting} announce={announce} onBack={() => setInviting(null)} onDone={close} onPending={setInvitePending} />
         ) : candidates === null ? (
@@ -131,19 +147,19 @@ export function AddPeople({ project, projectName, org, candidates, announce }: {
               Couldn’t load the organization’s members. Reload the page to try again.
             </p>
             <div className="ah-dialog__foot">
-              <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={close} autoFocus>
+              <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={close} autoFocus>
                 Close
               </button>
             </div>
           </>
         ) : (
           <form onSubmit={submit} noValidate>
-            <p className="ah-dialog__p">Give organization members a role on {projectName}. Their highest role from any source applies.</p>
+            <p className="ah-dialog__p">Give people in {org.name} a role on {projectName}. Their highest role from any source applies.</p>
             <div className="ob-f">
               <label className="ob-l" htmlFor={ids.search}>
-                Search organization members
+                People in {org.name}
               </label>
-              <div className="ob-in">
+              <span className="st-input">
                 <input
                   id={ids.search}
                   type="search"
@@ -156,32 +172,30 @@ export function AddPeople({ project, projectName, org, candidates, announce }: {
                   onChange={(e) => setQuery(e.target.value)}
                   autoFocus
                 />
-              </div>
-              <p className="os-help" id={ids.help}>
-                Someone new? Type their email address to invite them to {org.name} and this project.
+              </span>
+              <p className="st-help" id={ids.help}>
+                Someone new? Type their email. New people also join {org.name}.
               </p>
             </div>
             <fieldset className="am-pick" disabled={pending} aria-describedby={error ? ids.err : undefined}>
               <legend className="ob-l">
-                People <small>{count === 0 ? "none selected" : `${count} selected`}</small>
+                Selected <small>{count === 0 ? "nobody yet" : count}</small>
               </legend>
               <ul className="am-pick__list" id={ids.list}>
                 {shown.map((c) => (
                   <li key={c.user_id}>
                     <label className={`am-pick__row${picked.includes(c.user_id) ? " on" : ""}`}>
                       <input type="checkbox" checked={picked.includes(c.user_id)} onChange={() => toggle(c.user_id)} />
-                      <span className="cp-av" aria-hidden="true">
-                        {c.initials}
-                      </span>
-                      <span className="om-who__t">
-                        <span className="om-name">{personName(c)}</span>
-                        {c.name && c.name !== c.email ? <span className="om-email">{c.email}</span> : null}
+                      <Avatar initials={c.initials} seed={c.user_id} />
+                      <span className="st-person__t">
+                        <span className="st-person__n">{personName(c)}</span>
+                        {c.name && c.name !== c.email ? <span className="st-person__s">{c.email}</span> : null}
                       </span>
                     </label>
                   </li>
                 ))}
                 {candidates.length === 0 && !query.trim() ? (
-                  <li className="am-pick__none">Everyone in the organization already has a role on {projectName} of their own, or is an organization owner or admin.</li>
+                  <li className="am-pick__none">Everyone in {org.name} already has a role on {projectName}, or is an organization owner or admin.</li>
                 ) : shown.length === 0 ? (
                   <li className="am-pick__none">Nobody in {org.name} matches “{query.trim()}”.</li>
                 ) : null}
@@ -205,7 +219,7 @@ export function AddPeople({ project, projectName, org, candidates, announce }: {
               </p>
             ) : null}
             <div className="ah-dialog__foot">
-              <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={close} disabled={pending}>
+              <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={close} disabled={pending}>
                 Cancel
               </button>
               <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending}>
@@ -218,46 +232,76 @@ export function AddPeople({ project, projectName, org, candidates, announce }: {
       {reauthDialog}
     </>
   );
+  return { trigger, open: can.allowed ? () => setOpen(true) : null, dialog };
 }
 
 /**
- * The menu on one row: change role, remove from project. Org owners and admins get a locked role
- * with the reason; without `access.manage` the button is disabled with the reason.
+ * A row's Role cell: a select for someone whose role can change here (saved on change), otherwise
+ * the role as a label: Admin for organization owners and admins, with the reason on hover.
  */
-export function MemberRowMenu({ project, projectName, member, announce }: { project: string; projectName: string; member: AccessMember; announce: Announce }) {
+export function RoleCell({ project, projectName, member, announce }: { project: string; projectName: string; member: AccessMember; announce: Announce }) {
   const can = useCan("access.manage");
   const change = memberChange(member, can.allowed);
   const router = useRouter();
-  const [editing, setEditing] = useState(false);
+  const initial = member.direct_role ?? member.effective_role;
+  const [role, setRole] = useState<ProjectRole>(initial);
+  const [pending, start] = useTransition();
+  const { withReauth, dialog: reauthDialog } = useReauth();
+  const name = personName(member);
+
+  if (!change.changeRole) {
+    return (
+      <span className={`ah-badge ah-badge--${member.effective_role}`} title={change.reason}>
+        {ROLE_LABELS[member.effective_role]}
+      </span>
+    );
+  }
+
+  const save = (next: ProjectRole) => {
+    if (pending || next === role) return;
+    const before = role;
+    setRole(next);
+    start(async () => {
+      const result = await withReauth(() => changeProjectRole(project, member.user_id, next, name, projectName));
+      if (result.ok) {
+        const consequence = changeConsequence(member, next);
+        announce({ tone: "ok", text: consequence ? `${result.message} ${consequence}` : result.message });
+        router.refresh();
+        return;
+      }
+      setRole(before);
+      if (result.code !== REAUTH_CANCELLED) announce({ tone: "err", text: result.error });
+    });
+  };
+
+  return (
+    <>
+      <span className="st-input st-input--select">
+        <select aria-label={`Role of ${name}`} value={role} disabled={pending} onChange={(e) => save(e.target.value as ProjectRole)}>
+          {PROJECT_ROLES.map((r) => (
+            <option key={r} value={r}>
+              {ROLE_LABELS[r]}
+            </option>
+          ))}
+        </select>
+      </span>
+      {reauthDialog}
+    </>
+  );
+}
+
+/** A row's ⋯ menu: "Remove from project", for someone with a role of their own here. */
+export function MemberActions({ project, projectName, orgName, member, announce }: { project: string; projectName: string; orgName: string; member: AccessMember; announce: Announce }) {
+  const can = useCan("access.manage");
+  const change = memberChange(member, can.allowed);
+  const router = useRouter();
   const [removing, setRemoving] = useState(false);
-  const [role, setRole] = useState<ProjectRole>(member.direct_role ?? member.effective_role);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const { withReauth, dialog: reauthDialog } = useReauth();
   const name = personName(member);
-  const pick = (open: () => void) => () => {
-    setError(null);
-    open();
-  };
 
-  const closeEdit = () => {
-    setEditing(false);
-    setError(null);
-    setRole(member.direct_role ?? member.effective_role);
-  };
-
-  const save = (e: FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
-    start(async () => {
-      const result = await withReauth(() => changeProjectRole(project, member.user_id, role, name, projectName));
-      if (result.ok) {
-        announce({ tone: "ok", text: result.message });
-        setEditing(false);
-        router.refresh();
-      } else if (result.code !== REAUTH_CANCELLED) setError(result.error);
-    });
-  };
+  if (!change.remove) return null;
 
   const remove = () => {
     if (pending) return;
@@ -271,67 +315,26 @@ export function MemberRowMenu({ project, projectName, member, announce }: { proj
     });
   };
 
-  if (!change.changeRole && change.reason && can.allowed) {
-    // An org owner or admin: Admin everywhere, nothing to change here.
-    return (
-      <Gated gate={{ allowed: false, reason: change.reason }}>
-        {(describedBy) => (
-          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm am-menu-btn am-locked" disabled aria-label={`Role of ${name} is locked`} aria-describedby={describedBy}>
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-              <rect x="3" y="7" width="10" height="7" rx="1.5" />
-              <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
-            </svg>
-            Locked
-          </button>
-        )}
-      </Gated>
-    );
-  }
-
-  const consequence = changeConsequence(member, role);
   return (
     <>
-      <Gated gate={gateOf(change.changeRole || change.remove, change.reason)}>
-        {(describedBy, disabled) => (
-          <RowMenu
-            label={`Change access for ${name}`}
-            describedBy={describedBy}
-            disabled={disabled || pending}
-            actions={[
-              { label: "Change role", onSelect: pick(() => setEditing(true)) },
-              { label: "Remove from project", danger: true, disabled: !change.remove, title: change.remove ? undefined : `${name} has no role of their own on ${projectName}.`, onSelect: pick(() => setRemoving(true)) },
-            ]}
-          />
-        )}
-      </Gated>
-
-      <Dialog className="am-dialog" open={editing} title={`Change ${name}’s role`} onClose={closeEdit} locked={pending}>
-        <form onSubmit={save} noValidate>
-          <p className="ah-dialog__p">The role {name} gets on {projectName} directly. Their highest role from any source applies.</p>
-          <RolePicker value={role} onChange={(r) => { setRole(r); setError(null); }} name={`am-role-${member.user_id}`} disabled={pending} />
-          <p className="am-consequence" aria-live="polite">
-            {consequence ?? ""}
-          </p>
-          {error ? (
-            <p className="ob-err" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <div className="ah-dialog__foot">
-            <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={closeEdit} disabled={pending}>
-              Cancel
-            </button>
-            <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending}>
-              Save role
-            </button>
-          </div>
-        </form>
-      </Dialog>
-
+      <RowMenu
+        label={`Change access for ${name}`}
+        disabled={pending}
+        actions={[
+          {
+            label: "Remove from project",
+            danger: true,
+            onSelect: () => {
+              setError(null);
+              setRemoving(true);
+            },
+          },
+        ]}
+      />
       <ConfirmDialog
         open={removing}
-        title={`Remove ${name} from ${projectName}?`}
-        actionLabel="Remove from project"
+        title={`Remove ${name}?`}
+        actionLabel="Remove"
         pending={pending}
         error={removing ? error : null}
         onConfirm={remove}
@@ -340,7 +343,9 @@ export function MemberRowMenu({ project, projectName, member, announce }: { proj
           setError(null);
         }}
       >
-        <p>Their role on {projectName} of their own is removed.</p>
+        <p>
+          Their own role on {projectName} goes right away. They stay in {orgName}.
+        </p>
         <p>{removeConsequence(member, projectName)}</p>
       </ConfirmDialog>
       {reauthDialog}

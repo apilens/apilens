@@ -30,6 +30,8 @@ import {
   filterKeys,
   formatDayMonth,
   inactiveCount,
+  keyView,
+  keysInView,
   keyState,
   keyStateLabel,
   limitsText,
@@ -353,6 +355,21 @@ describe("key state (#810)", () => {
     expect(parseKeyFilter(new URLSearchParams("state=bogus&inactive=yes"))).toEqual({ state: "all", inactive: false });
     expect(inactiveCount(list, now)).toBe(2);
     expect(STATE_LABEL.expiring).toBe("Expiring soon");
+  });
+
+  it("splits the keys into the Active and Revoked lists", () => {
+    const list = [
+      key({ id: "a" }),
+      key({ id: "r", expires_at: at(20), rotated_to: "a" }),
+      key({ id: "x", expires_at: at(-5) }),
+      key({ id: "v", revoked_at: at(-5) }),
+    ];
+    expect(keyView(parseKeyFilter({}))).toBe("active");
+    expect(keyView(parseKeyFilter({ inactive: "1" }))).toBe("revoked");
+    expect(keyView(parseKeyFilter({ state: "revoked" }))).toBe("revoked");
+    expect(keyView(parseKeyFilter({ state: "expiring" }))).toBe("active");
+    expect(keysInView(list, "active", now).map((k) => k.id)).toEqual(["a", "r"]);
+    expect(keysInView(list, "revoked", now).map((k) => k.id)).toEqual(["x", "v"]);
   });
 });
 

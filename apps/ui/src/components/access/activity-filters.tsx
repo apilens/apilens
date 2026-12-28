@@ -19,7 +19,7 @@ export interface ProjectOption {
 }
 
 /**
- * The Activity filters (#812): on the organization's audit log a project (#813), then person, action group and a date range, all in the URL. Each change
+ * The Activity filters (#812, Figma 09): on the organization's audit log a project (#813), then person, kind of change and a date range, all in the URL. Each change
  * navigates to the URL with the new filter and without the page cursor, so the reader starts
  * again on the newest events. A filter value the lists no longer hold (a shared link) stays
  * selectable.
@@ -49,9 +49,11 @@ export function ActivityFilters({
   return (
     <div className="acl-filters" role="group" aria-label="Filter activity">
       {projects ? (
-        <div className="acl-field">
-          <label htmlFor={`${id}-project`}>Project</label>
-          <select id={`${id}-project`} className="ah-field acl-select" value={filters.project ?? ""} onChange={(e) => go({ project: e.target.value })}>
+        <span className="st-input acl-select">
+          <label htmlFor={`${id}-project`} className="sr-only">
+            Project
+          </label>
+          <select id={`${id}-project`} value={filters.project ?? ""} onChange={(e) => go({ project: e.target.value })}>
             <option value="">All projects</option>
             {projects.map((p) => (
               <option key={p.slug} value={p.slug}>
@@ -59,12 +61,14 @@ export function ActivityFilters({
               </option>
             ))}
           </select>
-        </div>
+        </span>
       ) : null}
-      <div className="acl-field">
-        <label htmlFor={`${id}-who`}>Person</label>
-        <select id={`${id}-who`} className="ah-field acl-select" value={filters.who ?? ""} onChange={(e) => go({ who: e.target.value })}>
-          <option value="">Everyone</option>
+      <span className="st-input acl-select">
+        <label htmlFor={`${id}-who`} className="sr-only">
+          Person
+        </label>
+        <select id={`${id}-who`} value={filters.who ?? ""} onChange={(e) => go({ who: e.target.value })}>
+          <option value="">Anyone</option>
           {people.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
@@ -72,11 +76,13 @@ export function ActivityFilters({
           ))}
           {unknownPerson ? <option value={filters.who}>Someone no longer here</option> : null}
         </select>
-      </div>
-      <div className="acl-field">
-        <label htmlFor={`${id}-group`}>Action</label>
-        <select id={`${id}-group`} className="ah-field acl-select" value={filters.group ?? ""} onChange={(e) => go({ group: e.target.value })}>
-          <option value="">All actions</option>
+      </span>
+      <span className="st-input acl-select">
+        <label htmlFor={`${id}-group`} className="sr-only">
+          Kind of change
+        </label>
+        <select id={`${id}-group`} value={filters.group ?? ""} onChange={(e) => go({ group: e.target.value })}>
+          <option value="">All changes</option>
           {groups.map((g) => (
             <option key={g.slug} value={g.slug}>
               {g.label}
@@ -84,15 +90,15 @@ export function ActivityFilters({
           ))}
           {unknownGroup && filters.group ? <option value={filters.group}>{groupLabel(filters.group)}</option> : null}
         </select>
-      </div>
-      <div className="acl-field">
-        <label htmlFor={`${id}-from`}>From</label>
-        <input id={`${id}-from`} type="date" className="ah-field acl-select acl-date" value={filters.from ?? ""} max={filters.to} onChange={(e) => go({ from: e.target.value })} />
-      </div>
-      <div className="acl-field">
-        <label htmlFor={`${id}-to`}>To</label>
-        <input id={`${id}-to`} type="date" className="ah-field acl-select acl-date" value={filters.to ?? ""} min={filters.from} onChange={(e) => go({ to: e.target.value })} />
-      </div>
+      </span>
+      <label className="st-input acl-date">
+        <span>From</span>
+        <input type="date" value={filters.from ?? ""} max={filters.to} onChange={(e) => go({ from: e.target.value })} />
+      </label>
+      <label className="st-input acl-date">
+        <span>To</span>
+        <input type="date" value={filters.to ?? ""} min={filters.from} onChange={(e) => go({ to: e.target.value })} />
+      </label>
       {any ? (
         <Link className="cp-link acl-clear" href={pathname} scroll={false}>
           Clear filters

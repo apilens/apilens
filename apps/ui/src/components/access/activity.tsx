@@ -2,37 +2,27 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { type ActivityFilters as Filters, type AUDIT_GROUPS, filtersQuery, groupLabel, hasFilters, retentionText } from "@/lib/audit";
 import type { AuditEvent } from "@/lib/identity";
-import { ACCESS } from "@/lib/access";
 import { type SearchParams, trailHrefs } from "@/lib/pagination";
+import { Notice } from "../notice";
 import { Pagination } from "../pagination/pagination";
+import { Footnote, SettingsCard, SettingsEmpty, SettingsPage, SettingsSkeleton } from "../settings/settings";
 import { ActivityFilters, type PersonOption, type ProjectOption } from "./activity-filters";
-import { ActivityTable } from "./activity-table";
-import { PageHeader } from "../page-header";
+import { ActivityFeed } from "./activity-feed";
 import "../security/security.css";
-import "../org-settings/org-settings.css";
 import "./activity.css";
 
-/** Access › Activity's page (#812): the title row and the log; the section menu is the layout's (#1051). */
-export function ActivityFrame({ children }: { project: string; projectName: string; children: ReactNode }) {
+/** Access › Activity's page (Figma 09): the title, its lead and the export; the section menu is the layout's (#1051). */
+export function ActivityFrame({ projectName, actions, children }: { projectName: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <div className="page page--narrow os acl">
-      <PageHeader title={ACCESS.label} lead={ACCESS.lead} className="os-head" />
+    <SettingsPage wide title="Activity" lead={`Everything that changed in ${projectName} and who did it.`} actions={actions}>
       {children}
-    </div>
+    </SettingsPage>
   );
 }
 
-/** While the log loads: the filter bar and rows as placeholders. */
+/** While the log loads: placeholder rows. */
 export function ActivitySkeleton() {
-  return (
-    <section className="os-card" aria-busy="true" aria-label="Loading the activity log">
-      <div className="os-card__body acl-skeleton">
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <span key={i} className="acl-bone" aria-hidden="true" />
-        ))}
-      </div>
-    </section>
-  );
+  return <SettingsSkeleton label="Loading the activity log" rows={6} />;
 }
 
 /**
@@ -41,50 +31,59 @@ export function ActivitySkeleton() {
  */
 export function ActivityNotAllowed({ scope = "project" }: { scope?: "project" | "org" }) {
   return (
-    <section className="os-card" aria-labelledby="acl-denied">
-      <div className="os-card__body pk-body">
-        <div className="pk-empty">
-          {scope === "org" ? (
-            <>
-              <h3 id="acl-denied">You can’t see this organization’s audit log</h3>
-              <p>Only organization owners and admins can read who changed members, access, keys and settings. Ask an owner or admin if you need it.</p>
-            </>
-          ) : (
-            <>
-              <h3 id="acl-denied">You can’t see this project’s activity log</h3>
-              <p>Only project admins can read who changed access, keys and settings. Ask an admin of this project if you need it.</p>
-            </>
-          )}
-        </div>
-      </div>
-    </section>
+    <SettingsCard>
+      {scope === "org" ? (
+        <SettingsEmpty title="Only owners and admins see the audit log">Ask an organization owner or admin if you need to know who changed what.</SettingsEmpty>
+      ) : (
+        <SettingsEmpty title="Only admins see activity">Ask a project admin if you need to know who changed what.</SettingsEmpty>
+      )}
+    </SettingsCard>
   );
 }
 
 /** The API could not answer. */
 export function ActivityLoadFailed() {
+  return <Notice tone="error">Couldn’t load the activity log. Reload the page to try again.</Notice>;
+}
+
+/**
+ * "Export CSV": the log under the current filters, as a download. The export holds one kind of
+ * change at a time, so with more it is disabled with the reason.
+ */
+export function ActivityExport({ exportPath, filters, exportable }: { exportPath: string; filters: Filters; exportable: boolean }) {
+  const q = filtersQuery(filters);
+  if (exportable) {
+    return (
+      <a className="ah-btn ah-btn--secondary ah-btn--sm" href={`${exportPath}${q ? `?${q}` : ""}`} download>
+        Export CSV
+      </a>
+    );
+  }
   return (
-    <section className="os-card">
-      <div className="os-card__body pk-body">
-        <p className="pk-load-err" role="alert">
-          Couldn’t load the activity log. Reload the page to try again.
-        </p>
-      </div>
-    </section>
+    <span className="acl-export-off">
+      <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" disabled aria-describedby="acl-export-why">
+        Export CSV
+      </button>
+      <span id="acl-export-why" className="st-help">
+        The export holds one kind of change at a time. Clear the {filters.group ? groupLabel(filters.group) : "change"} filter to export.
+      </span>
+    </span>
   );
 }
 
 export interface ActivityViewProps {
   /** The CSV export route; the filters are appended as its query. */
   exportPath: string;
+  /** Where "Export CSV" goes: in the filter row (the organization's log), or left to the page's header (`header`). */
+  exportIn?: "toolbar" | "header";
   /** `/project/<project>/access/activity` or `/org/<org>/audit`. */
   pathname: string;
   params: SearchParams;
   filters: Filters;
   people: PersonOption[];
   /**
-   * The organization's audit log (#813): its projects, offered as the Project filter and shown as
-   * a Project column. Absent on a project's own log.
+   * The organization's audit log (#813): its projects, offered as the Project filter and shown on
+   * each row. Absent on a project's own log.
    */
   projects?: ProjectOption[];
   groups: readonly (typeof AUDIT_GROUPS)[number][];
@@ -101,80 +100,55 @@ export interface ActivityViewProps {
 }
 
 /**
- * The populated or empty log: filters, the table, paging, the retention line and the export. One
- * component for a project's Activity tab and the organization's audit log, which adds `projects`.
+ * The populated or empty log: the filter row, the feed grouped by day, paging and the retention
+ * line. One component for a project's Activity tab and the organization's audit log, which adds
+ * `projects`.
  */
 export function ActivityView(p: ActivityViewProps) {
   const pages = trailHrefs(p.pathname, p.params, p.next);
-  const q = filtersQuery(p.filters);
-  const exportHref = `${p.exportPath}${q ? `?${q}` : ""}`;
   const filtered = hasFilters(p.filters);
   const org = p.projects !== undefined;
   return (
-    <section className="os-card" aria-label="Activity log">
-      <div className="os-card__head acl-head">
-        <div>
-          <h2>Activity log</h2>
-          <p>{org ? "Who changed members, access, keys and settings in this organization and its projects, newest first." : "Who changed access, keys and settings on this project, newest first."}</p>
-        </div>
-        {p.exportable ? (
-          <a className="ah-btn ah-btn--secondary ah-btn--sm" href={exportHref} download>
-            Export CSV
-          </a>
-        ) : (
-          <div className="acl-export-off">
-            <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" disabled aria-describedby="acl-export-why">
-              Export CSV
-            </button>
-            <p id="acl-export-why" className="os-help">
-              The export holds one kind of action at a time. Clear the {p.filters.group ? groupLabel(p.filters.group) : "action"} filter to export.
-            </p>
-          </div>
-        )}
-      </div>
-      <div className="os-card__body">
+    <>
+      <div className="acl-bar">
         <ActivityFilters pathname={p.pathname} params={p.params} filters={p.filters} people={p.people} projects={p.projects} groups={p.groups} />
-        {p.events.length === 0 ? (
-          <div className="pk-empty acl-empty">
-            {pages.page > 1 ? (
-              <>
-                <h3>No older activity</h3>
-                <p>
-                  <Link className="cp-link" href={pages.newestHref}>
-                    Back to the newest
-                  </Link>
-                </p>
-              </>
-            ) : filtered ? (
-              <>
-                <h3>No activity matches these filters</h3>
-                <p>
-                  Try another {org ? "project, person" : "person"}, action or date range, or{" "}
-                  <Link className="cp-link" href={p.pathname}>
-                    clear the filters
-                  </Link>
-                  .
-                </p>
-              </>
-            ) : (
-              <>
-                <h3>No activity yet</h3>
-                <p>
-                  {org
-                    ? "When someone invites a member, grants access, creates or rotates a key, or changes a setting in this organization, it shows up here."
-                    : "When someone grants access, creates or rotates a key, or changes a setting on this project, it shows up here."}
-                </p>
-              </>
-            )}
-          </div>
-        ) : (
-          <div className="acl-scroll">
-            <ActivityTable events={p.events} labels={p.labels} now={p.now} scope={org ? "org" : "project"} />
-          </div>
-        )}
-        <Pagination mode="cursor" newerHref={pages.newerHref} olderHref={pages.olderHref} label="Activity pages" className="acl-pager" />
-        {p.retentionDays !== null ? <p className="os-help acl-retention">{retentionText(p.retentionDays)}</p> : null}
+        {(p.exportIn ?? "toolbar") === "toolbar" ? <ActivityExport exportPath={p.exportPath} filters={p.filters} exportable={p.exportable} /> : null}
       </div>
-    </section>
+      <SettingsCard>
+        {p.events.length === 0 ? (
+          pages.page > 1 ? (
+            <SettingsEmpty
+              title="No older activity"
+              action={
+                <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={pages.newestHref}>
+                  Back to the newest
+                </Link>
+              }
+            />
+          ) : filtered ? (
+            <SettingsEmpty
+              title="No matching changes"
+              action={
+                <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={p.pathname} scroll={false}>
+                  Clear filters
+                </Link>
+              }
+            >
+              Nothing changed with these filters. Try another {org ? "project, person" : "person"} or a longer range.
+            </SettingsEmpty>
+          ) : (
+            <SettingsEmpty title="No activity yet">
+              {org
+                ? "When someone invites a member, grants access, creates or rotates a key, or changes a setting in this organization, it shows up here."
+                : "When someone grants access, creates or rotates a key, or changes a setting on this project, it shows up here."}
+            </SettingsEmpty>
+          )
+        ) : (
+          <ActivityFeed events={p.events} labels={p.labels} now={p.now} scope={org ? "org" : "project"} />
+        )}
+      </SettingsCard>
+      <Pagination mode="cursor" newerHref={pages.newerHref} olderHref={pages.olderHref} label="Activity pages" />
+      {p.retentionDays !== null ? <Footnote>{retentionText(p.retentionDays)}</Footnote> : null}
+    </>
   );
 }
