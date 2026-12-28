@@ -3,7 +3,8 @@
 // on the left and its control on the right. Every settings page builds from these, and their look
 // lives in settings.css only (the `st-` classes), so a change here changes every page.
 
-import type { ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { radioKeyTarget } from "@/lib/radio-group";
 import { PageHeader } from "../page-header";
 import "./settings.css";
 
@@ -60,23 +61,34 @@ export function SettingsCard({
 /**
  * One row of a card: label and an optional description on the left, the control on the right.
  * `align="top"` keeps the label at the top for a tall control (a wrap of chips). `htmlFor` ties
- * the label to the control's input.
+ * the label to the control's input. `lead` sits before the text (a status dot); `error` shows
+ * under the description, with `errorId` for the control's `aria-describedby`, as `descriptionId`
+ * is for the description.
  */
 export function SettingRow({
   label,
   description,
+  descriptionId,
   htmlFor,
   align,
+  lead,
+  error,
+  errorId,
   children,
 }: {
   label: ReactNode;
   description?: ReactNode;
+  descriptionId?: string;
   htmlFor?: string;
   align?: "top";
+  lead?: ReactNode;
+  error?: ReactNode;
+  errorId?: string;
   children?: ReactNode;
 }) {
   return (
     <div className={`st-row${align === "top" ? " st-row--top" : ""}`}>
+      {lead ? <span className="st-row__lead">{lead}</span> : null}
       <div className="st-row__text">
         {htmlFor ? (
           <label className="st-row__label" htmlFor={htmlFor}>
@@ -85,23 +97,47 @@ export function SettingRow({
         ) : (
           <span className="st-row__label">{label}</span>
         )}
-        {description ? <span className="st-row__desc">{description}</span> : null}
+        {description ? (
+          <span className="st-row__desc" id={descriptionId}>
+            {description}
+          </span>
+        ) : null}
+        {error ? (
+          <span className="st-field-err" id={errorId}>
+            {error}
+          </span>
+        ) : null}
       </div>
       {children !== undefined ? <div className="st-row__control">{children}</div> : null}
     </div>
   );
 }
 
-/** A switch control for a SettingRow: `role="switch"`, labelled by the row's label through `label`. */
-export function Switch({ on, disabled, label, onChange }: { on: boolean; disabled?: boolean; label: string; onChange: (on: boolean) => void }) {
+/**
+ * A switch control for a SettingRow: `role="switch"`, labelled by the row's label through `label`;
+ * `describedBy` points at the row's description.
+ */
+export function Switch({ on, disabled, label, describedBy, onChange }: { on: boolean; disabled?: boolean; label: string; describedBy?: string; onChange: (on: boolean) => void }) {
   return (
-    <button type="button" className={`st-switch${on ? " on" : ""}`} role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}>
+    <button
+      type="button"
+      className={`st-switch${on ? " on" : ""}`}
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      aria-describedby={describedBy}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+    >
       <span className="st-switch__knob" aria-hidden="true" />
     </button>
   );
 }
 
-/** A segmented control: one of a few options, the picked one raised. */
+/**
+ * A segmented control: one of a few options, the picked one raised. A radio group by keyboard
+ * too (lib/radio-group): one Tab stop; the arrow keys, Home and End move and pick.
+ */
 export function Segmented<T extends string>({
   value,
   options,
@@ -115,10 +151,32 @@ export function Segmented<T extends string>({
   disabled?: boolean;
   onChange: (v: T) => void;
 }) {
+  const group = useRef<HTMLDivElement>(null);
+  const picked = Math.max(
+    options.findIndex((o) => o.value === value),
+    0,
+  );
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    const to = radioKeyTarget(e.key, picked, options.map(() => false));
+    if (to === null) return;
+    e.preventDefault();
+    onChange(options[to].value);
+    group.current?.querySelectorAll<HTMLButtonElement>("button")[to]?.focus();
+  };
   return (
-    <div className="st-seg" role="radiogroup" aria-label={label}>
-      {options.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className={o.value === value ? "on" : undefined} disabled={disabled} onClick={() => onChange(o.value)}>
+    <div ref={group} className="st-seg" role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>
+      {options.map((o, i) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={o.value === value}
+          tabIndex={i === picked ? 0 : -1}
+          className={o.value === value ? "on" : undefined}
+          disabled={disabled}
+          onClick={() => onChange(o.value)}
+        >
           {o.label}
         </button>
       ))}
@@ -171,7 +229,7 @@ export function StatTiles({ children }: { children: ReactNode }) {
 
 /**
  * The save bar: shows only while something changed (`dirty`), with what changed, Discard and
- * Save. `status` replaces the line after a save or an error.
+ * Save. `status` replaces the line after a save, or while still dirty after a failed one.
  */
 export function SaveBar({
   dirty,
@@ -194,7 +252,7 @@ export function SaveBar({
   return (
     <div className={`st-savebar${status && !dirty ? ` st-savebar--${status.tone}` : ""}`} role="region" aria-label="Unsaved changes">
       <span className="st-savebar__t" role="status" aria-live="polite">
-        {dirty ? (text ?? "You have unsaved changes") : status?.text}
+        {status ? status.text : (text ?? "You have unsaved changes")}
       </span>
       {dirty ? (
         <>
