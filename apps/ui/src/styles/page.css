@@ -6,7 +6,8 @@
    Two widths:
      .page                 full: data pages fill the content pane
      .page--narrow         settings, forms and Access: at most --page-narrow (960px) wide,
-     (.page--measure)      left-aligned next to the secondary sidebar, as Supabase's settings are
+     (.page--measure)      centred in the pane with --page-gutter-wide at the sides, so the
+                           cards never sit hard against the secondary sidebar
 
    Gutters, gaps and widths are the layout tokens in tokens.css (--page-gutter, --stack-gap,
    --section-gap, --page-narrow). Do not give a page wrapper its own padding or max-width:
@@ -22,7 +23,9 @@
 
 .page--narrow,
 .page--measure {
-  max-width: calc(var(--page-narrow) + 2 * var(--page-gutter));
+  max-width: calc(var(--page-narrow) + 2 * var(--page-gutter-wide));
+  margin-inline: auto;
+  padding-inline: var(--page-gutter-wide);
 }
 
 /* The title row's bottom edge to the next block (view tabs, toolbar or content). */
