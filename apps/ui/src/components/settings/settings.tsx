@@ -12,12 +12,12 @@ import "./settings.css";
 
 /**
  * A settings page: the section's title as the H1 with its one-line lead, at most one primary
- * action at the right (`actions`), then the cards, in the page frame's settings width
- * (`.page--measure`, --page-narrow: page.css forbids a page its own width).
+ * action at the right (`actions`), then the cards, in the page frame's settings column
+ * (`.page--measure`: --page-settings, 720px; `wide` for table pages: --page-settings-wide, 880px).
  */
-export function SettingsPage({ title, lead, actions, children }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function SettingsPage({ title, lead, actions, wide, children }: { title: string; lead?: ReactNode; actions?: ReactNode; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="page page--measure st">
+    <div className={`page page--measure${wide ? " page--wide" : ""} st`}>
       <PageHeader title={title} lead={lead} actions={actions} className="st-head" />
       <div className="st-stack">{children}</div>
     </div>
