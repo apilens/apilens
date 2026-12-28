@@ -6,7 +6,6 @@ import { useSearchParams } from "next/navigation";
 import type { User } from "@/lib/identity";
 import { sidebarHref } from "@/lib/nav-scope";
 import type { ContextOrg, ContextProject } from "@/lib/scope";
-import { Icon } from "../icons";
 import { Logo } from "../logo";
 import { PopMenu } from "../pop-menu";
 import { RailIcon } from "./rail-icons";
@@ -71,7 +70,7 @@ export function TopBar({
     <header className={`tb${onMenu ? "" : " tb--bare"}`} aria-label="Top bar">
       {onMenu ? (
         <button type="button" className="tb-icon tb-menu" aria-label="Open navigation" onClick={onMenu}>
-          <Icon name="menu" />
+          <RailIcon name="panel" />
         </button>
       ) : null}
       <Link href="/" className="tb-home" aria-label="APILens home">
