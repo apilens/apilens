@@ -47,7 +47,7 @@ import { Tip } from "./tip";
 import { FACETS_ACTIONS_ID, FACETS_SLOT_ID } from "./slots";
 import { StatusChart } from "./status-chart";
 import { useStored } from "./use-stored";
-import { SaveView, ViewTitle, exploreSurface } from "./views-menu";
+import { SaveView, ViewTitle, exploreSurface, rememberedDefault } from "./views-menu";
 import { Notice } from "../notice";
 
 /** At and under this viewport width the shell's sidebar (and so the facets) sits in its drawer (shell.css). */
@@ -173,6 +173,20 @@ export function ExploreApp({
   useEffect(() => setCurrentView(initialView), [initialView]);
   const [saveOpen, setSaveOpen] = useState(false);
   const viewSurface = exploreSurface(project, q);
+  // The default view keeps its filters in this browser. Opening Explore without any (from the
+  // sidebar, a bookmark, a new tab) brings back the last ones. Read before the views menu stores
+  // the page as it opened, and only once: clearing the filters here stays cleared.
+  const [lastDefault] = useState(() => (typeof window === "undefined" ? null : rememberedDefault(viewSurface.base)));
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    const params = new URLSearchParams(window.location.search);
+    // The range and environment the sidebar carries over from the last page are not filters.
+    const set = [...params.keys()].some((k) => k !== "range" && k !== "env");
+    if (set || !lastDefault?.includes("?") || lastDefault === window.location.pathname + window.location.search) return;
+    router.replace(lastDefault, { scroll: false });
+  }, [lastDefault, router]);
 
   // The sidebar toggle (UnifiedLogs.tsx's DataTableSideBarLayout toggle) folds the shell's menu
   // holding the facets away on wide screens; on phones the facets are in the drawer it opens.

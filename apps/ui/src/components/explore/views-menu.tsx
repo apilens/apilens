@@ -46,16 +46,25 @@ export type ViewSurface = {
 const DEFAULT_KEY = (base: string) => `apilens.views.default:${base}`;
 function rememberDefault(base: string, href: string) {
   try {
-    localStorage.setItem(DEFAULT_KEY(base), href);
+    // An open request is not part of the view: coming back never reopens its drawer.
+    const [path, qs = ""] = href.split("?");
+    const params = new URLSearchParams(qs);
+    params.delete("id");
+    const s = params.toString();
+    localStorage.setItem(DEFAULT_KEY(base), s ? `${path}?${s}` : path);
   } catch {}
 }
-function defaultHref(base: string): string {
+/** The default view as this browser last left it, or null when nothing is stored. */
+export function rememberedDefault(base: string): string | null {
   try {
     const href = localStorage.getItem(DEFAULT_KEY(base));
     // Only a link to this same page counts: a stored value must not lead anywhere else.
     if (href && href.split("?")[0] === base.split("?")[0]) return href;
   } catch {}
-  return base;
+  return null;
+}
+function defaultHref(base: string): string {
+  return rememberedDefault(base) ?? base;
 }
 
 /** Explore's views: surface "explore", the Explore URL's state. */
