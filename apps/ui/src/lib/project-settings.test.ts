@@ -5,11 +5,12 @@ describe("PROJECT_SECTIONS", () => {
   it("lists the sections in order and grouped", () => {
     expect(PROJECT_SECTIONS.map((s) => `${s.group}: ${s.label}`)).toEqual([
       "Project: General",
+      "Project: Apps",
       "Project: Environments",
       "Project: SDK setup",
-      "Data: Capture",
-      "Data: Privacy",
-      "Data: Usage",
+      "Project: Stats",
+      "Processing: Capture",
+      "Processing: Security & Privacy",
     ]);
   });
 
@@ -31,8 +32,8 @@ describe("projectSection", () => {
   });
 
   it("resolves sections by slug", () => {
-    expect(projectSection(["usage"])?.label).toBe("Usage");
-    expect(projectSection(["privacy"])?.label).toBe("Privacy");
+    expect(projectSection(["stats"])?.label).toBe("Stats");
+    expect(projectSection(["privacy"])?.label).toBe("Security & Privacy");
   });
 
   it("is undefined (404) for unknown or nested sections", () => {
@@ -59,8 +60,9 @@ describe("movedSection", () => {
   it("sends the folded sections to where they went", () => {
     expect(movedSection(["danger"])).toEqual({ slug: "", hash: "danger" });
     expect(movedSection(["integrations"])).toEqual({ slug: "" });
-    expect(movedSection(["ingest"])).toEqual({ slug: "usage", hash: "apps" });
-    expect(movedSection(["retention"])).toEqual({ slug: "usage", hash: "retention" });
+    expect(movedSection(["ingest"])).toEqual({ slug: "stats", hash: "apps" });
+    expect(movedSection(["retention"])).toEqual({ slug: "stats", hash: "retention" });
+    expect(movedSection(["usage"])).toEqual({ slug: "stats" });
   });
 
   it("is undefined for the rest", () => {

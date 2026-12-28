@@ -12,7 +12,7 @@ import { connectPath } from "@/lib/landing";
 import { LINKS, extLink } from "@/lib/links";
 import { formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
-import { type AppSetupStatus, SDK_LANGUAGES, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "@/lib/sdk-setup";
+import { type AppSetupStatus, SDK_LANGUAGES, frameworkGuides, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "@/lib/sdk-setup";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { Segmented, SettingRow, SettingsCard, SettingsEmpty, SettingsPage } from "../settings/settings";
 import "../security/security.css";
@@ -100,6 +100,17 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
             </li>
           ))}
         </ol>
+        <p className="sdk-guides">
+          <span>Guides:</span>
+          {frameworkGuides(LINKS.docs, language).map((g, i) => (
+            <span key={g.href}>
+              {i > 0 ? <span aria-hidden="true"> · </span> : null}
+              <a className="cp-link" {...extLink(g.href)}>
+                {g.label}
+              </a>
+            </span>
+          ))}
+        </p>
       </div>
       <SettingRow
         label="API key"

@@ -5,7 +5,7 @@
 import { PROJECT_SETTINGS } from "./data";
 import { projectHref } from "./routes";
 
-export const PROJECT_SETTINGS_GROUPS = ["Project", "Data"] as const;
+export const PROJECT_SETTINGS_GROUPS = ["Project", "Processing"] as const;
 export type ProjectSettingsGroup = (typeof PROJECT_SETTINGS_GROUPS)[number];
 
 export interface ProjectSection {
@@ -19,11 +19,12 @@ export interface ProjectSection {
 
 export const PROJECT_SECTIONS: readonly ProjectSection[] = [
   { slug: "", label: "General", group: "Project", summary: "The project's name and identifiers; pause, rename or delete it." },
+  { slug: "apps", label: "Apps", group: "Project", summary: "The services that send data here; rename or remove them." },
   { slug: "environments", label: "Environments", group: "Project", summary: "The environments your SDKs report from." },
   { slug: "sdk", label: "SDK setup", group: "Project", summary: "Install and configure an SDK for this project." },
-  { slug: "capture", label: "Capture", group: "Data", summary: "What each app's SDKs capture and send." },
-  { slug: "privacy", label: "Privacy", group: "Data", summary: "Fields masked at the ingest edge before anything is stored." },
-  { slug: "usage", label: "Usage", group: "Data", summary: "What the project sent, what was lost on the way, the quota and how long data is kept." },
+  { slug: "stats", label: "Stats", group: "Project", summary: "What the project sent, what was lost on the way, the quota and how long data is kept." },
+  { slug: "capture", label: "Capture", group: "Processing", summary: "What each app's SDKs capture and send." },
+  { slug: "privacy", label: "Security & Privacy", group: "Processing", summary: "Fields masked at the ingest edge before anything is stored." },
 ];
 
 /**
@@ -33,8 +34,9 @@ export const PROJECT_SECTIONS: readonly ProjectSection[] = [
 export const MOVED_SECTIONS: Readonly<Record<string, { slug: string; hash?: string }>> = {
   danger: { slug: "", hash: "danger" },
   integrations: { slug: "" },
-  ingest: { slug: "usage", hash: "apps" },
-  retention: { slug: "usage", hash: "retention" },
+  ingest: { slug: "stats", hash: "apps" },
+  retention: { slug: "stats", hash: "retention" },
+  usage: { slug: "stats" },
 };
 
 /** The section an old `/settings/<slug>` path moved to, or undefined when it did not move. */

@@ -296,7 +296,7 @@ Deploy the pull request to staging with the phase 2 to 4 configuration, drive tr
 3. **Masking holds.** Open requests for each PII-tagged route in **Explore** and read the request detail: query strings, headers and bodies show `[redacted]` where the manifest says so, and the client IP matches the phase 2 decision.
 4. **Exclusions hold.** Excluded routes and health checks never appear in Explore.
 5. **The audit is clean.** `apilens pii-audit` on the new traffic exits `0` ([PII audit](/guides/pii-audit)).
-6. **Delivery is healthy.** **Project settings → Usage** (**Per app**) shows **Accepted** growing and **Dropped** at zero. In the process, `client.stats()` shows `last_success_at` advancing ([Stats](/sdk-reference/delivery#stats)).
+6. **Delivery is healthy.** **Project settings → Stats** (**Per app**) shows **Accepted** growing and **Dropped** at zero. In the process, `client.stats()` shows `last_success_at` advancing ([Stats](/sdk-reference/delivery#stats)).
 7. **The kill switches work.** Turn **Capture requests** off in **Project settings → Capture** and confirm records stop within about 2 minutes while the app stays **Reporting**; turn it back on. Then deploy once with `APILENS_ENABLED=false` and confirm nothing is sent. In the review run, the reviewed service with `APILENS_ENABLED=false` sent no records and no heartbeats.
 8. **Errors are captured, not caused.** Hit a route that fails: the 5xx appears with its error log on the request's **Trace** and **Logs**, and the service's own error handling is unchanged.
 
