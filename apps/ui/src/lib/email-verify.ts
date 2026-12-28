@@ -77,19 +77,20 @@ export function twoFactorPath(next: string | null): string {
 }
 
 /** Checks the code. Never throws: transport failures come back as `{kind: "network"}`. */
-export async function verifyEmailCode(input: EmailVerifyInput, fetcher: typeof fetch = fetch): Promise<EmailVerifyResult> {
+export function verifyEmailCode(input: EmailVerifyInput, fetcher: typeof fetch = fetch): Promise<EmailVerifyResult> {
+  const { email, code, remember, next } = input;
+  return postVerify(ENDPOINT, { email, code, remember, ...(next ? { next } : {}) }, next, fetcher);
+}
+
+/** Posts a code to a Route Handler answering as `/api/auth/email/verify` does. Never throws. */
+export async function postVerify(endpoint: string, payload: Record<string, unknown>, next: string | undefined, fetcher: typeof fetch = fetch): Promise<EmailVerifyResult> {
   let res: Response;
   try {
-    res = await fetcher(ENDPOINT, {
+    res = await fetcher(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       credentials: "same-origin",
-      body: JSON.stringify({
-        email: input.email,
-        code: input.code,
-        remember: input.remember,
-        ...(input.next ? { next: input.next } : {}),
-      }),
+      body: JSON.stringify(payload),
     });
   } catch {
     return { kind: "network" };
@@ -103,12 +104,12 @@ export async function verifyEmailCode(input: EmailVerifyInput, fetcher: typeof f
     // A proxy error page or empty body: fall through on the status alone.
   }
 
-  if (res.ok && body.ok === true) return { kind: "signed_in", next: localPath(body.next) ?? input.next ?? "/" };
+  if (res.ok && body.ok === true) return { kind: "signed_in", next: localPath(body.next) ?? next ?? "/" };
 
   const code = typeof body.code === "string" && body.code !== "" ? body.code : `http_${res.status}`;
   switch (code) {
     case "2fa_required":
-      return { kind: "2fa_required", next: twoFactorPath(localPath(body.next) ?? input.next ?? null) };
+      return { kind: "2fa_required", next: twoFactorPath(localPath(body.next) ?? next ?? null) };
     case "invalid_code": {
       const left = seconds(body.attempts_left);
       return { kind: "invalid_code", attemptsLeft: left != null && left > 0 ? left : null };

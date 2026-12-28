@@ -207,6 +207,7 @@ describe("emailInitials", () => {
     ["neel@example.com", "NE"],
     ["a@example.com", "A"],
     ["j_doe+x@example.com", "JD"],
+    ["n***@example.com", "N"],
   ])("%s → %s", (email, want) => {
     expect(emailInitials(email)).toBe(want);
   });

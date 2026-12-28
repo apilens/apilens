@@ -176,7 +176,8 @@ export function relativeDay(at: number, now = Date.now()): string {
 
 /** Two-letter avatar initials from an email's local part: "amit.m@x.co" → "AM", "neel@x.co" → "NE". */
 export function emailInitials(email: string): string {
-  const local = email.split("@")[0] ?? "";
+  // A masked address ("n***@x.co") has only its first letter to show.
+  const local = (email.split("@")[0] ?? "").replaceAll("*", "");
   const parts = local.split(/[._+-]+/).filter(Boolean);
   const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : local.slice(0, 2);
   return (letters || "?").toUpperCase();
