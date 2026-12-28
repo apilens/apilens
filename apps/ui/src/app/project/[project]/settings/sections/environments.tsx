@@ -16,6 +16,6 @@ export async function load({ project, next }: SectionContext): Promise<Environme
   }
 }
 
-export function render(list: EnvironmentsList | null, { project, projectName }: SectionContext) {
-  return <EnvironmentsSection project={project} projectName={projectName} list={list} />;
+export function render(list: EnvironmentsList | null, { project }: SectionContext) {
+  return <EnvironmentsSection project={project} list={list} />;
 }

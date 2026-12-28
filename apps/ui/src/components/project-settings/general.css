@@ -1,20 +1,4 @@
-/* Project settings → General (#815). Tokens from tokens.css only; cards and notes reuse .os-*
-   (org settings), inputs .ob-in, errors .ob-err, the copy control .cv. */
-
-/* Paused notice at the top, with Resume. */
-
-/* Description: a textarea with its character count under it, the error on the left. */
-.pgen-under { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
-.pgen-under .ob-err { margin-top: 6px; }
-.pgen-count { flex: none; margin-top: 6px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.pgen-count.bad { color: var(--error); }
-.pgen-empty { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
-
-/* Identifiers: label left, value right; stacked on narrow screens. */
-.pgen-ids { display: grid; gap: var(--space-3); margin: var(--space-4) 0 0; }
-.pgen-ids > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; gap: var(--space-3); }
-.pgen-ids dt { font: 500 13px/20px var(--font-sans); color: var(--ink-muted); }
-.pgen-ids dd { margin: 0; min-width: 0; font: 400 13px/20px var(--font-sans); color: var(--ink); }
-@media (max-width: 560px) {
-  .pgen-ids > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-}
+/* Project settings → General (#815). Layout is the settings kit (components/settings); this is only
+   the Created line, plain text at the row's right. */
+.pgen-created { font: 400 13px/20px var(--font-sans); color: var(--ink); font-variant-numeric: tabular-nums; }
+.pgen-form { display: flex; flex-direction: column; gap: var(--space-3); }
