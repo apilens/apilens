@@ -94,7 +94,7 @@
 /* Table */
 .st-table-wrap { overflow-x: auto; }
 .st-table { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--ink); }
-.st-table th { padding: 8px 24px; background: var(--surface-2); border-top: 1px solid var(--border); font: 500 12px/18px var(--font-sans); color: var(--ink-muted); text-align: left; white-space: nowrap; }
+.st-table thead th { padding: 8px 24px; background: var(--surface-2); border-top: 1px solid var(--border); font: 500 12px/18px var(--font-sans); color: var(--ink-muted); text-align: left; white-space: nowrap; }
 .st-table td, .st-table tbody th { padding: 12px 24px; border-top: 1px solid var(--border); vertical-align: middle; text-align: left; font-weight: 400; }
 .st-table tbody th { font-weight: 500; }
 .st-table .num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -143,3 +143,6 @@
   .st-tiles { grid-auto-flow: row; grid-template-columns: 1fr; }
   .st-table th, .st-table td, .st-table tbody th { padding-left: var(--space-4); padding-right: var(--space-4); }
 }
+
+/* A filled badge next to a card title ("Most private"). */
+.st-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--radius-label); background: var(--accent); color: var(--on-accent); font: 500 12px/18px var(--font-sans); }

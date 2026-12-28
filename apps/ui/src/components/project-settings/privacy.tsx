@@ -252,7 +252,7 @@ function SdkCard() {
       tone="accent"
       title={
         <>
-          Even safer: mask it in your app <span className="ah-badge ah-badge--accent prv-badge">Most private</span>
+          Even safer: mask it in your app <span className="st-badge">Most private</span>
         </>
       }
       description="Set the same rules in the SDK and values are replaced on your server, before anything is sent. The real value never reaches apiLens at all."
