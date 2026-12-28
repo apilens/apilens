@@ -1,10 +1,10 @@
 // Project settings → Privacy (#599): the project's server-side deny list (`GET|PUT
 // /projects/{slug}/privacy-policy`, #562). The editor's checks on each pattern, the lists as the
-// API wants them, the live tester's inputs, and the sentences shown for the server's error codes.
+// API wants them, and the sentences shown for the server's error codes.
 // The server stays the authority (it compiles every pattern as RE2); these checks only spare a
 // round trip. Pure; safe in Client Components and Server Actions alike.
 import type { PrivacyPolicy, PutPrivacyPolicyRequest } from "./identity";
-import { BUILT_IN_DEFAULTS, type PatternLists, type Redactor, type RedactorDefaults } from "./privacy-redact";
+import { BUILT_IN_DEFAULTS, type PatternLists, type RedactorDefaults } from "./privacy-redact";
 import { projectHref } from "./routes";
 
 /** The section of project settings that edits the deny list. */
@@ -30,19 +30,19 @@ export const LISTS: readonly { key: ListKey; title: string; help: string; placeh
   {
     key: "mask_query_params",
     title: "Query parameters",
-    help: "Names of query parameters in the request URL. Their values are masked, the names stay.",
+    help: "Matched by name, wildcards allowed.",
     placeholder: "e.g. ^session_id$",
   },
   {
     key: "mask_headers",
     title: "Headers",
-    help: "Names of captured request and response headers.",
+    help: "Matched by name.",
     placeholder: "e.g. ^x-tenant-.*$",
   },
   {
     key: "mask_body_fields",
     title: "Body fields",
-    help: "Names of JSON body fields, at any depth. String and number values are masked.",
+    help: "Field names, at any depth.",
     placeholder: "e.g. ^(email|phone)$",
   },
 ];
@@ -117,12 +117,6 @@ export function checkDraft(d: PrivacyDraft): { ok: true; policy: PutPrivacyPolic
   return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, policy };
 }
 
-/** The valid patterns of a draft, for the tester while some rows are still being fixed. */
-export function validLists(d: PrivacyDraft): PatternLists {
-  const pick = (rows: string[]) => [...new Set(rows.map((r) => r.trim()).filter((p) => p !== "" && patternError(p) === null))];
-  return { mask_query_params: pick(d.mask_query_params), mask_headers: pick(d.mask_headers), mask_body_fields: pick(d.mask_body_fields) };
-}
-
 /** Checks a body a Server Action received against the API's rules. */
 export function checkLists(value: unknown): { ok: true; policy: PutPrivacyPolicyRequest } | { ok: false; error: string } {
   const v = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
@@ -148,48 +142,6 @@ export function sameLists(a: PatternLists, b: PatternLists): boolean {
 export function rowOfDetail(detail: string | undefined): { key: ListKey; index: number; reason: string } | null {
   const m = /^(mask_query_params|mask_headers|mask_body_fields)\[(\d+)\]: (.+)$/.exec(detail ?? "");
   return m ? { key: m[1] as ListKey, index: Number(m[2]), reason: m[3] as string } : null;
-}
-
-/** The tester's sample request. */
-export interface Sample {
-  /** A path or full URL, with its query string. */
-  url: string;
-  /** `Name: value` lines, or a JSON object as the SDKs capture headers. */
-  headers: string;
-  body: string;
-}
-
-export const SAMPLE: Sample = {
-  url: "/v1/orders?page=2&api_key=sk_live_51H8&session_id=8f3a",
-  headers: "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9\nContent-Type: application/json\nX-Tenant-Id: acme",
-  body: '{\n  "email": "ada@example.com",\n  "password": "hunter2",\n  "card": { "card_number": "4242424242424242", "cvc": 123 },\n  "items": [{ "sku": "A-1", "qty": 2 }]\n}',
-};
-
-/** `Name: value` lines as the header JSON object the edge masks; null when they are not header lines. */
-export function headerLinesToJSON(text: string): string | null {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "");
-  if (lines.length === 0) return null;
-  const obj: Record<string, string> = {};
-  for (const line of lines) {
-    const m = /^\s*([!#$%&'*+.^_`|~0-9A-Za-z-]+)\s*:\s?(.*)$/.exec(line);
-    if (!m) return null;
-    obj[m[1] as string] = m[2] as string;
-  }
-  return JSON.stringify(obj);
-}
-
-/** The masked sample, as the edge would store it. Headers typed as lines come back as lines. */
-export function testSample(r: Redactor, s: Sample): Sample {
-  let headers: string;
-  const asJSON = s.headers.trimStart().startsWith("{") ? null : headerLinesToJSON(s.headers);
-  if (asJSON === null) headers = r.headers(s.headers);
-  else {
-    const masked = JSON.parse(r.headers(asJSON)) as Record<string, string>;
-    headers = Object.entries(masked)
-      .map(([k, v]) => `${k}: ${v}`)
-      .join("\n");
-  }
-  return { url: r.rawPath(s.url.trim()), headers, body: r.body(s.body) };
 }
 
 /** The sentence the privacy page shows for an API error `code`. */

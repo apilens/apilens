@@ -10,6 +10,24 @@ import { formatPercent } from "./format";
 /** UTC days the section covers, today included (`days` of `GET /projects/{slug}/usage`, at most 30). */
 export const USAGE_DAYS = 30;
 
+/** The windows the page's 7 days / 30 days switch offers. */
+export const USAGE_WINDOWS = [7, USAGE_DAYS] as const;
+export type UsageWindow = (typeof USAGE_WINDOWS)[number];
+
+/** The window `?days=` asks for: 7 when it says so, else {@link USAGE_DAYS}. */
+export function usageWindow(days: string | string[] | undefined): UsageWindow {
+  return days === "7" ? 7 : USAGE_DAYS;
+}
+
+/** The Usage section on `days` (the default 30 is left out of the URL), keeping the app on screen. */
+export function usageHref(base: string, days: UsageWindow, app?: string): string {
+  const q = new URLSearchParams();
+  if (days !== USAGE_DAYS) q.set("days", String(days));
+  if (app) q.set("app", app);
+  const qs = q.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
 /** Why the edge refused records, as the API names the reasons. Unknown codes show as they are. */
 const REJECT_REASONS: Record<string, string> = {
   records_per_minute: "Over the records-per-minute quota",

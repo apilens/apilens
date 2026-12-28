@@ -202,7 +202,8 @@ export function Chip({ children, locked, onRemove, removeLabel }: { children: Re
   );
 }
 
-function LockGlyph() {
+/** The small lock of a built-in chip, for inline use ("🔒 built in"). */
+export function LockGlyph() {
   return (
     <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.5" />

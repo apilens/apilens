@@ -2,21 +2,17 @@ import { describe, expect, it } from "vitest";
 import type { PrivacyPolicy } from "./identity";
 import {
   MAX_PATTERNS,
-  SAMPLE,
   checkDraft,
   checkLists,
   defaultsOf,
-  headerLinesToJSON,
   listsOf,
   patternError,
   privacyError,
   privacyPath,
   rowOfDetail,
   sameLists,
-  testSample,
-  validLists,
 } from "./privacy-policy";
-import { BUILT_IN_DEFAULTS, compileRedactor } from "./privacy-redact";
+import { BUILT_IN_DEFAULTS } from "./privacy-redact";
 
 const empty = { mask_query_params: [], mask_headers: [], mask_body_fields: [] };
 
@@ -91,14 +87,6 @@ describe("helpers", () => {
     expect(privacyPath("shop")).toBe("/project/shop/settings/privacy");
   });
 
-  it("validLists keeps only usable patterns, for the tester", () => {
-    expect(validLists({ mask_query_params: ["a", "(", " a ", ""], mask_headers: [], mask_body_fields: ["x(?=y)", "z"] })).toEqual({
-      mask_query_params: ["a"],
-      mask_headers: [],
-      mask_body_fields: ["z"],
-    });
-  });
-
   it("sameLists compares in order", () => {
     expect(sameLists({ ...empty, mask_headers: ["a", "b"] }, { ...empty, mask_headers: ["a", "b"] })).toBe(true);
     expect(sameLists({ ...empty, mask_headers: ["a", "b"] }, { ...empty, mask_headers: ["b", "a"] })).toBe(false);
@@ -129,29 +117,5 @@ describe("helpers", () => {
     expect(privacyError("forbidden")).toMatch(/project admin/);
     expect(privacyError("timeout")).toMatch(/couldn’t reach/);
     expect(privacyError("weird")).toMatch(/Something went wrong/);
-  });
-});
-
-describe("tester", () => {
-  it("turns header lines into the JSON object the edge masks", () => {
-    expect(headerLinesToJSON("Accept: */*\nX-Key:v")).toBe('{"Accept":"*/*","X-Key":"v"}');
-    expect(headerLinesToJSON("not a header line")).toBeNull();
-    expect(headerLinesToJSON("")).toBeNull();
-  });
-
-  it("masks the sample with the built-ins plus the draft's patterns", () => {
-    const r = compileRedactor(BUILT_IN_DEFAULTS, { mask_query_params: ["^session_id$"], mask_headers: ["^x-tenant-"], mask_body_fields: ["^email$"] });
-    const out = testSample(r, SAMPLE);
-    expect(out.url).toBe("/v1/orders?page=2&api_key=[redacted]&session_id=[redacted]");
-    expect(out.headers).toBe("Authorization: [redacted]\nContent-Type: application/json\nX-Tenant-Id: [redacted]");
-    expect(out.body).toContain('"email": "[redacted]"');
-    expect(out.body).toContain('"card_number": "[redacted]", "cvc": "[redacted]"');
-    expect(out.body).toContain('"sku": "A-1", "qty": 2');
-  });
-
-  it("masks JSON headers and free text as the edge does", () => {
-    const r = compileRedactor(BUILT_IN_DEFAULTS);
-    expect(testSample(r, { url: "", headers: '{"cookie":"a"}', body: "token=abc" })).toEqual({ url: "", headers: '{"cookie":"[redacted]"}', body: "token=[redacted]" });
-    expect(testSample(r, { url: "", headers: "garbage line", body: "" }).headers).toBe("garbage line");
   });
 });
