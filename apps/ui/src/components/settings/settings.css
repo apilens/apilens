@@ -23,11 +23,15 @@
 /* Row */
 .st-row { display: flex; align-items: center; gap: var(--space-6); padding: 14px 24px; border-top: 1px solid var(--border); }
 .st-row--top { align-items: flex-start; }
+.st-row__lead { flex: none; display: flex; align-items: center; margin-right: calc(12px - var(--space-6)); }
 .st-row__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .st-row__label { font: 500 14px/20px var(--font-sans); color: var(--ink); }
 .st-row__desc { font: 400 13px/20px var(--font-sans); color: var(--ink-muted); max-width: 420px; }
+.st-row__desc code { font: 400 12px/18px var(--font-mono); color: var(--ink); }
 .st-row__control { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); max-width: 60%; }
 .st-row__control .st-input { width: 320px; }
+.st-row__control .st-input--sm { width: 96px; }
+.st-input__unit { flex: none; margin-left: 4px; color: var(--ink-muted); }
 .st-row--top .st-row__control { flex-wrap: wrap; justify-content: flex-start; width: 400px; }
 
 /* Inputs and selects in rows */
@@ -37,11 +41,12 @@
 .st-input--mono, .st-input--mono input { font-family: var(--font-mono); }
 .st-input.bad { border-color: var(--error); }
 .st-input[aria-disabled="true"], .st-input:has(input:disabled) { background: var(--surface-2); color: var(--ink-muted); }
+.st-input input:disabled, .st-input select:disabled { cursor: not-allowed; }
 .st-input--sm { width: 96px; }
-.st-field-err { margin: 4px 0 0; font: 400 12px/18px var(--font-sans); color: var(--error); }
+.st-field-err { display: block; margin: 4px 0 0; font: 400 12px/18px var(--font-sans); color: var(--error); }
 
 /* Switch: 32×18, knob slides right when on. */
-.st-switch { position: relative; flex: none; width: 32px; height: 18px; padding: 0; border: 0; border-radius: 9px; background: var(--border-strong); cursor: pointer; transition: background .12s; }
+.st-switch { position: relative; flex: none; width: 32px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-pill); background: var(--border-strong); cursor: pointer; transition: background .12s; }
 .st-switch.on { background: var(--accent); }
 .st-switch__knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface-1); box-shadow: 0 1px 2px rgb(0 0 0 / .2); transition: transform .12s; }
 .st-switch.on .st-switch__knob { transform: translateX(14px); }
@@ -50,7 +55,7 @@
 
 /* Segmented */
 .st-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: var(--surface-2); }
-.st-seg button { height: 26px; padding: 0 12px; border: 0; border-radius: calc(var(--radius-control) - 2px); background: transparent; color: var(--ink-muted); font: 400 13px/20px var(--font-sans); cursor: pointer; }
+.st-seg button { height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-label); background: transparent; color: var(--ink-muted); font: 400 13px/20px var(--font-sans); cursor: pointer; }
 .st-seg button.on { background: var(--surface-1); color: var(--ink); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
 .st-seg button:disabled { cursor: not-allowed; }
 .st-seg button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
@@ -90,7 +95,7 @@
 .st-card > .st-table-wrap:first-child .st-table th { border-top: 0; }
 
 /* Save bar: dark strip at the end of the column while something changed. */
-.st-savebar { position: sticky; bottom: var(--space-4); z-index: 2; display: flex; align-items: center; gap: var(--space-3); padding: 10px 16px; border-radius: var(--radius-card); background: var(--ink); color: var(--bg); box-shadow: var(--shadow-frame); }
+.st-savebar { position: sticky; bottom: var(--space-4); z-index: 2; display: flex; align-items: center; gap: var(--space-3); padding: 10px 16px; border-radius: var(--radius-card); background: var(--ink); color: var(--bg); box-shadow: 0 2px 8px rgb(0 0 0 / .16); }
 .st-savebar__t { flex: 1; min-width: 0; font: 500 13px/20px var(--font-sans); }
 .st-savebar--ok { background: var(--ok-soft); color: var(--ok); box-shadow: none; }
 .st-savebar--err { background: var(--error-soft); color: var(--error); box-shadow: none; }
@@ -111,6 +116,10 @@
 .st-code { margin: 0; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-1); font: 400 12px/20px var(--font-mono); color: var(--ink); white-space: pre; overflow-x: auto; }
 .st-code .k { color: var(--info); }
 .st-code .s { color: var(--accent-ink); }
+
+/* A quiet line under or between cards (when something last changed), or in a card body. */
+.st-note { margin: 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.st-card__body > .st-note { font-size: 13px; line-height: 20px; }
 
 /* A dot (environment colour, live status). */
 .st-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-soft); }
