@@ -3,17 +3,22 @@
 package query_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 
+	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/ingest/pipeline"
 )
 
@@ -46,6 +51,7 @@ type summaryRead struct {
 		DetailSampledOut bool   `json:"detail_sampled_out"`
 	} `json:"attribution"`
 	PerformanceIssues []perfFinding `json:"performance_issues"`
+	RangeLimited      bool          `json:"range_limited"`
 }
 
 type lightRead struct {
@@ -63,6 +69,7 @@ type lightRead struct {
 	} `json:"logs"`
 	SpansTruncated bool `json:"spans_truncated"`
 	LogsTruncated  bool `json:"logs_truncated"`
+	RangeLimited   bool `json:"range_limited"`
 }
 
 func (l lightRead) raised() []string {
@@ -76,8 +83,9 @@ func (l lightRead) raised() []string {
 }
 
 type findRead struct {
-	SpanIDs []string `json:"span_ids"`
-	Total   uint64   `json:"total"`
+	SpanIDs      []string `json:"span_ids"`
+	Total        uint64   `json:"total"`
+	RangeLimited bool     `json:"range_limited"`
 }
 
 // The spans of the traces below, named by what they are for.
@@ -517,15 +525,88 @@ func TestTraceReads(t *testing.T) {
 				t.Errorf("%s: %d %d %d %d, %d spans, %d logs, light %d/%d, %d found", name, a, b, c, d, s.Spans, s.Logs, len(l.Spans), len(l.Logs), f.Total)
 			}
 			for _, part := range []string{"/summary?", "/spans?", "/spans/" + readDB + "?", "/search?q=card_declined&"} {
-				var plain, hinted json.RawMessage
+				var plain, hinted map[string]json.RawMessage
 				get(mine.ReadKey, path(failed, part), &plain)
 				get(mine.ReadKey, path(failed, part+h), &hinted)
-				if len(plain) == 0 || string(plain) != string(hinted) {
+				// Only the hint near the trace narrows what is read, and says so.
+				if limited, ok := plain["range_limited"]; ok && (string(limited) != "false" || string(hinted["range_limited"]) != fmt.Sprint(h == hint)) {
+					t.Errorf("%s, %s: range_limited %s, without the hint %s", name, part, hinted["range_limited"], limited)
+				}
+				delete(plain, "range_limited")
+				delete(hinted, "range_limited")
+				if len(plain) == 0 || !reflect.DeepEqual(plain, hinted) {
 					t.Errorf("%s, %s answers %s, without the hint %s", name, part, hinted, plain)
 				}
 			}
 		}
 	})
+}
+
+// TestTraceReadsLongTrace checks a trace with rows three days apart: a hint
+// near one end reads only that end and says so, for every kind of row.
+func TestTraceReadsLongTrace(t *testing.T) {
+	ctx, conn, mine, _, get := endpointRequestsEnv(t)
+	ins := pipeline.ClickHouseInserters(conn)
+	const trace = "e0000000000000000000000000000001"
+	late := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
+	early := late.Add(-3 * 24 * time.Hour)
+	ids := map[time.Time]string{early: readRoot, late: readChild}
+	for at, id := range ids {
+		if err := ins.Spans(ctx, []pipeline.SpanRow{{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at, TraceID: trace,
+			SpanID: id, ParentSpanID: "00000000000000ff", Name: "work", Kind: "internal", Status: "ok"}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := ins.Logs(ctx, []pipeline.LogRow{{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at, Level: "ERROR",
+			Message: "WorkError: failed", LoggerName: "apilens.exception", TraceID: trace, SpanID: id, LogID: uuid.Must(uuid.NewV7())}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := ins.Requests(ctx, []pipeline.RequestRow{{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at, Method: "GET",
+			Path: "/work", StatusCode: 200, TraceID: trace, SpanID: id, Sampled: true}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.Exec(ctx, `INSERT INTO api_perf_issue_events (project_id, app_id, environment, timestamp, detected_at, detector,
+			fingerprint_version, fingerprint, trace_id, span_id, calls, total_ms, subject)
+			VALUES (?, ?, 'production', ?, ?, 'slow_query', 1, 'f1', ?, ?, 1, 5, 'SELECT work')`, mine.ProjectID, mine.AppID, at, at, trace, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func(at time.Time) string { return "start=" + url.QueryEscape(at.Format(time.RFC3339)) }
+	both := []string{readRoot, readChild}
+	for name, c := range map[string]struct {
+		hint    string
+		want    []string
+		limited bool
+	}{
+		"no hint":              {"", both, false},
+		"near the start":       {start(early), both[:1], true},
+		"near the end":         {start(late), both[1:], true},
+		"near neither, so all": {start(early.Add(-7 * 24 * time.Hour)), both, false},
+	} {
+		n := len(c.want)
+		base := "/api/v1/traces/" + trace
+		var s summaryRead
+		if code := get(mine.ReadKey, base+"/summary?"+c.hint, &s); code != 200 || s.Spans != uint64(n) || s.Logs != uint64(n) || len(s.Requests) != n ||
+			len(s.PerformanceIssues) != n || s.RangeLimited != c.limited {
+			t.Errorf("%s: summary = %d %+v, want %d of each, limited %v", name, code, s, n, c.limited)
+		}
+		var l lightRead
+		if code := get(mine.ReadKey, base+"/spans?"+c.hint, &l); code != 200 || !slices.Equal(l.raised(), c.want) || len(l.Spans) != n || len(l.Logs) != n ||
+			l.RangeLimited != c.limited {
+			t.Errorf("%s: light = %d %+v, want %v, limited %v", name, code, l, c.want, c.limited)
+		}
+		for _, q := range []string{"work", "workerror"} { // the span's name, its exception log
+			var f findRead
+			if code := get(mine.ReadKey, base+"/search?q="+q+"&"+c.hint, &f); code != 200 || !slices.Equal(f.SpanIDs, c.want) || f.Total != uint64(n) || f.RangeLimited != c.limited {
+				t.Errorf("%s: search %s = %d %+v, want %v, limited %v", name, q, code, f, c.want, c.limited)
+			}
+		}
+		// One span is found wherever it is.
+		for _, id := range both {
+			if code := get(mine.ReadKey, base+"/spans/"+id+"?"+c.hint, nil); code != 200 {
+				t.Errorf("%s: span %s = %d", name, id, code)
+			}
+		}
+	}
 }
 
 // TestTraceReadsWithoutFindings checks that a summary is answered when only
@@ -604,14 +685,58 @@ func TestTraceReadsLimits(t *testing.T) {
 	}
 }
 
+// insertMeasuredTrace stores a trace of n spans with a request and 2,000 logs
+// that carry a 4 KB payload each, and returns its spans.
+func insertMeasuredTrace(ctx context.Context, t *testing.T, conn driver.Conn, mine bootstrap.Result, trace string, n int, at time.Time) []pipeline.SpanRow {
+	t.Helper()
+	ins := pipeline.ClickHouseInserters(conn)
+	spans := make([]pipeline.SpanRow, n)
+	for i, sp := range longTrace(trace, n, at) {
+		spans[i] = pipeline.SpanRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at.Add(time.Duration(i) * time.Millisecond),
+			TraceID: trace, SpanID: sp.SpanID, ParentSpanID: sp.ParentSpanID, Name: sp.Name, Kind: sp.Kind, ServiceName: sp.ServiceName,
+			DurationMs: sp.DurationMs, Status: sp.Status, Attributes: sp.Attributes, RootMethod: sp.RootMethod, RootPath: sp.RootPath, Attribution: sp.Attribution}
+	}
+	logs := make([]pipeline.LogRow, 2000)
+	for i := range logs {
+		logs[i] = pipeline.LogRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at.Add(time.Duration(i) * time.Millisecond), Level: "INFO",
+			Message: strings.Repeat("a line of a log ", 20), LoggerName: "app", TraceID: trace, SpanID: spans[i%n].SpanID, LogID: uuid.Must(uuid.NewV7()),
+			Payload: strings.Repeat("payload ", 500)}
+	}
+	if err := ins.Spans(ctx, spans); err != nil {
+		t.Fatal(err)
+	}
+	if err := ins.Logs(ctx, logs); err != nil {
+		t.Fatal(err)
+	}
+	if err := ins.Requests(ctx, []pipeline.RequestRow{{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at, Method: "GET",
+		Path: "/reports/{id}", StatusCode: 200, ResponseTimeMs: float64(n), TraceID: trace, SpanID: spans[0].SpanID, Sampled: true}}); err != nil {
+		t.Fatal(err)
+	}
+	return spans
+}
+
+// TestTraceReadsLightSize checks that the largest light trace stays within
+// 5 MB (ADR 0028).
+func TestTraceReadsLightSize(t *testing.T) {
+	ctx, conn, mine, _, get := endpointRequestsEnv(t)
+	const trace = "c0000000000000000000000000010000"
+	insertMeasuredTrace(ctx, t, conn, mine, trace, 10000, time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond))
+	var body json.RawMessage
+	if code := get(mine.ReadKey, "/api/v1/traces/"+trace+"/spans", &body); code != http.StatusOK || len(body) > 5<<20 {
+		t.Errorf("light trace = %d, %d bytes, want at most 5 MB", code, len(body))
+	}
+}
+
 // TestTraceReadsMeasurements logs how large and how fast each read is for
 // traces of 500, 2,000 and 10,000 spans in a project with a million other
 // requests and logs. The recorded results are in ADR 0028; take new ones
-// without the race detector. Only the size is asserted: time depends on the
-// machine.
+// without the race detector. It is slow and checks no time, which depends on
+// the machine, so it only runs with APILENS_BENCH=1.
 func TestTraceReadsMeasurements(t *testing.T) {
+	if os.Getenv("APILENS_BENCH") == "" {
+		t.Skip("set APILENS_BENCH=1 to measure the trace reads")
+	}
 	ctx, conn, mine, _, get := endpointRequestsEnv(t)
-	ins := pipeline.ClickHouseInserters(conn)
 	const others = 1_000_000
 	for _, q := range []string{
 		`INSERT INTO api_requests (project_id, app_id, environment, timestamp, method, path, status_code, response_time_ms, trace_id, span_id)
@@ -633,28 +758,7 @@ func TestTraceReadsMeasurements(t *testing.T) {
 	}
 	at := time.Now().UTC().Add(-3 * 24 * time.Hour).Truncate(time.Millisecond)
 	for n, trace := range map[int]string{500: "c0000000000000000000000000000500", 2000: "c0000000000000000000000000002000", 10000: "c0000000000000000000000000010000"} {
-		spans := make([]pipeline.SpanRow, n)
-		for i, sp := range longTrace(trace, n, at) {
-			spans[i] = pipeline.SpanRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at.Add(time.Duration(i) * time.Millisecond),
-				TraceID: trace, SpanID: sp.SpanID, ParentSpanID: sp.ParentSpanID, Name: sp.Name, Kind: sp.Kind, ServiceName: sp.ServiceName,
-				DurationMs: sp.DurationMs, Status: sp.Status, Attributes: sp.Attributes, RootMethod: sp.RootMethod, RootPath: sp.RootPath, Attribution: sp.Attribution}
-		}
-		logs := make([]pipeline.LogRow, 2000)
-		for i := range logs {
-			logs[i] = pipeline.LogRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at.Add(time.Duration(i) * time.Millisecond), Level: "INFO",
-				Message: strings.Repeat("a line of a log ", 20), LoggerName: "app", TraceID: trace, SpanID: spans[i%n].SpanID, LogID: uuid.Must(uuid.NewV7()),
-				Payload: strings.Repeat("payload ", 500)}
-		}
-		if err := ins.Spans(ctx, spans); err != nil {
-			t.Fatal(err)
-		}
-		if err := ins.Logs(ctx, logs); err != nil {
-			t.Fatal(err)
-		}
-		if err := ins.Requests(ctx, []pipeline.RequestRow{{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at, Method: "GET",
-			Path: "/reports/{id}", StatusCode: 200, ResponseTimeMs: float64(n), TraceID: trace, SpanID: spans[0].SpanID, Sampled: true}}); err != nil {
-			t.Fatal(err)
-		}
+		spans := insertMeasuredTrace(ctx, t, conn, mine, trace, n, at)
 		const runs = 20
 		for _, part := range []string{"", "/summary", "/spans", "/spans/" + spans[n/2].SpanID, "/search?q=report_rows"} {
 			for _, hinted := range []bool{false, true} {
@@ -685,9 +789,6 @@ func TestTraceReadsMeasurements(t *testing.T) {
 				}
 				t.Logf("%5d spans  %-32s hint %-5v  %8.1f KB  median %6s  slowest %6s", n, name, hinted, float64(len(body))/1024,
 					took[runs/2].Round(time.Millisecond), took[runs-1].Round(time.Millisecond))
-				if part == "/spans" && len(body) > 5<<20 {
-					t.Errorf("the light trace of %d spans is %d bytes, want at most 5 MB", n, len(body))
-				}
 			}
 		}
 	}

@@ -47,15 +47,15 @@ type lightTraceOutput struct {
 		Logs           []lightLog  `json:"logs" nullable:"false" doc:"Logs of the trace, oldest first (at most 2000)."`
 		SpansTruncated bool        `json:"spans_truncated" doc:"True when the trace has more than 10000 spans and the rest were left out."`
 		LogsTruncated  bool        `json:"logs_truncated" doc:"True when the trace has more than 2000 logs and the rest were left out."`
+		RangeLimited   bool        `json:"range_limited" doc:"True when only rows within a day of start were read, so the trace may have more than is answered here; read it without start for all of it. False without start, and when nothing was found near start and every stored day was read."`
 	}
 }
 
 func (s *Service) traceLight(ctx context.Context, in *TraceReadInput) (*lightTraceOutput, error) {
 	out := &lightTraceOutput{}
 	d := &out.Body
-	err := s.readTrace(ctx, *in, "no spans or logs for this trace in the project",
+	limited, err := s.readTrace(ctx, *in, "no spans or logs for this trace in the project",
 		func(ctx context.Context, project uuid.UUID, b traceBounds) (bool, error) {
-			var raised map[string]bool
 			g, gctx := errgroup.WithContext(ctx)
 			g.Go(func() (err error) {
 				d.Spans, d.SpansTruncated, err = s.lightSpans(gctx, project, in.TraceID, b)
@@ -65,8 +65,11 @@ func (s *Service) traceLight(ctx context.Context, in *TraceReadInput) (*lightTra
 				d.Logs, d.LogsTruncated, err = s.lightLogs(gctx, project, in.TraceID, b)
 				return err
 			})
-			g.Go(func() (err error) { raised, err = s.spansWithExceptionLog(gctx, project, in.TraceID, b); return err })
 			if err := g.Wait(); err != nil {
+				return false, err
+			}
+			raised, err := s.raisedSpans(ctx, project, in.TraceID, b, d.Logs, d.LogsTruncated)
+			if err != nil {
 				return false, err
 			}
 			for i := range d.Spans {
@@ -77,7 +80,7 @@ func (s *Service) traceLight(ctx context.Context, in *TraceReadInput) (*lightTra
 	if err != nil {
 		return nil, err
 	}
-	d.TraceID = in.TraceID
+	d.TraceID, d.RangeLimited = in.TraceID, limited
 	return out, nil
 }
 
@@ -154,9 +157,25 @@ func (s *Service) lightLogs(ctx context.Context, project uuid.UUID, traceID stri
 	return out, cut, nil
 }
 
-// spansWithExceptionLog are the spans an exception log names. The SDKs write
-// an exception as a log and add no event to the span, so the span alone does
-// not say it. Logs past the light trace's limit count too.
+// raisedSpans are the spans an exception log names. The SDKs write an
+// exception as a log and add no event to the span, so the span alone does not
+// say it. The logs already read say it all unless they were cut: exceptions
+// past the limit count too, and only then are the logs read again.
+func (s *Service) raisedSpans(ctx context.Context, project uuid.UUID, traceID string, b traceBounds, logs []lightLog, cut bool) (map[string]bool, error) {
+	if cut {
+		return s.spansWithExceptionLog(ctx, project, traceID, b)
+	}
+	out := map[string]bool{}
+	for _, l := range logs {
+		if l.Exception && l.SpanID != "" {
+			out[l.SpanID] = true
+		}
+	}
+	return out, nil
+}
+
+// spansWithExceptionLog reads the spans that any exception log of the trace
+// names.
 func (s *Service) spansWithExceptionLog(ctx context.Context, project uuid.UUID, traceID string, b traceBounds) (map[string]bool, error) {
 	where, args, err := traceWhere(project, traceID, b)
 	if err != nil {

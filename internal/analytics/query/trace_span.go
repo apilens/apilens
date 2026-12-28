@@ -24,7 +24,7 @@ type traceSpanOutput struct {
 func (s *Service) traceSpan(ctx context.Context, in *traceSpanInput) (*traceSpanOutput, error) {
 	out := &traceSpanOutput{}
 	out.Body.TraceID = in.TraceID
-	err := s.readTrace(ctx, in.TraceReadInput, "no such span for this trace in the project",
+	_, err := s.readTrace(ctx, in.TraceReadInput, "no such span for this trace in the project",
 		func(ctx context.Context, project uuid.UUID, b traceBounds) (bool, error) {
 			where, args, err := traceWhere(project, in.TraceID, b)
 			if err != nil {

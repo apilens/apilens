@@ -32,6 +32,8 @@ type traceSummaryOutput struct {
 		Requests          []traceRequest            `json:"requests" nullable:"false" doc:"API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace."`
 		Attribution       traceAttribution          `json:"attribution" doc:"What the trace is: the trace of an API request, of a background job, or of neither, with the reason when the stored data gives one."`
 		PerformanceIssues []TracePerformanceFinding `json:"performance_issues" nullable:"false" doc:"Performance findings in the trace, in span order, each on its offender span and with its Issue (at most 50). Empty until the trace has been scanned, a few minutes after it was stored."`
+
+		RangeLimited bool `json:"range_limited" doc:"True when only rows within a day of start were read, so the trace may have more than is answered here; read it without start for all of it. False without start, and when nothing was found near start and every stored day was read."`
 	}
 }
 
@@ -60,7 +62,7 @@ type logTotals struct {
 
 func (s *Service) traceSummary(ctx context.Context, in *TraceReadInput) (*traceSummaryOutput, error) {
 	out := &traceSummaryOutput{}
-	err := s.readTrace(ctx, *in, "no spans, logs or requests for this trace in the project",
+	limited, err := s.readTrace(ctx, *in, "no spans, logs or requests for this trace in the project",
 		func(ctx context.Context, project uuid.UUID, b traceBounds) (bool, error) {
 			var (
 				spans    spanTotals
@@ -102,6 +104,7 @@ func (s *Service) traceSummary(ctx context.Context, in *TraceReadInput) (*traceS
 	if err != nil {
 		return nil, err
 	}
+	out.Body.RangeLimited = limited
 	return out, nil
 }
 

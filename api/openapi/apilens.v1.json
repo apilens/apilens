@@ -13696,6 +13696,10 @@
             "description": "True when the trace has more than 2000 logs and the rest were left out.",
             "type": "boolean"
           },
+          "range_limited": {
+            "description": "True when only rows within a day of start were read, so the trace may have more than is answered here; read it without start for all of it. False without start, and when nothing was found near start and every stored day was read.",
+            "type": "boolean"
+          },
           "spans": {
             "description": "Spans of the trace in the project, oldest first (at most 10000).",
             "items": {
@@ -13717,7 +13721,8 @@
           "spans",
           "logs",
           "spans_truncated",
-          "logs_truncated"
+          "logs_truncated",
+          "range_limited"
         ],
         "type": "object"
       },
@@ -23903,6 +23908,10 @@
             "readOnly": true,
             "type": "string"
           },
+          "range_limited": {
+            "description": "True when only rows within a day of start were read, so the trace may have more than is answered here; read it without start for all of it. False without start, and when nothing was found near start and every stored day was read.",
+            "type": "boolean"
+          },
           "span_ids": {
             "description": "Spans that match, oldest first (at most 1000).",
             "items": {
@@ -23924,7 +23933,8 @@
         "required": [
           "trace_id",
           "span_ids",
-          "total"
+          "total",
+          "range_limited"
         ],
         "type": "object"
       },
@@ -24478,6 +24488,10 @@
             },
             "type": "array"
           },
+          "range_limited": {
+            "description": "True when only rows within a day of start were read, so the trace may have more than is answered here; read it without start for all of it. False without start, and when nothing was found near start and every stored day was read.",
+            "type": "boolean"
+          },
           "requests": {
             "description": "API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace.",
             "items": {
@@ -24545,7 +24559,8 @@
           "http_ms",
           "requests",
           "attribution",
-          "performance_issues"
+          "performance_issues",
+          "range_limited"
         ],
         "type": "object"
       },
@@ -53387,12 +53402,12 @@
             }
           },
           {
-            "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+            "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day; range_limited says when an answer may lack rows for it. Use Z, or encode the + of a time zone offset as %2B.",
             "explode": false,
             "in": "query",
             "name": "start",
             "schema": {
-              "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+              "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day; range_limited says when an answer may lack rows for it. Use Z, or encode the + of a time zone offset as %2B.",
               "examples": [
                 "2026-12-27T14:58:13Z"
               ],
@@ -53484,12 +53499,12 @@
             }
           },
           {
-            "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+            "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day; range_limited says when an answer may lack rows for it. Use Z, or encode the + of a time zone offset as %2B.",
             "explode": false,
             "in": "query",
             "name": "start",
             "schema": {
-              "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+              "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day; range_limited says when an answer may lack rows for it. Use Z, or encode the + of a time zone offset as %2B.",
               "examples": [
                 "2026-12-27T14:58:13Z"
               ],
@@ -53568,12 +53583,12 @@
             }
           },
           {
-            "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+            "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day; range_limited says when an answer may lack rows for it. Use Z, or encode the + of a time zone offset as %2B.",
             "explode": false,
             "in": "query",
             "name": "start",
             "schema": {
-              "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+              "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day; range_limited says when an answer may lack rows for it. Use Z, or encode the + of a time zone offset as %2B.",
               "examples": [
                 "2026-12-27T14:58:13Z"
               ],
@@ -53666,12 +53681,12 @@
             }
           },
           {
-            "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+            "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day; range_limited says when an answer may lack rows for it. Use Z, or encode the + of a time zone offset as %2B.",
             "explode": false,
             "in": "query",
             "name": "start",
             "schema": {
-              "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+              "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day; range_limited says when an answer may lack rows for it. Use Z, or encode the + of a time zone offset as %2B.",
               "examples": [
                 "2026-12-27T14:58:13Z"
               ],

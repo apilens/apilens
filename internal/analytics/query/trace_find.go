@@ -23,9 +23,10 @@ type traceFindInput struct {
 
 type traceFindOutput struct {
 	Body struct {
-		TraceID string   `json:"trace_id" doc:"The trace id asked for."`
-		SpanIDs []string `json:"span_ids" nullable:"false" doc:"Spans that match, oldest first (at most 1000)."`
-		Total   uint64   `json:"total" doc:"How many stored spans of the trace match, listed here or not. A match may be past the 10,000 spans GET /api/v1/traces/{trace_id}/spans answers."`
+		TraceID      string   `json:"trace_id" doc:"The trace id asked for."`
+		SpanIDs      []string `json:"span_ids" nullable:"false" doc:"Spans that match, oldest first (at most 1000)."`
+		Total        uint64   `json:"total" doc:"How many stored spans of the trace match, listed here or not. A match may be past the 10,000 spans GET /api/v1/traces/{trace_id}/spans answers."`
+		RangeLimited bool     `json:"range_limited" doc:"True when only rows within a day of start were read, so the trace may have more than is answered here; read it without start for all of it. False without start, and when nothing was found near start and every stored day was read."`
 	}
 }
 
@@ -36,41 +37,38 @@ func (s *Service) traceFind(ctx context.Context, in *traceFindInput) (*traceFind
 	}
 	out := &traceFindOutput{}
 	d := &out.Body
-	d.TraceID, d.SpanIDs = in.TraceID, []string{}
-	err := s.readTrace(ctx, in.TraceReadInput, "no spans for this trace in the project",
+	d.TraceID = in.TraceID
+	limited, err := s.readTrace(ctx, in.TraceReadInput, "no spans for this trace in the project",
 		func(ctx context.Context, project uuid.UUID, b traceBounds) (bool, error) {
 			where, args, err := traceWhere(project, in.TraceID, b)
 			if err != nil {
 				return false, internalError("trace search", err)
 			}
 			match, matchArgs := traceMatch(q, where, args)
+			// One read answers whether the trace has spans, how many match and the
+			// first ids, so the spans and logs are searched once. A span stored
+			// twice counts once, at its first match.
 			var stored uint64
-			if err := s.ch.QueryRow(ctx, `SELECT count() AS s_count, uniqExactIf(span_id, `+match+`) AS s_matches FROM api_spans WHERE `+where,
-				append(append([]any{}, matchArgs...), args...)...).Scan(&stored, &d.Total); err != nil {
-				return false, internalError("trace search count", err)
-			}
-			if stored == 0 || d.Total == 0 {
-				return stored > 0, nil
-			}
-			rows, err := s.ch.Query(ctx, `SELECT span_id FROM api_spans WHERE `+where+` AND `+match+`
-				GROUP BY span_id ORDER BY min(timestamp), span_id LIMIT ?`,
-				append(append(append([]any{}, args...), matchArgs...), maxTraceMatches)...)
+			err = s.ch.QueryRow(ctx, `
+				SELECT sum(s_rows) AS s_stored, countIf(s_hit) AS s_matches,
+				       arrayMap(m -> m.2, arraySlice(arraySort(groupArrayIf((s_first, s_id), s_hit)), 1, ?)) AS s_ids
+				FROM (
+					SELECT s_id, count() AS s_rows, max(s_match) AS s_hit, minIf(s_time, s_match) AS s_first
+					FROM (SELECT span_id AS s_id, timestamp AS s_time, `+match+` AS s_match FROM api_spans WHERE `+where+`)
+					GROUP BY s_id
+				)`, append(append([]any{maxTraceMatches}, matchArgs...), args...)...).Scan(&stored, &d.Total, &d.SpanIDs)
 			if err != nil {
 				return false, internalError("trace search", err)
 			}
-			defer func() { _ = rows.Close() }()
-			for rows.Next() {
-				var id string
-				if err := rows.Scan(&id); err != nil {
-					return false, internalError("trace search scan", err)
-				}
-				d.SpanIDs = append(d.SpanIDs, id)
+			if d.SpanIDs == nil {
+				d.SpanIDs = []string{}
 			}
-			return true, wrapErr("trace search rows", rows.Err())
+			return stored > 0, nil
 		})
 	if err != nil {
 		return nil, err
 	}
+	d.RangeLimited = limited
 	return out, nil
 }
 

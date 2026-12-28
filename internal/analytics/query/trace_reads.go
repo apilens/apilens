@@ -31,7 +31,7 @@ var traceEarliest = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 type TraceReadInput struct {
 	ProjectInput
 	TraceID string `path:"trace_id" pattern:"^[0-9a-f]{32}$" example:"4bf92f3577b34da6a3ce929d0e0e4736" doc:"W3C trace id (32 lowercase hex characters)."`
-	Start   string `query:"start" maxLength:"40" example:"2026-12-27T14:58:13Z" doc:"About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B."`
+	Start   string `query:"start" maxLength:"40" example:"2026-12-27T14:58:13Z" doc:"About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day; range_limited says when an answer may lack rows for it. Use Z, or encode the + of a time zone offset as %2B."`
 }
 
 // traceBounds is the time range a trace read covers: from inclusive, to
@@ -89,31 +89,33 @@ func traceWhere(project uuid.UUID, traceID string, b traceBounds) (string, []any
 // readTrace runs a read of one trace for the caller's project. read reports
 // whether it found anything. When a hint was given and nothing was found near
 // it, every stored day is read once more, so a wrong hint does not hide a
-// trace. A trace longer than the margin is answered in part when hinted, as
-// the start parameter says. Both reads share one deadline.
-func (s *Service) readTrace(ctx context.Context, in TraceReadInput, missing string, read func(ctx context.Context, project uuid.UUID, b traceBounds) (bool, error)) error {
+// trace. limited reports that the answer covers only the time around the hint:
+// a trace longer than the margin may have more, and the caller says so. Both
+// reads share one deadline.
+func (s *Service) readTrace(ctx context.Context, in TraceReadInput, missing string, read func(ctx context.Context, project uuid.UUID, b traceBounds) (bool, error)) (limited bool, err error) {
 	p, err := principalFrom(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	now := s.now()
 	b, hinted, err := in.bounds(now)
 	if err != nil {
-		return err
+		return false, err
 	}
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
 	found, err := read(qctx, p.ProjectID, b)
+	limited = found && hinted
 	if err == nil && !found && hinted {
 		found, err = read(qctx, p.ProjectID, allTime(now))
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !found {
-		return huma.Error404NotFound(missing)
+		return false, huma.Error404NotFound(missing)
 	}
-	return nil
+	return limited, nil
 }
 
 func registerTraceReads(api huma.API, s *Service) {
