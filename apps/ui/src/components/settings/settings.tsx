@@ -7,6 +7,7 @@
 
 import { type KeyboardEvent, type ReactNode, useRef } from "react";
 import { radioKeyTarget } from "@/lib/radio-group";
+import { CopyAction } from "../copy-action";
 import { PageHeader } from "../page-header";
 import "./settings.css";
 
@@ -370,5 +371,17 @@ export function SettingsEmpty({ title, children, action }: { title: string; chil
       {children ? <p>{children}</p> : null}
       {action ? <div className="st-empty__a">{action}</div> : null}
     </div>
+  );
+}
+
+/** A read-only mono value with a plain Copy button, for a SettingRow's control (a slug, an id, a URL). */
+export function CopyField({ id, value, label, wide }: { id?: string; value: string; label: string; wide?: boolean }) {
+  return (
+    <>
+      <div className={`st-input st-input--mono${wide ? "" : " st-input--copy"}`}>
+        <input id={id} value={value} readOnly spellCheck={false} aria-label={label} onFocus={(e) => e.currentTarget.select()} />
+      </div>
+      <CopyAction text={() => value} ariaLabel={`Copy ${label}`} textOnly />
+    </>
   );
 }

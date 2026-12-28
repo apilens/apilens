@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { User } from "@/lib/identity";
+import { LINKS, extLink } from "@/lib/links";
 import { sidebarHref } from "@/lib/nav-scope";
 import type { ContextOrg, ContextProject } from "@/lib/scope";
 import { Icon } from "../icons";
@@ -49,6 +50,7 @@ export function TopBar({
   accountLabel = "Account settings",
   label,
   onMenu,
+  onSearch,
   trail,
 }: {
   user: User;
@@ -63,6 +65,8 @@ export function TopBar({
   label: string;
   /** Opens the phone drawer; without it (a page with no rail or menu) there is no menu button. */
   onMenu?: () => void;
+  /** Opens the scope search (the ⌘K switcher); without it there is no search button. */
+  onSearch?: () => void;
   trail?: Crumb[];
 }) {
   const search = useSearchParams();
@@ -120,6 +124,16 @@ export function TopBar({
       </nav>
 
       <div className="tb-right">
+        {onSearch ? (
+          <button type="button" className="tb-search" aria-keyshortcuts="Meta+K" onClick={onSearch}>
+            <Icon name="search" />
+            <span className="tb-search__t">Search…</span>
+            <kbd className="tb-search__k">⌘K</kbd>
+          </button>
+        ) : null}
+        <a className="tb-icon" aria-label="Help and docs" data-tip="Help and docs" {...extLink(LINKS.docs)}>
+          <Icon name="help" />
+        </a>
         <Notifications />
         <UserMenu user={user} current={account} placement="top" />
       </div>
@@ -153,15 +167,14 @@ export function SetupBar({ user, label = "Set up" }: { user: Pick<User, "name" |
 }
 
 /**
- * The notifications bell (Figma 3.30: the top bar has no search for now; ⌘K still opens the
- * scope switcher). Nothing sends notifications yet, so the menu says so instead of showing a count.
+ * The notifications bell, after Search (⌘K, the scope switcher) and Help (Figma 5.13 top bar). Nothing sends notifications yet, so the menu says so instead of showing a count.
  */
 function Notifications() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button ref={ref} type="button" className={`tb-icon tb-icon--plain${open ? " is-open" : ""}`} aria-label="Notifications" aria-haspopup="menu" aria-expanded={open} data-tip={open ? undefined : "Notifications"} onClick={() => setOpen((o) => !o)}>
+      <button ref={ref} type="button" className={`tb-icon${open ? " is-open" : ""}`} aria-label="Notifications" aria-haspopup="menu" aria-expanded={open} data-tip={open ? undefined : "Notifications"} onClick={() => setOpen((o) => !o)}>
         <RailIcon name="bell" />
       </button>
       <PopMenu open={open} onClose={() => setOpen(false)} triggerRef={ref} label="Notifications" align="end" width={240}>

@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { CodeBlock } from "@/components/code-block";
-import { CopyValue } from "@/components/copy-value";
+import { CopyAction } from "@/components/copy-action";
 import { keysPath } from "@/lib/api-keys";
 import { formatAgo } from "@/lib/first-data";
 import type { IngestStatus } from "@/lib/identity";
@@ -15,7 +14,7 @@ import { formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
 import { type AppSetupStatus, SDK_LANGUAGES, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "@/lib/sdk-setup";
 import { useTimeZone } from "@/lib/time-zone-context";
-import { Segmented, SettingRow, SettingsCard, SettingsEmpty, SettingsPage } from "../settings/settings";
+import { CopyField, Segmented, SettingRow, SettingsCard, SettingsEmpty, SettingsPage } from "../settings/settings";
 import "../security/security.css";
 import "./sdk-setup.css";
 
@@ -97,7 +96,12 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
           {snippets.length > 1 ? (
             <Segmented label="Snippet" value={shown.id} options={snippets.map((s) => ({ value: s.id, label: TAB_LABELS[s.id] ?? s.title }))} onChange={setTab} />
           ) : null}
-          <CodeBlock key={`${language}-${shown.id}`} snippet={shown} />
+          <div className="sdk-snippet" key={`${language}-${shown.id}`}>
+            <pre className="st-code" tabIndex={0} aria-label={shown.title}>
+              {shown.code}
+            </pre>
+            <CopyAction className="ah-btn ah-btn--secondary ah-btn--sm sdk-snippet__copy" text={() => shown.code} ariaLabel={`Copy ${shown.title}`} textOnly />
+          </div>
         </div>
       ) : null}
       <SettingRow
@@ -119,7 +123,7 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
         </a>
       </SettingRow>
       <SettingRow label="Ingest URL">
-        <CopyValue value={ingestUrl} label="ingest URL" />
+        <CopyField value={ingestUrl} label="ingest URL" />
       </SettingRow>
     </SettingsCard>
   );

@@ -180,8 +180,6 @@ function DaysChart({ days }: { days: UsageDay[] }) {
         ]
       : [];
   if (n === 0) return null;
-  const first = dayTitle(days[0].date).replace(/, \d{4}$/, "");
-  const last = dayTitle(days[n - 1].date).replace(/, \d{4}$/, "");
   return (
     <figure className="us-chart">
       <div
@@ -198,10 +196,6 @@ function DaysChart({ days }: { days: UsageDay[] }) {
           ))}
         </svg>
         {i !== null && hover.width > 0 ? <ChartTooltip x={pointX(i, hover.width, n, "slot")} boxWidth={hover.width} title={title} rows={rows} /> : null}
-      </div>
-      <div className="us-axis-x" aria-hidden="true">
-        <span>{first}</span>
-        <span>{last}</span>
       </div>
       <ChartAnnounce text={i !== null ? tooltipText(title, rows) : ""} />
     </figure>
