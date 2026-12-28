@@ -16,25 +16,21 @@ import {
   KEYS_PAGE,
   KEYS_READ_ONLY,
   type KeyAccess,
-  type KeyFilter,
+  type KeyView,
   MAX_KEY_NAME,
   ROTATE_OVERLAPS,
   SCOPES,
-  STATE_FILTERS,
-  STATE_LABEL,
   STATE_PARAM,
-  type StateFilter,
-  abilitiesText,
   accessOf,
   canRotate,
   checkKeyName,
+  expiresInText,
   expiryFor,
-  filterKeys,
-  inactiveCount,
-  isInactive,
   isIngestKey,
   keyState,
   keyStateLabel,
+  keyView,
+  keysInView,
   keysPath,
   limitsText,
   maskedKey,
@@ -51,7 +47,6 @@ import {
   withCreated,
   withRotated,
 } from "@/lib/api-keys";
-import { ACCESS } from "@/lib/access";
 import { activeApps } from "@/lib/app-manage";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
 import type { ApiKey, ApiKeyScope, CreatedApiKey, ManagedApp, RotateOverlap, RotatedApiKey } from "@/lib/identity";
@@ -59,15 +54,12 @@ import { type SearchParams, hrefWithoutPage, parsePage, slicePage } from "@/lib/
 import { formatDay, formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
 import { projectSectionHref } from "@/lib/project-settings";
-import { ObIcon } from "../onboarding/ob";
 import { AccessFields } from "./access-fields";
 import { Pagination } from "../pagination/pagination";
 import { useTimeZone } from "@/lib/time-zone-context";
-import { PageHeader } from "../page-header";
 import { Notice } from "../notice";
 import { CopyAction } from "../copy-action";
-import "../org-settings/org-settings.css";
-import "../security/security.css";
+import { ReadOnlyNote, Segmented, SettingsCard, SettingsEmpty, SettingsNote, SettingsPage, SettingsTable, StatusLine } from "../settings/settings";
 import "./api-keys.css";
 
 type Status = { tone: "ok" | "err"; text: string } | null;
@@ -81,27 +73,24 @@ interface AppsInfo {
 }
 
 /**
- * Access › API keys, `/project/<project>/access/keys` (#350, moved in #801, columns in #810): the project's
- * API keys, newest first, with their name, prefix, what they can do (ingest, create apps, read,
- * and their app and environment limits in words), who created them and when, last use (relative,
- * with the SDK and version, the exact time on hover), expiry and state (Active, Expires in 5 days,
- * Rotating until 14 Nov, Expired, Revoked). The list filters by state in the URL (`?state=`);
- * expired and revoked keys are behind "Show inactive" (`?inactive=1`); it pages in the URL.
- * "Create API key" opens a dialog (name, scopes, app access, environment limits when the project's
- * environments could be read, optional expiry) that then shows the new key once, to copy;
- * afterwards only the prefix is ever shown. "Edit access" changes an ingest key's app access;
- * "Rotate" (#811) creates a successor and asks how long the old key keeps working (Stop now, 24
- * hours, 7 days), then shows the new key once until "I have stored this key" is ticked; "Revoke"
- * opens the shared confirmation dialog, which asks for the key's name.
- * Holders of `api_keys.create` / `api_keys.revoke` see the controls; everyone else reads the list
- * with a line saying why. The API checks again. `initial` is null when the list could not be
- * loaded, `apps` when the project's apps could not, `environments` when the project's environments
- * could not (the create dialog then leaves the environment field out); `now` is the server's clock so the first render
- * matches. The Access section menu is the layout's (#1051).
+ * Access › API keys, `/project/<project>/access/keys` (#350, moved in #801, columns in #810, Figma 08):
+ * the project's API keys, newest first, in two lists: Active (every key that still works) and
+ * Revoked (expired or revoked, `?inactive=1`), each paged in the URL. A row shows the key's name
+ * and prefix, what it can do (Ingest, Create apps, Read, and its app and environment limits when
+ * it has some), last use (relative, with the SDK and version and the exact time on hover) and
+ * expiry; its ⋯ menu rotates it (#811), limits it to apps, or revokes it. "Create key" opens a
+ * dialog (name, scopes, app access, environment limits when the project's environments could be
+ * read, optional expiry) that then shows the new key once, to copy; afterwards only the prefix is
+ * ever shown. "Rotate" creates a successor and asks how long the old key keeps working, then shows
+ * the new key once until "I have stored this key" is ticked; "Revoke" opens the shared
+ * confirmation dialog, which asks for the key's name. Holders of `api_keys.create` /
+ * `api_keys.revoke` see the controls; everyone else reads the list with a note saying why. The API
+ * checks again. `initial` is null when the list could not be loaded, `apps` when the project's
+ * apps could not, `environments` when the project's environments could not; `now` is the server's
+ * clock so the first render matches. The Access section menu is the layout's (#1051).
  */
 export function ApiKeysSettings({
   project,
-  projectName,
   initial,
   apps,
   environments = null,
@@ -129,7 +118,6 @@ export function ApiKeysSettings({
   const canCreate = useCan("api_keys.create").allowed;
   const canRevoke = useCan("api_keys.revoke").allowed;
   const readOnly = !canCreate && !canRevoke;
-  const filterId = useId();
 
   const info = useMemo<AppsInfo>(
     () => ({
@@ -140,23 +128,20 @@ export function ApiKeysSettings({
     [apps],
   );
 
-  // The filter follows the URL; a change shows at once and the URL catches up.
-  const urlFilter = parseKeyFilter(params);
-  const [filter, setFilterState] = useState<KeyFilter>(urlFilter);
-  useEffect(() => {
-    setFilterState({ state: urlFilter.state, inactive: urlFilter.inactive });
-  }, [urlFilter.state, urlFilter.inactive]);
-  const shown = filterKeys(keys, filter, clock);
-  const hidden = inactiveCount(keys, clock);
-  const settled = filter.state === urlFilter.state && filter.inactive === urlFilter.inactive;
+  // The list follows the URL; a change shows at once and the URL catches up.
+  const urlView = keyView(parseKeyFilter(params));
+  const [view, setViewState] = useState<KeyView>(urlView);
+  useEffect(() => setViewState(urlView), [urlView]);
+  const active = keysInView(keys, "active", clock);
+  const inactive = keysInView(keys, "revoked", clock);
+  const shown = view === "active" ? active : inactive;
+  const settled = view === urlView;
   const { rows, window: w } = slicePage(shown, parsePage(settled ? params : {}, KEYS_PAGE));
 
-  // A filter change starts again at page 1; hiding inactive keys drops an Expired or Revoked filter.
-  const setFilter = (next: KeyFilter) => {
-    const state = next.state !== "all" && !next.inactive && isInactive(next.state) ? "all" : next.state;
-    setFilterState({ state, inactive: next.inactive });
-    const href = hrefWithoutPage(keysPath(project), params, { [STATE_PARAM]: state === "all" ? null : state, [INACTIVE_PARAM]: next.inactive ? "1" : null });
-    router.replace(href, { scroll: false });
+  // Switching lists starts again at page 1.
+  const setView = (next: KeyView) => {
+    setViewState(next);
+    router.replace(hrefWithoutPage(keysPath(project), params, { [STATE_PARAM]: null, [INACTIVE_PARAM]: next === "revoked" ? "1" : null }), { scroll: false });
   };
 
   const created = (key: CreatedApiKey) => {
@@ -185,143 +170,102 @@ export function ApiKeysSettings({
     setStatus({ tone: "ok", text: `Updated ${key.name}: ${permissionSummary(key)}.` });
   };
 
-  const createButton = (primary: boolean) =>
-    canCreate ? (
-      <button
-        type="button"
-        className={`ah-btn ah-btn--sm ${primary ? "ah-btn--primary" : "ah-btn--ghost pk-add"}`}
-        onClick={() => {
-          setStatus(null);
-          setCreating(true);
-        }}
-      >
-        <ObIcon name="lock" />
-        Create API key
-      </button>
-    ) : null;
-
-  const stateChoices = STATE_FILTERS.filter((s) => s === "all" || filter.inactive || !isInactive(s));
+  const create = () => {
+    setStatus(null);
+    setCreating(true);
+  };
+  const createButton = canCreate ? (
+    <button type="button" className="ah-btn ah-btn--sm ah-btn--primary" onClick={create}>
+      Create key
+    </button>
+  ) : null;
 
   return (
-    <div className="page page--narrow os ak">
-      <PageHeader title={ACCESS.label} lead={ACCESS.lead} className="os-head" />
-
-      <section className="os-card pk ak-card" aria-labelledby="ak-title">
-        <div className="os-card__head pk-head">
+    <SettingsPage wide title="API keys" lead="Keys let your SDKs send data and your scripts read it. A key is shown once." actions={initial !== null ? createButton : null}>
+      {readOnly && initial !== null ? <ReadOnlyNote>{KEYS_READ_ONLY}</ReadOnlyNote> : null}
+      <StatusLine status={status} />
+      {initial === null ? (
+        <Notice tone="error">Couldn’t load the API keys. Reload the page to try again.</Notice>
+      ) : keys.length === 0 ? (
+        <SettingsCard>
+          <SettingsEmpty title="No keys yet" action={createButton}>
+            Create a key for your SDK to send data. <Link className="cp-link" href={projectSectionHref(project, { slug: "sdk" })}>Set up the SDK</Link>
+          </SettingsEmpty>
+        </SettingsCard>
+      ) : (
+        <>
           <div>
-            <h2 id="ak-title">API keys</h2>
-            <p>
-              Keys let your SDK send telemetry to {projectName} and let scripts read its data. Treat them like passwords. The app name your SDK sends picks the
-              app; with “Can create apps”, a new name creates the app.
-            </p>
+            <Segmented
+              label="Which keys"
+              value={view}
+              options={[
+                { value: "active", label: `Active · ${active.length}` },
+                { value: "revoked", label: `Revoked · ${inactive.length}` },
+              ]}
+              onChange={setView}
+            />
           </div>
-          {initial !== null && keys.length > 0 ? createButton(false) : null}
-        </div>
-        <div className="os-card__body pk-body">
-          {readOnly && initial !== null ? (
-            <Notice role="note" className="ak-readonly">
-              {KEYS_READ_ONLY}
-            </Notice>
-          ) : null}
-          {initial === null ? (
-            <p className="pk-load-err" role="alert">
-              Couldn’t load the API keys. Reload the page to try again.
-            </p>
-          ) : keys.length === 0 ? (
-            <div className="pk-empty">
-              <span className="pk-empty__ic" aria-hidden="true">
-                <ObIcon name="lock" />
-              </span>
-              <h3>No API keys yet</h3>
-              <p>
-                Create an ingest key and give it to your SDK with an app name. The app appears on its own when the first data arrives. The full key is shown once, when you
-                create it.
-              </p>
-              <p className="ak-empty-link">
-                <Link href={projectSectionHref(project, { slug: "sdk" })}>Set up the SDK</Link>
-              </p>
-              {createButton(true)}
-            </div>
-          ) : (
-            <>
-              <div className="ak-tools" role="group" aria-label="Filter keys">
-                <label className="ak-tools__state" htmlFor={filterId}>
-                  State
-                </label>
-                <span className="ob-in ak-tools__select">
-                  <select id={filterId} value={filter.state} onChange={(e) => setFilter({ ...filter, state: e.target.value as StateFilter })}>
-                    {stateChoices.map((s) => (
-                      <option key={s} value={s}>
-                        {s === "all" ? "All states" : STATE_LABEL[s]}
-                      </option>
-                    ))}
-                  </select>
-                </span>
-                <label className="ak-tools__inactive">
-                  <input type="checkbox" checked={filter.inactive} onChange={(e) => setFilter({ ...filter, inactive: e.target.checked })} />
-                  <span>Show inactive ({hidden})</span>
-                </label>
-              </div>
-              {shown.length === 0 ? (
-                <p className="ak-none">
-                  {filter.state === "all" ? "Every key is expired or revoked. Turn on “Show inactive” to see them." : `No ${STATE_LABEL[filter.state].toLowerCase()} keys.`}
-                </p>
+          <SettingsCard>
+            {shown.length === 0 ? (
+              view === "active" ? (
+                <SettingsEmpty title="No active keys" action={createButton}>
+                  Every key is expired or revoked. Create one for your SDK to send data.
+                </SettingsEmpty>
               ) : (
-                <table className="pk-table ak-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Name</th>
-                      <th scope="col">Key</th>
-                      <th scope="col">Can</th>
-                      <th scope="col">Created</th>
-                      <th scope="col">Last used</th>
-                      <th scope="col">Expires</th>
-                      <th scope="col">State</th>
-                      <th scope="col">
-                        <span className="pk-sr">Actions</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((k) => (
-                      <KeyRow
-                        key={k.id}
-                        apiKey={k}
-                        info={info}
-                        now={clock}
-                        canEdit={canCreate}
-                        canRevoke={canRevoke}
-                        onEdit={() => {
-                          setStatus(null);
-                          setEditing(k);
-                        }}
-                        onRotate={() => {
-                          setStatus(null);
-                          setRotating(k);
-                        }}
-                        onRevoke={() => {
-                          setStatus(null);
-                          setRevoking(k);
-                        }}
-                      />
-                    ))}
-                  </tbody>
-                </table>
-              )}
-              <Pagination pathname={keysPath(project)} params={params} total={w.total} {...KEYS_PAGE} label="API key pages" />
-            </>
-          )}
-        </div>
-        <p className={`pk-status${status ? ` ${status.tone}` : ""}`} role="status" aria-live="polite">
-          {status?.text ?? ""}
-        </p>
-      </section>
+                <SettingsEmpty title="No revoked keys">Keys you revoke, and keys past their expiry, are listed here.</SettingsEmpty>
+              )
+            ) : (
+              <SettingsTable
+                label={view === "active" ? "Active API keys" : "Revoked and expired API keys"}
+                head={
+                  <tr>
+                    <th scope="col">Key</th>
+                    <th scope="col">Can</th>
+                    <th scope="col">Last used</th>
+                    <th scope="col">{view === "active" ? "Expires" : "Stopped"}</th>
+                    <th scope="col" className="act">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                }
+              >
+                {rows.map((k) => (
+                  <KeyRow
+                    key={k.id}
+                    apiKey={k}
+                    info={info}
+                    now={clock}
+                    canEdit={canCreate}
+                    canRevoke={canRevoke}
+                    onEdit={() => {
+                      setStatus(null);
+                      setEditing(k);
+                    }}
+                    onRotate={() => {
+                      setStatus(null);
+                      setRotating(k);
+                    }}
+                    onRevoke={() => {
+                      setStatus(null);
+                      setRevoking(k);
+                    }}
+                  />
+                ))}
+              </SettingsTable>
+            )}
+          </SettingsCard>
+          <Pagination pathname={keysPath(project)} params={params} total={w.total} {...KEYS_PAGE} label="API key pages" />
+          {!readOnly && view === "active" && shown.length > 0 ? (
+            <SettingsNote>⋯ on a row: Rotate (the old key keeps working for an overlap you choose), Limit to apps, Revoke.</SettingsNote>
+          ) : null}
+        </>
+      )}
 
       {canCreate ? <CreateKeyDialog project={project} info={info} environments={environments} open={creating} onClose={() => setCreating(false)} onCreated={created} /> : null}
       {rotating ? <RotateDialog project={project} apiKey={rotating} info={info} onClose={() => setRotating(null)} onRotated={rotated} /> : null}
       {editing ? <AccessDialog project={project} apiKey={editing} info={info} onClose={() => setEditing(null)} onSaved={saved} /> : null}
       {canRevoke ? <RevokeDialog project={project} apiKey={revoking} onCancel={() => setRevoking(null)} onRevoked={revoked} /> : null}
-    </div>
+    </SettingsPage>
   );
 }
 
@@ -336,76 +280,82 @@ interface RowProps {
   onRevoke: () => void;
 }
 
+/** What a key can do, as labels: Ingest, Create apps, Read. */
+function scopeBadges(k: ApiKey): string[] {
+  const scopes = k.scopes ?? [];
+  const out: string[] = [];
+  if (scopes.includes("ingest")) out.push("Ingest");
+  if (isIngestKey(k) && accessOf(k).canCreateApps) out.push("Create apps");
+  if (scopes.includes("read")) out.push("Read");
+  return out.length > 0 ? out : ["No access"];
+}
+
+/** "in 21 days" for the Expires column. */
+const untilText = (expiresAt: string, now: number) => expiresInText(expiresAt, now).replace(/^Expires /, "");
+
 function KeyRow({ apiKey: k, info, now, canEdit, canRevoke, onEdit, onRotate, onRevoke }: RowProps) {
   const tz = useTimeZone();
   const state = keyState(k, now);
   const ingest = isIngestKey(k);
   const limits = limitsText(k, info.names);
+  const limited = limits !== "" && limits !== "All apps · All environments";
   const sdk = sdkText(k.last_used_sdk);
-  const stateTitle =
-    state === "revoked" && k.revoked_at
-      ? `Revoked ${formatExact(k.revoked_at, tz)}`
-      : k.expires_at && state !== "active"
-        ? `${state === "expired" ? "Expired" : "Stops working"} ${formatExact(k.expires_at, tz)}`
-        : undefined;
   const actions: RowAction[] = [];
-  if (canEdit && ingest && state !== "expired" && state !== "revoked") actions.push({ label: "Edit access", onSelect: onEdit });
   if (canEdit && state !== "revoked" && canRotate(k, now)) actions.push({ label: "Rotate", onSelect: onRotate });
+  if (canEdit && ingest && state !== "expired" && state !== "revoked") actions.push({ label: "Limit to apps", onSelect: onEdit });
   if (canRevoke && state !== "revoked") actions.push({ label: "Revoke", danger: true, onSelect: onRevoke });
   return (
-    <tr className={`pk-row${isInactive(state) ? ` is-inactive is-${state}` : ""}`}>
-      <td className="pk-name" data-label="Name">
-        <b className="ak-name">{k.name}</b>
-      </td>
-      <td data-label="Key">
-        <code className="ak-prefix">{maskedKey(k.prefix)}</code>
-      </td>
-      <td data-label="Can" className="ak-can">
-        <div>
-          <span>{abilitiesText(k)}</span>
-          {limits ? <span className="ak-sub">{limits}</span> : null}
-        </div>
-      </td>
-      <td data-label="Created">
-        <div>
-          <time dateTime={k.created_at} title={formatExact(k.created_at, tz)}>
-            {formatDay(k.created_at, tz)}
-          </time>
-          {k.created_by ? <span className="ak-sub">by {k.created_by.name}</span> : null}
-        </div>
-      </td>
-      <td data-label="Last used">
-        {k.last_used_at ? (
-          <div>
-            <time dateTime={k.last_used_at} title={formatExact(k.last_used_at, tz)}>
-              {relativeTime(k.last_used_at, tz, now)}
-            </time>
-            {sdk ? <span className="ak-sub">{sdk}</span> : null}
-          </div>
-        ) : (
-          <span className="pk-muted">Never</span>
-        )}
-      </td>
-      <td data-label="Expires">
-        {k.expires_at ? (
-          <time dateTime={k.expires_at} title={formatExact(k.expires_at, tz)}>
-            {formatDay(k.expires_at, tz)}
-          </time>
-        ) : (
-          <span className="pk-muted">Never</span>
-        )}
-      </td>
-      <td data-label="State">
-        <span className={`ah-badge ak-status ah-badge--${state}`} title={stateTitle}>
-          {keyStateLabel(k, tz, now)}
+    <tr className={`is-${state}`}>
+      <th scope="row">
+        <span className="ak-key-cell">
+          <span className="ak-name">
+            {k.name}
+            {state === "expiring" || state === "rotating" ? (
+              <span className={`ah-badge ah-badge--${state}`} title={k.expires_at ? `Stops working ${formatExact(k.expires_at, tz)}` : undefined}>
+                {keyStateLabel(k, tz, now)}
+              </span>
+            ) : null}
+          </span>
+          <code className="ak-prefix">{maskedKey(k.prefix)}</code>
         </span>
+      </th>
+      <td>
+        <span className="ak-can">
+          {scopeBadges(k).map((b) => (
+            <span key={b} className="ah-badge">
+              {b}
+            </span>
+          ))}
+        </span>
+        {limited ? <span className="ak-sub">{limits}</span> : null}
       </td>
-      <td className="pk-actions">
-        {actions.length > 0 ? <RowMenu label={`Actions for ${k.name}`} actions={actions} /> : null}
+      <td>
+        {k.last_used_at ? (
+          <time dateTime={k.last_used_at} title={`${formatExact(k.last_used_at, tz)}${sdk ? ` · ${sdk}` : ""}`}>
+            {relativeTime(k.last_used_at, tz, now)}
+          </time>
+        ) : (
+          "Never"
+        )}
       </td>
+      <td>
+        {state === "revoked" && k.revoked_at ? (
+          <time dateTime={k.revoked_at} title={formatExact(k.revoked_at, tz)}>
+            Revoked {formatDay(k.revoked_at, tz)}
+          </time>
+        ) : k.expires_at ? (
+          <time dateTime={k.expires_at} title={formatExact(k.expires_at, tz)}>
+            {state === "expired" ? `Expired ${formatDay(k.expires_at, tz)}` : untilText(k.expires_at, now)}
+          </time>
+        ) : (
+          "Never"
+        )}
+      </td>
+      <td className="act">{actions.length > 0 ? <RowMenu label={`Actions for ${k.name}`} actions={actions} /> : null}</td>
     </tr>
   );
 }
+
 
 /** Revoking asks for the key's name in the shared confirmation dialog (#802); focus starts on Cancel. */
 function RevokeDialog({ project, apiKey, onCancel, onRevoked }: { project: string; apiKey: ApiKey | null; onCancel: () => void; onRevoked: (id: string, key: ApiKey | null) => void }) {
@@ -438,7 +388,7 @@ function RevokeDialog({ project, apiKey, onCancel, onRevoked }: { project: strin
       }}
     >
       <p>
-        Anything still using <code>{apiKey ? maskedKey(apiKey.prefix) : ""}</code> is rejected within a minute. This can’t be undone; create a new key to replace it.
+        Anything using <code>{apiKey ? maskedKey(apiKey.prefix) : ""}</code> stops working right away. This can’t be undone.
       </p>
     </ConfirmDialog>
   );
@@ -581,15 +531,14 @@ function CreateForm({
     <>
       <form className="ak-form" onSubmit={submit} noValidate>
         <div className="ah-dialog__head">
-          <h2 id="ak-dialog-title">Create API key</h2>
-          <p>The full key is shown once, right after you create it.</p>
+          <h2 id="ak-dialog-title">Create a key</h2>
         </div>
         <div className="ah-dialog__body">
           <div className="ob-f">
             <label className="ob-l" htmlFor="ak-name">
-              Name<small>so you can tell keys apart</small>
+              Name
             </label>
-            <div className={`ob-in${nameError ? " bad" : ""}`}>
+            <div className={`st-input${nameError ? " bad" : ""}`}>
               <input
                 ref={input}
                 id="ak-name"
@@ -615,7 +564,7 @@ function CreateForm({
           </div>
 
           <fieldset className="ob-f ak-scopes">
-            <legend className="ob-l">Scopes</legend>
+            <legend className="ob-l">Can</legend>
             {SCOPES.map((s) => (
               <label key={s.value} className={`ak-scope${scopes.includes(s.value) ? " on" : ""}`}>
                 <input type="checkbox" checked={scopes.includes(s.value)} onChange={() => toggleScope(s.value)} />
@@ -651,10 +600,10 @@ function CreateForm({
 
           <div className="ob-f">
             <label className="ob-l" htmlFor="ak-expiry">
-              Expires<small>optional</small>
+              Expires
             </label>
             <div className="ak-expiry">
-              <div className="ob-in">
+              <div className="st-input">
                 <select
                   id="ak-expiry"
                   value={expiry}
@@ -671,7 +620,7 @@ function CreateForm({
                 </select>
               </div>
               {expiry === "custom" ? (
-                <div className="ob-in">
+                <div className="st-input">
                   <input
                     type="date"
                     aria-label="Expiry date"
@@ -694,7 +643,7 @@ function CreateForm({
           ) : null}
         </div>
         <div className="ah-dialog__foot">
-          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onCancel} disabled={pending}>
+          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onCancel} disabled={pending}>
             Cancel
           </button>
           <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending}>
@@ -730,24 +679,18 @@ function RevealKey({ apiKey, slugs, onDone, acknowledge = false }: { apiKey: Cre
     <div className="ak-reveal">
       <div className="ah-dialog__head">
         <h2 id="ak-dialog-title">Copy your new key</h2>
-        <p>
-          <b>{apiKey.name}</b> · {ingest ? permissionSummary(apiKey) : scopesLabel(apiKey.scopes)}
-          {apiKey.expires_at ? ` · expires ${formatDay(apiKey.expires_at, tz)}` : ""}
-        </p>
+        <p>This is the only time it is shown. Store it somewhere safe.</p>
       </div>
       <div className="ah-dialog__body">
-        <Notice tone="warn" role="note" className="ak-warn">
-          This is the only time the full key is shown. Store it somewhere safe, like your secret manager, before you close this.
-        </Notice>
         <div className="ob-f">
           <label className="ob-l" htmlFor="ak-key">
-            API key
+            {apiKey.name} <small>{ingest ? permissionSummary(apiKey) : scopesLabel(apiKey.scopes)}{apiKey.expires_at ? ` · expires ${formatDay(apiKey.expires_at, tz)}` : ""}</small>
           </label>
-          <div className="ob-in ro ak-key">
+          <div className="st-input st-input--mono ak-key">
             <input ref={field} id="ak-key" value={apiKey.key} readOnly spellCheck={false} onFocus={(e) => e.currentTarget.select()} />
             <CopyAction
               ref={copyButton}
-              className="ah-btn ah-btn--ghost ah-btn--sm os-copy"
+              className="ah-btn ah-btn--secondary ah-btn--sm"
               ariaLabel="Copy API key"
               text={() => apiKey.key}
               onResult={(ok) => {
@@ -766,12 +709,12 @@ function RevealKey({ apiKey, slugs, onDone, acknowledge = false }: { apiKey: Cre
               <p className="ob-l" id="ak-env-label">
                 Environment for your service
               </p>
-              <CopyAction className="ah-btn ah-btn--ghost ah-btn--sm os-copy" ariaLabel="Copy environment" text={() => snippet} onResult={(ok) => setSnippetFailed(!ok)} />
+              <CopyAction className="ah-btn ah-btn--ghost ah-btn--sm" ariaLabel="Copy environment" text={() => snippet} onResult={(ok) => setSnippetFailed(!ok)} />
             </div>
             <pre className="ak-snippet" tabIndex={0} aria-labelledby="ak-env-label">
               {snippet}
             </pre>
-            <p className="ak-hint">{revealAppHint(access)}</p>
+            <p className="st-help">{revealAppHint(access)}</p>
             {snippetFailed ? (
               <p className="ak-copied" role="alert">
                 Couldn’t copy. Select the lines and copy them with your keyboard.
@@ -826,7 +769,7 @@ function AccessDialog({ project, apiKey, info, onClose, onSaved }: { project: st
     <Dialog onClose={onClose} locked={pending} labelledBy={titleId}>
       <form className="ak-form" onSubmit={submit} noValidate>
         <div className="ah-dialog__head">
-          <h2 id={titleId}>Edit access of {apiKey.name}</h2>
+          <h2 id={titleId}>Limit {apiKey.name} to apps</h2>
           <p>
             <code>{maskedKey(apiKey.prefix)}</code> · changes apply to the next data the key sends, within a minute.
           </p>
@@ -848,7 +791,7 @@ function AccessDialog({ project, apiKey, info, onClose, onSaved }: { project: st
           ) : null}
         </div>
         <div className="ah-dialog__foot">
-          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose} disabled={pending}>
+          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose} disabled={pending}>
             Cancel
           </button>
           <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending}>
@@ -948,35 +891,27 @@ function RotateDialog({ project, apiKey, info, onClose, onRotated }: { project: 
         <form className="ak-form" onSubmit={submit} noValidate>
           <div className="ah-dialog__head">
             <h2 id={titleId}>Rotate {apiKey.name}?</h2>
-            <p>
-              A new key with the same access replaces <code>{maskedKey(apiKey.prefix)}</code>. Put the new key in your services before the old one stops working.
-            </p>
+            <p>A new key is created. The old one keeps working for the overlap you pick, then stops.</p>
           </div>
           <div className="ah-dialog__body">
-            <fieldset className="ob-f ak-scopes" disabled={pending} aria-describedby={helpId}>
-              <legend className="ob-l">How long the old key keeps working</legend>
-              {ROTATE_OVERLAPS.map((o) => (
-                <label key={o.value} className={`ak-scope${overlap === o.value ? " on" : ""}`}>
-                  <input
-                    type="radio"
-                    name="ak-overlap"
-                    value={o.value}
-                    checked={overlap === o.value}
-                    onChange={() => {
-                      setOverlap(o.value);
-                      setError(null);
-                    }}
-                  />
-                  <span>
-                    <b>{o.label}</b>
-                    <span>{o.help}</span>
-                  </span>
-                </label>
-              ))}
-              <p id={helpId} className="ak-hint">
-                {overlapText(overlap, apiKey.expires_at, tz)}
+            <div className="ob-f">
+              <p className="ob-l" aria-hidden="true">
+                Old key keeps working for
               </p>
-            </fieldset>
+              <Segmented
+                label="Old key keeps working for"
+                value={overlap}
+                disabled={pending}
+                options={ROTATE_OVERLAPS}
+                onChange={(o) => {
+                  setOverlap(o);
+                  setError(null);
+                }}
+              />
+              <p id={helpId} className="st-help" aria-live="polite">
+                {ROTATE_OVERLAPS.find((o) => o.value === overlap)?.help} {overlapText(overlap, apiKey.expires_at, tz)}
+              </p>
+            </div>
             {error ? (
               <p className="ob-err" role="alert">
                 {error}
@@ -984,11 +919,11 @@ function RotateDialog({ project, apiKey, info, onClose, onRotated }: { project: 
             ) : null}
           </div>
           <div className="ah-dialog__foot">
-            <button ref={cancel} type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose} disabled={pending}>
+            <button ref={cancel} type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose} disabled={pending}>
               Cancel
             </button>
             <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending}>
-              Rotate key
+              Rotate
             </button>
           </div>
         </form>

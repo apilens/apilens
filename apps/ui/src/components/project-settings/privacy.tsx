@@ -1,60 +1,32 @@
 "use client";
 
-import { type FormEvent, useEffect, useMemo, useState, useTransition } from "react";
+import { type FormEvent, type KeyboardEvent, useMemo, useState, useTransition } from "react";
 import { savePrivacyPolicy } from "@/app/project/[project]/settings/privacy-actions";
 import type { PrivacyPolicy } from "@/lib/identity";
-import { formatExact } from "@/lib/passkey-settings";
+import { LINKS, extLink } from "@/lib/links";
 import { useCan } from "@/lib/permissions";
-import {
-  APPLIES_WITHIN,
-  type DraftErrors,
-  LISTS,
-  type ListKey,
-  MAX_PATTERNS,
-  type PrivacyDraft,
-  SAMPLE,
-  type Sample,
-  checkDraft,
-  defaultsOf,
-  draftOf,
-  listsOf,
-  sameLists,
-  testSample,
-  validLists,
-} from "@/lib/privacy-policy";
-import { REDACTED, type RedactorDefaults, compileRedactor } from "@/lib/privacy-redact";
-import { ObIcon } from "../onboarding/ob";
-import { useTimeZone } from "@/lib/time-zone-context";
-import { PROJECT_SETTINGS } from "@/lib/data";
-import { PageHeader } from "../page-header";
-import { Notice } from "../notice";
-import "../org-settings/org-settings.css";
+import { APPLIES_WITHIN, LISTS, type ListKey, MAX_PATTERNS, type PrivacyDraft, checkDraft, defaultsOf, draftOf, listsOf, sameLists } from "@/lib/privacy-policy";
+import type { RedactorDefaults } from "@/lib/privacy-redact";
+import { Chip, LockGlyph, ReadOnlyNote, SaveBar, SettingRow, SettingsCard, SettingsPage } from "../settings/settings";
 import "../security/security.css";
 import "./privacy.css";
 
 type Status = { tone: "ok" | "err"; text: string } | null;
 
+/** The docs page on masking in the SDKs (`redact_query_params` and friends). */
+const SDK_MASKING_DOCS = `${LINKS.docs.replace(/\/+$/, "")}/sdk-reference/masking`;
+
 /**
- * `/project/<project>/settings/privacy` (#599): the project's server-side deny list. Three pattern lists
- * (query parameters, headers, body fields) on top of the built-ins, which show as locked rows;
- * each pattern is checked as it is typed. A tester masks a sample request with a client-side
- * port of the edge's redactor, unsaved patterns included, so a pattern can be tried before it is
- * saved. Holders of `project.update` (project admins and editors) edit; viewers see the same
- * lists read-only and can still use the tester.
+ * `/project/<project>/settings/privacy` (#599, Figma 5.13 screen 05): the project's server-side
+ * deny list. Three pattern lists (query parameters, headers, body fields) as chip wraps: the
+ * built-ins locked, the project's own removable, "+ Add" for a new one, checked as it is added.
+ * Then how to mask in the SDK instead. Holders of `project.update` (project admins and editors)
+ * edit; viewers see the same lists read-only.
  */
-export function PrivacySettings({
-  projectName,
-  project,
-  policy,
-}: {
-  project: string;
-  projectName: string;
-  policy: PrivacyPolicy | null;
-}) {
+export function PrivacySettings({ project, policy }: { project: string; projectName: string; policy: PrivacyPolicy | null }) {
   const manage = useCan("project.update").allowed;
   return (
-    <div className="page page--measure os prv">
-      <PageHeader title={PROJECT_SETTINGS.label} lead={PROJECT_SETTINGS.lead} section="Privacy" className="os-head" />
+    <SettingsPage title="Privacy" lead="Values that match are replaced with [redacted] before anything is stored.">
       {policy === null ? (
         <p className="pk-load-err" role="alert">
           Couldn’t load this project’s privacy policy. Reload the page to try again.
@@ -62,32 +34,32 @@ export function PrivacySettings({
       ) : (
         <PrivacyEditor project={project} initial={policy} manage={manage} />
       )}
-    </div>
+      <SdkCard />
+    </SettingsPage>
   );
 }
 
 function PrivacyEditor({ project, initial, manage }: { project: string; initial: PrivacyPolicy; manage: boolean }) {
-  const tz = useTimeZone();
   const [saved, setSaved] = useState<PrivacyPolicy>(initial);
   const [draft, setDraft] = useState<PrivacyDraft>(() => draftOf(listsOf(initial)));
-  const [errors, setErrors] = useState<DraftErrors>({});
+  // A pattern the API refused on the last save, per list.
+  const [refused, setRefused] = useState<Partial<Record<ListKey, string>>>({});
   const [status, setStatus] = useState<Status>(null);
-  const [focus, setFocus] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const defaults = useMemo(() => defaultsOf(saved), [saved]);
 
   const checked = checkDraft(draft);
-  // Errors show as they are typed; a blank row is never one.
-  const shown: DraftErrors = checked.ok ? errors : { ...checked.errors, ...errors };
   const dirty = !checked.ok || !sameLists(checked.policy, listsOf(saved));
-
-  useEffect(() => {
-    if (focus) document.getElementById(focus)?.focus();
-  }, [focus]);
 
   const edit = (key: ListKey, rows: string[]) => {
     setDraft((d) => ({ ...d, [key]: rows }));
-    setErrors({});
+    setRefused({});
+    setStatus(null);
+  };
+
+  const discard = () => {
+    setDraft(draftOf(listsOf(saved)));
+    setRefused({});
     setStatus(null);
   };
 
@@ -104,224 +76,221 @@ function PrivacyEditor({ project, initial, manage }: { project: string; initial:
       if (!result.ok) {
         setStatus({ tone: "err", text: result.error });
         if (result.row) {
-          // The API counts rows of the list it received: the draft's non-blank rows, in order.
+          // The API counts patterns of the list it received, in order.
           const { key, index, reason } = result.row;
-          const at = draft[key].map((r, i) => (r.trim() === "" ? -1 : i)).filter((i) => i >= 0)[index];
-          if (at !== undefined) setErrors({ [key]: { [at]: `Not accepted: ${reason}.` } });
+          const pattern = sent[key][index];
+          if (pattern !== undefined) setRefused({ [key]: `“${pattern}” wasn’t accepted: ${reason}.` });
         }
         return;
       }
       setSaved(result.policy);
       setDraft(draftOf(listsOf(result.policy)));
-      setErrors({});
+      setRefused({});
       setStatus({ tone: "ok", text: `Saved. The ingest edge applies it within ${APPLIES_WITHIN}.` });
     });
   };
 
   return (
     <>
-      {manage ? null : (
-        <Notice icon="lock" role="note">
-          You can see this policy. Only project admins and editors can change it.
-        </Notice>
-      )}
-      <form className="os-card" onSubmit={submit} aria-labelledby="prv-title" noValidate>
-        <div className="os-card__head">
-          <h2 id="prv-title">Server-side deny list</h2>
-          <p>
-            Before anything is stored, the ingest edge replaces the values of matching names with <code>{REDACTED}</code>, on top of what the SDKs already mask. Patterns
-            are case-insensitive RE2 regular expressions matched against names. Saved changes apply within {APPLIES_WITHIN}.
-          </p>
-        </div>
-        <div className="os-card__body">
+      {manage ? null : <ReadOnlyNote>You can see this policy. Only project admins and editors can change it.</ReadOnlyNote>}
+      <form onSubmit={submit} noValidate className="prv-form">
+        <SettingsCard
+          title="Masked fields"
+          description={
+            <>
+              At our ingest edge, for every app in this project. <LockGlyph /> built in, always on.
+            </>
+          }
+        >
           {LISTS.map((list) => (
-            <PatternList
-              key={list.key}
-              list={list}
-              builtIns={builtInRows(defaults, list.key)}
-              rows={draft[list.key]}
-              errors={shown[list.key] ?? {}}
-              manage={manage}
-              pending={pending}
-              onChange={(rows) => edit(list.key, rows)}
-              onAdd={() => {
-                edit(list.key, [...draft[list.key], ""]);
-                setFocus(`prv-${list.key}-${draft[list.key].length}`);
-              }}
-            />
+            <SettingRow key={list.key} label={list.title} description={list.help} align="top">
+              <PatternChips
+                list={list}
+                builtIns={builtIns(defaults, list.key)}
+                rows={draft[list.key]}
+                refused={refused[list.key]}
+                manage={manage}
+                pending={pending}
+                onChange={(rows) => edit(list.key, rows)}
+              />
+            </SettingRow>
           ))}
-          <p className="prv-audit">
-            {saved.updated_at ? <>Last changed {formatExact(saved.updated_at, tz)}.</> : "Never changed: only the built-in patterns apply."}
-          </p>
-        </div>
+        </SettingsCard>
         {manage ? (
-          <div className="os-card__foot">
-            <span className={`os-status${status ? ` ${status.tone}` : ""}`} role="status" aria-live="polite">
-              {status?.text ?? ""}
-            </span>
-            {dirty ? (
-              <button
-                type="button"
-                className="ah-btn ah-btn--ghost ah-btn--sm"
-                disabled={pending}
-                onClick={() => {
-                  setDraft(draftOf(listsOf(saved)));
-                  setErrors({});
-                  setStatus(null);
-                }}
-              >
-                Cancel
-              </button>
-            ) : null}
-            <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={!dirty || pending}>
-              Save
-            </button>
-          </div>
+          <SaveBar dirty={dirty} pending={pending} status={status} text={status?.tone === "err" ? status.text : undefined} onDiscard={discard} disabled={!checked.ok} />
         ) : null}
       </form>
-      <Tester defaults={defaults} draft={draft} hasErrors={!checked.ok} />
     </>
   );
 }
 
-/** The locked groups of a list: its built-in patterns and, for headers, the exact names. */
-function builtInRows(defaults: RedactorDefaults, key: ListKey): { caption: string; items: readonly string[] }[] {
-  const patterns = { caption: "Built in, always applied", items: defaults[key] };
-  if (key !== "mask_headers") return [patterns];
-  return [patterns, { caption: "Always masked, by exact name", items: defaults.sensitive_headers }];
+/** A list's locked patterns: its built-ins and, for headers, the names always masked exactly. */
+function builtIns(defaults: RedactorDefaults, key: ListKey): string[] {
+  const items = key === "mask_headers" ? [...defaults.sensitive_headers, ...defaults[key]] : [...defaults[key]];
+  return [...new Set(items)];
 }
 
-interface PatternListProps {
+interface PatternChipsProps {
   list: (typeof LISTS)[number];
-  builtIns: { caption: string; items: readonly string[] }[];
+  builtIns: readonly string[];
   rows: string[];
-  errors: Record<number, string>;
+  refused?: string;
   manage: boolean;
   pending: boolean;
   onChange: (rows: string[]) => void;
-  onAdd: () => void;
 }
 
-function PatternList({ list, builtIns, rows, errors, manage, pending, onChange, onAdd }: PatternListProps) {
-  const titleId = `prv-${list.key}-title`;
-  const full = rows.filter((r) => r.trim() !== "").length >= MAX_PATTERNS;
+/** One list as chips; "+ Add" opens an inline field (Enter adds, Esc cancels). */
+function PatternChips({ list, builtIns, rows, refused, manage, pending, onChange }: PatternChipsProps) {
+  const [adding, setAdding] = useState(false);
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const id = `prv-${list.key}-add`;
+  const full = rows.length >= MAX_PATTERNS;
+
+  const close = () => {
+    setAdding(false);
+    setValue("");
+    setError(null);
+  };
+
+  const add = () => {
+    const p = value.trim();
+    if (p === "") return close();
+    const next = [...rows, p];
+    const checked = checkDraft({ mask_query_params: [], mask_headers: [], mask_body_fields: [], [list.key]: next });
+    const err = checked.ok ? null : (checked.errors[list.key]?.[next.length - 1] ?? null);
+    if (err) {
+      setError(err);
+      return;
+    }
+    onChange(next);
+    setValue("");
+    setError(null);
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      // Enter adds the chip; the form is saved from the save bar.
+      e.preventDefault();
+      add();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+    }
+  };
+
   return (
-    <fieldset className="prv-list" aria-labelledby={titleId} aria-describedby={`${titleId}-help`}>
-      <h3 id={titleId}>{list.title}</h3>
-      <p id={`${titleId}-help`} className="prv-help">
-        {list.help}
-      </p>
-      {builtIns.map((group) =>
-        group.items.length > 0 ? (
-          <div key={group.caption} className="prv-locked">
-            <p className="prv-kind">
-              <ObIcon name="lock" />
-              {group.caption}
-            </p>
-            <ul aria-label={`${list.title}: ${group.caption.toLowerCase()}`}>
-              {group.items.map((text) => (
-                <li key={text}>
-                  <code>{text}</code>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null,
-      )}
-      <ul className="prv-rows" aria-label={`${list.title}: this project’s patterns`}>
-        {rows.map((value, i) => {
-          const id = `prv-${list.key}-${i}`;
-          const err = errors[i];
-          return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: rows are plain strings that may repeat; the index is the row.
-            <li key={i} className="prv-row prv-row--edit">
-              <div className={`ob-in prv-in${err ? " bad" : ""}${manage ? "" : " ro"}`}>
+    <div className="prv-field">
+      <ul className="st-chips prv-chips" aria-label={`${list.title}: masked patterns`}>
+        {builtIns.map((p) => (
+          <li key={`b:${p}`}>
+            <Chip locked>{p}</Chip>
+          </li>
+        ))}
+        {rows.map((p, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: patterns are unique in a list, the index keeps a stale render stable.
+          <li key={`o:${i}:${p}`}>
+            <Chip onRemove={manage && !pending ? () => onChange(rows.filter((_, j) => j !== i)) : undefined} removeLabel={`Remove ${p}`}>
+              {p}
+            </Chip>
+          </li>
+        ))}
+        {manage ? (
+          <li>
+            {adding ? (
+              <span className={`st-chip-input${error ? " bad" : ""}`}>
                 <input
                   id={id}
+                  // biome-ignore lint/a11y/noAutofocus: the field opens on the user's "+ Add".
+                  autoFocus
                   value={value}
                   spellCheck={false}
                   autoComplete="off"
                   placeholder={list.placeholder}
-                  aria-label={`${list.title} pattern ${i + 1}`}
-                  aria-invalid={err !== undefined}
-                  aria-describedby={err ? `${id}-err` : undefined}
-                  disabled={!manage || pending}
-                  onChange={(e) => onChange(rows.map((r, j) => (j === i ? e.target.value : r)))}
-                />
-              </div>
-              {manage ? (
-                <button
-                  type="button"
-                  className="ah-btn ah-btn--ghost ah-btn--sm prv-remove"
-                  aria-label={`Remove ${list.title.toLowerCase()} pattern ${i + 1}`}
+                  aria-label={`New ${list.title.toLowerCase()} pattern`}
+                  aria-invalid={error !== null}
+                  aria-describedby={error ? `${id}-err` : undefined}
                   disabled={pending}
-                  onClick={() => onChange(rows.filter((_, j) => j !== i))}
-                >
-                  Remove
-                </button>
-              ) : null}
-              {err ? (
-                <p id={`${id}-err`} className="ob-err prv-err">
-                  {err}
-                </p>
-              ) : null}
-            </li>
-          );
-        })}
+                  onChange={(e) => {
+                    setValue(e.target.value);
+                    setError(null);
+                  }}
+                  onKeyDown={onKey}
+                  onBlur={() => {
+                    if (value.trim() === "") close();
+                  }}
+                />
+              </span>
+            ) : (
+              <button type="button" className="st-chip-add" disabled={pending || full} onClick={() => setAdding(true)} aria-label={`Add a ${list.title.toLowerCase()} pattern`}>
+                + Add
+              </button>
+            )}
+          </li>
+        ) : null}
       </ul>
-      {manage ? (
-        <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm prv-add" disabled={pending || full} onClick={onAdd}>
-          Add pattern
-        </button>
-      ) : rows.length === 0 ? (
-        <p className="prv-none">No patterns of this project’s own.</p>
+      {error ? (
+        <p id={`${id}-err`} className="st-field-err" role="alert">
+          {error}
+        </p>
       ) : null}
-      {manage && full ? <p className="os-help">This list has the most patterns allowed ({MAX_PATTERNS}).</p> : null}
-    </fieldset>
+      {refused ? (
+        <p className="st-field-err" role="alert">
+          {refused}
+        </p>
+      ) : null}
+      {manage && full ? <p className="prv-note">This list has the most patterns allowed ({MAX_PATTERNS}).</p> : null}
+    </div>
   );
 }
 
-/** Masks a sample request as the edge would, with the patterns on screen. */
-function Tester({ defaults, draft, hasErrors }: { defaults: RedactorDefaults; draft: PrivacyDraft; hasErrors: boolean }) {
-  const [sample, setSample] = useState<Sample>(SAMPLE);
-  const redactor = useMemo(() => compileRedactor(defaults, validLists(draft)), [defaults, draft]);
-  const out = testSample(redactor, sample);
-  const field = (key: keyof Sample, label: string, hint: string, rows: number) => (
-    <div className="prv-pair">
-      <label className="ob-l" htmlFor={`prv-t-${key}`}>
-        {label}
-        <small>{hint}</small>
-      </label>
-      <textarea
-        id={`prv-t-${key}`}
-        className="ah-field ah-field--mono"
-        rows={rows}
-        spellCheck={false}
-        value={sample[key]}
-        onChange={(e) => setSample((s) => ({ ...s, [key]: e.target.value }))}
-      />
-      <p className="prv-out-label" id={`prv-t-${key}-out-l`}>
-        As stored
-      </p>
-      <pre className="prv-out" aria-labelledby={`prv-t-${key}-out-l`} aria-live="polite">
-        {out[key] || " "}
-      </pre>
-    </div>
-  );
+/** The tip: the same rules in the SDK mask values before they leave the user's server. */
+function SdkCard() {
   return (
-    <section className="os-card" aria-labelledby="prv-tester">
-      <div className="os-card__head">
-        <h2 id="prv-tester">Test a request</h2>
-        <p>
-          Paste a sample request to see what would be stored. It uses the patterns above, unsaved ones included, and runs in your browser: nothing is sent.
-          {hasErrors ? " Patterns with errors are left out." : ""}
+    <SettingsCard
+      tone="accent"
+      title={
+        <>
+          Even safer: mask it in your app <span className="st-badge">Most private</span>
+        </>
+      }
+      description="Set the same rules in the SDK and values are replaced on your server, before anything is sent. The real value never reaches apiLens at all."
+    >
+      <div className="st-card__body">
+        <p className="prv-flow">
+          <span className="prv-flow__n">Your server</span>
+          <span aria-hidden="true">→</span>
+          <span className="prv-flow__n prv-flow__v">email: [redacted]</span>
+          <span aria-hidden="true">→</span>
+          <span className="prv-flow__n">apiLens</span>
         </p>
+        <pre className="st-code" aria-label="Python example">
+          <code>
+            {"instrument_app(app, client,\n    "}
+            <span className="k">redact_query_params</span>
+            {"=["}
+            <span className="s">r"^session_id$"</span>
+            {"],\n    "}
+            <span className="k">redact_headers</span>
+            {"=["}
+            <span className="s">r"^x-customer-id$"</span>
+            {"],\n    "}
+            <span className="k">redact_body_fields</span>
+            {"=["}
+            <span className="s">r"email"</span>
+            {", "}
+            <span className="s">r"phone"</span>
+            {"],\n)"}
+          </code>
+        </pre>
+        <div className="prv-foot">
+          <p>Python shown. Node.js and Java use redactQueryParams, redactHeaders, redactBodyFields.</p>
+          <a className="cp-link" {...extLink(SDK_MASKING_DOCS)}>
+            Masking in the SDK →
+          </a>
+        </div>
       </div>
-      <div className="os-card__body prv-tester">
-        {field("url", "URL", "a path or full URL with its query string", 2)}
-        {field("headers", "Headers", "one Name: value per line, or a JSON object", 4)}
-        {field("body", "Body", "JSON, form-encoded or plain text", 7)}
-      </div>
-    </section>
+    </SettingsCard>
   );
 }

@@ -50,8 +50,8 @@ const ORG_ICONS: Record<OrgNavItem, RailIconName> = { projects: "boxes", team: "
 /**
  * The left sidebar (Figma 3.30 Sidebar). In project scope it is one list from navTree: plain rows
  * for pages without sub-pages, then areas (API, Logs, Traces) that open to list their pages, one at
- * a time; the area holding the current page opens by itself. Access, Project settings and the
- * sidebar control sit at the foot. Page links keep the current `range` and `env` (#992). In
+ * a time; the area holding the current page opens by itself. Access and Project settings follow
+ * under a divider (Figma 3.30, 2026-12-28), and the sidebar control sits at the foot. Page links keep the current `range` and `env` (#992). In
  * organization and account scope (no `project`): Projects, Team and Organization settings, with
  * `orgSection` naming the one on. Labels and pages show when expanded, while hovered in "Expand on
  * hover", and in the phone drawer.
@@ -135,13 +135,20 @@ export function Rail({
       <div className="rl-panel">
         <nav className="rl-nav" aria-label="Pages">
           {project && tree ? (
-            <div className="rl-group">{tree.main.map((e) => (e.kind === "area" ? area(project, e) : leaf(project, e)))}</div>
+            <>
+              <div className="rl-group">{tree.main.map((e) => (e.kind === "area" ? area(project, e) : leaf(project, e)))}</div>
+              {tree.foot.length > 0 ? (
+                <>
+                  <hr className="rl-sep" />
+                  <div className="rl-group rl-group--settings">{tree.foot.map((e) => leaf(project, e))}</div>
+                </>
+              ) : null}
+            </>
           ) : org ? (
             <div className="rl-group">{ORG_NAV.map((n) => link(n.item, orgHref(org.slug, n.section), orgOn === n.item, n.label, ORG_ICONS[n.item]))}</div>
           ) : null}
         </nav>
         <div className="rl-foot">
-          {project && tree ? tree.foot.map((e) => leaf(project, e)) : null}
           {drawer ? null : (
             <button ref={controlRef} type="button" className={`rl-item rl-control${control ? " is-open" : ""}`} aria-haspopup="menu" aria-expanded={control} aria-label="Sidebar control" onClick={() => setControl((c) => !c)}>
               <span className="rl-ic">

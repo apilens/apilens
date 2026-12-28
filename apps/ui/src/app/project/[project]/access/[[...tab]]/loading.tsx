@@ -1,13 +1,11 @@
-import { PageHeader } from "@/components/page-header";
 import { LoadingState } from "@/components/states";
-import { ACCESS } from "@/lib/access";
+import "@/components/settings/settings.css";
 
 // While an Access sub-page loads (#1051): only the content pane changes; the shell and the section
-// menu (from `../layout.tsx`) stay as they are.
+// menu (from `../layout.tsx`) stay as they are. The tab's own title comes with the tab.
 export default function Loading() {
   return (
-    <div className="page page--narrow os">
-      <PageHeader title={ACCESS.label} lead={ACCESS.lead} />
+    <div className="page page--measure st st--wide">
       <LoadingState label="Loading…" />
     </div>
   );

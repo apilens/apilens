@@ -1,9 +1,9 @@
 // Access › API keys (`/project/<project>/access/keys`, #801, #810): moved here from project settings,
-// whose `/settings/keys` now redirects to this tab. `?state=` and `?inactive=1` filter the list.
+// whose `/settings/keys` now redirects to this tab. `?inactive=1` opens the Revoked list (Figma 08).
 import { redirect } from "next/navigation";
 import { ApiKeysSettings } from "@/components/access/api-keys";
 import { getSession } from "@/lib/auth/server";
-import { KEYS_PAGE, filterKeys, parseKeyFilter, pickableEnvironments } from "@/lib/api-keys";
+import { KEYS_PAGE, keyView, keysInView, parseKeyFilter, pickableEnvironments } from "@/lib/api-keys";
 import { type ApiKey, type ManagedApp, identity, isApiError } from "@/lib/identity";
 import { pageRedirect } from "@/lib/pagination";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
@@ -34,7 +34,7 @@ export async function load({ project, search, next }: SectionContext): Promise<K
     attempt(async () => pickableEnvironments((await session.call((o) => identity().listEnvironments(project, o))).environments ?? [])),
   ]);
   // A page past the end (the list shrank, or a hand-edited URL) lands on the last page.
-  const fix = keys ? pageRedirect(next, search, filterKeys(keys, parseKeyFilter(search)).length, KEYS_PAGE) : null;
+  const fix = keys ? pageRedirect(next, search, keysInView(keys, keyView(parseKeyFilter(search))).length, KEYS_PAGE) : null;
   if (fix) redirect(fix);
   return { keys, apps, environments };
 }

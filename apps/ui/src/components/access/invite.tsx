@@ -1,11 +1,12 @@
 "use client";
 
-// Inviting someone new to a project (#809, #753 D4). `InviteToProject` is the "Add people"
+// Inviting someone new to a project (#809, #753 D4). `InviteToProject` is the "Invite people"
 // dialog's second step for addresses that match no organization member: the shared chip input
 // (member or viewer in the organization, one per address) and the role on this project every
 // invitation carries. Addresses the API refuses keep their chip with the reason next to them.
-// `PendingInvitations` lists this project's pending invitations under the members table, with who
-// sent each, when its link expires, resend (once every 5 minutes, counting down) and revoke.
+// `InvitationRow` is one pending invitation as a row of the members table (Figma 07 Members): the
+// address, the role it carries and when its link expires, a Pending label, when it was sent, resend
+// (once every 5 minutes, counting down) and revoke.
 // Results go to the page's status line, never a toast.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -16,20 +17,18 @@ import { InviteInput } from "@/components/invite-input";
 import { Gated } from "@/components/org-settings/controls";
 import type { Invitation, InviteRole, ProjectRole } from "@/lib/identity";
 import { type InviteChip, addInviteChips, inviteChipsError, inviteEntries, sendInvitesLabel } from "@/lib/invite-input";
-import { formatDay, formatWait, inviterName, isExpired, resendWait } from "@/lib/invitations";
+import { expiresIn, formatDay, formatWait, inviterName, isExpired, resendWait } from "@/lib/invitations";
+import { formatJoined } from "@/lib/org-members";
 import { ROLE_LABELS } from "@/lib/project-access";
 import { grantOn } from "@/lib/project-invite";
 import { useCan } from "@/lib/permissions";
-import { roleLabel } from "@/lib/scope";
 import type { Announce } from "./manage";
 import { RolePicker } from "./manage";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { orgHref } from "@/lib/routes";
-import { Notice } from "../notice";
+import { Person } from "../settings/settings";
 import "../org-settings/invitations.css";
-import "./invite.css";
 
-/** The organization a project belongs to. */
 /**
  * Someone invited from a project joins its organization at the lowest role. A Member would also be a
  * default editor of every project whose default access lets members edit -- this one included -- so
@@ -76,7 +75,7 @@ export function InviteToProject({
   const [role, setRole] = useState<ProjectRole>("viewer");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const ids = { emails: useId(), err: useId() };
+  const ids = { emails: useId(), err: useId(), help: useId() };
   // What would be sent: the chips plus the address still being typed.
   const all = addInviteChips(chips, draft, ORG_ROLE);
   const count = all.filter((c) => c.valid && !c.problem).length;
@@ -107,12 +106,9 @@ export function InviteToProject({
 
   return (
     <form onSubmit={submit} noValidate>
-      <p className="ah-dialog__p">
-        They join {org.name} and get a role on {projectName} when they accept. The link in the email works for 7 days.
-      </p>
       <div className="ob-f">
         <label className="ob-l" htmlFor={ids.emails}>
-          Email addresses<small>press Enter or comma after each</small>
+          Emails
         </label>
         <InviteInput
           id={ids.emails}
@@ -129,29 +125,29 @@ export function InviteToProject({
           role={ORG_ROLE}
           chipRoles={false}
           invalid={error !== null}
-          describedBy={error ? ids.err : undefined}
+          describedBy={error ? `${ids.err} ${ids.help}` : ids.help}
           disabled={pending}
           autoFocus
         />
+        <p className="st-help" id={ids.help}>
+          Separate with commas. New people also join {org.name}, as a Viewer. The link works for 7 days.
+        </p>
       </div>
       <RolePicker value={role} onChange={setRole} name="am-invite-role" disabled={pending} legend={`Role on ${projectName}`} />
-      <Notice className="am-invite__note">
-        <p>
-          They become {role === "viewer" ? "a" : "an"} {ROLE_LABELS[role]} on {projectName} and join {org.name} as a Viewer. To make someone a full member of{" "}
-          {org.name}, invite them from{" "}
-          <Link className="cp-link" href={orgHref(org.slug, "team")}>
-            Team
-          </Link>
-          .
-        </p>
-      </Notice>
+      <p className="st-help">
+        To make someone a full member of {org.name}, invite them from{" "}
+        <Link className="cp-link" href={orgHref(org.slug, "team")}>
+          Team
+        </Link>
+        .
+      </p>
       {error ? (
         <p id={ids.err} className="ob-err" role="alert">
           {error}
         </p>
       ) : null}
       <div className="ah-dialog__foot">
-        <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onBack} disabled={pending}>
+        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onBack} disabled={pending}>
           Back
         </button>
         <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending || all.length === 0}>
@@ -162,185 +158,154 @@ export function InviteToProject({
   );
 }
 
+const INVITE_GATE = "Only organization owners and admins can resend or revoke invitations.";
+
 /**
- * Pending invitations that carry a role on this project, under the members table. Shown to holders
- * of `access.manage` (the API's rule for the list); resend and revoke also need `members.invite`,
- * otherwise they are disabled with the reason. `invitations` is null when they could not be loaded;
- * `now` is the server's clock at render so the first paint matches, the countdown then follows the
- * browser's.
+ * One pending invitation that carries a role on this project, as a row of the members table. Shown
+ * to holders of `access.manage` (the API's rule for the list); resend and revoke also need
+ * `members.invite`, otherwise they are disabled with the reason. `now` is the server's clock at
+ * render so the first paint matches; the resend countdown then follows the browser's.
  */
-export function PendingInvitations({
+export function InvitationRow({
   project,
   projectName,
   org,
-  invitations,
+  invitation: inv,
   now: renderedAt,
   announce,
 }: {
   project: string;
   projectName: string;
   org: OrgRef;
-  invitations: Invitation[] | null;
+  invitation: Invitation;
   now: number;
   announce: Announce;
 }) {
   const invite = useCan("members.invite");
   const tz = useTimeZone();
   const router = useRouter();
-  const headingId = useId();
-  const [revoking, setRevoking] = useState<Invitation | null>(null);
+  const [revoking, setRevoking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  /** Waits the server asked for (`rate_limited`), by invitation id: resend allowed again at. */
-  const [retryAt, setRetryAt] = useState<Record<string, number>>({});
+  const [busy, setBusy] = useState(false);
+  /** A wait the server asked for (`rate_limited`): resend allowed again at. */
+  const [retryAt, setRetryAt] = useState(0);
   const [now, setNow] = useState(renderedAt);
   const [pending, start] = useTransition();
-  const list = invitations ?? [];
-  const waitOf = (inv: Invitation) => Math.max(resendWait(inv, now), (retryAt[inv.id] ?? 0) - now);
-  const counting = list.some((inv) => waitOf(inv) > 0);
+  const wait = Math.max(resendWait(inv, now), retryAt - now);
+  const counting = wait > 0;
+  const grant = grantOn(inv, project);
 
-  // A fresh list (after an action) is measured against the current time, not the last tick.
-  useEffect(() => setNow(Date.now()), [invitations]);
+  // A fresh invitation (after an action) is measured against the current time, not the last tick.
+  useEffect(() => setNow(Date.now()), [inv]);
   useEffect(() => {
     if (!counting) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [counting]);
 
-  const resend = (inv: Invitation) => {
+  const resend = () => {
     if (pending) return;
-    setBusy(inv.id);
+    setBusy(true);
     start(async () => {
       const result = await resendProjectInvitation(project, org.slug, inv.id, inv.email);
-      if (!result.ok && result.retryAfter) {
-        const until = Date.now() + result.retryAfter * 1000;
-        setRetryAt((m) => ({ ...m, [inv.id]: until }));
-      }
+      if (!result.ok && result.retryAfter) setRetryAt(Date.now() + result.retryAfter * 1000);
       setNow(Date.now());
       announce(result.ok ? { tone: "ok", text: result.message } : { tone: "err", text: result.error });
-      setBusy(null);
+      setBusy(false);
       router.refresh();
     });
   };
 
   const revoke = () => {
-    const inv = revoking;
-    if (!inv || pending) return;
+    if (pending) return;
     start(async () => {
       const result = await revokeProjectInvitation(project, org.slug, inv.id, inv.email);
       if (result.ok || result.code === "invite_expired") {
         announce(result.ok ? { tone: "ok", text: result.message } : { tone: "err", text: result.error });
-        setRevoking(null);
+        setRevoking(false);
         setError(null);
         router.refresh();
       } else setError(result.error);
     });
   };
 
-  const gate = invite.allowed ? ({ allowed: true } as const) : ({ allowed: false, reason: "Only organization owners and admins can resend or revoke invitations." } as const);
+  const gate = invite.allowed ? ({ allowed: true } as const) : ({ allowed: false, reason: INVITE_GATE } as const);
+  const sub = (
+    <>
+      Invited{grant ? ` as ${ROLE_LABELS[grant]}` : ""} by {inviterName(inv)} ·{" "}
+      {isExpired(inv, now) ? (
+        <span className="oi-expired">
+          expired <time dateTime={inv.expires_at}>{formatDay(inv.expires_at, tz)}</time>
+        </span>
+      ) : (
+        <time dateTime={inv.expires_at} title={formatDay(inv.expires_at, tz)}>
+          {expiresIn(inv.expires_at, now).toLowerCase()}
+        </time>
+      )}
+    </>
+  );
 
   return (
-    <section className="am-inv" aria-labelledby={headingId}>
-      <h2 className="am-inv__h" id={headingId}>
-        Pending invitations
-      </h2>
-      {invitations === null ? (
-        <Notice tone="error">Couldn’t load the pending invitations to {projectName}. Reload the page to try again.</Notice>
-      ) : list.length === 0 ? (
-        <p className="am-inv__none">No pending invitations. People you invite to {projectName} from “Add people” show up here until they accept.</p>
-      ) : (
-        <div className="om-wrap">
-          <table className="om-table oi-table am-inv__table">
-            <caption className="sr-only">Pending invitations to {projectName}</caption>
-            <thead>
-              <tr>
-                <th scope="col">Email</th>
-                <th scope="col">Role on {projectName}</th>
-                <th scope="col">Organization role</th>
-                <th scope="col">Invited by</th>
-                <th scope="col">Expires</th>
-                <th scope="col">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((inv) => {
-                const wait = waitOf(inv);
-                const grant = grantOn(inv, project);
-                return (
-                  <tr key={inv.id}>
-                    <th scope="row" className="oi-email">
-                      {inv.email}
-                    </th>
-                    <td data-label={`Role on ${projectName}`}>{grant ? <span className={`ah-badge am-role ah-badge--${grant}`}>{ROLE_LABELS[grant]}</span> : "—"}</td>
-                    <td data-label="Organization role">{roleLabel(inv.role)}</td>
-                    <td data-label="Invited by">{inviterName(inv)}</td>
-                    <td data-label="Expires">
-                      {isExpired(inv, now) ? (
-                        <span className="oi-expired">
-                          Expired <time dateTime={inv.expires_at}>{formatDay(inv.expires_at, tz)}</time>
-                        </span>
-                      ) : (
-                        <time dateTime={inv.expires_at}>{formatDay(inv.expires_at, tz)}</time>
-                      )}
-                    </td>
-                    <td className="om-act oi-act">
-                      <Gated gate={!invite.allowed ? gate : wait > 0 ? { allowed: false, reason: COOLDOWN } : { allowed: true }}>
-                        {(describedBy, disabled) => (
-                          <button
-                            type="button"
-                            className={`ah-btn ah-btn--ghost ah-btn--sm oi-resend${busy === inv.id ? " is-loading" : ""}`}
-                            onClick={() => resend(inv)}
-                            disabled={disabled || pending}
-                            aria-label={wait > 0 && invite.allowed ? `Resend invitation to ${inv.email} in ${formatWait(wait)}` : `Resend invitation to ${inv.email}`}
-                            aria-describedby={describedBy}
-                          >
-                            {wait > 0 && invite.allowed ? `Resend in ${formatWait(wait)}` : "Resend"}
-                          </button>
-                        )}
-                      </Gated>
-                      <Gated gate={gate}>
-                        {(describedBy, disabled) => (
-                          <button
-                            type="button"
-                            className="ah-btn ah-btn--ghost ah-btn--sm om-remove"
-                            onClick={() => {
-                              setError(null);
-                              setRevoking(inv);
-                            }}
-                            disabled={disabled || pending}
-                            aria-label={`Revoke invitation to ${inv.email}`}
-                            aria-describedby={describedBy}
-                          >
-                            Revoke
-                          </button>
-                        )}
-                      </Gated>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <ConfirmDialog
-        open={revoking !== null}
-        title="Revoke invitation?"
-        actionLabel="Revoke invitation"
-        pending={pending}
-        error={revoking ? error : null}
-        onConfirm={revoke}
-        onCancel={() => {
-          setRevoking(null);
-          setError(null);
-        }}
-      >
-        <p>
-          The link sent to {revoking?.email} stops working right away, and the role on {projectName} it carries is dropped. You can invite them again later.
-        </p>
-      </ConfirmDialog>
-    </section>
+    <tr>
+      <th scope="row">
+        <Person initials="?" muted name={inv.email} sub={sub} />
+      </th>
+      <td>
+        <span className="ah-badge">Pending</span>
+      </td>
+      <td>
+        <time dateTime={inv.created_at}>{formatJoined(inv.created_at, tz)}</time>
+      </td>
+      <td className="act">
+        <Gated gate={!invite.allowed ? gate : wait > 0 ? { allowed: false, reason: COOLDOWN } : { allowed: true }}>
+          {(describedBy, disabled) => (
+            <button
+              type="button"
+              className={`ah-btn ah-btn--ghost ah-btn--sm oi-resend${busy ? " is-loading" : ""}`}
+              onClick={resend}
+              disabled={disabled || pending}
+              aria-label={wait > 0 && invite.allowed ? `Resend invitation to ${inv.email} in ${formatWait(wait)}` : `Resend invitation to ${inv.email}`}
+              aria-describedby={describedBy}
+            >
+              {wait > 0 && invite.allowed ? `Resend in ${formatWait(wait)}` : "Resend"}
+            </button>
+          )}
+        </Gated>
+        <Gated gate={gate}>
+          {(describedBy, disabled) => (
+            <button
+              type="button"
+              className="ah-btn ah-btn--ghost ah-btn--sm om-remove"
+              onClick={() => {
+                setError(null);
+                setRevoking(true);
+              }}
+              disabled={disabled || pending}
+              aria-label={`Revoke invitation to ${inv.email}`}
+              aria-describedby={describedBy}
+            >
+              Revoke
+            </button>
+          )}
+        </Gated>
+        <ConfirmDialog
+          open={revoking}
+          title="Revoke invitation?"
+          actionLabel="Revoke invitation"
+          pending={pending}
+          error={revoking ? error : null}
+          onConfirm={revoke}
+          onCancel={() => {
+            setRevoking(false);
+            setError(null);
+          }}
+        >
+          <p>
+            The link sent to {inv.email} stops working right away, and the role on {projectName} it carries is dropped. You can invite them again later.
+          </p>
+        </ConfirmDialog>
+      </td>
+    </tr>
   );
 }
+
