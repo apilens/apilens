@@ -106,6 +106,7 @@ func TestTraceReads(t *testing.T) {
 		job     = "a0000000000000000000000000000003"
 		logOnly = "a0000000000000000000000000000004"
 		foreign = "a0000000000000000000000000000005"
+		noRoot  = "a0000000000000000000000000000006"
 	)
 	longMessage := strings.Repeat("é", 299) + "xyz"
 
@@ -144,12 +145,14 @@ func TestTraceReads(t *testing.T) {
 
 	jobRoot := span(job, readRoot, "", "nightly-digest", 0, 50)
 	jobRoot.Attribution, jobRoot.RootMethod, jobRoot.RootPath, jobRoot.ConsumerID = "job", "", "nightly-digest", ""
+	// Its root was not stored, and one span claims more than the day it counts for.
+	orphan, endless := span(noRoot, readDB, readRoot, "step", 0, 100), span(noRoot, readHTTP, readRoot, "stuck", time.Second, 30*3600*1000)
 	theirSpan := span(failed, readRoot, "", "secret name", 0, 7777)
 	theirOwn := span(foreign, readRoot, "", "secret name", 0, 7777)
 	for _, s := range []*pipeline.SpanRow{&theirSpan, &theirOwn} {
 		s.ProjectID, s.AppID = theirs.ProjectID, theirs.AppID
 	}
-	if err := ins.Spans(ctx, []pipeline.SpanRow{root, db, call, otel, child, typeEvent, messageEvent, eventOnly, early, jobRoot, theirSpan, theirOwn}); err != nil {
+	if err := ins.Spans(ctx, []pipeline.SpanRow{root, db, call, otel, child, typeEvent, messageEvent, eventOnly, early, jobRoot, orphan, endless, theirSpan, theirOwn}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -210,14 +213,15 @@ func TestTraceReads(t *testing.T) {
 			s.DBCalls != 1 || s.DBMs != 120.5 || s.HTTPCalls != 1 || s.HTTPMs != 400 {
 			t.Errorf("summary = %+v", s)
 		}
-		if len(s.Requests) != 1 || s.Requests[0].Deps == nil || s.Requests[0].Deps.Estimated || s.Attribution.Kind != "request" || s.Attribution.Path != "/v1/charges" {
+		if len(s.Requests) != 1 || s.Requests[0].Path != "/v1/charges" || s.Requests[0].Deps == nil || s.Requests[0].Deps.Estimated || s.Attribution.Kind != "request" || s.Attribution.Path != "/v1/charges" {
 			t.Errorf("requests = %+v, attribution = %+v", s.Requests, s.Attribution)
 		}
 		if len(s.PerformanceIssues) != 1 || s.PerformanceIssues[0].SpanID != readDB {
 			t.Errorf("findings = %+v", s.PerformanceIssues)
 		}
+	})
 
-		// The list says the same of the trace.
+	t.Run("the list says the same", func(t *testing.T) {
 		var list struct {
 			Traces []struct {
 				TraceID        string    `json:"trace_id"`
@@ -237,20 +241,27 @@ func TestTraceReads(t *testing.T) {
 		if code := get(mine.ReadKey, "/api/v1/traces?range=6h", &list); code != 200 {
 			t.Fatalf("list = %d", code)
 		}
-		listed := false
-		for _, l := range list.Traces {
-			if l.TraceID != failed {
-				continue
+		// A root span gives the duration; without one, the first start and the last end do.
+		for trace, ms := range map[string]float64{failed: 900.12, noRoot: 24*3600*1000 + 1000} {
+			var s summaryRead
+			if code := get(mine.ReadKey, path(trace, "/summary"), &s); code != 200 || s.DurationMs != ms || s.HasRoot != (trace == failed) {
+				t.Errorf("summary of %s = %d %+v, want %v ms", trace, code, s, ms)
 			}
-			listed = true
-			if !l.Start.Equal(s.Start) || l.DurationMs != s.DurationMs || l.Spans != s.Spans || l.Errors != s.Errors ||
-				l.RootName != s.RootName || l.RootStatusCode != s.RootStatusCode || !slices.Equal(l.Services, s.Services) ||
-				l.DBCalls != s.DBCalls || l.DBMs != s.DBMs || l.HTTPCalls != s.HTTPCalls || l.HTTPMs != s.HTTPMs {
-				t.Errorf("list says %+v, summary %+v", l, s)
+			listed := false
+			for _, l := range list.Traces {
+				if l.TraceID != trace {
+					continue
+				}
+				listed = true
+				if !l.Start.Equal(s.Start) || l.DurationMs != s.DurationMs || l.Spans != s.Spans || l.Errors != s.Errors ||
+					l.RootName != s.RootName || l.RootStatusCode != s.RootStatusCode || !slices.Equal(l.Services, s.Services) ||
+					l.DBCalls != s.DBCalls || l.DBMs != s.DBMs || l.HTTPCalls != s.HTTPCalls || l.HTTPMs != s.HTTPMs {
+					t.Errorf("list says %+v, summary %+v", l, s)
+				}
 			}
-		}
-		if !listed {
-			t.Error("the list lacks the trace")
+			if !listed {
+				t.Errorf("the list lacks %s", trace)
+			}
 		}
 	})
 
@@ -322,6 +333,9 @@ func TestTraceReads(t *testing.T) {
 			if g.Exception {
 				exceptions++
 			}
+			if plain := g.SpanID == readDB; g.Exception == plain {
+				t.Errorf("log %q has exception %v", g.Message, g.Exception)
+			}
 			var full struct {
 				Log struct {
 					Message string `json:"message"`
@@ -350,21 +364,24 @@ func TestTraceReads(t *testing.T) {
 				StatusMessage string            `json:"status_message"`
 				Attributes    map[string]string `json:"attributes"`
 				Events        []struct {
+					Time       time.Time         `json:"time"`
 					Name       string            `json:"name"`
 					Attributes map[string]string `json:"attributes"`
 				} `json:"events"`
 				Links []struct {
 					TraceID string `json:"trace_id"`
+					SpanID  string `json:"span_id"`
 				} `json:"links"`
 			} `json:"span"`
 		}
 		var s spanRead
 		if code := get(mine.ReadKey, path(failed, "/spans/"+readRoot), &s); code != 200 || s.Span.Name != "POST /v1/charges" ||
-			s.Span.StatusMessage != "charge failed" || s.Span.Attributes["http.route"] != "/v1/charges" || len(s.Span.Links) != 1 || s.Span.Links[0].TraceID != job {
+			s.Span.StatusMessage != "charge failed" || s.Span.Attributes["http.route"] != "/v1/charges" || len(s.Span.Links) != 1 || s.Span.Links[0].TraceID != job || s.Span.Links[0].SpanID != readRoot {
 			t.Errorf("root = %d %+v", code, s)
 		}
 		s = spanRead{}
-		if code := get(mine.ReadKey, path(failed, "/spans/"+readOTel), &s); code != 200 || len(s.Span.Events) != 2 ||
+		if code := get(mine.ReadKey, path(failed, "/spans/"+readOTel), &s); code != 200 || len(s.Span.Events) != 2 || !s.Span.Events[0].Time.Equal(at) ||
+			s.Span.Events[0].Name != "exception" || s.Span.Events[1].Name != "retry" ||
 			s.Span.Events[0].Attributes["exception.stacktrace"] != "at needle_in_event" {
 			t.Errorf("events = %d %+v", code, s)
 		}
@@ -437,6 +454,9 @@ func TestTraceReads(t *testing.T) {
 		if code := get(theirs.ReadKey, path(failed, "/search?q=card_declined"), &f); code != 200 || f.Total != 0 {
 			t.Errorf("their search = %d %+v", code, f)
 		}
+		if code := get(theirs.ReadKey, path(failed, "/search?q=secret"), &f); code != 200 || f.Total != 1 || !slices.Equal(f.SpanIDs, []string{readRoot}) {
+			t.Errorf("their search of their own span = %d %+v", code, f)
+		}
 		var one struct {
 			Span struct {
 				Name string `json:"name"`
@@ -495,6 +515,14 @@ func TestTraceReads(t *testing.T) {
 			if a != 200 || b != 200 || c != 200 || d != 200 || s.Spans != 9 || s.Logs != 9 || len(s.Requests) != 1 || len(s.PerformanceIssues) != 1 ||
 				len(l.Spans) != 9 || len(l.Logs) != 9 || f.Total != 1 {
 				t.Errorf("%s: %d %d %d %d, %d spans, %d logs, light %d/%d, %d found", name, a, b, c, d, s.Spans, s.Logs, len(l.Spans), len(l.Logs), f.Total)
+			}
+			for _, part := range []string{"/summary?", "/spans?", "/spans/" + readDB + "?", "/search?q=card_declined&"} {
+				var plain, hinted json.RawMessage
+				get(mine.ReadKey, path(failed, part), &plain)
+				get(mine.ReadKey, path(failed, part+h), &hinted)
+				if len(plain) == 0 || string(plain) != string(hinted) {
+					t.Errorf("%s, %s answers %s, without the hint %s", name, part, hinted, plain)
+				}
 			}
 		}
 	})
