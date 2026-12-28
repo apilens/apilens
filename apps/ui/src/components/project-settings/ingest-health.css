@@ -1,4 +1,4 @@
-/* Project settings → Ingest health (#602). Tokens from tokens.css only; cards reuse .os-* (org
+/* Project settings → Usage, its per-app part and the shared day charts (#602). Tokens from tokens.css only; cards reuse .os-* (org
    settings), tables .pk-table (Security → Passkeys), the app picker .cps-app (Capture). */
 .ih-lede { margin: var(--space-2) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 
@@ -49,3 +49,10 @@
   .ih-table td { justify-content: space-between; text-align: left; }
   .ih-table th[scope="row"] { display: block; padding: 0 0 var(--space-1); border-bottom: 0; }
 }
+
+/* Usage › Per app: the former Ingest health page, as a titled group of cards under the project totals. */
+.ih-apps { margin-top: var(--space-8); scroll-margin-top: var(--space-8); }
+.ih-apps__head { margin: 0 0 var(--space-4); }
+.ih-apps__head h2 { margin: 0; font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.ih-apps__head p { margin: var(--space-1) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.ih-apps > .cps-empty, .ih-apps > .pk-load-err { margin-bottom: var(--space-6); }

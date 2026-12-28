@@ -8,10 +8,6 @@ import { PATH_HEADER } from "@/lib/project-redirect";
 import { projectHref } from "@/lib/routes";
 import { findProject } from "@/lib/scope";
 import { projectSettingsMenu } from "@/lib/section-menus";
-import { SECTION_CONTENT } from "./sections";
-
-/** The sections with content; the menu hides the rest (#1051). */
-const BUILT: ReadonlySet<string> = new Set(Object.keys(SECTION_CONTENT));
 
 // Project settings' shell and secondary sidebar (#1051). Rendered here, not by the pages, so both
 // stay mounted while you move between sections: only the content pane changes. A project the user
@@ -23,7 +19,7 @@ export default async function ProjectSettingsLayout({ children, params }: { chil
   const context = await getContext(path);
   if (!findProject(context, project)) return children;
   return (
-    <AppShell context={context} project={project} view={PROJECT_SETTINGS.slug} menu={<SectionMenu {...projectSettingsMenu(project, context.capabilities, BUILT)} />}>
+    <AppShell context={context} project={project} view={PROJECT_SETTINGS.slug} menu={<SectionMenu {...projectSettingsMenu(project)} />}>
       {children}
     </AppShell>
   );

@@ -1,13 +1,11 @@
 // The project settings sections (`/project/<project>/settings/*`, #800): what the section nav lists, in
 // order and grouped. Each section's content lives in `app/[project]/settings/sections/<slug>.tsx`
-// and is looked up by slug; a section without a file shows "Nothing here yet". Pure; safe in
-// Client Components.
+// and is looked up by slug. Pure; safe in Client Components.
 
-import { type Action, type Capabilities, can } from "./capabilities";
 import { PROJECT_SETTINGS } from "./data";
 import { projectHref } from "./routes";
 
-export const PROJECT_SETTINGS_GROUPS = ["Project", "Data", "More"] as const;
+export const PROJECT_SETTINGS_GROUPS = ["Project", "Data"] as const;
 export type ProjectSettingsGroup = (typeof PROJECT_SETTINGS_GROUPS)[number];
 
 export interface ProjectSection {
@@ -17,24 +15,32 @@ export interface ProjectSection {
   group: ProjectSettingsGroup;
   /** One line describing the section. */
   summary: string;
-  /** The action that makes the section visible in the nav; absent means everyone who sees the project. */
-  capability?: Action;
-  /** Shown in the error colour (destructive actions). */
-  danger?: boolean;
 }
 
 export const PROJECT_SECTIONS: readonly ProjectSection[] = [
-  { slug: "", label: "General", group: "Project", summary: "The project's name, slug and description." },
+  { slug: "", label: "General", group: "Project", summary: "The project's name and identifiers; pause, rename or delete it." },
   { slug: "environments", label: "Environments", group: "Project", summary: "The environments your SDKs report from." },
   { slug: "sdk", label: "SDK setup", group: "Project", summary: "Install and configure an SDK for this project." },
   { slug: "capture", label: "Capture", group: "Data", summary: "What each app's SDKs capture and send." },
   { slug: "privacy", label: "Privacy", group: "Data", summary: "Fields masked at the ingest edge before anything is stored." },
-  { slug: "retention", label: "Retention", group: "Data", summary: "How long each signal is kept." },
-  { slug: "ingest", label: "Ingest health", group: "Data", summary: "What reaches the ingest edge and what it rejects." },
-  { slug: "usage", label: "Usage", group: "Data", summary: "Events this project has sent." },
-  { slug: "integrations", label: "Integrations", group: "More", summary: "Tools connected to this project." },
-  { slug: "danger", label: "Danger zone", group: "More", summary: "Pause, rename or delete the project.", capability: "project.delete", danger: true },
+  { slug: "usage", label: "Usage", group: "Data", summary: "What the project sent, what was lost on the way, the quota and how long data is kept." },
 ];
+
+/**
+ * Sections that were folded into another one, by old slug: their old paths (bookmarks, emails,
+ * the GitHub callback) redirect there for good. `hash` jumps to the card that took them in.
+ */
+export const MOVED_SECTIONS: Readonly<Record<string, { slug: string; hash?: string }>> = {
+  danger: { slug: "", hash: "danger" },
+  integrations: { slug: "" },
+  ingest: { slug: "usage", hash: "apps" },
+  retention: { slug: "usage", hash: "retention" },
+};
+
+/** The section an old `/settings/<slug>` path moved to, or undefined when it did not move. */
+export function movedSection(section: string[] | undefined): { slug: string; hash?: string } | undefined {
+  return section?.length === 1 ? MOVED_SECTIONS[section[0]] : undefined;
+}
 
 /** The section a `/project/<project>/settings/[[...section]]` route points at; undefined means 404. */
 export function projectSection(section: string[] | undefined): ProjectSection | undefined {
@@ -46,14 +52,6 @@ export function projectSection(section: string[] | undefined): ProjectSection | 
 /** `/project/<project>/settings` or `/project/<project>/settings/<slug>`. */
 export function projectSectionHref(project: string, s: Pick<ProjectSection, "slug">): string {
   return s.slug ? projectHref(project, "settings", s.slug) : projectHref(project, "settings");
-}
-
-/**
- * The sections the nav shows on `project`: those without a capability, those whose capability is
- * allowed, and always `current` (a deep link keeps its place in the nav).
- */
-export function visibleProjectSections(capabilities: Capabilities | null | undefined, project: string, current?: string): ProjectSection[] {
-  return PROJECT_SECTIONS.filter((s) => s.slug === current || !s.capability || can(capabilities, project, s.capability));
 }
 
 /** The page title: `<Section> · Project settings`. */

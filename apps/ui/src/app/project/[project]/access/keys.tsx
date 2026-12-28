@@ -1,7 +1,7 @@
 // Access › API keys (`/project/<project>/access/keys`, #801, #810): moved here from project settings,
 // whose `/settings/keys` now redirects to this tab. `?state=` and `?inactive=1` filter the list.
 import { redirect } from "next/navigation";
-import { ApiKeysSettings } from "@/components/project-settings/api-keys";
+import { ApiKeysSettings } from "@/components/access/api-keys";
 import { getSession } from "@/lib/auth/server";
 import { KEYS_PAGE, filterKeys, parseKeyFilter, pickableEnvironments } from "@/lib/api-keys";
 import { type ApiKey, type ManagedApp, identity, isApiError } from "@/lib/identity";

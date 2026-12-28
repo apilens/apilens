@@ -39,7 +39,7 @@ type Status = { tone: "ok" | "err"; text: string } | null;
  * (query parameters, headers, body fields) on top of the built-ins, which show as locked rows;
  * each pattern is checked as it is typed. A tester masks a sample request with a client-side
  * port of the edge's redactor, unsaved patterns included, so a pattern can be tried before it is
- * saved. Holders of `project.update` (owners, admins and members) edit; viewers see the same
+ * saved. Holders of `project.update` (project admins and editors) edit; viewers see the same
  * lists read-only and can still use the tester.
  */
 export function PrivacySettings({
@@ -122,7 +122,7 @@ function PrivacyEditor({ project, initial, manage }: { project: string; initial:
     <>
       {manage ? null : (
         <Notice icon="lock" role="note">
-          You can see this policy. Only project owners, admins and members can change it.
+          You can see this policy. Only project admins and editors can change it.
         </Notice>
       )}
       <form className="os-card" onSubmit={submit} aria-labelledby="prv-title" noValidate>

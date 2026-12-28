@@ -1,4 +1,4 @@
-/* Project settings → Danger zone (#821). Tokens from tokens.css only; the card, rows and outline
+/* Project settings → General → Danger zone card (#821). Tokens from tokens.css only; the card, rows and outline
    buttons reuse .os-* (org settings), the slug field .ob-in, errors .ob-err. */
 
 .pdz-rows { display: grid; gap: 0; }
@@ -13,7 +13,7 @@
 .pdz-slug > .ah-btn { flex: none; margin-bottom: 4px; }
 .pdz-muted { color: var(--ink-muted); }
 .pdz-bad { color: var(--error); }
-.pdz .ah-btn { min-height: 24px; }
+.pdz-rows .ah-btn { min-height: 24px; }
 
 .pdz-foot { min-height: 44px; }
 

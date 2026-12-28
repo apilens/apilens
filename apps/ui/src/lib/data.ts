@@ -49,7 +49,7 @@ export type Section = (typeof SECTIONS)[number];
 /** Primary rail areas (Sentry-style): icon + short label; each opens its first page. */
 export const appsOf = (projectSlug: string) => SERVICES.filter((s) => s.project === projectSlug);
 /** Project-level page, linked from the sidebar: /project/<project>/settings. */
-export const PROJECT_SETTINGS = { slug: "settings", label: "Project settings", crumb: "Settings", lead: "Configure this project, its data and its alerts." } as const;
+export const PROJECT_SETTINGS = { slug: "settings", label: "Project settings", crumb: "Settings", lead: "Configure this project and the data it collects." } as const;
 
 /** Organization-level page (not a project view): linked from the sidebar, lives at /org/<org>/general. */
 export const ORG_SETTINGS = { label: "Organization settings", crumb: "Settings" } as const;

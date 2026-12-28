@@ -1,6 +1,8 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { pickerEnvironments } from "@/lib/environments";
+import type { Environment } from "@/lib/identity";
 import { type Cond, type ExploreQuery, clearField, compactCount, onlyValue, ticked, toggleValue } from "@/lib/explore-query";
 import { Icon } from "../icons";
 import { PopMenu } from "../pop-menu";
@@ -20,9 +22,24 @@ const WORDS = {
  * naming what is picked ("All apps", "checkout-api", "2 apps") that opens the field's values with
  * the same counts as its sidebar facet. A checkbox adds or removes a value, "Only" keeps just it,
  * Clear drops the field's filter; every change is an `=` condition, so the pills, the facets and
- * these selects are one filter set.
+ * these selects are one filter set. The Environment select follows Project settings › Environments
+ * (`environments`, null when not read): their order, hidden ones left out unless picked.
  */
-export function ScopeSelect({ project, query: q, field, onChange, refresh }: { project: string; query: ExploreQuery; field: "app" | "env"; onChange: (conds: Cond[]) => void; refresh: number }) {
+export function ScopeSelect({
+  project,
+  query: q,
+  field,
+  onChange,
+  refresh,
+  environments = null,
+}: {
+  project: string;
+  query: ExploreQuery;
+  field: "app" | "env";
+  onChange: (conds: Cond[]) => void;
+  refresh: number;
+  environments?: Environment[] | null;
+}) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -34,7 +51,8 @@ export function ScopeSelect({ project, query: q, field, onChange, refresh }: { p
   const label = (value: string) => (field === "app" ? (appName(value) ?? `Unknown app ${value.slice(0, 8)}`) : value);
   const shown = picked.length === 0 ? words.all : picked.length === 1 ? label(picked[0]) : `${picked.length} ${words.one === "app" ? "apps" : "environments"}`;
   // Picked values lead and stay listed (at 0 when the counts no longer hold them).
-  const values = [...picked.map((v) => counts.values.find((c) => c.value === v) ?? { value: v, label: "", count: 0 }), ...counts.values.filter((c) => !picked.includes(c.value))];
+  const others = counts.values.filter((c) => !picked.includes(c.value));
+  const values = [...picked.map((v) => counts.values.find((c) => c.value === v) ?? { value: v, label: "", count: 0 }), ...(field === "env" ? pickerEnvironments(others, environments) : others)];
   const needle = find.trim().toLowerCase();
   const list = needle ? values.filter((v) => `${v.value} ${label(v.value)}`.toLowerCase().includes(needle)) : values;
 

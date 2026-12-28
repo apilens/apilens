@@ -142,7 +142,7 @@ try {
 An exception is only useful if it arrives. Between the SDK and ClickHouse:
 
 1. **The SDK retries for 5 minutes.** A batch that fails with 408, 429, 5xx or a network error is retried with backoff until `max_retry_seconds` (`maxRetrySeconds`, `apilens.max-retry-duration`, default **300 s**) has passed, then dropped. See [Delivery](/sdk-reference/delivery#retries).
-2. **Every drop is counted and reported.** The SDK counts each record it drops by signal and reason and sends the counts in its next [heartbeat](/ingest/heartbeat#drop-counters). **Project settings → Ingest health** shows them under *Dropped by the SDK*, next to what the edge rejected. See [Ingest health](/ingest/ingest-health#dropped-by-the-sdk).
+2. **Every drop is counted and reported.** The SDK counts each record it drops by signal and reason and sends the counts in its next [heartbeat](/ingest/heartbeat#drop-counters). **Project settings → Usage** (**Per app**) shows them under *Dropped by the SDK*, next to what the edge rejected. See [Ingest health](/ingest/ingest-health#dropped-by-the-sdk).
 3. **One bad record never rejects the batch.** Ingest stores the valid records and answers with the index and reason of each invalid one; the SDK counts those and does not retry them. See [Ingest API](/ingest/ingest-api).
 4. **Storage outages are retried, not dropped.** If ClickHouse cannot take the rows, the ingest pipeline keeps retrying the insert for 30 seconds; after that, a batch still waiting on it is answered `503` so the SDK retries it; those records show as rejected for `storage_unavailable` in Ingest health.
 5. **Process exit flushes the queues** in all three SDKs, bounded by a 5 s timeout. See [Delivery › Shutdown](/sdk-reference/delivery#shutdown).

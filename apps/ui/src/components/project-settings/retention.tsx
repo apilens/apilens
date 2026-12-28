@@ -1,54 +1,20 @@
-import type { ReactNode } from "react";
 import type { Retention } from "@/lib/identity";
 import { LINKS, extLink } from "@/lib/links";
 import { afterRetention, formatPeriod, retentionDocsUrl } from "@/lib/retention";
-import { PROJECT_SETTINGS } from "@/lib/data";
-import { PageHeader } from "../page-header";
 import "../org-settings/org-settings.css";
 import "../security/security.css";
 import "./capture.css";
 import "./retention.css";
-import { projectHref } from "@/lib/routes";
 
 /** What the page loaded: the signals, or the sentence for a read that failed. */
 export type RetentionLoad = Retention | { error: string };
 
 /**
- * `/project/<project>/settings/retention` (#818, #753 D10): how long each signal is kept and what happens
- * after, from `GET /projects/{slug}/retention`. Read-only for everyone: retention is set per
- * install by its operator, never per project. The header renders at once; the table streams in.
+ * The Retention card at the bottom of `/project/<project>/settings/usage` (#818, #753 D10; formerly its
+ * own page): how long each signal is kept and what happens after, from
+ * `GET /projects/{slug}/retention`. Read-only for everyone: retention is set per install by its
+ * operator, never per project. It streams in behind RetentionLoading.
  */
-export function RetentionFrame({ project, projectName, children }: { project: string; projectName: string; children: ReactNode }) {
-  return (
-    <div className="page page--measure os cps rt">
-      <PageHeader title={PROJECT_SETTINGS.label} lead={PROJECT_SETTINGS.lead} section="Retention" className="os-head">
-        <p className="rt-lede">
-          How long {projectName} keeps each kind of data. For what each request stores and which fields are masked, open{" "}
-          <a className="cp-link" href={projectHref(project, "settings", "privacy")}>
-            Privacy
-          </a>
-          .
-        </p>
-      </PageHeader>
-      {children}
-      <section className="os-card" aria-labelledby="rt-who">
-        <div className="os-card__head">
-          <h2 id="rt-who">Who can change it</h2>
-          <p>
-            Retention is the same for every project on this APILens install. Only the install’s operator can change it, in the server config (
-            <code>retention.&lt;signal&gt;</code>), and shortening a period deletes data older than the new one.{" "}
-            <a className="cp-link" {...extLink(retentionDocsUrl(LINKS.docs))}>
-              How to change retention
-            </a>
-          </p>
-        </div>
-        <div className="os-card__body" />
-      </section>
-    </div>
-  );
-}
-
-/** The periods per signal, an empty line, or the load error. */
 export function RetentionTable({ data }: { data: RetentionLoad }) {
   if ("error" in data) {
     return (
@@ -59,10 +25,16 @@ export function RetentionTable({ data }: { data: RetentionLoad }) {
   }
   const signals = data.signals ?? [];
   return (
-    <section className="os-card" aria-labelledby="rt-periods">
+    <section id="retention" className="os-card rt" aria-labelledby="rt-periods">
       <div className="os-card__head">
-        <h2 id="rt-periods">Retention periods</h2>
-        <p>Data older than its period is deleted automatically and can’t be recovered.</p>
+        <h2 id="rt-periods">Retention</h2>
+        <p>
+          Data older than its period is deleted automatically and can’t be recovered. Retention is the same for every project on this install; only its
+          operator can change it, in the server config (<code>retention.&lt;signal&gt;</code>).{" "}
+          <a className="cp-link" {...extLink(retentionDocsUrl(LINKS.docs))}>
+            How to change retention
+          </a>
+        </p>
       </div>
       <div className="os-card__body">
         {signals.length === 0 ? (
@@ -101,9 +73,9 @@ export function RetentionTable({ data }: { data: RetentionLoad }) {
 /** Placeholder rows while the periods load. */
 export function RetentionLoading() {
   return (
-    <section className="os-card rt-loading" aria-busy="true" aria-labelledby="rt-loading">
+    <section id="retention" className="os-card rt-loading" aria-busy="true" aria-labelledby="rt-loading">
       <div className="os-card__head">
-        <h2 id="rt-loading">Retention periods</h2>
+        <h2 id="rt-loading">Retention</h2>
         <p className="pk-sr" aria-live="polite">
           Loading the retention periods…
         </p>

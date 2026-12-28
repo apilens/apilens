@@ -14,6 +14,7 @@ import {
   sourceLabel,
   stepEnvironment,
   usedText,
+  pickerEnvironments,
   visibleEnvironments,
 } from "./environments";
 
@@ -128,5 +129,26 @@ describe("keysText and usedText", () => {
     expect(lastSeenText("2026-11-13T09:00:00Z", "UTC", now)).toBe("Last seen 3 hours ago");
     expect(lastSeenText("2026-11-12T10:00:00Z", "UTC", now)).toBe("Last seen yesterday");
     expect(lastSeenText("2026-09-30T20:00:00Z", "Asia/Kolkata", now)).toBe("Last seen Oct 1, 2026");
+  });
+});
+
+describe("pickerEnvironments", () => {
+  const envs = [
+    { name: "prod", position: 0, hidden: false },
+    { name: "old", position: 1, hidden: true },
+    { name: "staging", position: 2, hidden: false },
+  ];
+  const values = [{ value: "staging" }, { value: "dev" }, { value: "old" }, { value: "prod" }];
+
+  it("orders by the settings, drops hidden ones and keeps unknown ones last", () => {
+    expect(pickerEnvironments(values, envs).map((v) => v.value)).toEqual(["prod", "staging", "dev"]);
+  });
+
+  it("keeps a hidden environment that is picked", () => {
+    expect(pickerEnvironments(values, envs, ["old"]).map((v) => v.value)).toEqual(["prod", "old", "staging", "dev"]);
+  });
+
+  it("changes nothing without settings", () => {
+    expect(pickerEnvironments(values, null)).toEqual(values);
   });
 });

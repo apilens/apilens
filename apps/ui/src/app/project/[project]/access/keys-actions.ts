@@ -3,7 +3,7 @@
 // Server Actions of project settings → API keys (#350): create and revoke. Each one re-checks
 // its input (a Server Action is a public POST endpoint), calls the API as the signed-in user and
 // answers a sentence to show, never a raw error. Authorization is the API's: `api_keys.create`
-// and `api_keys.revoke` (owners, admins and members).
+// and `api_keys.revoke` (project admins and editors).
 import {
   accessBody,
   accessError,

@@ -1,4 +1,4 @@
-// Project settings → Ingest health (#602): per app, what the ingest edge did with its records
+// Project settings → Usage, the per-app part (#602, formerly its own Ingest health page): per app, what the ingest edge did with its records
 // (`GET /apps/{id}/ingest-stats`: accepted, rejected, truncated, masked per UTC day) and what its
 // SDKs dropped before sending (`sdk_stats` of `GET /apps/{id}/status`). The labels, sentences and
 // shares the panel shows. Pure; safe in Client and Server Components alike.
@@ -7,16 +7,16 @@ import { LINKS } from "./links";
 import { formatPercent } from "./format";
 import { projectHref } from "./routes";
 
-/** The section of project settings that shows an app's ingest health. */
-export const INGEST_SECTION = "ingest";
+/** The section of project settings that shows an app's ingest health (its "apps" card group). */
+export const INGEST_SECTION = "usage";
 
 /** UTC days the panel covers, today included (`days` of `GET /apps/{id}/ingest-stats`). */
 export const INGEST_DAYS = 7;
 
-/** `/project/<project>/settings/ingest`, on `app` when given. */
+/** `/project/<project>/settings/usage#apps`, on `app` when given. */
 export function ingestPath(project: string, app?: string): string {
   const base = projectHref(project, "settings", INGEST_SECTION);
-  return app ? `${base}?app=${encodeURIComponent(app)}` : base;
+  return `${app ? `${base}?app=${encodeURIComponent(app)}` : base}#apps`;
 }
 
 /** The docs page that says what each counter means and what to do when it moves. */

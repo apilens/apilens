@@ -1,11 +1,12 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { ChartAnnounce, ChartTooltip, type TooltipRow } from "@/components/charts/chart-tooltip";
 import { useChartHover } from "@/components/charts/use-chart-hover";
 import { pointX, tooltipText } from "@/lib/chart-hover";
 import { formatBytes } from "@/lib/explore";
 import type { ProjectUsage, QuotaUsage, UsageDay } from "@/lib/identity";
-import { formatCount, ingestPath } from "@/lib/ingest-health";
+import { formatCount } from "@/lib/ingest-health";
 import { formatDay } from "@/lib/passkey-settings";
 import { USAGE_DAYS, quotaMeter, recordsLimitLine, rejectReasons, usageBars, usageSummary } from "@/lib/project-usage";
 import { PROJECT_SETTINGS } from "@/lib/data";
@@ -22,14 +23,17 @@ export type UsageLoad = ProjectUsage | "off" | null;
 /**
  * `/project/<project>/settings/usage` (#819): the records the project sent over the last 30 UTC days, per
  * day, per app and per environment, what the edge rejected and why, and today's use of the ingest
- * quota. Read-only for everyone who can view the project; the same counters as Ingest health,
- * summed over the project's apps.
+ * quota. `children` follow: the per-app ingest health (formerly its own page) and the retention
+ * periods. Read-only for everyone who can view the project.
  */
-export function UsageSection({ project, projectName, usage }: { project: string; projectName: string; usage: UsageLoad }) {
+export function UsageSection({ projectName, usage, children }: { projectName: string; usage: UsageLoad; children?: ReactNode }) {
   return (
     <div className="page page--measure os cps ih us">
       <PageHeader title={PROJECT_SETTINGS.label} lead={PROJECT_SETTINGS.lead} section="Usage" className="os-head">
-        <p className="ih-lede">Records {projectName} sent in the last {USAGE_DAYS} days (UTC), and how close today is to the ingest quota.</p>
+        <p className="ih-lede">
+          Records {projectName} sent in the last {USAGE_DAYS} days (UTC), how close today is to the ingest quota, what each app lost on the way and how long data is
+          kept.
+        </p>
       </PageHeader>
 
       {usage === null ? (
@@ -45,13 +49,14 @@ export function UsageSection({ project, projectName, usage }: { project: string;
           <div className="os-card__body" />
         </section>
       ) : (
-        <Populated project={project} usage={usage} />
+        <Populated usage={usage} />
       )}
+      {children}
     </div>
   );
 }
 
-function Populated({ project, usage }: { project: string; usage: ProjectUsage }) {
+function Populated({ usage }: { usage: ProjectUsage }) {
   const days = usage.daily ?? [];
   const received = usage.totals.accepted + usage.totals.rejected;
   const apps = usage.apps ?? [];
@@ -147,8 +152,8 @@ function Populated({ project, usage }: { project: string; usage: ProjectUsage })
           <h2 id="us-rejected">Rejected records</h2>
           <p>
             What the ingest edge refused in the last {usage.days} days.{" "}
-            <a className="cp-link" href={ingestPath(project)}>
-              Open Ingest health
+            <a className="cp-link" href="#apps">
+              See each app below
             </a>
           </p>
         </div>

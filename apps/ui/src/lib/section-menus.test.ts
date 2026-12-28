@@ -20,19 +20,14 @@ describe("activeHref", () => {
 });
 
 describe("section menus", () => {
-  it("groups Project settings and hides what the user may not open or is not built", () => {
-    const built = new Set(["", "environments", "sdk", "capture", "privacy", "retention", "ingest", "usage", "alerts", "health-checks", "integrations", "danger"]);
-    const admin = projectSettingsMenu("shop", { shop: ["project.delete"] }, built);
-    expect(admin.title).toBe("Project settings");
-    expect(shown(admin)).toEqual([
+  it("groups Project settings", () => {
+    const menu = projectSettingsMenu("shop");
+    expect(menu.title).toBe("Project settings");
+    expect(shown(menu)).toEqual([
       { title: "Project", items: ["General", "Environments", "SDK setup"] },
-      { title: "Data", items: ["Capture", "Privacy", "Retention", "Ingest health", "Usage"] },
-      { title: "More", items: ["Integrations", "Danger zone"] },
+      { title: "Data", items: ["Capture", "Privacy", "Usage"] },
     ]);
-    expect(admin.groups[2].items.find((i) => i.label === "Danger zone")?.tone).toBe("danger");
-
-    const viewer = projectSettingsMenu("shop", { shop: [] }, new Set(["", "sdk"]));
-    expect(shown(viewer).flatMap((g) => g.items)).toEqual(["General", "SDK setup"]);
+    expect(menu.groups[0].items[0].href).toBe("/project/shop/settings");
   });
 
   it("lists Access with Activity only for audit.read", () => {

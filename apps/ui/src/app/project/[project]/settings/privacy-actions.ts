@@ -3,7 +3,7 @@
 // Server Action of project settings → Privacy (#599): replaces the project's server-side deny
 // list. It re-checks its input (a Server Action is a public POST endpoint), calls the API as the
 // signed-in user and answers a sentence to show, never a raw error. Authorization is the API's
-// (owners, admins and members). When the API refuses a pattern, `row` names it.
+// (project admins and editors). When the API refuses a pattern, `row` names it.
 import { isProjectSlug } from "@/lib/api-keys";
 import { type ListKey, checkLists, privacyError, rowOfDetail } from "@/lib/privacy-policy";
 import { type PrivacyPolicy, identity, isApiError } from "@/lib/identity";

@@ -96,7 +96,7 @@ export const APP_NAME_COMMENT = "or set APILENS_APP_ID; the app appears in APILe
  * name creates the app; data with no name goes to the project's default app.
  */
 export function appNameNote(appId: string): string {
-  return `The app name (${appId} here) picks the app. It appears in Apps automatically when its first data arrives; name each service differently. Without a name, data goes to the project’s default app.`;
+  return `The app name (${appId} here) picks the app. It is created automatically when its first data arrives; name each service differently. Without a name, data goes to the project’s default app.`;
 }
 
 const MASK_COMMENT = "Masked on top of the built-ins (passwords, tokens, card numbers).";
