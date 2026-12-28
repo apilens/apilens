@@ -52,6 +52,27 @@ export function visibleEnvironments<T extends Pick<Environment, "name" | "positi
 }
 
 /**
+ * A picker's values (from the data) as Project settings › Environments says (#816): hidden
+ * environments left out unless picked, the rest in the project's order, and values the settings
+ * do not list after them in the order they came. `envs` null (not read) changes nothing.
+ */
+export function pickerEnvironments<T extends { value: string }>(
+  values: readonly T[],
+  envs: readonly Pick<Environment, "name" | "position" | "hidden">[] | null,
+  picked: readonly string[] = [],
+): T[] {
+  if (!envs) return [...values];
+  const hidden = new Set(envs.filter((e) => e.hidden).map((e) => e.name));
+  const rank = new Map(inOrder(envs).map((e, i) => [e.name, i]));
+  const at = (v: T) => rank.get(v.value) ?? Number.MAX_SAFE_INTEGER;
+  return values
+    .map((v, i) => ({ v, i }))
+    .filter(({ v }) => !hidden.has(v.value) || picked.includes(v.value))
+    .sort((a, b) => at(a.v) - at(b.v) || a.i - b.i)
+    .map(({ v }) => v);
+}
+
+/**
  * The names in their new order after moving `name` to index `to` (clamped), the body of
  * `PUT /projects/{slug}/environments/order`. An unknown name leaves the order as it is.
  */

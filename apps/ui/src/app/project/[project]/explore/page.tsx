@@ -6,7 +6,7 @@ import { SetupReminder } from "@/components/onboarding/setup-reminder";
 import { getContext, getSession } from "@/lib/auth/server";
 import { can } from "@/lib/capabilities";
 import { PAGE_SIZE, apiQuery, bucketFor, exploreUrl, hasLegacy, readExploreUrl } from "@/lib/explore-query";
-import { type NamedApp, type RequestRow, type RequestTimeline, type SavedView, identity, isApiError } from "@/lib/identity";
+import { type Environment, type NamedApp, type RequestRow, type RequestTimeline, type SavedView, identity, isApiError } from "@/lib/identity";
 import { VIEW_PARAM, viewParam } from "@/lib/explore-views";
 import { LATER_PARAM, LATER_VALUE, withSetupReminder } from "@/lib/install";
 import { findProject } from "@/lib/scope";
@@ -40,15 +40,18 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
   let timeline: RequestTimeline | null = null;
   let apps: NamedApp[] | null = null;
   let views: SavedView[] | null = null;
-  // The log, the chart, the project's apps (#975, the App facet and column) and the saved views
-  // are read together; each can fail without the others.
-  const [log, chart, appList, viewList] = await Promise.allSettled([
+  let environments: Environment[] | null = null;
+  // The log, the chart, the project's apps (#975, the App facet and column), the saved views and
+  // the environment settings (the Environment select's order, #816) are read together; each can
+  // fail without the others.
+  const [log, chart, appList, viewList, envList] = await Promise.allSettled([
     session.call((o) => identity().listRequests(project, { ...api, limit: PAGE_SIZE }, o)),
     session.call((o) => identity().requestTimeline(project, { ...api, bucket: bucketFor(q, now) }, o)),
     session.call((o) => identity().projectApps(project, o)),
     session.call((o) => identity().listSavedViews(project, "explore", o)),
+    session.call((o) => identity().listEnvironments(project, o)),
   ]);
-  for (const r of [log, chart, appList, viewList]) {
+  for (const r of [log, chart, appList, viewList, envList]) {
     if (r.status === "fulfilled") continue;
     if (isSessionExpired(r.reason)) redirectToRefresh(next);
     if (!isApiError(r.reason)) throw r.reason;
@@ -60,12 +63,14 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
   if (chart.status === "fulfilled") timeline = chart.value;
   if (appList.status === "fulfilled") apps = appList.value.apps ?? [];
   if (viewList.status === "fulfilled") views = viewList.value.views ?? [];
+  if (envList.status === "fulfilled") environments = envList.value.environments ?? [];
 
   return (
     <AppShell context={context} project={project} view="explore" menu={<ExploreMenu />}>
       <ExploreView
         project={project}
         apps={apps}
+        environments={environments}
         query={q}
         rows={rows}
         cursor={cursor}

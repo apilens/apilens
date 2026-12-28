@@ -27,7 +27,7 @@ import {
 import { logPoll } from "@/lib/explore";
 import { exploreSummary, timelinePoll, timelineTotals } from "@/lib/explore-timeline";
 import { withView } from "@/lib/explore-views";
-import type { NamedApp, RequestRow, RequestTimeline, SavedView } from "@/lib/identity";
+import type { Environment, NamedApp, RequestRow, RequestTimeline, SavedView } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { Icon } from "../icons";
@@ -96,6 +96,7 @@ const dataUrl = (project: string, q: ExploreQuery) => exploreUrl(project, { ...q
 export function ExploreApp({
   project,
   apps,
+  environments = null,
   query,
   rows: initialRows,
   cursor: initialCursor,
@@ -109,6 +110,8 @@ export function ExploreApp({
 }: {
   project: string;
   apps: NamedApp[] | null;
+  /** Project settings › Environments (order, hidden); null when they could not be read. */
+  environments?: Environment[] | null;
   query: ExploreQuery;
   rows: RequestRow[] | null;
   cursor: string;
@@ -544,7 +547,7 @@ export function ExploreApp({
             {/* App and Environment, the two scopes most read by: the same filter as their facets. */}
             <div className="exr-scopes" role="group" aria-label="Scope">
               <ScopeSelect project={project} query={q} field="app" onChange={setConds} refresh={refresh} />
-              <ScopeSelect project={project} query={q} field="env" onChange={setConds} refresh={refresh} />
+              <ScopeSelect project={project} query={q} field="env" onChange={setConds} refresh={refresh} environments={environments} />
             </div>
             <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Explore actions">
               <SaveView
