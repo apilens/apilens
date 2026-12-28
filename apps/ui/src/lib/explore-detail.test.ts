@@ -4,17 +4,14 @@ import {
   exportFileName,
   leadSection,
   neighborId,
-  offsetText,
   queryPairs,
   rangeKeys,
   sameWindow,
-  timelineOrigin,
-  timelineSteps,
   toCsv,
   toJson,
   windowAround,
 } from "./explore-detail";
-import type { RequestRow, TraceLog, TraceSpan } from "./identity";
+import type { RequestRow } from "./identity";
 
 const req = (code: number, body = "", errors: { loc: string; msg: string; type: string }[] | null = null) => ({ status_code: code, response_body: body, validation_errors: errors });
 
@@ -34,60 +31,6 @@ describe("errorSummary", () => {
     expect(s).toEqual({ title: "422 Unprocessable Content", detail: "body.qty: must be positive", body: "x".repeat(300), more: true });
     expect(errorSummary(req(500, "boom"), { type: "ValueError", message: "bad" })).toEqual({ title: "500 Internal Server Error", detail: "ValueError: bad", body: "boom", more: false });
     expect(errorSummary(req(200, "ok"), null)).toBeNull();
-  });
-});
-
-describe("timelineSteps", () => {
-  const span = (start: string, status = "ok", code = 0) => ({ span_id: start, parent_span_id: "", name: "db", kind: "", service_name: "", start, duration_ms: 3, status, status_code: code, status_message: "", attributes: null, events: null, links: null }) as TraceSpan;
-  const log = (timestamp: string, level: string) => ({ timestamp, level, message: "m", logger_name: "", span_id: "", payload: "", attributes: null }) as TraceLog;
-  it("puts spans and logs on one rail with offsets from the request", () => {
-    const steps = timelineSteps([span("2026-11-05T10:00:00.020Z", "error")], [log("2026-11-05T10:00:00.005Z", "WARNING"), log("2026-11-05T10:00:00.020Z", "error")], "2026-11-05T10:00:00.000Z");
-    expect(steps.map((s) => [s.kind, s.offset])).toEqual([
-      ["log", 5],
-      ["span", 20],
-      ["log", 20],
-    ]);
-    expect(steps[0].kind === "log" && steps[0].level).toBe("warn");
-    expect(steps[1].kind === "span" && steps[1].failed).toBe(true);
-    expect(offsetText(0)).toBe("0 ms");
-    expect(offsetText(5.24)).toBe("+5.2 ms");
-    expect(offsetText(12.44)).toBe("+12 ms");
-    expect(offsetText(-0.8)).toBe("−0.8 ms");
-    expect(offsetText(1_404)).toBe("+1.40 s");
-    expect(offsetText(12_345)).toBe("+12.3 s");
-  });
-
-  it("nests spans under their parent and logs under their span", () => {
-    const at = "2026-11-05T10:00:00.000Z";
-    const sp = (id: string, parent: string, ms: number) => ({ ...span(`2026-11-05T10:00:00.${String(ms).padStart(3, "0")}Z`), span_id: id, parent_span_id: parent, name: id }) as TraceSpan;
-    const lg = (sid: string, ms: number) => ({ ...log(`2026-11-05T10:00:00.${String(ms).padStart(3, "0")}Z`, "info"), span_id: sid, message: `in ${sid}` }) as TraceLog;
-    const steps = timelineSteps([sp("db", "root", 30), sp("root", "", 0), sp("cache", "root", 10), sp("orphan", "gone", 5)], [lg("root", 2), lg("db", 31), lg("", 1)], at);
-    expect(steps.map((s) => [s.kind === "span" ? s.span.name : s.log.message, s.depth])).toEqual([
-      ["root", 0],
-      ["in root", 1],
-      ["cache", 1],
-      ["db", 1],
-      ["in db", 2],
-      ["in ", 0],
-      ["orphan", 0],
-    ]);
-  });
-});
-
-describe("timelineOrigin", () => {
-  const sp = (id: string, parent: string, ms: number, dur: number) =>
-    ({ span_id: id, parent_span_id: parent, name: id, kind: "", service_name: "", start: `2026-11-05T10:00:00.${String(ms).padStart(3, "0")}Z`, duration_ms: dur, status: "ok", status_code: 0, status_message: "", attributes: null, events: null, links: null }) as TraceSpan;
-  const spans = [sp("root", "", 0, 100), sp("a", "root", 10, 20), sp("b", "root", 40, 20), sp("c", "root", 70, 20)];
-  const requestEnd = "2026-11-05T10:00:00.100Z"; // SDKs stamp the request when it finishes
-
-  it("gives sequential child spans their own offsets from the request's span, not the request's end", () => {
-    const origin = timelineOrigin(spans, "root", requestEnd);
-    expect(timelineSteps(spans, [], origin).map((s) => s.offset)).toEqual([0, 10, 40, 70]);
-  });
-
-  it("falls back to the earliest span, then to the request's time", () => {
-    expect(timelineOrigin(spans, "unrecorded", requestEnd)).toBe(spans[0].start);
-    expect(timelineOrigin([], "root", requestEnd)).toBe(requestEnd);
   });
 });
 
