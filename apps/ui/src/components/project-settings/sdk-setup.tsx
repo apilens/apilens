@@ -15,7 +15,7 @@ import { formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
 import { type AppSetupStatus, SDK_LANGUAGES, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "@/lib/sdk-setup";
 import { useTimeZone } from "@/lib/time-zone-context";
-import { SettingRow, SettingsCard, SettingsEmpty, SettingsPage, Segmented } from "../settings/settings";
+import { Segmented, SettingRow, SettingsCard, SettingsEmpty, SettingsPage } from "../settings/settings";
 import "../security/security.css";
 import "./sdk-setup.css";
 
@@ -28,33 +28,31 @@ export interface SdkSetupLoad {
 }
 
 /**
- * `/project/<project>/settings/sdk` (#817, Figma 03 "SDK setup"): three steps. Pick a language; the
- * install and init snippets for it with the key as a placeholder (a stored key is never shown; keys
- * are created under API keys and shown once) and the ingest URL; then one row per app with what its
- * SDK last reported, or that it is still waiting, with a refresh.
+ * `/project/<project>/settings/sdk` (#817, Figma 03 "SDK setup"): two steps. Install: the language
+ * picker in the card's head, one code block with a tab per snippet (install, environment, code;
+ * the key is a placeholder: a stored key is never shown, keys are created under API keys and shown
+ * once), the API key and the ingest URL. Then one row per app with what its SDK last reported, or
+ * that it is still waiting, with a refresh.
  */
 export function SdkSetup({ project, load }: { project: string; projectName: string; load: SdkSetupLoad }) {
-  const [language, setLanguage] = useState(SDK_LANGUAGES[0].id);
   return (
     <SettingsPage
       title="SDK setup"
-      lead="Connect an app in three steps. Your first request shows up here."
+      lead="Connect an app in two steps. Your first request shows up here."
       actions={
         <Link className="ah-btn ah-btn--primary ah-btn--sm" href={connectPath(project)}>
           Connect an app
         </Link>
       }
     >
-      <SettingsCard title={<Step n={1}>Pick a language</Step>}>
-        <div className="st-card__body">
-          <Segmented label="SDK language" value={language} options={SDK_LANGUAGES.map((l) => ({ value: l.id, label: l.label }))} onChange={setLanguage} />
-        </div>
-      </SettingsCard>
-      <InstallCard project={project} language={language} ingestUrl={load.ingestUrl} />
+      <InstallCard project={project} ingestUrl={load.ingestUrl} />
       <StatusCard apps={load.apps} ingest={load.ingest} />
     </SettingsPage>
   );
 }
+
+/** Short tab names for the snippets whose code-block titles are sentences; the rest use their title (main.py, pom.xml…). */
+const TAB_LABELS: Readonly<Record<string, string>> = { env: "API key", "posture-env": "Options" };
 
 /** A card title with its step number. */
 function Step({ n, children }: { n: number; children: string }) {
@@ -66,26 +64,42 @@ function Step({ n, children }: { n: number; children: string }) {
   );
 }
 
-function InstallCard({ project, language, ingestUrl }: { project: string; language: string; ingestUrl: string }) {
+function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: string }) {
   const canCreateKey = useCan("api_keys.create").allowed;
+  const [language, setLanguage] = useState(SDK_LANGUAGES[0].id);
   const snippets = setupSnippets(language, project, ingestUrl);
+  const [tab, setTab] = useState(snippets[0]?.id ?? "");
+  const shown = snippets.find((s) => s.id === tab) ?? snippets[0];
   const docs = sdkDocs(LINKS.docs, language);
   const current = SDK_LANGUAGES.find((l) => l.id === language) ?? SDK_LANGUAGES[0];
+  const pick = (id: string) => {
+    setLanguage(id);
+    setTab(setupSnippets(id, project, ingestUrl)[0]?.id ?? "");
+  };
 
   return (
-    <SettingsCard title={<Step n={2}>Install and configure</Step>} description="The app name picks the app; a new name creates it.">
-      <div className="st-card__body">
-        {snippets.map((s) => (
-          <CodeBlock key={`${language}-${s.id}`} snippet={s} />
-        ))}
-        {docs ? (
-          <p className="st-note">
+    <SettingsCard
+      title={<Step n={1}>Install and configure</Step>}
+      description={
+        <>
+          The app name picks the app; a new name creates it.{" "}
+          {docs ? (
             <a className="cp-link" {...extLink(docs.href)}>
-              {current.label} SDK docs ({docs.framework})
+              {current.label} guide ({docs.framework})
             </a>
-          </p>
-        ) : null}
-      </div>
+          ) : null}
+        </>
+      }
+      actions={<Segmented label="SDK language" value={language} options={SDK_LANGUAGES.map((l) => ({ value: l.id, label: l.label }))} onChange={pick} />}
+    >
+      {shown ? (
+        <div className="st-card__body sdk-code">
+          {snippets.length > 1 ? (
+            <Segmented label="Snippet" value={shown.id} options={snippets.map((s) => ({ value: s.id, label: TAB_LABELS[s.id] ?? s.title }))} onChange={setTab} />
+          ) : null}
+          <CodeBlock key={`${language}-${shown.id}`} snippet={shown} />
+        </div>
+      ) : null}
       <SettingRow
         label="API key"
         description={
@@ -140,7 +154,7 @@ function StatusCard({ apps, ingest }: { apps: AppSetupStatus[] | null; ingest: I
 
   return (
     <SettingsCard
-      title={<Step n={3}>See it arrive</Step>}
+      title={<Step n={2}>See it arrive</Step>}
       description={lastDataLine(ingest, ago)}
       actions={
         waiting ? (
