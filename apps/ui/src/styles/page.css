@@ -5,9 +5,11 @@
 
    Two widths:
      .page                 full: data pages fill the content pane
-     .page--narrow         settings, forms and Access: at most --page-narrow (960px) wide,
-     (.page--measure)      centred in the pane with --page-gutter-wide at the sides, so the
-                           cards never sit hard against the secondary sidebar
+     .page--narrow         forms: at most --page-narrow (960px) wide
+     .page--measure        settings and Access: the --page-settings column (720px; 880px with
+                           .page--wide), Figma 5.13
+     Both sit next to the secondary sidebar, --page-gutter-wide (64px) from it and --space-10 from
+     the top, left-aligned.
 
    Gutters, gaps and widths are the layout tokens in tokens.css (--page-gutter, --stack-gap,
    --section-gap, --page-narrow). Do not give a page wrapper its own padding or max-width:
@@ -24,8 +26,19 @@
 .page--narrow,
 .page--measure {
   max-width: calc(var(--page-narrow) + 2 * var(--page-gutter-wide));
-  margin-inline: auto;
-  padding-inline: var(--page-gutter-wide);
+  padding: var(--space-10) var(--page-gutter-wide) var(--space-12);
+}
+.page--measure {
+  max-width: calc(var(--page-settings) + 2 * var(--page-gutter-wide));
+}
+.page--measure.page--wide {
+  max-width: calc(var(--page-settings-wide) + 2 * var(--page-gutter-wide));
+}
+@media (max-width: 860px) {
+  .page--narrow,
+  .page--measure {
+    padding-top: var(--page-gutter);
+  }
 }
 
 /* The title row's bottom edge to the next block (view tabs, toolbar or content). */

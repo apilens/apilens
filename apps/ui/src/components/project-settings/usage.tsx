@@ -116,10 +116,13 @@ function Totals({ usage }: { usage: ProjectUsage }) {
   );
 }
 
-/** What the edge rejected by reason, the records by environment and the quota. */
+/**
+ * What the edge rejected by reason, when it rejected anything, and the quota card when today is
+ * near or over a bytes-per-day quota (Figma 5.13 states, "Near the quota"); otherwise the
+ * Received tile carries today against the quota.
+ */
 function Details({ usage }: { usage: ProjectUsage }) {
   const reasons = rejectReasons(usage.totals.rejected_by_reason);
-  const envs = usage.environments ?? [];
   return (
     <>
       {reasons.length > 0 ? (
@@ -147,31 +150,7 @@ function Details({ usage }: { usage: ProjectUsage }) {
           </SettingsTable>
         </SettingsCard>
       ) : null}
-      {envs.length > 0 ? (
-        <SettingsCard title="Per environment">
-          <SettingsTable
-            label="Accepted records by environment"
-            head={
-              <tr>
-                <th scope="col">Environment</th>
-                <th scope="col" className="num">
-                  Accepted
-                </th>
-              </tr>
-            }
-          >
-            {envs.map((e) => (
-              <tr key={e.environment}>
-                <th scope="row" className="mono">
-                  {e.environment}
-                </th>
-                <td className="num">{formatCount(e.accepted)}</td>
-              </tr>
-            ))}
-          </SettingsTable>
-        </SettingsCard>
-      ) : null}
-      <QuotaCard quota={usage.quota} />
+      {(quotaMeter(usage.quota)?.tone ?? "ok") !== "ok" ? <QuotaCard quota={usage.quota} /> : null}
     </>
   );
 }
