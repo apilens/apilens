@@ -4,5 +4,8 @@
 .sdk-app { display: inline-flex; align-items: baseline; gap: var(--space-2); font-family: var(--font-mono); }
 .sdk-app__name { font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .sdk-checked { align-self: center; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
-/* One code block at a time: the snippet tabs above it, the code capped so the card stays short. */
-.sdk-code .ins-code pre { max-height: 280px; overflow: auto; }
+/* One code block at a time (the kit's st-code): the snippet tabs above it, Copy in its corner, the
+   code capped so the card stays short. */
+.sdk-snippet { position: relative; }
+.sdk-snippet .st-code { max-height: 280px; overflow: auto; padding-right: var(--space-16); }
+.sdk-snippet__copy { position: absolute; top: var(--space-2); right: var(--space-2); }

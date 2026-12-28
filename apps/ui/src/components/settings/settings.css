@@ -40,6 +40,7 @@
 .st-row__control { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); max-width: 60%; }
 .st-row__control .st-input { width: 320px; }
 .st-row__control .st-input--sm { width: 96px; }
+.st-row__control .st-input--select { width: 140px; }
 .st-row--top .st-row__control { flex-wrap: wrap; justify-content: flex-start; width: 400px; }
 
 /* Inputs and selects */
@@ -174,3 +175,13 @@
   .st-row__control .st-input, .st-row--top .st-row__control, .st-row__control .st-field { width: 100%; }
   .st-tiles { grid-auto-flow: row; grid-template-columns: 1fr; }
 }
+
+/* A CopyField's value box: 260px for a short value (a URL); `wide` keeps the row's 320px. */
+.st-row__control .st-input--copy { width: 260px; }
+
+/* Selects carry a chevron (Figma: "Viewer ▾", "Anyone ▾"); the native arrow is hidden. */
+.st-input:has(> select) { position: relative; padding-right: var(--space-8); }
+.st-input > select { appearance: none; -webkit-appearance: none; }
+.st-input:has(> select)::after { content: ""; position: absolute; top: 50%; right: var(--space-3); width: 10px; height: 10px; margin-top: -5px; background: var(--ink-muted); pointer-events: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat; }

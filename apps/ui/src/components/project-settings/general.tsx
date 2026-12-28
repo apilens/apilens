@@ -7,9 +7,8 @@ import { formatDay, formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
 import { type GeneralDraft, type GeneralErrors, PROJECT_DESCRIPTION_MAX, PROJECT_NAME_MAX, checkGeneral, generalDraftOf } from "@/lib/project-general";
 import { useTimeZone } from "@/lib/time-zone-context";
-import { CopyAction } from "../copy-action";
 import { Notice } from "../notice";
-import { ReadOnlyNote, SaveBar, SettingRow, SettingsCard, SettingsPage } from "../settings/settings";
+import { CopyField, ReadOnlyNote, SaveBar, SettingRow, SettingsCard, SettingsPage } from "../settings/settings";
 import { DangerCard } from "./danger";
 import "./general.css";
 
@@ -254,14 +253,7 @@ function IdentifiersCard({ detail, names }: { detail: ProjectDetail; names: Reco
   );
 }
 
-/** A read-only mono value with its Copy button. */
+/** A read-only mono value with its Copy button (the kit's CopyField). */
 function IdValue({ id, value, label }: { id: string; value: string; label: string }) {
-  return (
-    <>
-      <div className="st-input st-input--mono">
-        <input id={id} value={value} readOnly spellCheck={false} onFocus={(e) => e.currentTarget.select()} />
-      </div>
-      <CopyAction text={() => value} ariaLabel={`Copy ${label}`} />
-    </>
-  );
+  return <CopyField id={id} value={value} label={label} wide />;
 }
