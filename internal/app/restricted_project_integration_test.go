@@ -417,6 +417,8 @@ func (f *restrictedFixture) resolve(path string) (string, bool, string) {
 			return "consumer-1"
 		case "trace_id":
 			return "4bf92f3577b34da6a3ce929d0e0e4736"
+		case "span_id":
+			return "00f067aa0ba902b7"
 		case "code":
 			return "500"
 		case "dataset":

@@ -13562,6 +13562,165 @@
         ],
         "type": "object"
       },
+      "LightLog": {
+        "additionalProperties": false,
+        "properties": {
+          "exception": {
+            "description": "Whether the log is an exception (an apilens.exception log); its payload has the stack trace.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Opaque log id for GET /api/v1/logs/{id}.",
+            "type": "string"
+          },
+          "level": {
+            "description": "Log level, e.g. INFO, WARNING, ERROR.",
+            "type": "string"
+          },
+          "message": {
+            "description": "The message, at most its first 300 characters.",
+            "type": "string"
+          },
+          "message_truncated": {
+            "description": "Whether the message is longer than what is answered here.",
+            "type": "boolean"
+          },
+          "span_id": {
+            "description": "Span the log was written in; empty when none.",
+            "type": "string"
+          },
+          "timestamp": {
+            "description": "When the log was written.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "span_id",
+          "timestamp",
+          "level",
+          "message",
+          "message_truncated",
+          "exception"
+        ],
+        "type": "object"
+      },
+      "LightSpan": {
+        "additionalProperties": false,
+        "properties": {
+          "dep_kind": {
+            "description": "What the span calls: db, http, cache, queue or other; empty when it is not a dependency call.",
+            "type": "string"
+          },
+          "duration_ms": {
+            "description": "Duration, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "has_exception": {
+            "description": "Whether an exception is stored for the span. An exception log from an SDK marks the span of the request or job it was raised in; an exception event marks the span that failed.",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "OpenTelemetry span kind: server, client, internal, producer or consumer.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Span name, e.g. GET /orders/{id} or SELECT orders.",
+            "type": "string"
+          },
+          "parent_span_id": {
+            "description": "Parent span id; empty for a root span.",
+            "type": "string"
+          },
+          "service_name": {
+            "description": "Service that recorded the span.",
+            "type": "string"
+          },
+          "span_id": {
+            "description": "Span id (16 lowercase hex characters).",
+            "type": "string"
+          },
+          "start": {
+            "description": "Start time of the span.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "Span status: ok, error or unset.",
+            "type": "string"
+          },
+          "status_code": {
+            "description": "HTTP status code of an HTTP span; 0 otherwise.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "span_id",
+          "parent_span_id",
+          "name",
+          "kind",
+          "service_name",
+          "start",
+          "duration_ms",
+          "status",
+          "status_code",
+          "dep_kind",
+          "has_exception"
+        ],
+        "type": "object"
+      },
+      "LightTraceOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LightTraceOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "logs": {
+            "description": "Logs of the trace, oldest first (at most 2000).",
+            "items": {
+              "$ref": "#/components/schemas/LightLog"
+            },
+            "type": "array"
+          },
+          "logs_truncated": {
+            "description": "True when the trace has more than 2000 logs and the rest were left out.",
+            "type": "boolean"
+          },
+          "spans": {
+            "description": "Spans of the trace in the project, oldest first (at most 10000).",
+            "items": {
+              "$ref": "#/components/schemas/LightSpan"
+            },
+            "type": "array"
+          },
+          "spans_truncated": {
+            "description": "True when the trace has more than 10000 spans and the rest were left out.",
+            "type": "boolean"
+          },
+          "trace_id": {
+            "description": "The trace id asked for.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "spans",
+          "logs",
+          "spans_truncated",
+          "logs_truncated"
+        ],
+        "type": "object"
+      },
       "LinksOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -23732,6 +23891,43 @@
         ],
         "type": "object"
       },
+      "TraceFindOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TraceFindOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "span_ids": {
+            "description": "Spans that match, oldest first (at most 1000).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "How many stored spans of the trace match, listed here or not. A match may be past the 10,000 spans GET /api/v1/traces/{trace_id}/spans answers.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "trace_id": {
+            "description": "The trace id asked for.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "span_ids",
+          "total"
+        ],
+        "type": "object"
+      },
       "TraceHistogramBucket": {
         "additionalProperties": false,
         "properties": {
@@ -24182,6 +24378,174 @@
           "db_ms",
           "http_calls",
           "http_ms"
+        ],
+        "type": "object"
+      },
+      "TraceSpanOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TraceSpanOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "span": {
+            "$ref": "#/components/schemas/SpanOut",
+            "description": "The span, with everything stored for it."
+          },
+          "trace_id": {
+            "description": "The trace id asked for.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "span"
+        ],
+        "type": "object"
+      },
+      "TraceSummaryOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TraceSummaryOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "attribution": {
+            "$ref": "#/components/schemas/TraceAttribution",
+            "description": "What the trace is: the trace of an API request, of a background job, or of neither, with the reason when the stored data gives one."
+          },
+          "db_calls": {
+            "description": "Database calls among the stored spans.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "db_ms": {
+            "description": "Their summed duration, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "duration_ms": {
+            "description": "Duration of the root span when it was stored, else the time from the first stored span's start to the last one's end. Without spans, the first request's response time; 0 for a trace with logs only.",
+            "format": "double",
+            "type": "number"
+          },
+          "environment": {
+            "description": "Environment of the apps that recorded the spans, else of the first request, else of the first log.",
+            "type": "string"
+          },
+          "errors": {
+            "description": "Stored spans that failed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "has_root": {
+            "description": "Whether the span without a parent was stored; false for a trace whose start was sampled out or happened in another system.",
+            "type": "boolean"
+          },
+          "http_calls": {
+            "description": "Outbound HTTP calls among the stored spans.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "http_ms": {
+            "description": "Their summed duration, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "logs": {
+            "description": "Logs stored for the trace; not cut at the limit of the light trace.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "performance_issues": {
+            "description": "Performance findings in the trace, in span order, each on its offender span and with its Issue (at most 50). Empty until the trace has been scanned, a few minutes after it was stored.",
+            "items": {
+              "$ref": "#/components/schemas/TracePerformanceFinding"
+            },
+            "type": "array"
+          },
+          "requests": {
+            "description": "API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace.",
+            "items": {
+              "$ref": "#/components/schemas/TraceRequest"
+            },
+            "type": "array"
+          },
+          "root_name": {
+            "description": "Name of the root span; empty when it was not stored.",
+            "type": "string"
+          },
+          "root_status_code": {
+            "description": "HTTP status code of the root span; 0 when it has none or was not stored.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "services": {
+            "description": "Services that recorded the spans, sorted.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spans": {
+            "description": "Spans stored for the trace; not cut at the limit of the light trace.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "start": {
+            "description": "Start of the first stored span; without spans, of the first request, else the time of the first log.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "error when a stored span failed or, without spans, when a request answered 500 or above; ok otherwise.",
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "type": "string"
+          },
+          "trace_id": {
+            "description": "The trace id asked for.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "start",
+          "duration_ms",
+          "status",
+          "spans",
+          "errors",
+          "logs",
+          "has_root",
+          "root_name",
+          "root_status_code",
+          "environment",
+          "services",
+          "db_calls",
+          "db_ms",
+          "http_calls",
+          "http_ms",
+          "requests",
+          "attribution",
+          "performance_issues"
         ],
         "type": "object"
       },
@@ -52984,6 +53348,369 @@
           }
         ],
         "summary": "Spans and correlated logs of one trace",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/traces/{trace_id}/search": {
+      "get": {
+        "description": "Finds the stored spans of one trace by text, in any letter case: in the span name, the attribute names and values, or the type and message of the span's exception. Stack traces are not searched. Answers span ids in time order, at most 1,000, and how many match in all. 404 when the project has no spans for the trace. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "find-trace-spans",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "W3C trace id (32 lowercase hex characters).",
+            "in": "path",
+            "name": "trace_id",
+            "required": true,
+            "schema": {
+              "description": "W3C trace id (32 lowercase hex characters).",
+              "examples": [
+                "4bf92f3577b34da6a3ce929d0e0e4736"
+              ],
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+            "explode": false,
+            "in": "query",
+            "name": "start",
+            "schema": {
+              "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+              "examples": [
+                "2026-12-27T14:58:13Z"
+              ],
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Text to find, in any letter case: part of a span name, of an attribute name or value, or of an exception's type or message.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "Text to find, in any letter case: part of a span name, of an attribute name or value, or of an exception's type or message.",
+              "maxLength": 256,
+              "minLength": 2,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceFindOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The spans of one trace that match a text",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/traces/{trace_id}/spans": {
+      "get": {
+        "description": "What a waterfall draws: the oldest 10,000 spans and 2,000 logs of one trace, without attributes, events or payloads. Open a span with GET /api/v1/traces/{trace_id}/spans/{span_id} and a log with GET /api/v1/logs/{id}. 404 when the project has neither spans nor logs for the trace. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-trace-spans",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "W3C trace id (32 lowercase hex characters).",
+            "in": "path",
+            "name": "trace_id",
+            "required": true,
+            "schema": {
+              "description": "W3C trace id (32 lowercase hex characters).",
+              "examples": [
+                "4bf92f3577b34da6a3ce929d0e0e4736"
+              ],
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+            "explode": false,
+            "in": "query",
+            "name": "start",
+            "schema": {
+              "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+              "examples": [
+                "2026-12-27T14:58:13Z"
+              ],
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LightTraceOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The spans and logs of one trace, without their details",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/traces/{trace_id}/spans/{span_id}": {
+      "get": {
+        "description": "One span with its attributes, events, links and status message. 404 when the trace has no such span in the project. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-trace-span",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "W3C trace id (32 lowercase hex characters).",
+            "in": "path",
+            "name": "trace_id",
+            "required": true,
+            "schema": {
+              "description": "W3C trace id (32 lowercase hex characters).",
+              "examples": [
+                "4bf92f3577b34da6a3ce929d0e0e4736"
+              ],
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+            "explode": false,
+            "in": "query",
+            "name": "start",
+            "schema": {
+              "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+              "examples": [
+                "2026-12-27T14:58:13Z"
+              ],
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Span id (16 lowercase hex characters).",
+            "in": "path",
+            "name": "span_id",
+            "required": true,
+            "schema": {
+              "description": "Span id (16 lowercase hex characters).",
+              "examples": [
+                "00f067aa0ba902b7"
+              ],
+              "pattern": "^[0-9a-f]{16}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceSpanOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "One span of a trace in full",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/traces/{trace_id}/summary": {
+      "get": {
+        "description": "The start, duration, services, requests, type and performance findings of one trace, with the real number of spans, failures and logs stored for it; with start, of those within a day of it. The numbers mean the same as in GET /api/v1/traces. 404 when the project has neither spans, logs nor requests for the trace. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-trace-summary",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "W3C trace id (32 lowercase hex characters).",
+            "in": "path",
+            "name": "trace_id",
+            "required": true,
+            "schema": {
+              "description": "W3C trace id (32 lowercase hex characters).",
+              "examples": [
+                "4bf92f3577b34da6a3ce929d0e0e4736"
+              ],
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+            "explode": false,
+            "in": "query",
+            "name": "start",
+            "schema": {
+              "description": "About when the trace started (RFC 3339), to find it faster. Rows from a day before it to a day after it are read, and every stored day when nothing is found there. Leave it out for a trace that may be longer than a day. Use Z, or encode the + of a time zone offset as %2B.",
+              "examples": [
+                "2026-12-27T14:58:13Z"
+              ],
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceSummaryOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "What one trace is, in numbers",
         "tags": [
           "Dashboard"
         ]

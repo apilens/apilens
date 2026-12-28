@@ -25,6 +25,7 @@ var documentedOperations = []string{
 	"list-errors", "get-error-statuses", "get-error-status",
 	"get-app-status", "get-app-resources", "list-app-instance-events", "get-app-ingest-stats", "get-ingest-status", "list-deploys", "list-deploy-changes", "get-deploy", "get-deploy-comparison",
 	"get-project-retention",
+	"get-trace-summary", "list-trace-spans", "get-trace-span", "find-trace-spans",
 	"list-traces", "get-trace-histogram", "search-trace-spans", "list-dependencies", "list-dependency-spans",
 	"get-dependency-latency", "get-trace-span-stats",
 	"list-rum-replays",

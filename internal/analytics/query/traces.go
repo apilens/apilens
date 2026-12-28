@@ -476,13 +476,15 @@ type traceRequest struct {
 	Deps *requestDeps `json:"deps" required:"true" doc:"The request's dependency summary, as GET /api/v1/requests/{id} answers it: exact when the SDK counted it, else the estimate built from stored spans (estimated true, a lower bound), else null."`
 }
 
-// traceRequests reads the requests of one trace of a project, oldest first.
-func (s *Service) traceRequests(ctx context.Context, project uuid.UUID, traceID string) ([]traceRequest, error) {
+// traceRequests reads the requests of one trace of a project, oldest first,
+// within bounds when some are given.
+func (s *Service) traceRequests(ctx context.Context, project uuid.UUID, traceID string, bounds *traceBounds) ([]traceRequest, error) {
 	out := []traceRequest{}
+	within, args := bounds.clause()
+	args = append(append([]any{project, traceID}, args...), maxTraceRequests)
 	rows, err := s.ch.Query(ctx, `
 		SELECT span_id, method, path, status_code, timestamp, response_time_ms, consumer_id, environment, sampled, `+depColumns+`
-		FROM api_requests WHERE project_id = ? AND trace_id = ? ORDER BY timestamp LIMIT ?`,
-		project, traceID, maxTraceRequests)
+		FROM api_requests WHERE project_id = ? AND trace_id = ?`+within+` ORDER BY timestamp LIMIT ?`, args...)
 	if err != nil {
 		return nil, internalError("trace requests", err)
 	}
