@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  BODY_MEDIUM,
+  BODY_SMALL,
+  bodySizeOf,
+  bodySizePatch,
   DEFAULT_POLICY,
   SLOW_TRACE_MAX_MS,
   SLOW_TRACE_MIN_MS,
@@ -261,5 +265,22 @@ describe("isAppId and captureError", () => {
     expect(captureError("not_found")).toMatch(/no longer exists/);
     expect(captureError("unavailable")).toMatch(/couldn’t reach/);
     expect(captureError("weird")).toBe("Something went wrong. Try again in a moment.");
+  });
+});
+
+describe("request body size", () => {
+  const limit = 1_048_576;
+  const fallback = 65_536;
+  it("names the draft's size: never when off, else small, medium, always or custom by its cap", () => {
+    expect(bodySizeOf({ capture_request_body: false, cap: "1024" }, fallback, limit)).toBe("never");
+    expect(bodySizeOf({ capture_request_body: true, cap: String(BODY_SMALL) }, fallback, limit)).toBe("small");
+    expect(bodySizeOf({ capture_request_body: true, cap: String(BODY_MEDIUM) }, fallback, limit)).toBe("medium");
+    expect(bodySizeOf({ capture_request_body: true, cap: String(limit) }, fallback, limit)).toBe("always");
+    expect(bodySizeOf({ capture_request_body: true, cap: "" }, fallback, limit)).toBe("custom");
+  });
+  it("turns a pick into the draft fields", () => {
+    expect(bodySizePatch("never", limit)).toEqual({ capture_request_body: false });
+    expect(bodySizePatch("small", limit)).toEqual({ capture_request_body: true, cap: "1024" });
+    expect(bodySizePatch("always", limit)).toEqual({ capture_request_body: true, cap: String(limit) });
   });
 });

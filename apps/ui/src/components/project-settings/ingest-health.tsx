@@ -42,7 +42,7 @@ export interface IngestLoad {
 }
 
 /**
- * The per-app part of `/project/<project>/settings/usage` (#602, formerly the Ingest health page):
+ * The per-app part of `/project/<project>/settings/stats` (#602, formerly the Ingest health page):
  * a table of the project's apps over the page's window (`rows`, the usage's per-app totals; null
  * when the usage did not load), then for one app (`?app=`, picked from the table or the select)
  * what the ingest edge did with its records over the last 7 UTC days and what its SDKs dropped
