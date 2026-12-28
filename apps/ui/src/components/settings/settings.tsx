@@ -1,3 +1,5 @@
+"use client";
+
 // The settings anatomy (Figma 5.13 "Settings, made lean", 2026-12-28), shared by Project settings and
 // Access: a page is a title, one sentence and a few cards; a card is a list of rows with what it is
 // on the left and its control on the right. Every settings page builds from these, and their look

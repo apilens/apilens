@@ -14,7 +14,7 @@ import "./states.css";
  */
 export function EmptyState({ children }: { children: ReactNode }) {
   return (
-    <Notice className="st-note">
+    <Notice className="ps-note">
       <p>{children}</p>
     </Notice>
   );
@@ -22,7 +22,7 @@ export function EmptyState({ children }: { children: ReactNode }) {
 
 export function ErrorState({ text, href }: { text: ReactNode; href?: string }) {
   return (
-    <Notice tone="error" className="st-note">
+    <Notice tone="error" className="ps-note">
       <p>
         {text}
         {href ? (
@@ -40,27 +40,27 @@ export function ErrorState({ text, href }: { text: ReactNode; href?: string }) {
 
 export function LoadingState({ label, variant = "rows" }: { label: string; variant?: "rows" | "form" | "dashboard" }) {
   return (
-    <div className="st-loading" aria-busy="true" aria-live="polite" data-variant={variant}>
-      <p className="st-sr">{label}</p>
+    <div className="ps-loading" aria-busy="true" aria-live="polite" data-variant={variant}>
+      <p className="ps-sr">{label}</p>
       {variant === "dashboard" ? (
         <>
-          <div className="st-tiles">
-            <span className="st-block st-tile" />
-            <span className="st-block st-tile" />
-            <span className="st-block st-tile" />
-            <span className="st-block st-tile" />
+          <div className="ps-tiles">
+            <span className="ps-block ps-tile" />
+            <span className="ps-block ps-tile" />
+            <span className="ps-block ps-tile" />
+            <span className="ps-block ps-tile" />
           </div>
-          <span className="st-block st-chart" />
+          <span className="ps-block ps-chart" />
         </>
       ) : variant === "form" ? (
         <>
-          <span className="st-block st-card" />
-          <span className="st-block st-card st-card--short" />
+          <span className="ps-block ps-card" />
+          <span className="ps-block ps-card ps-card--short" />
         </>
       ) : (
-        <div className="st-rows">
+        <div className="ps-rows">
           {Array.from({ length: 8 }, (_, i) => (
-            <span key={i} className="st-block st-row" />
+            <span key={i} className="ps-block ps-row" />
           ))}
         </div>
       )}
