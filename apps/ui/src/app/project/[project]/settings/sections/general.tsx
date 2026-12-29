@@ -37,9 +37,9 @@ export async function load({ project, next }: SectionContext): Promise<GeneralLo
   }
 }
 
-export function render(loaded: GeneralLoad, { project, projectName, context, search }: SectionContext) {
+export function render(loaded: GeneralLoad, { project, context, search }: SectionContext) {
   const org = findProject(context, project)?.org.slug ?? loaded?.project.org_slug ?? "";
   // `?renamed=<old slug>`: the page the slug change landed on says so (#821).
   const renamed = typeof search.renamed === "string" && PROJECT_SLUG.test(search.renamed) ? search.renamed : null;
-  return <ProjectGeneralSettings project={project} projectName={projectName} org={org} loaded={loaded} renamedFrom={renamed} />;
+  return <ProjectGeneralSettings project={project} org={org} loaded={loaded} renamedFrom={renamed} />;
 }

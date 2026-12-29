@@ -96,8 +96,10 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-10: 40px;
   --space-12: 48px;
   --space-16: 64px;
   --radius-label: 4px;
@@ -106,6 +108,11 @@
   --radius-mark: 2px;
   --radius-pill: 999px;
   --page-gutter: 24px;
+  /* Settings and form pages (.page--narrow/--measure) sit next to the secondary sidebar: a wider
+     side gutter, and the settings column of Figma 5.13 (720px; 880px for table pages). */
+  --page-gutter-wide: 64px;
+  --page-settings: 720px;
+  --page-settings-wide: 880px;
   --stack-gap: 16px;
   --section-gap: 32px;
   --card-pad: 16px;
@@ -127,5 +134,6 @@
 @media (max-width: 860px) {
   :root {
     --page-gutter: 16px;
+    --page-gutter-wide: 16px;
   }
 }

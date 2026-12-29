@@ -16,7 +16,7 @@
 .tr-select { min-width: 180px; }
 
 
-.tr .st-note { margin-bottom: var(--card-gap); }
+.tr .ps-note { margin-bottom: var(--card-gap); }
 
 /* Tiles: one panel divided by hairlines. */
 .tr-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); overflow: hidden; }

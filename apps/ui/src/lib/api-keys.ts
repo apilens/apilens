@@ -218,6 +218,21 @@ export function filterKeys<K extends Pick<ApiKey, "revoked_at" | "expires_at" | 
   });
 }
 
+/**
+ * The page's two lists (Figma 08 API keys): `active` (every key that still works) and `revoked`
+ * (expired or revoked). `?inactive=1`, or a state filter of expired or revoked, opens the second.
+ */
+export type KeyView = "active" | "revoked";
+
+export function keyView(filter: KeyFilter): KeyView {
+  return filter.inactive ? "revoked" : "active";
+}
+
+/** The keys of `view`, in the list's order. */
+export function keysInView<K extends Pick<ApiKey, "revoked_at" | "expires_at" | "rotated_to">>(keys: readonly K[], view: KeyView, now = Date.now()): K[] {
+  return keys.filter((k) => isInactive(keyState(k, now)) === (view === "revoked"));
+}
+
 /** How many keys "Show inactive" would add. */
 export function inactiveCount(keys: readonly Pick<ApiKey, "revoked_at" | "expires_at" | "rotated_to">[], now = Date.now()): number {
   return keys.filter((k) => isInactive(keyState(k, now))).length;

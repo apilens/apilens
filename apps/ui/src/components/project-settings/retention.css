@@ -1,25 +1,17 @@
-/* Project settings › Usage › Retention card (#818). Cards from Organization settings (.os-card), the table from
-   Security › Passkeys (.pk-table, rows become stacked cards on narrow screens). */
-.rt .os-card__head code { font: 400 12px/18px var(--font-mono); color: var(--ink); }
+/* Project settings › Usage › Retention card (#818, Figma 5.13 screen 06): one small tile per signal
+   inside a kit card (settings.css). */
+.rt-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: 0; }
+.rt-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--surface-2); }
+.rt-tile dt { font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.rt-tile dd { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 600 14px/20px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink); }
+.rt-fixed { font: 500 12px/18px var(--font-sans); color: var(--ink-soft); }
 
-.rt-table th[scope="row"] { width: 44%; padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--border); white-space: normal; }
-.rt-table tbody tr:last-child th { border-bottom: 0; }
-.rt-label { display: block; font: 500 13px/20px var(--font-sans); color: var(--ink); }
-.rt-covers { display: block; margin-top: 2px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
-.rt-period { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rt-fixed { margin-left: var(--space-2); }
-
-.rt-bone-row { display: flex; align-items: center; gap: var(--space-4); padding: 14px 0; border-top: 1px solid var(--border); }
-.rt-bone-row:first-child { border-top: 0; }
-.rt-bone { display: block; height: 10px; border-radius: var(--radius-label); background: var(--surface-2); animation: rt-pulse 1.4s ease-in-out infinite; }
-.rt-bone--name { width: 34%; }
-.rt-bone--cell { width: 14%; }
-.rt-bone--wide { flex: 1; }
+.rt-bone { display: block; height: 10px; border-radius: var(--radius-label); background: var(--border); animation: rt-pulse 1.4s ease-in-out infinite; }
+.rt-bone--l { width: 50%; margin: var(--space-1) 0; }
+.rt-bone--v { width: 35%; margin: 5px 0; }
 @keyframes rt-pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .rt-bone { animation: none; } }
 
-@media (max-width: 860px) {
-  .rt-table th[scope="row"] { display: block; width: auto; padding: 0 0 var(--space-2); border-bottom: 0; }
-  .rt-period { white-space: normal; }
-  .rt-bone--cell { display: none; }
+@media (max-width: 720px) {
+  .rt-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Space_Grotesk } from "next/font/google";
 import { Agentation } from "agentation";
+import { SidebarScript } from "@/components/sidebar-script";
 import { SignInRecorder } from "@/components/sign-in-recorder";
 import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
@@ -19,6 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning className={`${sans.variable} ${mono.variable} ${wordmark.variable}`}>
       <body>
+        <SidebarScript />
         <ThemeProvider>
           {children}
           <SignInRecorder />

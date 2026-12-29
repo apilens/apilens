@@ -11,6 +11,7 @@ import {
   exportFilters,
   fieldValue,
   filtersQuery,
+  hasFilters,
   groupFilters,
   offeredGroups,
   orgAuditScope,
@@ -190,5 +191,19 @@ describe("detail", () => {
     expect(relativeTime("2026-09-01T12:00:00Z", "UTC", now)).toBe("2026-09-01");
     // 20:00 UTC is 01:30 the next day in India.
     expect(relativeTime("2026-09-01T20:00:00Z", "Asia/Kolkata", now)).toBe("2026-09-02");
+  });
+});
+
+describe("activity search", () => {
+  it("reads q trimmed and capped, and drops an empty one", () => {
+    expect(parseActivityFilters({ q: "  checkout-api  " })).toEqual({ q: "checkout-api" });
+    expect(parseActivityFilters({ q: "   " })).toEqual({});
+    expect(parseActivityFilters({ q: "x".repeat(250) }).q).toHaveLength(200);
+  });
+
+  it("carries q into the URL, the API filters and hasFilters", () => {
+    expect(filtersQuery({ q: "ci read", group: "keys" })).toBe("group=keys&q=ci+read");
+    expect(apiFilters({ q: "ci" }, [])).toEqual([{ q: "ci" }]);
+    expect(hasFilters({ q: "ci" })).toBe(true);
   });
 });

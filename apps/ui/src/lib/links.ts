@@ -19,7 +19,7 @@ export const LINKS: PublicLinks = {
   terms: pick(process.env.APILENS_LINKS_TERMS, "https://apilens.ai/terms"),
   privacy: pick(process.env.APILENS_LINKS_PRIVACY, "https://apilens.ai/privacy"),
   status: pick(process.env.APILENS_LINKS_STATUS, "https://status.apilens.ai"),
-  docs: pick(process.env.APILENS_LINKS_DOCS, "https://apilens.ai/docs"),
+  docs: pick(process.env.APILENS_LINKS_DOCS, "https://docs.apilens.ai"),
   help: pick(process.env.APILENS_LINKS_HELP, "https://apilens.ai/help"),
   contact: pick(process.env.APILENS_LINKS_CONTACT, "https://apilens.ai/contact"),
 };

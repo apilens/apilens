@@ -1,6 +1,6 @@
 /* Account Profile and Danger zone (#340). Builds on org-settings.css (.os-card, .os-confirm…);
    tokens from tokens.css only. */
-.os.acct-os { max-width: 680px; margin: var(--space-6) 0 0; padding: 0; }
+.os.acct-os { margin: var(--space-6) 0 0; padding: 0; }
 
 /* Avatar initials beside the name field. */
 .ac-who { display: flex; align-items: flex-end; gap: var(--space-4); margin-top: var(--space-4); }

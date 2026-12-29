@@ -76,7 +76,7 @@ export function AccessFields({ value, onChange, pickable, disabled }: { value: K
           </span>
         </label>
         {limitNote ? (
-          <p id={`${id}-limit-note`} className="ak-hint">
+          <p id={`${id}-limit-note`} className="st-help">
             {limitNote}
           </p>
         ) : null}

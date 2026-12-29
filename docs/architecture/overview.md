@@ -279,6 +279,7 @@ project's events stay ([`project-lifecycle.md`](project-lifecycle.md)).
 | `environment.updated` | an environment's settings change (changes: the changed fields) |
 | `environment.removed` | an environment is removed from a project |
 | `privacy_policy.updated` | a project's or app's privacy policy is saved (changes: the masked `query_params`, `headers` and `body_fields` patterns) |
+| `inbound_filters.updated` | a project's inbound filters are saved (changes: `health_checks`, `bots`, `localhost`, `paths`, `ips`) |
 | `invitation.revoked` | a pending organization invitation is revoked; its link stops working |
 | `alert_rule.created` | an alert rule is created (changes: its settings) |
 | `alert_rule.updated` | an alert rule is changed (changes: the changed settings) |

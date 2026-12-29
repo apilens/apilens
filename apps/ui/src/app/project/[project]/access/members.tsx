@@ -1,9 +1,9 @@
-// Access › Members (`/project/<project>/access`, #806): everyone who can reach the project, their effective
-// role and where it comes from (#753 D3). The header and tabs render at once; the list streams in
-// behind a skeleton while `GET /projects/{slug}/access` answers.
-import { Suspense, cache } from "react";
-import { DefaultAccessCard, RestrictedLabel } from "@/components/access/default-access";
-import { AccessMembers, AccessMembersLoading, MembersFrame } from "@/components/access/members";
+// Access › Members (`/project/<project>/access`, #806, Figma 07): everyone who can reach the project and
+// their effective role (#753 D3). The page streams in behind a skeleton of the same page while
+// `GET /projects/{slug}/access` answers.
+import { Suspense } from "react";
+import { DefaultAccessCard } from "@/components/access/default-access";
+import { AccessMembers, AccessMembersLoading } from "@/components/access/members";
 import { type Candidate, addCandidates } from "@/lib/access-changes";
 import { getSession } from "@/lib/auth/server";
 import { can } from "@/lib/capabilities";
@@ -41,9 +41,6 @@ export async function load({ project, next }: Pick<SectionContext, "project" | "
   }
 }
 
-/** One load per request: the list, the default access card and the header's label share it (#808). */
-const loadOnce = cache(load);
-
 /**
  * The organization members "Add people" offers (#807): loaded only for holders of `access.manage`;
  * null when the organization's members could not be loaded (the dialog says so).
@@ -79,7 +76,7 @@ export async function loadInvitations({ project, context, next }: Pick<SectionCo
 }
 
 async function MembersList({ ctx }: { ctx: SectionContext }) {
-  const data = await loadOnce(ctx);
+  const data = await load(ctx);
   const [candidates, invitations] = data ? await Promise.all([loadCandidates(ctx, data.members), loadInvitations(ctx)]) : [null, undefined];
   const found = findProject(ctx.context, ctx.project)?.org;
   const orgName = found?.name ?? "the organization";
@@ -99,26 +96,10 @@ async function MembersList({ ctx }: { ctx: SectionContext }) {
   );
 }
 
-/** "Restricted" next to the project's name once the list has loaded (#808). */
-async function Restricted({ ctx }: { ctx: SectionContext }) {
-  const data = await loadOnce(ctx);
-  return <RestrictedLabel defaultAccess={data?.defaultAccess ?? null} />;
-}
-
 export function render(ctx: SectionContext) {
   return (
-    <MembersFrame
-      project={ctx.project}
-      projectName={ctx.projectName}
-      badge={
-        <Suspense fallback={null}>
-          <Restricted ctx={ctx} />
-        </Suspense>
-      }
-    >
-      <Suspense fallback={<AccessMembersLoading />}>
-        <MembersList ctx={ctx} />
-      </Suspense>
-    </MembersFrame>
+    <Suspense fallback={<AccessMembersLoading projectName={ctx.projectName} />}>
+      <MembersList ctx={ctx} />
+    </Suspense>
   );
 }

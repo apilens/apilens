@@ -28,9 +28,8 @@ export default async function ConnectPage({ params }: { params: Promise<{ projec
   });
   const appSlugs = (apps?.apps ?? []).filter((a) => !a.is_default && !a.deleted_at).map((a) => a.slug);
   return (
-    // Traffic is the active sidebar item: this is what Traffic shows until the first request. The
-    // sidebar opens expanded (until the user picks a mode) so Project settings is in sight.
-    <AppShell context={context} project={project} view="traffic" rail="expanded">
+    // Traffic is the active sidebar item: this is what Traffic shows until the first request.
+    <AppShell context={context} project={project} view="traffic">
       <Suspense fallback={null}>
         <ConnectWizard
           project={project}

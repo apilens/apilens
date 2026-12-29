@@ -1,93 +1,85 @@
 import type { Retention } from "@/lib/identity";
 import { LINKS, extLink } from "@/lib/links";
-import { afterRetention, formatPeriod, retentionDocsUrl } from "@/lib/retention";
-import "../org-settings/org-settings.css";
+import { formatPeriod, retentionDocsUrl } from "@/lib/retention";
+import { SettingsCard, SettingsEmpty } from "../settings/settings";
 import "../security/security.css";
-import "./capture.css";
 import "./retention.css";
 
 /** What the page loaded: the signals, or the sentence for a read that failed. */
 export type RetentionLoad = Retention | { error: string };
 
+const DESCRIPTION = "Set by the install’s operator, the same for every project.";
+
 /**
- * The Retention card at the bottom of `/project/<project>/settings/usage` (#818, #753 D10; formerly its
- * own page): how long each signal is kept and what happens after, from
- * `GET /projects/{slug}/retention`. Read-only for everyone: retention is set per install by its
- * operator, never per project. It streams in behind RetentionLoading.
+ * The Retention card at the bottom of `/project/<project>/settings/stats` (#818, #753 D10; formerly its
+ * own page): how long each signal is kept, one small tile each, from `GET /projects/{slug}/retention`.
+ * Read-only for everyone: retention is set per install by its operator, never per project. It
+ * streams in behind RetentionLoading.
  */
 export function RetentionTable({ data }: { data: RetentionLoad }) {
-  if ("error" in data) {
-    return (
-      <p className="pk-load-err" role="alert">
-        {data.error}
-      </p>
-    );
-  }
-  const signals = data.signals ?? [];
+  const signals = "error" in data ? [] : (data.signals ?? []);
   return (
-    <section id="retention" className="os-card rt" aria-labelledby="rt-periods">
-      <div className="os-card__head">
-        <h2 id="rt-periods">Retention</h2>
-        <p>
-          Data older than its period is deleted automatically and can’t be recovered. Retention is the same for every project on this install; only its
-          operator can change it, in the server config (<code>retention.&lt;signal&gt;</code>).{" "}
+    <SettingsCard
+      id="retention"
+      title="Retention"
+      description={
+        <>
+          {DESCRIPTION} Older data is deleted and can’t be recovered.{" "}
           <a className="cp-link" {...extLink(retentionDocsUrl(LINKS.docs))}>
             How to change retention
           </a>
-        </p>
-      </div>
-      <div className="os-card__body">
-        {signals.length === 0 ? (
-          <p className="cps-empty">This install reports no retention periods.</p>
-        ) : (
-          <table className="pk-table rt-table" aria-labelledby="rt-periods">
-            <thead>
-              <tr>
-                <th scope="col">Data</th>
-                <th scope="col">Kept for</th>
-                <th scope="col">After that</th>
-              </tr>
-            </thead>
-            <tbody>
-              {signals.map((s) => (
-                <tr key={s.key} className="pk-row">
-                  <th scope="row">
-                    <span className="rt-label">{s.label}</span>
-                    {s.covers ? <span className="rt-covers">{s.covers}</span> : null}
-                  </th>
-                  <td data-label="Kept for" className="rt-period">
-                    {formatPeriod(s.period_days)}
-                    {s.configurable ? null : <span className="ah-badge rt-fixed">Fixed</span>}
-                  </td>
-                  <td data-label="After that">{afterRetention(s, signals)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </section>
+        </>
+      }
+    >
+      {"error" in data ? (
+        <div className="st-card__body">
+          <p className="pk-load-err" role="alert">
+            {data.error}
+          </p>
+        </div>
+      ) : signals.length === 0 ? (
+        <SettingsEmpty title="No retention periods">This install reports no retention periods.</SettingsEmpty>
+      ) : (
+        <div className="st-card__body">
+          <dl className="rt-tiles" aria-label="Kept for">
+            {signals.map((s) => (
+              <div key={s.key} className="rt-tile" title={s.covers || undefined}>
+                <dt>{s.label}</dt>
+                <dd>
+                  {formatPeriod(s.period_days)}
+                  {s.configurable ? null : <span className="rt-fixed">Fixed</span>}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+    </SettingsCard>
   );
 }
 
-/** Placeholder rows while the periods load. */
+/** Placeholder tiles while the periods load. */
 export function RetentionLoading() {
   return (
-    <section id="retention" className="os-card rt-loading" aria-busy="true" aria-labelledby="rt-loading">
-      <div className="os-card__head">
-        <h2 id="rt-loading">Retention</h2>
-        <p className="pk-sr" aria-live="polite">
-          Loading the retention periods…
-        </p>
+    <section id="retention" className="st-card" aria-busy="true" aria-labelledby="retention-title">
+      <div className="st-card__head">
+        <div className="st-card__text">
+          <h2 id="retention-title">Retention</h2>
+          <p>{DESCRIPTION}</p>
+          <p className="pk-sr" aria-live="polite">
+            Loading the retention periods…
+          </p>
+        </div>
       </div>
-      <div className="os-card__body" aria-hidden="true">
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="rt-bone-row">
-            <span className="rt-bone rt-bone--name" />
-            <span className="rt-bone rt-bone--cell" />
-            <span className="rt-bone rt-bone--wide" />
-          </div>
-        ))}
+      <div className="st-card__body" aria-hidden="true">
+        <div className="rt-tiles">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="rt-tile">
+              <span className="rt-bone rt-bone--l" />
+              <span className="rt-bone rt-bone--v" />
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   );

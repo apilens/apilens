@@ -1,0 +1,189 @@
+/* The settings anatomy (Figma 5.13 "Settings, made lean"): page → cards → rows.
+   Rules: tokens.css only. Width is the page frame's (.page--measure, --page-settings); card sides are 24px (Figma 3.25 Settings card); spacing is
+   the 4/8/12/16/24/32/48 scale and the layout tokens (--card-pad, --card-gap, --stack-gap,
+   --control-h); radii and colours are tokens. Every inset below reads the two locals here, so a
+   card's head, rows, table cells, body and status line line up on one edge. Type:
+   card title 15/22 600 · row label 14/20 500 · body 13/20 · small 12/18. */
+
+.st { --st-x: var(--space-6); --st-y: var(--space-3); }
+.st-stack { display: flex; flex-direction: column; gap: var(--card-gap); }
+.st-stack > .pk-load-err { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--error); }
+.st .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Card */
+.st-card { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); overflow: hidden; scroll-margin-top: var(--space-8); }
+.st-card--danger { border-color: color-mix(in srgb, var(--error) 45%, var(--border)); }
+.st-card--danger .st-card__head h2 { color: var(--error); }
+.st-card--accent { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); background: var(--accent-soft); }
+.st-card__head { display: flex; align-items: flex-start; gap: var(--space-4); padding: var(--card-pad) var(--st-x); }
+.st-card__text { flex: 1; min-width: 0; }
+.st-card__head h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.st-card__head p { margin: 2px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.st-card__actions { flex: none; display: flex; gap: var(--space-2); }
+/* Free content inside a card (code, a chart, a note), on the head's edge. */
+.st-card__body { padding: 0 var(--st-x) var(--card-pad); }
+.st-card__body > * + * { margin-top: var(--space-3); }
+/* A card's status line (what the last change did): a hairline above; nothing while empty. */
+.st-card__status { margin: 0; padding: var(--st-y) var(--st-x); border-top: 1px solid var(--border); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.st-card__status:empty { padding: 0; border-top: 0; }
+.st-card__status--ok { color: var(--ok); }
+.st-card__status--err { color: var(--error); }
+
+/* Row */
+.st-row { display: flex; align-items: center; gap: var(--space-4); min-height: calc(var(--control-h) + 2 * var(--st-y)); padding: var(--st-y) var(--st-x); border-top: 1px solid var(--border); }
+.st-row--top { align-items: flex-start; }
+.st-row__lead { flex: none; display: flex; align-items: center; margin-right: calc(var(--space-3) - var(--space-4)); }
+.st-row__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.st-row__label { font: 500 14px/20px var(--font-sans); color: var(--ink); }
+.st-row__desc { font: 400 13px/20px var(--font-sans); color: var(--ink-muted); max-width: 420px; }
+.st-row__desc code { font: 400 12px/18px var(--font-mono); color: var(--ink); }
+.st-row__control { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); max-width: 60%; }
+.st-row__control .st-input { width: 320px; }
+.st-row__control .st-input--sm { width: 96px; }
+.st-row__control .st-input--select { width: 140px; }
+.st-row--top .st-row__control { flex-wrap: wrap; justify-content: flex-start; width: 400px; }
+
+/* Inputs and selects */
+.st-input { display: flex; align-items: center; height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--surface-1); color: var(--ink); font: 400 13px/20px var(--font-sans); }
+.st-input:focus-within { border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--ring); }
+.st-input input, .st-input select, .st-input textarea { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; }
+.st-input--mono, .st-input--mono input { font-family: var(--font-mono); }
+.st-input.bad { border-color: var(--error); }
+.st-input[aria-disabled="true"], .st-input:has(input:disabled) { background: var(--surface-2); color: var(--ink-muted); }
+.st-input input:disabled, .st-input select:disabled { cursor: not-allowed; }
+.st-input--sm { width: 96px; }
+.st-input--select { width: 116px; padding-right: var(--space-2); }
+.st-input--select select { cursor: pointer; }
+.st-input__unit { flex: none; margin-left: var(--space-1); color: var(--ink-muted); }
+/* An input with its error (or hint) under it, in a row's control. */
+.st-field { display: flex; flex-direction: column; width: 320px; }
+.st-row__control .st-field .st-input { width: 100%; }
+.st-field-err { display: block; margin: var(--space-1) 0 0; font: 400 12px/18px var(--font-sans); color: var(--error); }
+.st-help { margin: var(--space-1) 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+
+/* Switch: 32×18, knob slides right when on. */
+.st-switch { position: relative; flex: none; width: 32px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-pill); background: var(--border-strong); cursor: pointer; transition: background .12s; }
+.st-switch.on { background: var(--accent); }
+.st-switch__knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface-1); box-shadow: 0 1px 2px rgb(0 0 0 / .2); transition: transform .12s; }
+.st-switch.on .st-switch__knob { transform: translateX(14px); }
+.st-switch:disabled { opacity: .45; cursor: not-allowed; }
+.st-switch:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+
+/* Segmented: a control-height track, buttons 2px inside it. */
+.st-seg { display: inline-flex; gap: 2px; height: var(--control-h); padding: 2px; border-radius: var(--radius-control); background: var(--surface-2); }
+.st-seg button { height: 100%; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-label); background: transparent; color: var(--ink-muted); font: 400 13px/20px var(--font-sans); cursor: pointer; }
+.st-seg button.on { background: color-mix(in srgb, var(--ink) 12%, var(--surface-2)); color: var(--ink); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .24); }
+/* Light: the picked option is the white card colour raised off the grey track. */
+[data-theme="light"] .st-seg button.on { background: var(--surface-1); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+.st-seg button:disabled { cursor: not-allowed; }
+.st-seg button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+
+/* Chip: 24px, the small type. */
+.st-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.st-chip { display: inline-flex; align-items: center; gap: var(--space-1); height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-label); background: var(--accent-soft); color: var(--accent-ink); font: 400 12px/18px var(--font-mono); }
+.st-chip--locked { background: var(--surface-2); color: var(--ink-muted); }
+.st-chip__lock { display: grid; place-items: center; color: var(--ink-soft); }
+.st-chip__x { padding: 0; border: 0; background: none; color: inherit; font: 400 14px/1 var(--font-sans); cursor: pointer; }
+.st-chip-add { display: inline-flex; align-items: center; height: 24px; padding: 0 var(--space-2); border: 1px dashed var(--control-border); border-radius: var(--radius-label); background: transparent; color: var(--ink-muted); font: 500 12px/18px var(--font-sans); cursor: pointer; }
+.st-chip-add:hover { color: var(--ink); border-color: var(--border-strong); }
+.st-chip-input { display: inline-flex; align-items: center; height: 24px; width: 180px; padding: 0 var(--space-2); border: 1px solid var(--accent-ink); border-radius: var(--radius-label); background: var(--surface-1); }
+.st-chip-input input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: 400 12px/18px var(--font-mono); color: var(--ink); }
+.st-chip-input.bad { border-color: var(--error); }
+
+/* Tiles: cards in a row, the card gap apart. */
+.st-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: var(--card-gap); }
+.st-tile { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--card-pad); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); min-width: 0; }
+.st-tile__l { font: 500 12px/18px var(--font-sans); color: var(--ink-muted); }
+.st-tile__v { font: 600 24px/32px var(--font-sans); color: var(--ink); font-variant-numeric: tabular-nums; }
+.st-tile__s { font: 400 12px/18px var(--font-sans); color: var(--ink-soft); }
+.st-tile__s--ok { color: var(--ok); }
+.st-tile__s--warn { color: var(--warn); }
+.st-tile__s--err { color: var(--error); }
+
+/* Table: cells on the card's edge. */
+.st-table-wrap { overflow-x: auto; }
+.st-table { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.st-table thead th { padding: var(--space-2) var(--st-x); background: var(--surface-2); border-top: 1px solid var(--border); font: 500 12px/18px var(--font-sans); color: var(--ink-muted); text-align: left; white-space: nowrap; }
+.st-table td, .st-table tbody th { padding: var(--st-y) var(--st-x); border-top: 1px solid var(--border); vertical-align: middle; text-align: left; font-weight: 400; }
+.st-table tbody th { font-weight: 500; }
+.st-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.st-table .mono { font-family: var(--font-mono); }
+.st-table .act { width: 1%; text-align: right; white-space: nowrap; }
+.st-table .warn { color: var(--warn); }
+.st-card > .st-table-wrap:first-child .st-table thead th { border-top: 0; }
+
+/* Save bar: the ink strip at the end of the column while something changed. */
+.st-savebar { position: sticky; bottom: var(--space-4); z-index: 2; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-radius: var(--radius-card); background: var(--ink); color: var(--bg); box-shadow: 0 2px 8px rgb(0 0 0 / .16); }
+.st-savebar__t { flex: 1; min-width: 0; font: 500 13px/20px var(--font-sans); }
+.st-savebar--ok { background: var(--ok-soft); color: var(--ok); box-shadow: none; }
+.st-savebar--err { background: var(--error-soft); color: var(--error); box-shadow: none; }
+
+/* Read-only note, and the same look with an ⓘ for an info line. */
+.st-readonly { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--info-border); border-radius: var(--radius-card); background: var(--info-soft); font: 400 13px/20px var(--font-sans); color: var(--info); }
+.st-readonly svg { flex: none; }
+.st-readonly--info { align-items: flex-start; }
+.st-readonly--info svg { margin-top: 3px; }
+
+/* A muted sentence at the end of the column, and a quiet line between or inside cards. */
+.st-foot { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.st-note { margin: 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.st-card__body > .st-note { font-size: 13px; line-height: 20px; }
+
+/* Status line: takes no room while empty, but stays in the tree so screen readers hear it fill. */
+.st-status { display: block; margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.st-status:empty { position: absolute; }
+.st-status--ok { color: var(--ok); }
+.st-status--err { color: var(--error); }
+
+/* Avatar and person */
+.st-av { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font: 600 11px/1 var(--font-sans); }
+.st-av--warn { background: var(--warn); }
+.st-av--ok { background: var(--ok); }
+.st-av--info { background: var(--info); }
+.st-av--muted { background: var(--ink-muted); }
+.st-person { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.st-person__t { display: flex; flex-direction: column; min-width: 0; }
+.st-person__n { font: 500 13px/20px var(--font-sans); color: var(--ink); overflow-wrap: anywhere; }
+.st-person__s { font: 400 12px/18px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
+
+/* Loading rows */
+.st-bone-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--card-pad) var(--st-x); border-top: 1px solid var(--border); }
+.st-bone-row:first-child { border-top: 0; }
+.st-bone { display: block; width: 40%; height: 10px; border-radius: var(--radius-label); background: var(--surface-2); animation: st-pulse 1.4s ease-in-out infinite; }
+.st-bone--av { flex: none; width: 28px; height: 28px; border-radius: 50%; }
+@keyframes st-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .st-bone { animation: none; } }
+
+/* Empty */
+.st-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-12) var(--space-8); border-top: 1px solid var(--border); text-align: center; }
+.st-card > .st-empty:first-child { border-top: 0; }
+.st-empty b { font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.st-empty p { margin: 0; max-width: 420px; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.st-empty__a { margin-top: var(--space-2); }
+
+/* Code block inside a card: inset in the page colour (a pale well in light, a dark one in dark). */
+.st-code { margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg); font: 400 12px/20px var(--font-mono); color: var(--ink); white-space: pre; overflow-x: auto; }
+.st-code .k { color: var(--info); }
+.st-code .s { color: var(--accent-ink); }
+
+/* A dot (environment colour, live status) and a filled badge next to a card title. */
+.st-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-soft); }
+.st-dot--ok { background: var(--ok); }
+.st-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-2); border-radius: var(--radius-label); background: var(--accent); color: var(--on-accent); font: 500 12px/18px var(--font-sans); }
+
+@media (max-width: 720px) {
+  .st-row { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+  .st-row__control { max-width: none; justify-content: flex-start; }
+  .st-row__control .st-input, .st-row--top .st-row__control, .st-row__control .st-field { width: 100%; }
+  .st-tiles { grid-auto-flow: row; grid-template-columns: 1fr; }
+}
+
+/* A CopyField's value box: 260px for a short value (a URL); `wide` keeps the row's 320px. */
+.st-row__control .st-input--copy { width: 260px; }
+
+/* Selects carry a chevron (Figma: "Viewer ▾", "Anyone ▾"); the native arrow is hidden. */
+.st-input:has(> select) { position: relative; padding-right: var(--space-8); }
+.st-input > select { appearance: none; -webkit-appearance: none; }
+.st-input:has(> select)::after { content: ""; position: absolute; top: 50%; right: var(--space-3); width: 10px; height: 10px; margin-top: -5px; background: var(--ink-muted); pointer-events: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat; }

@@ -1,70 +1,45 @@
-/* Access › API keys (#350, #810). Tokens from tokens.css only; the card and table reuse
-   .os-card (org settings) and .pk-table (Security → Passkeys); inputs reuse .ob-in. */
-.ak-card { margin-top: 0; }
-.ak-name { font-weight: 500; overflow-wrap: anywhere; }
-.ak-table .pk-name { width: auto; min-width: 140px; }
-.ak-prefix { font: 400 12.5px/20px var(--font-mono); color: var(--ink); white-space: nowrap; }
-.ak-table tr.is-inactive .ak-name, .ak-table tr.is-inactive .ak-prefix { color: var(--ink-muted); }
-.ak-table tr.is-revoked .ak-prefix { text-decoration: line-through; }
-.ak .pk-confirm code { padding: 1px 6px; }
-.ak-sub { display: block; margin-top: 2px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
-.ak-can { min-width: 120px; overflow-wrap: anywhere; }
-.ak-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-3); font: 400 13px/20px var(--font-sans); color: var(--ink); }
-/* A stronger edge than --border-strong, which is under 3:1 on the card in dark (#814, WCAG 1.4.11). Goes away with #893. */
-.ak .ob-in:not(:focus-within, :hover, .bad, .focus) { border-color: color-mix(in srgb, var(--ink-muted) 40%, var(--border-strong)); }
-.ak-tools__state { color: var(--ink-muted); }
-.ak-tools__select.ob-in { height: 32px; margin-left: calc(var(--space-2) * -1); padding: 0 8px; }
-.ak-tools__select select { height: 100%; min-width: 140px; border: 0; outline: 0; background-color: transparent; color: inherit; font: inherit; }
-.ak-tools__inactive { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; cursor: pointer; }
-.ak-tools__inactive input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-.ak-none { margin: var(--space-6) 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); text-align: center; }
-.ak-empty-link { margin: 0 0 var(--space-2); font: 500 13px/20px var(--font-sans); }
-.ak-empty-link a { color: var(--accent-ink); }
-.ob-notice.ak-readonly { margin-bottom: var(--space-4); }
-.ak-hint { margin: 6px 0 0; font: 400 12.5px/18px var(--font-sans); color: var(--ink-muted); }
-.ak .pg { margin-top: var(--space-4); }
+/* Access › API keys (#350, #810, Figma 08). The page is the settings kit (settings.css); this is the
+   key cell and the dialogs' option rows. Tokens from tokens.css only. */
+.ak-key-cell { display: flex; flex-direction: column; min-width: 0; }
+.ak-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font: 500 13px/20px var(--font-sans); overflow-wrap: anywhere; }
+.ak-prefix { font: 400 12px/18px var(--font-mono); color: var(--ink-muted); white-space: nowrap; }
+.st-table tr:is(.is-expired, .is-revoked) .ak-name { color: var(--ink-muted); }
+.st-table tr.is-revoked .ak-prefix { text-decoration: line-through; }
+.ak-can { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.ak-sub { display: block; margin-top: var(--space-1); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 
-/* App access (create and edit dialogs) */
+/* Option rows in the dialogs (scopes, app and environment access) */
+.ak-scopes { margin-left: 0; margin-right: 0; padding: 0; border: 0; min-width: 0; }
+.ak-scopes legend { width: 100%; padding: 0; }
+.ak-scope { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-card); cursor: pointer; }
+.ak-scope + .ak-scope { margin-top: var(--space-2); }
+.ak-scope.on { border-color: var(--accent); background: var(--accent-soft); }
+.ak-scope input { margin: 3px 0 0; accent-color: var(--accent); }
+.ak-scope b { display: block; font: 500 13px/20px var(--font-sans); color: var(--ink); }
+.ak-scope span span { display: block; font: 400 12.5px/18px var(--font-sans); color: var(--ink-muted); }
+.ak-scope:has(input:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .ak-scope.is-off { cursor: not-allowed; background: var(--surface-2); }
 .ak-scope.is-off b { color: var(--ink-muted); }
 .ak-scopes:disabled .ak-scope { cursor: not-allowed; opacity: .7; }
-.ak-picks { display: grid; gap: 2px; max-height: 200px; overflow-y: auto; margin: var(--space-2) 0 0; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-card); list-style: none; }
-.ak-picks label { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 6px; border-radius: var(--radius-control); font: 400 13px/18px var(--font-sans); color: var(--ink); cursor: pointer; }
+.ak-picks { display: grid; gap: 2px; max-height: 200px; overflow-y: auto; margin: var(--space-2) 0 0; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-card); list-style: none; }
+.ak-picks label { display: flex; align-items: center; gap: var(--space-3); min-height: 32px; padding: 0 var(--space-2); border-radius: var(--radius-control); font: 400 13px/20px var(--font-sans); color: var(--ink); cursor: pointer; }
 .ak-picks label:hover { background: var(--surface-2); }
 .ak-picks label:has(input:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .ak-picks input { margin: 0; accent-color: var(--accent); }
 .ak-picks span { min-width: 0; overflow-wrap: anywhere; }
 .ak-picks code { margin-left: auto; font: 400 12px/18px var(--font-mono); color: var(--ink-muted); }
 
-/* The environment to copy after creating a key */
-.ak-snippet__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: 6px; }
+.ak-expiry { display: flex; gap: var(--space-2); }
+.ak-expiry .st-input { flex: 1; min-width: 0; }
+
+/* The key shown once, and the environment lines to copy */
+.ak-key { padding-right: var(--space-1); background: var(--surface-2); }
+.ak-copied { min-height: 18px; margin: var(--space-2) 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.ak-snippet__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
 .ak-snippet__head .ob-l { margin: 0; }
-.ak-snippet { margin: 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-2); font: 400 12.5px/20px var(--font-mono); color: var(--ink); white-space: pre; }
+.ak-snippet { margin: 0; padding: var(--space-3) var(--space-3); overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-2); font: 400 12.5px/20px var(--font-mono); color: var(--ink); white-space: pre; }
 .ak-snippet:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 
-/* Create dialog */
-
-.ak-scopes { margin-left: 0; margin-right: 0; padding: 0; border: 0; min-width: 0; }
-.ak-scopes legend { width: 100%; padding: 0; }
-.ak-scope { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); cursor: pointer; }
-.ak-scope + .ak-scope { margin-top: var(--space-2); }
-.ak-scope.on { border-color: var(--accent); background: var(--accent-soft); }
-.ak-scope input { margin: 3px 0 0; accent-color: var(--accent); }
-.ak-scope b { display: block; font: 500 13px/18px var(--font-sans); color: var(--ink); }
-.ak-scope span span { display: block; font: 400 12.5px/18px var(--font-sans); color: var(--ink-muted); }
-.ak-scope:has(input:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
-
-.ak-expiry { display: flex; gap: var(--space-2); }
-.ak-expiry .ob-in { flex: 1; min-width: 0; padding: 0 10px; }
-.ak-expiry select, .ak-expiry input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background-color: transparent; color: inherit; font: inherit; }
-
-/* One-time reveal */
-.ob-notice.ak-warn { margin: var(--space-4) 0 0; }
-.ak-key.ob-in { padding-right: 10px; background: var(--surface-2); }
-.ak-key input { font: 400 13px/1 var(--font-mono); }
-.ak-copied { min-height: 18px; margin: 6px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
-
-@media (max-width: 860px) {
-  .ak-table td[data-label="State"] { align-items: center; }
+@media (max-width: 720px) {
   .ak-expiry { flex-direction: column; }
 }

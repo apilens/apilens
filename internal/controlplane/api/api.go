@@ -21,8 +21,10 @@ type Deps struct {
 	Projects ProjectService
 	APIKeys  APIKeyService
 	Privacy  PrivacyService
-	Capture  CaptureService
-	Context  ContextService
+	// InboundFilters reads and replaces projects' inbound filters.
+	InboundFilters InboundFilterService
+	Capture        CaptureService
+	Context        ContextService
 	// Apps manages a project's apps; AppRejections (nil without Valkey)
 	// reads the records ingest refused because of their app.
 	Apps          AppService
@@ -72,6 +74,7 @@ func Register(api huma.API, d Deps) {
 	NewProjects(d.Projects, d.Guard, d.Roles, d.Limiter, ratelimit.Rate(d.Limits.SlugCheckPerUser), d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)
 	NewAPIKeys(d.APIKeys, guard, d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)
 	NewPrivacy(d.Privacy, guard, d.Logger).Register(api)
+	NewInboundFilters(d.InboundFilters, guard, d.Logger).Register(api)
 	NewCapturePolicies(d.Capture, d.Guard, d.Logger).Register(api)
 	NewApps(d.Apps, d.AppRejections, guard, d.Logger).Register(api)
 	NewAccess(d.Access, guard, d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)

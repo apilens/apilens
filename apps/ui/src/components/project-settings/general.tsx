@@ -6,15 +6,10 @@ import type { ProjectDetail } from "@/lib/identity";
 import { formatDay, formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
 import { type GeneralDraft, type GeneralErrors, PROJECT_DESCRIPTION_MAX, PROJECT_NAME_MAX, checkGeneral, generalDraftOf } from "@/lib/project-general";
-import { CopyValue } from "../copy-value";
-import { DangerCard } from "./danger";
-import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
-import { PROJECT_SETTINGS } from "@/lib/data";
-import { PageHeader } from "../page-header";
 import { Notice } from "../notice";
-import "../org-settings/org-settings.css";
-import "../security/security.css";
+import { CopyField, ReadOnlyNote, SaveBar, SettingRow, SettingsCard, SettingsPage } from "../settings/settings";
+import { DangerCard } from "./danger";
 import "./general.css";
 
 /** The project and the names of the people its fields name (by user id); null when the API could not answer. */
@@ -22,30 +17,30 @@ export type GeneralLoad = { project: ProjectDetail; names: Record<string, string
 
 type Status = { tone: "ok" | "err"; text: string } | null;
 
+/** The page's one-line lead (Figma 5.13, 01 General). */
+export const GENERAL_LEAD = "The project’s name and the ids you use in the CLI and API.";
+
 /**
- * `/project/<project>/settings` (#815): the project's details (name and description), its identifiers
- * (slug, project ID, who created it and when) and, for holders of `project.delete`, the Danger
- * zone (pause, change slug, delete). A paused project shows a notice at the top with Resume for
- * those who may resume it. Holders of `project.update` (project admins and editors) edit the
- * details; everyone else sees them read-only.
+ * `/project/<project>/settings` (#815; Figma 5.13 01 General): the project's details (name and
+ * description), its identifiers (slug, project ID, who created it and when) and, for holders of
+ * `project.delete`, the Danger zone (pause, change slug, delete). A paused project shows a notice
+ * at the top with Resume for those who may resume it. Holders of `project.update` (project admins
+ * and editors) edit the details; everyone else sees them greyed.
  */
 export function ProjectGeneralSettings({
   project,
-  projectName,
   org,
   loaded,
   renamedFrom = null,
 }: {
   project: string;
-  projectName: string;
   org: string;
   loaded: GeneralLoad;
   renamedFrom?: string | null;
 }) {
   const edit = useCan("project.update").allowed;
   return (
-    <div className="page page--measure os pgen">
-      <PageHeader title={PROJECT_SETTINGS.label} lead={PROJECT_SETTINGS.lead} section="General" className="os-head" />
+    <SettingsPage title="General" lead={GENERAL_LEAD}>
       {loaded === null ? (
         <p className="pk-load-err" role="alert">
           Couldn’t load this project’s settings. Reload the page to try again.
@@ -53,7 +48,7 @@ export function ProjectGeneralSettings({
       ) : (
         <GeneralBody key={loaded.project.id} project={project} org={org} initial={loaded.project} names={loaded.names} edit={edit} renamedFrom={renamedFrom} />
       )}
-    </div>
+    </SettingsPage>
   );
 }
 
@@ -77,9 +72,9 @@ function GeneralBody({
     <>
       {current.paused_at ? <PausedNotice project={project} detail={current} names={names} onResumed={setCurrent} /> : null}
       {edit ? null : (
-        <Notice icon="lock" role="note">
-          You can see these settings. Only project admins and editors can change them.
-        </Notice>
+        <ReadOnlyNote>
+          <b>You can view these settings.</b> Only project admins and editors can change them.
+        </ReadOnlyNote>
       )}
       <DetailsCard project={project} current={current} edit={edit} onSaved={setCurrent} />
       <IdentifiersCard detail={current} names={names} />
@@ -122,7 +117,7 @@ function PausedNotice({ project, detail, names, onResumed }: { project: string; 
     >
       <p>
         Since <time dateTime={detail.paused_at ?? undefined} title={detail.paused_at ? formatExact(detail.paused_at, tz) : undefined}>{since}</time>
-        {by ? <> by {by}</> : null}, the ingest edge refuses data sent with this project’s keys. Stored data and the dashboard are unaffected.
+        {by ? <> by {by}</> : null}. New data is refused; the dashboard still works.
         {resume ? null : " A project admin can resume it."}
       </p>
       {error ? (
@@ -143,6 +138,7 @@ function DetailsCard({ project, current, edit, onSaved }: { project: string; cur
   const dirty = draft.name !== saved.name || draft.description !== saved.description;
   const count = [...draft.description.trim()].length;
   const over = count > PROJECT_DESCRIPTION_MAX;
+  const descError = errors.description ?? (over ? `${count} / ${PROJECT_DESCRIPTION_MAX} characters. Shorten it to save.` : undefined);
 
   const change = (field: keyof GeneralDraft, value: string) => {
     setDraft((d) => ({ ...d, [field]: value }));
@@ -181,87 +177,54 @@ function DetailsCard({ project, current, edit, onSaved }: { project: string; cur
   };
 
   return (
-    <form className="os-card" onSubmit={submit} aria-labelledby="pgen-details" noValidate>
-      <div className="os-card__head">
-        <h2 id="pgen-details">Details</h2>
-        <p>How the project appears in the sidebar, in lists and to the people who can see it.</p>
-      </div>
-      <div className="os-card__body">
-        <div className="ob-f">
-          <label className="ob-l" htmlFor="pgen-name">
-            Name
-          </label>
-          <div className={`ob-in${errors.name ? " bad" : ""}${edit ? "" : " ro"}`}>
-            <ObIcon name="folder" />
-            <input
-              id="pgen-name"
-              name="name"
-              autoComplete="off"
-              maxLength={PROJECT_NAME_MAX + 20}
-              value={draft.name}
-              disabled={!edit || pending}
-              onChange={(e) => change("name", e.target.value)}
-              aria-invalid={errors.name ? true : undefined}
-              aria-describedby={errors.name ? "pgen-name-err" : undefined}
-            />
-          </div>
-          {errors.name ? (
-            <p id="pgen-name-err" className="ob-err">
-              {errors.name}
-            </p>
-          ) : null}
-        </div>
-        <div className="ob-f">
-          <label className="ob-l" htmlFor="pgen-description">
-            Description<small>optional</small>
-          </label>
-          {!edit && !current.description ? (
-            <p className="pgen-empty">No description yet.</p>
-          ) : (
-            <textarea
-              id="pgen-description"
-              name="description"
-              className={`ah-field ah-field--lg${errors.description || over ? " bad" : ""}`}
-              rows={3}
-              placeholder="What this project monitors, for example: Storefront API: catalogue, cart and checkout."
-              value={draft.description}
-              disabled={!edit || pending}
-              onChange={(e) => change("description", e.target.value)}
-              aria-invalid={errors.description || over ? true : undefined}
-              aria-describedby={[edit ? "pgen-description-count" : "", errors.description ? "pgen-description-err" : ""].filter(Boolean).join(" ") || undefined}
-            />
-          )}
-          <div className="pgen-under">
-            {errors.description ? (
-              <p id="pgen-description-err" className="ob-err">
-                {errors.description}
+    <form className="pgen-form" onSubmit={submit} aria-labelledby="pgen-details-title" noValidate>
+      <SettingsCard title="Details" id="pgen-details">
+        <SettingRow label="Name" description="Shown in the sidebar and in lists." htmlFor="pgen-name">
+          <div className="st-field">
+            <div className={`st-input${errors.name ? " bad" : ""}`}>
+              <input
+                id="pgen-name"
+                name="name"
+                autoComplete="off"
+                maxLength={PROJECT_NAME_MAX + 20}
+                value={draft.name}
+                disabled={!edit || pending}
+                onChange={(e) => change("name", e.target.value)}
+                aria-invalid={errors.name ? true : undefined}
+                aria-describedby={errors.name ? "pgen-name-err" : undefined}
+              />
+            </div>
+            {errors.name ? (
+              <p id="pgen-name-err" className="st-field-err">
+                {errors.name}
               </p>
-            ) : (
-              <span />
-            )}
-            {edit ? (
-              <span id="pgen-description-count" className={`pgen-count${over ? " bad" : ""}`}>
-                {count} / {PROJECT_DESCRIPTION_MAX}
-              </span>
             ) : null}
           </div>
-        </div>
-      </div>
-      {edit ? (
-        <div className="os-card__foot">
-          <span className={`os-status${status ? ` ${status.tone}` : ""}`} role="status" aria-live="polite">
-            {status?.text ?? ""}
-          </span>
-          {dirty ? (
-            <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={reset} disabled={pending}>
-              Cancel
-            </button>
-          ) : null}
-          <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={!dirty || pending}>
-            Save
-          </button>
-        </div>
-      ) : null}
+        </SettingRow>
+        <SettingRow label="Description" description="Optional. What this project monitors." htmlFor="pgen-description">
+          <div className="st-field">
+            <div className={`st-input${descError ? " bad" : ""}`}>
+              <input
+                id="pgen-description"
+                name="description"
+                autoComplete="off"
+                placeholder={edit ? "Catalogue, cart and checkout." : "No description yet."}
+                value={draft.description}
+                disabled={!edit || pending}
+                onChange={(e) => change("description", e.target.value)}
+                aria-invalid={descError ? true : undefined}
+                aria-describedby={descError ? "pgen-description-err" : undefined}
+              />
+            </div>
+            {descError ? (
+              <p id="pgen-description-err" className="st-field-err">
+                {descError}
+              </p>
+            ) : null}
+          </div>
+        </SettingRow>
+      </SettingsCard>
+      {edit ? <SaveBar dirty={dirty} pending={pending} status={status} onDiscard={reset} /> : null}
     </form>
   );
 }
@@ -271,36 +234,26 @@ function IdentifiersCard({ detail, names }: { detail: ProjectDetail; names: Reco
   // The date always; who created it only when that was recorded (#999: not "Not recorded · Nov 6").
   const creator = detail.created_by === null ? null : (names[detail.created_by] ?? "a former member");
   return (
-    <section className="os-card" aria-labelledby="pgen-ids">
-      <div className="os-card__head">
-        <h2 id="pgen-ids">Identifiers</h2>
-        <p>Use these in the CLI and API calls; SDKs use an API key instead. The project ID never changes.</p>
-      </div>
-      <div className="os-card__body">
-        <dl className="pgen-ids">
-          <div>
-            <dt>Slug</dt>
-            <dd>
-              <CopyValue value={detail.slug} label="slug" />
-            </dd>
-          </div>
-          <div>
-            <dt>Project ID</dt>
-            <dd>
-              <CopyValue value={detail.id} label="project ID" />
-            </dd>
-          </div>
-          <div>
-            <dt>Created</dt>
-            <dd>
-              <time dateTime={detail.created_at} title={formatExact(detail.created_at, tz)}>
-                {formatDay(detail.created_at, tz)}
-              </time>
-              {creator ? ` by ${creator}` : null}
-            </dd>
-          </div>
-        </dl>
-      </div>
-    </section>
+    <SettingsCard title="Identifiers" id="pgen-ids">
+      <SettingRow label="Slug" description="Used in URLs and the CLI." htmlFor="pgen-slug">
+        <IdValue id="pgen-slug" value={detail.slug} label="slug" />
+      </SettingRow>
+      <SettingRow label="Project ID" description="Never changes." htmlFor="pgen-id">
+        <IdValue id="pgen-id" value={detail.id} label="project ID" />
+      </SettingRow>
+      <SettingRow label="Created">
+        <span className="pgen-created">
+          <time dateTime={detail.created_at} title={formatExact(detail.created_at, tz)}>
+            {formatDay(detail.created_at, tz)}
+          </time>
+          {creator ? ` by ${creator}` : null}
+        </span>
+      </SettingRow>
+    </SettingsCard>
   );
+}
+
+/** A read-only mono value with its Copy button (the kit's CopyField). */
+function IdValue({ id, value, label }: { id: string; value: string; label: string }) {
+  return <CopyField id={id} value={value} label={label} wide />;
 }

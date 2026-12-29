@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KEY_PLACEHOLDER, snippetsFor } from "./install";
-import { SDK_LANGUAGES, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "./sdk-setup";
+import { SDK_LANGUAGES, frameworkGuides, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "./sdk-setup";
 
 const INGEST = "https://ingest.example.com";
 
@@ -11,15 +11,17 @@ describe("SDK_LANGUAGES", () => {
 });
 
 describe("setupSnippets", () => {
-  it("is onboarding's SDK snippets with the key placeholder and the project slug as app name", () => {
+  it("is onboarding's SDK snippets, minimal, with the key placeholder and the project slug as app name", () => {
     for (const l of SDK_LANGUAGES) {
       const got = setupSnippets(l.id, "shop", INGEST);
-      expect(got).toEqual(snippetsFor({ language: l.id, appId: "shop", ingestUrl: INGEST, posture: "metadata" }));
-      expect(got.length).toBeGreaterThan(0);
+      expect(got).toEqual(snippetsFor({ language: l.id, appId: "shop", ingestUrl: INGEST, posture: "metadata", minimal: true }));
+      expect(got.map((s) => s.id)).toEqual(["install", "env", "code"]);
       const all = got.map((s) => s.code).join("\n");
       expect(all).toContain(`export APILENS_API_KEY=${KEY_PLACEHOLDER}`);
       expect(all).toContain(`${INGEST}/v1`);
       expect(all).toContain("shop");
+      // Capture tuning lives on the Capture and Privacy pages, not in the setup snippet.
+      expect(all).not.toMatch(/capture[_-]?profile|captureProfile|redact/i);
     }
   });
 
@@ -52,5 +54,15 @@ describe("lastDataLine", () => {
     expect(lastDataLine({ received: true, first_at: "x", last_at: "2026-11-13T10:00:00Z", count_1h: 3 }, ago)).toBe("Last data received 2m ago.");
     expect(lastDataLine({ received: false, first_at: null, last_at: null, count_1h: 0 }, ago)).toBe("No data received yet.");
     expect(lastDataLine(null, ago)).toMatch(/^Couldn’t check/);
+  });
+});
+
+describe("frameworkGuides", () => {
+  it("lists each language's framework guides, then Other frameworks", () => {
+    const py = frameworkGuides("https://docs.apilens.ai/", "python");
+    expect(py[0]).toEqual({ label: "FastAPI", href: "https://docs.apilens.ai/setup-guides/fastapi" });
+    expect(py.map((g) => g.label)).toEqual(["FastAPI", "Django", "Flask", "Starlette", "Litestar", "BlackSheep", "Other frameworks"]);
+    expect(frameworkGuides("https://docs.apilens.ai", "java").map((g) => g.label)).toEqual(["Spring MVC", "Spring WebFlux", "Other frameworks"]);
+    expect(frameworkGuides("https://docs.apilens.ai", "go")).toEqual([]);
   });
 });

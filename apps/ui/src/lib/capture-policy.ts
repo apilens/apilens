@@ -30,6 +30,31 @@ export function payloadBounds(p: Pick<CapturePolicy, "default_max_payload_bytes"
 
 const PRESETS = [16_384, 65_536, 262_144, 1_048_576];
 
+/**
+ * The request body sizes the form offers (the familiar Never / Small / Medium / Always of SDK
+ * request-body settings): Small 1 KB, Medium 10 KB, Always up to the install's limit.
+ */
+export type BodySize = "never" | "small" | "medium" | "always" | "custom";
+export const BODY_SMALL = 1024;
+export const BODY_MEDIUM = 10_240;
+
+/** Which body size a draft is: never when request bodies are off, else by its cap (empty = the default `fallback`). */
+export function bodySizeOf(d: Pick<PolicyDraft, "capture_request_body" | "cap">, fallback: number, limit: number): BodySize {
+  if (!d.capture_request_body) return "never";
+  const bytes = d.cap.trim() === "" ? fallback : Number(d.cap.trim());
+  if (bytes === BODY_SMALL) return "small";
+  if (bytes === BODY_MEDIUM) return "medium";
+  if (bytes === limit) return "always";
+  return "custom";
+}
+
+/** The draft patch for a picked size: never turns request bodies off and keeps the cap; the others set both. */
+export function bodySizePatch(size: Exclude<BodySize, "custom">, limit: number): Partial<PolicyDraft> {
+  if (size === "never") return { capture_request_body: false };
+  const bytes = size === "small" ? BODY_SMALL : size === "medium" ? BODY_MEDIUM : limit;
+  return { capture_request_body: true, cap: String(bytes) };
+}
+
 /** The cap presets the form offers: 16 KiB, 64 KiB, 256 KiB and 1 MiB up to `limit`, plus `limit` itself when larger. */
 export function capPresets(limit: number): number[] {
   const out = PRESETS.filter((b) => b <= limit);
