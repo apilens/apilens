@@ -123,7 +123,7 @@ type spanAttribution struct {
 // classifyTrace decides what a trace is from its requests and from what its
 // spans say. The first request wins as the endpoint: requests come oldest
 // first, and the first is the one that started the trace.
-func classifyTrace(requests []traceRequest, spans int, sa spanAttribution) traceAttribution {
+func classifyTrace(requests []traceRequest, hasSpans bool, sa spanAttribution) traceAttribution {
 	var a traceAttribution
 	switch {
 	case len(requests) > 0:
@@ -140,7 +140,7 @@ func classifyTrace(requests []traceRequest, spans int, sa spanAttribution) trace
 	default:
 		a.Kind, a.Reason = traceKindUnattributed, unattributedReason(sa.waiting, sa.none)
 	}
-	if spans == 0 && len(requests) > 0 {
+	if !hasSpans && len(requests) > 0 {
 		a.DetailSampledOut = true
 		for _, r := range requests {
 			if r.Sampled {
@@ -158,16 +158,30 @@ func classifyTrace(requests []traceRequest, spans int, sa spanAttribution) trace
 // bound is dropped when the read was cut). A trace without stored spans has
 // no span rows and no queue rows, so nothing is read for it.
 func (s *Service) traceAttribution(ctx context.Context, project uuid.UUID, traceID string, requests []traceRequest, spans []spanOut, truncated bool) (traceAttribution, error) {
-	var sa spanAttribution
 	if len(spans) == 0 {
-		return classifyTrace(requests, 0, sa), nil
+		return s.attributeTrace(ctx, project, traceID, requests, false, time.Time{}, nil)
+	}
+	var last *time.Time
+	if !truncated {
+		last = &spans[len(spans)-1].Start
+	}
+	return s.attributeTrace(ctx, project, traceID, requests, true, spans[0].Start, last)
+}
+
+// attributeTrace is traceAttribution for a caller that knows only whether the
+// trace has stored spans and when the first and the last of them started; a
+// nil last leaves the reads open ended.
+func (s *Service) attributeTrace(ctx context.Context, project uuid.UUID, traceID string, requests []traceRequest, hasSpans bool, first time.Time, last *time.Time) (traceAttribution, error) {
+	var sa spanAttribution
+	if !hasSpans {
+		return classifyTrace(requests, false, sa), nil
 	}
 	// Bound as microseconds: a time.Time argument is sent to the second.
 	where := "project_id = ? AND trace_id = ? AND timestamp >= fromUnixTimestamp64Micro(?, 'UTC')"
-	args := []any{project, traceID, spans[0].Start.UnixMicro()}
-	if !truncated {
+	args := []any{project, traceID, first.UnixMicro()}
+	if last != nil {
 		where += " AND timestamp <= fromUnixTimestamp64Micro(?, 'UTC')"
-		args = append(args, spans[len(spans)-1].Start.UnixMicro())
+		args = append(args, last.UnixMicro())
 	}
 	// The aliases never reuse a column name: one that did would shadow the
 	// column inside the other aggregates.
@@ -190,5 +204,5 @@ func (s *Service) traceAttribution(ctx context.Context, project uuid.UUID, trace
 			return traceAttribution{}, internalError("trace attribution queue", err)
 		}
 	}
-	return classifyTrace(requests, len(spans), sa), nil
+	return classifyTrace(requests, true, sa), nil
 }

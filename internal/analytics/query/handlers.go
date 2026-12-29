@@ -220,6 +220,7 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerConsumerGroupTraffic(api, s)
 	registerAnonymousCallers(api, s)
 	registerTraces(api, s)
+	registerTraceReads(api, s)
 	registerTraceSearch(api, s)
 	registerDependencyDetail(api, s)
 	registerDependencyStatus(api, s)
@@ -816,13 +817,13 @@ func (s *Service) trace(ctx context.Context, in *traceInput) (*traceOutput, erro
 	if err != nil {
 		return nil, err
 	}
-	if out.Body.Requests, err = s.traceRequests(qctx, p.ProjectID, in.TraceID); err != nil {
+	if out.Body.Requests, err = s.traceRequests(qctx, p.ProjectID, in.TraceID, nil); err != nil {
 		return nil, err
 	}
 	if out.Body.Attribution, err = s.traceAttribution(qctx, p.ProjectID, in.TraceID, out.Body.Requests, out.Body.Spans, out.Body.Truncated); err != nil {
 		return nil, err
 	}
-	if out.Body.PerformanceIssues, err = s.tracePerformanceFindings(qctx, p.ProjectID, in.TraceID); err != nil {
+	if out.Body.PerformanceIssues, err = s.tracePerformanceFindings(qctx, p.ProjectID, in.TraceID, nil); err != nil {
 		// The trace stays whole without its findings (e.g. a query role ahead of its migration).
 		slog.Warn("performance findings of trace unavailable", "error", err)
 		out.Body.PerformanceIssues = []TracePerformanceFinding{}
