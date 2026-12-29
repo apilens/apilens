@@ -1,8 +1,8 @@
 "use client";
 
-import { type DragEvent, type FormEvent, useEffect, useRef, useState, useTransition } from "react";
+import { type FormEvent, useEffect, useRef, useState, useTransition } from "react";
 import { type EnvironmentsResult, addEnvironment, removeEnvironment, reorderEnvironments, updateEnvironment } from "@/app/project/[project]/settings/environments-actions";
-import { ENVIRONMENT_COLORS, ENVIRONMENT_COLOR_LABELS, inOrder, lastSeenText, moveEnvironment, newEnvironmentError, removeBlocker, stepEnvironment } from "@/lib/environments";
+import { ENVIRONMENT_COLORS, ENVIRONMENT_COLOR_LABELS, inOrder, lastSeenText, newEnvironmentError, removeBlocker, stepEnvironment } from "@/lib/environments";
 import type { Environment, EnvironmentColor, EnvironmentsList, UpdateEnvironmentRequest } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
 import { useTimeZone } from "@/lib/time-zone-context";
@@ -26,7 +26,7 @@ const ADD_ID = "env-add";
  * `/project/<project>/settings/environments` (#816, #753 D11; Figma 5.13 02 Environments): the
  * project's environments in order, each with its colour, production label, where it came from, when
  * data last arrived and the keys limited to it. Holders of `project.update` (project admins and
- * editors) add, reorder (drag, or Move up/down in the row's menu), colour, mark as production, hide
+ * editors) add, reorder (Move up/down in the row's menu), colour, mark as production, hide
  * and remove; an environment with data can only be hidden. Hidden ones sit in a collapsed group;
  * pickers such as Traffic's leave them out. Viewers see the list only.
  */
@@ -77,16 +77,6 @@ function blockedText(e: Environment, fallback: string): string {
   return e.hidden ? `${sentence}.` : `${sentence}. Hide it instead: it keeps receiving data but leaves pickers and filters.`;
 }
 
-/** The full order after `name` is dropped at `to` among the visible ones; hidden ones keep their places. */
-function dropOrder(envs: readonly Environment[], name: string, to: number): string[] | null {
-  const all = inOrder(envs);
-  const visible = all.filter((e) => !e.hidden).map((e) => e.name);
-  const moved = moveEnvironment(visible, name, to);
-  if (moved.every((n, i) => n === visible[i])) return null;
-  let at = 0;
-  return all.map((e) => (e.hidden ? e.name : moved[at++]));
-}
-
 function Editor({
   project,
   initial,
@@ -103,7 +93,6 @@ function Editor({
   const [list, setList] = useState(initial);
   const [status, setStatus] = useState<Status>(null);
   const [focus, setFocus] = useState<string | null>(null);
-  const [dragging, setDragging] = useState<string | null>(null);
   const [busy, start] = useTransition();
 
   const envs = inOrder(list.environments ?? []);
@@ -144,10 +133,6 @@ function Editor({
       if (!names) return;
       apply(() => reorderEnvironments(project, names), `Moved ${env.name} ${step < 0 ? "up" : "down"}.`, rowId(env.name, "menu"));
     },
-    drop: (name, to) => {
-      const names = dropOrder(envs, name, to);
-      if (names) apply(() => reorderEnvironments(project, names), `Moved ${name}.`);
-    },
     patch: (env, body, done) => apply(() => updateEnvironment(project, env.name, body), done, rowId(env.name, "menu")),
     hide: (env) =>
       apply(() => updateEnvironment(project, env.name, { hidden: true }), `${env.name} is hidden. It still receives data; pickers leave it out.`, "env-hidden-summary"),
@@ -180,7 +165,7 @@ function Editor({
     if (!busy) setOpen(null);
   };
 
-  const rowProps = { manage, busy, actions, dragging, setDragging };
+  const rowProps = { manage, busy, actions };
   const current = open && open.kind !== "add" ? byName(open.name) : undefined;
 
   return (
@@ -193,7 +178,7 @@ function Editor({
       <SettingsCard
         title="Environments"
         id="env-list"
-        description={envs.length === 0 ? undefined : `${envs.length} of ${list.max_environments} used.${manage && visible.length > 1 ? " Drag to reorder." : ""}`}
+        description={envs.length === 0 ? undefined : `${envs.length} of ${list.max_environments} used.`}
       >
         <div aria-busy={busy}>
           {envs.length === 0 ? (
@@ -214,7 +199,7 @@ function Editor({
           ) : (
             <ul className="env-rows" aria-label="Environments in order">
               {visible.map((e, i) => (
-                <Row key={e.name} env={e} index={i} first={i === 0} last={i === visible.length - 1} {...rowProps} />
+                <Row key={e.name} env={e} first={i === 0} last={i === visible.length - 1} {...rowProps} />
               ))}
             </ul>
           )}
@@ -224,7 +209,7 @@ function Editor({
               <p className="env-hidden__note">Hidden environments still receive data. Pickers and filters leave them out.</p>
               <ul className="env-rows" aria-label="Hidden environments">
                 {hidden.map((e, i) => (
-                  <Row key={e.name} env={e} index={i} first last {...rowProps} />
+                  <Row key={e.name} env={e} first last {...rowProps} />
                 ))}
               </ul>
             </details>
@@ -272,7 +257,6 @@ function Editor({
 
 interface RowActions {
   move: (env: Environment, step: -1 | 1) => void;
-  drop: (name: string, to: number) => void;
   patch: (env: Environment, body: UpdateEnvironmentRequest, done: string) => void;
   hide: (env: Environment) => void;
   show: (env: Environment) => void;
@@ -284,30 +268,22 @@ const rowId = (name: string, what: string) => `env-${what}-${name}`;
 
 function Row({
   env: e,
-  index,
   first,
   last,
   manage,
   busy,
   actions,
-  dragging,
-  setDragging,
 }: {
   env: Environment;
-  index: number;
   first: boolean;
   last: boolean;
   manage: boolean;
   busy: boolean;
   actions: RowActions;
-  dragging: string | null;
-  setDragging: (name: string | null) => void;
 }) {
   const tz = useTimeZone();
-  const [over, setOver] = useState(false);
   const titleId = rowId(e.name, "title");
   const colour = e.color ? ENVIRONMENT_COLOR_LABELS[e.color] : "No colour";
-  const draggable = manage && !busy && !e.hidden;
 
   const menu: RowAction[] = [
     { label: "Colour", onSelect: () => actions.askColour(e) },
@@ -325,48 +301,9 @@ function Row({
     { label: "Remove", onSelect: () => actions.askRemove(e), danger: true },
   ];
 
-  const dragProps = draggable
-    ? {
-        draggable: true,
-        onDragStart: (ev: DragEvent<HTMLLIElement>) => {
-          ev.dataTransfer.effectAllowed = "move";
-          ev.dataTransfer.setData("text/plain", e.name);
-          setDragging(e.name);
-        },
-        onDragEnd: () => {
-          setDragging(null);
-          setOver(false);
-        },
-        onDragOver: (ev: DragEvent<HTMLLIElement>) => {
-          if (!dragging || dragging === e.name) return;
-          ev.preventDefault();
-          setOver(true);
-        },
-        onDragLeave: () => setOver(false),
-        onDrop: (ev: DragEvent<HTMLLIElement>) => {
-          ev.preventDefault();
-          setOver(false);
-          const name = dragging;
-          setDragging(null);
-          if (name && name !== e.name) actions.drop(name, index);
-        },
-      }
-    : {};
 
   return (
-    <li className={`st-row env-row${dragging === e.name ? " is-dragging" : ""}${over ? " is-over" : ""}`} aria-labelledby={titleId} {...dragProps}>
-      {manage && !e.hidden ? (
-        <span className="env-grip" aria-hidden="true">
-          <svg viewBox="0 0 16 16" width="12" height="12">
-            {[4, 8, 12].map((y) => (
-              <g key={y}>
-                <circle cx="6" cy={y} r="1.1" />
-                <circle cx="10" cy={y} r="1.1" />
-              </g>
-            ))}
-          </svg>
-        </span>
-      ) : null}
+    <li className="st-row env-row" aria-labelledby={titleId}>
       <span className={`st-dot env-dot${e.color ? "" : " env-dot--none"}`} style={e.color ? { background: `var(--env-${e.color})` } : undefined} aria-hidden="true" />
       <div className="st-row__text">
         <span className="st-row__label env-head">

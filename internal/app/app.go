@@ -47,6 +47,7 @@ import (
 	identitydb "github.com/apilens/apilens/internal/controlplane/identity/store/db"
 	"github.com/apilens/apilens/internal/controlplane/identity/token"
 	"github.com/apilens/apilens/internal/controlplane/identity/twofactor"
+	"github.com/apilens/apilens/internal/controlplane/inboundfilters"
 	"github.com/apilens/apilens/internal/controlplane/notify"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
@@ -133,6 +134,7 @@ type App struct {
 	verifier   *apikeys.Verifier
 	apps       *catalog.AppResolver
 	privacy    *privacy.Resolver
+	filters    *inboundfilters.Resolver
 	sink       *pipeline.DirectSink
 	// workers is filled by modules during init; jobs runs them afterwards.
 	workers *jobs.Registry
@@ -353,6 +355,7 @@ func (a *App) initCatalog(context.Context) (modules.Service, error) {
 		a.pool, audit.New(a.pool), appsvc.Limits{MaxApps: a.cfg.Ingest.MaxAppsPerProject, MaxNewPerHour: a.cfg.Ingest.MaxNewAppsPerHour},
 	))
 	a.privacy = privacy.NewResolver(a.queries, a.cfg.Ingest.AppCacheTTL)
+	a.filters = inboundfilters.NewResolver(a.queries, a.cfg.Ingest.AppCacheTTL)
 	if a.valkey == nil {
 		return nil, nil
 	}
@@ -571,7 +574,7 @@ func newPurger(pool *pgxpool.Pool, conn driver.Conn, vk valkey.Client, files pur
 }
 
 func (a *App) initEdge(ctx context.Context) (modules.Service, error) {
-	edge := ingest.New(a.verifier, a.apps, a.sink, a.cfg.Ingest, a.logger, a.registry).WithPrivacy(a.privacy).WithMetadata(a.queries).
+	edge := ingest.New(a.verifier, a.apps, a.sink, a.cfg.Ingest, a.logger, a.registry).WithPrivacy(a.privacy).WithInboundFilters(a.filters).WithMetadata(a.queries).
 		WithCapture(capture.NewResolver(a.queries, a.cfg.Ingest.AppCacheTTL))
 	// Config validation guarantees Valkey when a project quota is set.
 	// Per-key rate limits (api_keys.rate_limit_per_minute) share the same
@@ -706,26 +709,35 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 		}
 	})
 	var appRejections controlplaneapi.AppRejectionReader
+	filterService := inboundfilters.NewService(a.pool).WithAudit(audit.New(a.pool)).OnSave(func(projectID uuid.UUID) {
+		// This process sees the change at once; other edges within the app
+		// cache TTL.
+		if a.filters != nil {
+			a.filters.Forget(projectID)
+		}
+	})
 	if a.valkey != nil {
 		appRejections = ingest.NewValkeyStats(a.valkey)
+		filterService.WithCounter(ingest.NewValkeyStats(a.valkey), a.logger)
 	}
 	controlplaneapi.Register(a.server.API(), controlplaneapi.Deps{
-		Orgs:          orgService,
-		Members:       orgService,
-		Apps:          appService,
-		AppRejections: appRejections,
-		Access:        access.New(a.pool).WithAudit(audit.New(a.pool)).WithMaxDirectMembers(a.cfg.Access.MaxDirectMembersPerProject).WithNotifier(notify.New(a.jobs)),
-		Audit:         auditlog.New(a.pool, a.checker()),
-		Projects:      projects.New(a.pool).WithAudit(audit.New(a.pool)).WithAnyRepositoryHost(a.cfg.Integrations.AllowAnyRepositoryHost).WithDataRetention(time.Duration(a.cfg.Retention.Longest())*24*time.Hour).WithDeletion(a.cfg.Project.DeletionGrace, a.invalidateAPIKey, a.logger).WithNotifier(notify.New(a.jobs)),
-		APIKeys:       apikeys.NewService(a.pool, audit.New(a.pool), a.invalidateAPIKey, a.logger).WithMaxKeys(a.cfg.Ingest.MaxKeysPerProject).WithNotifier(notify.New(a.jobs)),
-		Privacy:       privacy.NewService(a.pool).WithAudit(audit.New(a.pool)),
-		Capture:       capture.NewService(a.pool, audit.New(a.pool)).WithLimit(int(a.cfg.Ingest.MaxPayloadBytesLimit)),
-		Context:       usercontext.New(a.pool, a.checker()),
-		Guard:         a.guard(),
-		Roles:         a.checker(),
-		Limiter:       limiter,
-		Limits:        a.cfg.Identity.RateLimits,
-		Logger:        a.logger,
+		Orgs:           orgService,
+		Members:        orgService,
+		Apps:           appService,
+		AppRejections:  appRejections,
+		Access:         access.New(a.pool).WithAudit(audit.New(a.pool)).WithMaxDirectMembers(a.cfg.Access.MaxDirectMembersPerProject).WithNotifier(notify.New(a.jobs)),
+		Audit:          auditlog.New(a.pool, a.checker()),
+		Projects:       projects.New(a.pool).WithAudit(audit.New(a.pool)).WithAnyRepositoryHost(a.cfg.Integrations.AllowAnyRepositoryHost).WithDataRetention(time.Duration(a.cfg.Retention.Longest())*24*time.Hour).WithDeletion(a.cfg.Project.DeletionGrace, a.invalidateAPIKey, a.logger).WithNotifier(notify.New(a.jobs)),
+		APIKeys:        apikeys.NewService(a.pool, audit.New(a.pool), a.invalidateAPIKey, a.logger).WithMaxKeys(a.cfg.Ingest.MaxKeysPerProject).WithNotifier(notify.New(a.jobs)),
+		Privacy:        privacy.NewService(a.pool).WithAudit(audit.New(a.pool)),
+		InboundFilters: filterService,
+		Capture:        capture.NewService(a.pool, audit.New(a.pool)).WithLimit(int(a.cfg.Ingest.MaxPayloadBytesLimit)),
+		Context:        usercontext.New(a.pool, a.checker()),
+		Guard:          a.guard(),
+		Roles:          a.checker(),
+		Limiter:        limiter,
+		Limits:         a.cfg.Identity.RateLimits,
+		Logger:         a.logger,
 
 		SensitiveActionMaxAge: a.cfg.Identity.SensitiveActionMaxAge,
 		AuditRetentionDays:    a.cfg.Audit.Retention,
@@ -814,29 +826,33 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 	handoff := identity.NewValkeyHandoffStore(a.valkey)
 	ssoEnforcement := identity.NewSSOEnforcement(identitydb.New(a.pool), a.cfg.Identity.Issuer)
 	identity.NewHandoff(a.cfg.Identity, handoff, limiter, a.logger).Register(a.server.API())
-	identity.NewEmailStart(a.cfg.Identity, identity.EmailStartDeps{
+	emailStart := identity.NewEmailStart(a.cfg.Identity, identity.EmailStartDeps{
 		Tokens: emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode}),
 		Users:  identitydb.New(a.pool),
 		Jobs:   a.jobs,
 		Audit:  audit.New(a.pool),
 		SSO:    ssoEnforcement,
-	}, limiter, a.logger).Register(a.server.API())
+	}, limiter, a.logger)
+	emailStart.Register(a.server.API())
 	identity.NewSSOLookup(a.cfg.Identity, identitydb.New(a.pool), limiter, a.logger).Register(a.server.API())
-	// Invitation links live under /api/v1/auth, so the identity role serves
-	// them; accepting writes the membership through the outbox.
-	controlplaneapi.NewInvitationLinks(orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs).WithMaxProjectMembers(a.cfg.Access.MaxDirectMembersPerProject), limiter,
-		ratelimit.Rate(a.cfg.Identity.RateLimits.InvitationLookupPerIP), a.logger).Register(a.server.API())
 	controlplaneapi.NewUnsubscribes(alerts.NewUnsubscribes(a.pool), limiter,
 		ratelimit.Rate(a.cfg.Identity.RateLimits.InvitationLookupPerIP), a.logger).Register(a.server.API())
-	identity.NewEmailVerify(a.cfg.Identity, identity.EmailVerifyDeps{
+	emailVerify := identity.NewEmailVerify(a.cfg.Identity, identity.EmailVerifyDeps{
 		Codes:    emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode}),
 		Users:    identity.NewPGSignInUsers(a.pool),
 		Sessions: sessions,
 		PreAuth:  identity.NewValkeyPreAuthStore(a.valkey),
 		Audit:    audit.New(a.pool),
-	}, limiter, a.logger).Register(a.server.API())
+	}, limiter, a.logger)
+	emailVerify.Register(a.server.API())
 	accounts := account.New(a.pool, orgs.NewOwnership(a.pool)).WithJobs(a.jobs)
 	identity.NewAccount(accounts, a.logger).Register(a.server.API())
+	// Invitation links live under /api/v1/auth, so the identity role serves
+	// them; accepting writes the membership through the outbox.
+	controlplaneapi.NewInvitationLinks(orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs).WithMaxProjectMembers(a.cfg.Access.MaxDirectMembersPerProject), limiter,
+		ratelimit.Rate(a.cfg.Identity.RateLimits.InvitationLookupPerIP), a.logger).
+		WithSignIn(identity.NewInvitedSignIn(emailStart, emailVerify, accounts), ratelimit.Rate(a.cfg.Identity.RateLimits.EmailStartPerIP)).
+		Register(a.server.API())
 	identity.NewOnboarding(accounts, a.logger).Register(a.server.API())
 	kek, err := a.cfg.Identity.KEK()
 	if err != nil {

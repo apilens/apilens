@@ -11,7 +11,7 @@ export type RetentionLoad = Retention | { error: string };
 const DESCRIPTION = "Set by the install’s operator, the same for every project.";
 
 /**
- * The Retention card at the bottom of `/project/<project>/settings/usage` (#818, #753 D10; formerly its
+ * The Retention card at the bottom of `/project/<project>/settings/stats` (#818, #753 D10; formerly its
  * own page): how long each signal is kept, one small tile each, from `GET /projects/{slug}/retention`.
  * Read-only for everyone: retention is set per install by its operator, never per project. It
  * streams in behind RetentionLoading.

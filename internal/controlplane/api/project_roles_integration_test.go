@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apilens/apilens/internal/controlplane/inboundfilters"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
@@ -28,6 +29,7 @@ func setupProjectRoles(t *testing.T) *projectRolesFixture {
 	t.Helper()
 	f := setupKeys(t)
 	NewPrivacy(privacy.NewService(f.pool), f.projectGuard(t), testutil.Logger(t)).Register(f.api)
+	NewInboundFilters(inboundfilters.NewService(f.pool), f.projectGuard(t), testutil.Logger(t)).Register(f.api)
 	users := map[string]uuid.UUID{}
 	for _, name := range []string{"owner", "admin", "editor", "viewer", "outsider"} {
 		users[name] = f.user(t, "pr-"+name+"@example.com")
@@ -145,6 +147,12 @@ func TestProjectOperationsFollowProjectRoles(t *testing.T) {
 		}, want{ok, ok, ok, hidden}},
 		{"put-privacy-policy", func(u uuid.UUID) *httptest.ResponseRecorder {
 			return f.api.Put(shop+"/privacy-policy", as(u), map[string]any{"mask_headers": []string{"x-secret"}})
+		}, want{ok, ok, refused, hidden}},
+		{"get-inbound-filters", func(u uuid.UUID) *httptest.ResponseRecorder {
+			return f.api.Get(shop+"/inbound-filters", as(u))
+		}, want{ok, ok, ok, hidden}},
+		{"put-inbound-filters", func(u uuid.UUID) *httptest.ResponseRecorder {
+			return f.api.Put(shop+"/inbound-filters", as(u), map[string]any{"health_checks": true, "bots": false, "localhost": true})
 		}, want{ok, ok, refused, hidden}},
 		{"list-api-keys", func(u uuid.UUID) *httptest.ResponseRecorder {
 			return f.api.Get(shop+"/api-keys", as(u))

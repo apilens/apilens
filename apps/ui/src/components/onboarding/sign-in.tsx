@@ -46,7 +46,8 @@ import {
 } from "@/lib/passkey-sign-in";
 import { showsOr, signInLayout } from "@/lib/sign-in-layout";
 import { checkNames } from "@/lib/sign-up-names";
-import { BusyButton, QuietAction } from "./auth-primitives";
+import { BusyButton, GoogleButton, QuietAction } from "./auth-primitives";
+import { NameFields } from "./name-fields";
 import { Notice } from "../notice";
 import { ObIcon, ObShell, describedBy } from "./ob";
 import { PasskeyMismatch } from "./passkey-mismatch";
@@ -632,10 +633,7 @@ export function SignIn({
             </button>
           ) : null}
           {layout.google && googleStart ? (
-            <a className="ah-btn ah-btn--secondary au-btn-full sx-provider" href={googleStartHref(googleStart, next)}>
-              <GoogleMark />
-              Continue with Google
-            </a>
+            <GoogleButton href={googleStartHref(googleStart, next)} />
           ) : null}
           {layout.quiet === "email_code" ? (
             <QuietAction onClick={() => submit(undefined, { code: true })} disabled={busy || limited}>
@@ -656,34 +654,16 @@ export function SignIn({
       {notices}
       <form id="si-form" onSubmit={submit} noValidate>
         {signup ? (
-          <div className="sx-row2">
-            <div className="ob-f">
-              <label className="ob-l" htmlFor="su-first">
-                First name
-              </label>
-              <div className={`ob-in${firstErr ? " bad" : ""}`}>
-                <input ref={firstInput} id="su-first" name="given-name" autoComplete="given-name" autoFocus value={firstName} onChange={(e) => setFirstName(e.target.value)} aria-invalid={Boolean(firstErr)} aria-describedby={describedBy(firstErr && "su-first-err")} />
-              </div>
-              {firstErr ? (
-                <p id="su-first-err" className="ob-err">
-                  {firstErr}
-                </p>
-              ) : null}
-            </div>
-            <div className="ob-f">
-              <label className="ob-l" htmlFor="su-last">
-                Last name
-              </label>
-              <div className={`ob-in${lastErr ? " bad" : ""}`}>
-                <input id="su-last" name="family-name" autoComplete="family-name" value={lastName} onChange={(e) => setLastName(e.target.value)} aria-invalid={Boolean(lastErr)} aria-describedby={describedBy(lastErr && "su-last-err")} />
-              </div>
-              {lastErr ? (
-                <p id="su-last-err" className="ob-err">
-                  {lastErr}
-                </p>
-              ) : null}
-            </div>
-          </div>
+          <NameFields
+            id="su"
+            names={{ first: firstName, last: lastName }}
+            onChange={(n) => {
+              setFirstName(n.first);
+              setLastName(n.last);
+            }}
+            errors={{ first: firstErr, last: lastErr }}
+            firstRef={firstInput}
+          />
         ) : null}
         <div className="ob-f">
           <label className="ob-l" htmlFor="si-email">
@@ -736,17 +716,5 @@ export function SignIn({
         </div>
       </form>
     </ObShell>
-  );
-}
-
-/** Google's "G", in its own colours as Google's sign-in branding asks. */
-function GoogleMark() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
-      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
-      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
-      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
-      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
-    </svg>
   );
 }

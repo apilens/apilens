@@ -29,7 +29,7 @@ The client is deliberately boring about failure, and loses nothing silently:
 - **Retries**: a batch that fails with a network error, 408, 429 or 5xx is retried with jittered exponential backoff (0.25 s up to 5 s, or the server's `Retry-After`) for up to **5 minutes** (`max_retry_seconds`). Other client errors are not retried.
 - **Partial accept**: ingest validates each record on its own. One bad record is refused and counted; the rest of its batch is stored.
 - **Backpressure**: each queue holds at most 10,000 records and the three share 64 MB; when full, the *oldest* record is dropped and counted. Memory use is bounded.
-- **Drop reporting**: every dropped record is counted by signal and reason and reported in the next heartbeat, so **Project settings → Usage** (**Per app**) shows what was lost and why.
+- **Drop reporting**: every dropped record is counted by signal and reason and reported in the next heartbeat, so **Project settings → Stats** (**Per app**) shows what was lost and why.
 - **Shutdown**: the client flushes its queues when the process exits (exit hooks in Python, `beforeExit` / `SIGTERM` / `SIGINT` in Node, a JVM shutdown hook or the Spring bean's close in Java), bounded by 5 s. See [Delivery](/sdk-reference/delivery).
 - **Isolation**: SDK errors are caught and logged under the SDK's own logger; they never reach your handlers.
 

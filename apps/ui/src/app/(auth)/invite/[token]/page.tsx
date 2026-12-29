@@ -4,6 +4,9 @@ import { redirect } from "next/navigation";
 import { namePath } from "@/lib/onboarding-invite";
 import { InviteLanding, InviteRateLimited, InviteRetry, InviteState } from "@/components/onboarding/invite";
 import { getContext, getSession } from "@/lib/auth/server";
+import { googleStart } from "@/lib/google-start";
+import { googleStartHref } from "@/lib/google-sign-in";
+import { ssoStartHref } from "@/lib/sso";
 import { isSessionExpired } from "@/lib/server-session";
 import { type InvitationPreview, contextFromHeaders, identity, isApiError } from "@/lib/identity";
 import { expiresIn, inviteBrokenView, inviteGoneView, invitePath, inviteProblem, isGone } from "@/lib/invitations";
@@ -18,7 +21,7 @@ type Params = { token: string };
 /**
  * The invitation landing (#337). Public: the invitation is looked up on the server (identity's
  * rate-limited `GET /auth/invitations/{token}`) and shown before any sign-in. Signed-in visitors
- * accept it here; signed-out ones sign up (or in) and come back. An invitation sent from a
+ * accept it here; signed-out ones sign in from here too, as `sign_in` says they can. An invitation sent from a
  * project's Access page names that project and the role it gives there (#809).
  */
 export default async function Page({ params }: { params: Promise<Params> }) {
@@ -53,8 +56,12 @@ export default async function Page({ params }: { params: Promise<Params> }) {
   const me = session.payload ? (await getContext(invitePath(token))).user : undefined;
   // Signed in without a name (a new address that came in through sign-in): the name comes first.
   if (me && !me.name?.trim()) redirect(namePath(invitePath(token)));
+  const google = me ? undefined : await googleStart(await headers());
   return (
     <InviteLanding
+      signIn={preview.sign_in}
+      ssoHref={ssoStartHref(preview.sso_start_url, { next: invitePath(token) }) ?? undefined}
+      googleHref={google && googleStartHref(google, invitePath(token))}
       token={token}
       me={me ? { name: me.name, email: me.email } : undefined}
       viewer={me ? preview.viewer : undefined}

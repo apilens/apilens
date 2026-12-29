@@ -23,7 +23,7 @@ export type UsageLoad = ProjectUsage | "off" | null;
 const WINDOW_OPTIONS = USAGE_WINDOWS.map((d) => ({ value: String(d) as `${UsageWindow}`, label: `${d} days` }));
 
 /**
- * `/project/<project>/settings/usage` (#819, Figma 5.13 screen 06): the records the project sent over
+ * `/project/<project>/settings/stats` (#819, Figma 5.13 screen 06): the records the project sent over
  * the last 7 or 30 UTC days (`?days=`), per day, what the edge rejected and why, and the ingest
  * quota. `apps` (the per-app table and one app's health) follows the chart; `retention` comes
  * last. Read-only for everyone who can view the project.
@@ -44,10 +44,10 @@ export function UsageSection({
   retention: ReactNode;
 }) {
   const router = useRouter();
-  const base = projectHref(project, "settings", "usage");
+  const base = projectHref(project, "settings", "stats");
   return (
     <SettingsPage
-      title="Usage"
+      title="Stats"
       lead="What this project sent, what was lost on the way and how long it is kept."
       actions={
         <Segmented
@@ -180,8 +180,6 @@ function DaysChart({ days }: { days: UsageDay[] }) {
         ]
       : [];
   if (n === 0) return null;
-  const first = dayTitle(days[0].date).replace(/, \d{4}$/, "");
-  const last = dayTitle(days[n - 1].date).replace(/, \d{4}$/, "");
   return (
     <figure className="us-chart">
       <div
@@ -198,10 +196,6 @@ function DaysChart({ days }: { days: UsageDay[] }) {
           ))}
         </svg>
         {i !== null && hover.width > 0 ? <ChartTooltip x={pointX(i, hover.width, n, "slot")} boxWidth={hover.width} title={title} rows={rows} /> : null}
-      </div>
-      <div className="us-axis-x" aria-hidden="true">
-        <span>{first}</span>
-        <span>{last}</span>
       </div>
       <ChartAnnounce text={i !== null ? tooltipText(title, rows) : ""} />
     </figure>

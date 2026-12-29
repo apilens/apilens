@@ -691,6 +691,23 @@ export interface InvitationPreview {
    * is but isn't verified yet, `other` for another address. Absent when signed out.
    */
   viewer?: "invitee" | "unverified" | "other";
+  /** Signed out only: what the invitee has to do to sign in. */
+  sign_in?: InviteSignIn;
+  /** With `sign_in: "sso"`: where that single sign-on starts. */
+  sso_start_url?: string;
+}
+
+/**
+ * How a signed-out invitee signs in: `join` just their name (new, link emailed in the last 15
+ * minutes), `code` a name and an emailed code, `existing` a code to their account, `restore` the
+ * same for an account scheduled for deletion, `sso` their organization's single sign-on.
+ */
+export type InviteSignIn = "join" | "code" | "existing" | "restore" | "sso";
+
+/** `POST /auth/invitations/{token}/join`: a session, or the wait after emailing a code. */
+export interface InvitationJoined {
+  session?: SignInResult;
+  retry_after?: number;
 }
 
 /** `POST /auth/invitations/{token}/accept` (#282). */
@@ -4190,6 +4207,44 @@ export interface PutPrivacyPolicyRequest {
   mask_body_fields: string[];
 }
 
+/** Records each inbound filter dropped over the last `days` UTC days, summed over the project's apps. */
+export interface InboundFilteredCounts {
+  days: number;
+  health_checks: number;
+  bots: number;
+  localhost: number;
+  paths: number;
+  ips: number;
+}
+
+/** `GET|PUT /projects/{slug}/inbound-filters`: request records the ingest edge drops before storing them. */
+export interface InboundFilters {
+  /** Drop requests to /health, /healthz, /ready, /ping and the like. */
+  health_checks: boolean;
+  /** Drop requests from crawlers and uptime monitors, by user agent. */
+  bots: boolean;
+  /** Drop requests from 127.0.0.0/8 and ::1. */
+  localhost: boolean;
+  /** Path globs: `*` within a segment, `**` across. */
+  paths: string[] | null;
+  /** Client IPs or CIDR ranges, canonical. */
+  ips: string[] | null;
+  /** Null when the filters were never saved (the defaults apply). */
+  updated_at: string | null;
+  /** The user (id) who last saved them; null if never saved or that user is gone. */
+  updated_by: string | null;
+  /** Null when the install keeps no ingest counters. */
+  filtered: InboundFilteredCounts | null;
+}
+
+export interface PutInboundFiltersRequest {
+  health_checks: boolean;
+  bots: boolean;
+  localhost: boolean;
+  paths: string[];
+  ips: string[];
+}
+
 // Endpoint detail (#571, #572, #573), read by the endpoint page (#593). Shapes as in
 // api/openapi/apilens.v1.json; the path is the route template, sent as one encoded segment.
 
@@ -4658,6 +4713,10 @@ export function createClient(config: ClientConfig) {
     // api: invitations --------------------------------------------------------------------
     invitationLookup: (token: string, o?: CallOptions) =>
       request<InvitationPreview>("GET", `/auth/invitations/${seg(token)}`, o),
+    invitationJoin: (token: string, body: { first_name?: string; last_name?: string; remember?: boolean }, o?: CallOptions) =>
+      request<InvitationJoined>("POST", `/auth/invitations/${seg(token)}/join`, { ...o, body }),
+    invitationVerify: (token: string, body: { code: string; remember?: boolean }, o?: CallOptions) =>
+      request<SignInResult>("POST", `/auth/invitations/${seg(token)}/verify`, { ...o, body }),
     invitationAccept: (token: string, o: Authed) =>
       request<InvitationAccepted>("POST", `/auth/invitations/${seg(token)}/accept`, o),
 
@@ -5119,6 +5178,12 @@ export function createClient(config: ClientConfig) {
       request<PrivacyPolicy>("GET", `/projects/${seg(projectSlug)}/privacy-policy`, o),
     putPrivacyPolicy: (projectSlug: string, body: PutPrivacyPolicyRequest, o: Authed) =>
       request<PrivacyPolicy>("PUT", `/projects/${seg(projectSlug)}/privacy-policy`, { ...o, body }),
+
+    // api: project inbound filters -----------------------------------------------------------
+    getInboundFilters: (projectSlug: string, o: Authed) =>
+      request<InboundFilters>("GET", `/projects/${seg(projectSlug)}/inbound-filters`, o),
+    putInboundFilters: (projectSlug: string, body: PutInboundFiltersRequest, o: Authed) =>
+      request<InboundFilters>("PUT", `/projects/${seg(projectSlug)}/inbound-filters`, { ...o, body }),
 
     // query: request log exports (#579) -----------------------------------------------------
     createRequestExport: (projectSlug: string, body: ExportFilterBody, o: Authed) =>

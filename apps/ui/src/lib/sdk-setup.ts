@@ -15,6 +15,37 @@ const SDK_GUIDES: Readonly<Record<string, { path: string; framework: string }>> 
   java: { path: "setup-guides/spring-mvc", framework: "Spring MVC" },
 };
 
+/** Every framework guide in the docs per SDK language (apps/docs/content/(docs)/(sdks)/(<lang>)/setup-guides). */
+const FRAMEWORK_GUIDES: Readonly<Record<string, readonly { label: string; slug: string }[]>> = {
+  python: [
+    { label: "FastAPI", slug: "fastapi" },
+    { label: "Django", slug: "django" },
+    { label: "Flask", slug: "flask" },
+    { label: "Starlette", slug: "starlette" },
+    { label: "Litestar", slug: "litestar" },
+    { label: "BlackSheep", slug: "blacksheep" },
+  ],
+  node: [
+    { label: "Express", slug: "express" },
+    { label: "Fastify", slug: "fastify" },
+    { label: "Koa", slug: "koa" },
+    { label: "Hono", slug: "hono" },
+    { label: "NestJS", slug: "nestjs" },
+  ],
+  java: [
+    { label: "Spring MVC", slug: "spring-mvc" },
+    { label: "Spring WebFlux", slug: "spring-webflux" },
+  ],
+};
+
+/** The docs' framework guides for `language`, each a full URL under `docs`, then "Other frameworks"; empty without an SDK. */
+export function frameworkGuides(docs: string, language: string): { label: string; href: string }[] {
+  const base = docs.replace(/\/+$/, "");
+  const guides = FRAMEWORK_GUIDES[language];
+  if (!guides) return [];
+  return [...guides.map((g) => ({ label: g.label, href: `${base}/setup-guides/${g.slug}` })), { label: "Other frameworks", href: `${base}/setup-guides/other-frameworks` }];
+}
+
 /** The docs page for `language`'s SDK, or undefined for a language without one. */
 export function sdkDocs(docs: string, language: string): { href: string; framework: string } | undefined {
   const guide = SDK_GUIDES[language];
@@ -23,11 +54,12 @@ export function sdkDocs(docs: string, language: string): { href: string; framewo
 }
 
 /**
- * The snippets for `language`'s SDK: the same ones onboarding shows, with the key placeholder
- * (a stored key is never shown) and the documented first-rollout capture posture.
+ * The snippets for `language`'s SDK, minimal (install, the key in the environment, the code that
+ * sends data), with the key placeholder: a stored key is never shown. Capture tuning lives on the
+ * Capture and Privacy pages.
  */
 export function setupSnippets(language: string, project: string, ingestUrl: string): Snippet[] {
-  return snippetsFor({ language, appId: appIdFor(project), ingestUrl, posture: DEFAULT_POSTURE });
+  return snippetsFor({ language, appId: appIdFor(project), ingestUrl, posture: DEFAULT_POSTURE, minimal: true });
 }
 
 /** One app's status: what its SDKs reported per environment; null when it could not be loaded. */

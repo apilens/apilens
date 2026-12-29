@@ -22,6 +22,8 @@ import (
 const (
 	InvitationLinkPath   = identity.AuthPrefix + "/invitations/{token}"
 	AcceptInvitationPath = InvitationLinkPath + "/accept"
+	JoinInvitationPath   = InvitationLinkPath + "/join"
+	VerifyInvitationPath = InvitationLinkPath + "/verify"
 )
 
 // InvitationLinkService looks up and accepts invitations by their emailed
@@ -63,6 +65,8 @@ type InvitationPreview struct {
 	Projects    []InvitationPreviewProject `json:"projects" doc:"The project roles the invitee gets when they accept, by project name; empty when none."`
 	ExpiresAt   time.Time                  `json:"expires_at" doc:"When the link stops working."`
 	Viewer      string                     `json:"viewer,omitempty" enum:"invitee,unverified,other" doc:"With a session: invitee when its user's verified email is the invited address, unverified when it is but is not verified yet, other for another address. Absent when signed out."`
+	SignIn      string                     `json:"sign_in,omitempty" enum:"join,code,existing,restore,sso" doc:"Signed out only: what the invitee has to do. join: just their name (new, and the link was emailed in the last 15 minutes); code: a name and an emailed code (new, older link); existing: an emailed code to their account; restore: the same, and it restores their account, which is scheduled for deletion; sso: their organization's single sign-on at sso_start_url."`
+	SSOStartURL string                     `json:"sso_start_url,omitempty" doc:"With sign_in sso: where that single sign-on starts."`
 }
 
 // InvitationPreviewOutput is the response of GET
@@ -129,6 +133,9 @@ type InvitationLinks struct {
 	limiter *ratelimit.Limiter
 	perIP   ratelimit.Rate
 	logger  *slog.Logger
+
+	signIn    *identity.InvitedSignIn
+	joinPerIP ratelimit.Rate
 }
 
 // NewInvitationLinks returns the invitation link endpoints over svc. limiter
@@ -136,6 +143,13 @@ type InvitationLinks struct {
 // public lookup.
 func NewInvitationLinks(svc InvitationLinkService, limiter *ratelimit.Limiter, perIP ratelimit.Rate, logger *slog.Logger) *InvitationLinks {
 	return &InvitationLinks{svc: svc, limiter: limiter, perIP: perIP, logger: logger}
+}
+
+// WithSignIn lets a signed-out invitee sign in from the invitation itself
+// (join and verify). perIP limits joining, which can send an email.
+func (h *InvitationLinks) WithSignIn(s *identity.InvitedSignIn, perIP ratelimit.Rate) *InvitationLinks {
+	h.signIn, h.joinPerIP = s, perIP
+	return h
 }
 
 // Register mounts the invitation link operations. Accept declares the
@@ -171,6 +185,88 @@ func (h *InvitationLinks) Register(api huma.API) {
 	}, identity.CodeInvalidRequest, identity.CodeUnauthenticated, identity.CodeInviteMalformed, identity.CodeInvalidToken, identity.CodeSessionExpired,
 		identity.CodeInviteEmailMismatch, identity.CodeInviteEmailUnverified, identity.CodeInviteAccepted, identity.CodeInviteRevoked,
 		identity.CodeInviteReplaced, identity.CodeOrgDeleted, identity.CodeInviteExpired, identity.CodeInternal), h.accept)
+
+	huma.Register(api, identity.Operation(api, huma.Operation{
+		OperationID: "join-from-invitation",
+		Method:      http.MethodPost,
+		Path:        JoinInvitationPath,
+		Summary:     "Sign in from an invitation",
+		Description: "Public. What the invitation page's button does for a signed-out invitee; the address is always the invited one. " +
+			"When it has no account and the link was emailed in the last 15 minutes, opening the link proved the inbox: the account is created with the names given and `session` is answered. " +
+			"In every other case a 6-digit code is emailed to the invited address and only `retry_after` is answered; `POST /api/v1/auth/invitations/{token}/verify` takes the code. So the link alone never signs in to an account that already exists. Calling it again resends the code. " +
+			"It does not accept the invitation: accept it with the session. " +
+			"An address whose organization enforces single sign-on answers 403 `sso_required` with `start_url`. " +
+			"A link that no longer works answers as the lookup does. Rate-limited per client IP and per email address.",
+		Tags:        []string{server.TagAuth},
+		Middlewares: huma.Middlewares{h.limiter.Limit(api, "email_start", h.joinPerIP, ratelimit.Key{})},
+	}, append([]identity.ErrCode{identity.CodeSSORequired, identity.CodeAccountExists, identity.CodeResendCooldown}, linkCodes...)...), h.join)
+
+	huma.Register(api, identity.Operation(api, huma.Operation{
+		OperationID: "verify-invitation-code",
+		Method:      http.MethodPost,
+		Path:        VerifyInvitationPath,
+		Summary:     "Sign in from an invitation with the emailed code",
+		Description: "Public. Checks the code `POST /api/v1/auth/invitations/{token}/join` emailed to the invited address and signs in as `POST /api/v1/auth/email/verify` does, two-factor authentication included. " +
+			"An account scheduled for deletion is restored. It does not accept the invitation: accept it with the session. Rate-limited per email address.",
+		Tags: []string{server.TagAuth},
+	}, append([]identity.ErrCode{identity.CodeSSORequired, identity.CodeInvalidCode, identity.CodeCodeUsed, identity.CodeCodeExpired, identity.CodeTooManyAttempts}, linkCodes...)...), h.verify)
+}
+
+// linkCodes are the problems of joining from a link, whatever the step.
+var linkCodes = []identity.ErrCode{
+	identity.CodeInvalidRequest, identity.CodeInviteMalformed, identity.CodeInvalidToken, identity.CodeInviteAccepted, identity.CodeInviteRevoked,
+	identity.CodeInviteReplaced, identity.CodeOrgDeleted, identity.CodeInviteExpired, identity.CodeRateLimited, identity.CodeInternal,
+}
+
+// JoinInvitationInput is the request of POST
+// /api/v1/auth/invitations/{token}/join.
+type JoinInvitationInput struct {
+	InvitationTokenInput
+	Body identity.InvitedJoinBody
+}
+
+// JoinInvitationOutput is its response.
+type JoinInvitationOutput struct {
+	Body identity.InvitedJoinResponse
+}
+
+// VerifyInvitationInput is the request of POST
+// /api/v1/auth/invitations/{token}/verify.
+type VerifyInvitationInput struct {
+	InvitationTokenInput
+	Body struct {
+		Code     string `json:"code" minLength:"1" maxLength:"64" doc:"The 6-digit code from the email. Spaces and hyphens are ignored."`
+		Remember bool   `json:"remember,omitempty" doc:"Keep the session for identity.refresh_token_ttl (30 days) instead of identity.refresh_token_ttl_short (24 hours)."`
+	}
+}
+
+// invited returns who the pending invitation with token is for.
+func (h *InvitationLinks) invited(ctx context.Context, token string) (identity.Invited, error) {
+	p, err := h.svc.Lookup(ctx, token, uuid.Nil)
+	if err != nil {
+		return identity.Invited{}, h.problem(ctx, "sign in from invitation", err)
+	}
+	return identity.Invited{Email: p.Email, SentAt: p.SentAt}, nil
+}
+
+func (h *InvitationLinks) join(ctx context.Context, in *JoinInvitationInput) (*JoinInvitationOutput, error) {
+	inv, err := h.invited(ctx, in.Token)
+	if err != nil {
+		return nil, err
+	}
+	out, err := h.signIn.Join(ctx, inv, in.Body)
+	if err != nil {
+		return nil, err
+	}
+	return &JoinInvitationOutput{Body: out}, nil
+}
+
+func (h *InvitationLinks) verify(ctx context.Context, in *VerifyInvitationInput) (*identity.SignInOutput, error) {
+	inv, err := h.invited(ctx, in.Token)
+	if err != nil {
+		return nil, err
+	}
+	return h.signIn.Verify(ctx, inv, in.Body.Code, in.Body.Remember)
 }
 
 // goneCodes maps orgs.InvitationGoneError reasons to their problem codes.
@@ -235,7 +331,15 @@ func (h *InvitationLinks) lookup(ctx context.Context, in *InvitationTokenInput) 
 	for _, pr := range p.Projects {
 		projects = append(projects, InvitationPreviewProject{Name: pr.Name, Role: pr.Role})
 	}
+	var step identity.InvitedStep
+	if viewer == uuid.Nil && h.signIn != nil {
+		if step, err = h.signIn.Step(ctx, identity.Invited{Email: p.Email, SentAt: p.SentAt}); err != nil {
+			return nil, err
+		}
+	}
 	return &InvitationPreviewOutput{Body: InvitationPreview{
+		SignIn:      step.Kind,
+		SSOStartURL: step.SSOStartURL,
 		Org:         InvitationOrg{Name: p.OrgName, Slug: p.OrgSlug},
 		InviterName: p.InviterName,
 		EmailMasked: p.EmailMasked,

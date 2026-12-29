@@ -10,7 +10,9 @@ import {
   SLOW_TRACE_MIN_MS,
   type FieldErrors,
   type PolicyDraft,
-  capPresets,
+  type BodySize,
+  bodySizeOf,
+  bodySizePatch,
   capturePath,
   checkDraft,
   draftOf,
@@ -133,7 +135,6 @@ function changedCount(draft: PolicyDraft, saved: PolicyDraft): number {
   }).length;
 }
 
-const CUSTOM = "custom";
 
 interface PolicyFormProps {
   project: string;
@@ -164,10 +165,16 @@ function PolicyForm({ project, app, saved, manage, userId, reports, onSaved }: P
   const off = !draft.enabled;
   const locked = !manage || pending;
 
-  const presets = capPresets(limit);
+  const size: BodySize = customCap ? "custom" : bodySizeOf(draft, fallback, limit);
   const capBytes = draft.cap.trim() === "" ? fallback : Number(draft.cap.trim());
-  const preset = presets.find((b) => b === capBytes);
-  const capChoice = customCap || preset === undefined ? CUSTOM : String(preset);
+  // Custom shows only for a cap set some other way (or when picked), with its size in the label.
+  const sizes: { value: BodySize; label: string }[] = [
+    { value: "never", label: "Never" },
+    { value: "small", label: "Small" },
+    { value: "medium", label: "Medium" },
+    { value: "always", label: "Always" },
+    ...(size === "custom" ? [{ value: "custom" as const, label: Number.isFinite(capBytes) ? `Custom (${formatSize(capBytes)})` : "Custom" }] : []),
+  ];
 
   const edit = (patch: Partial<PolicyDraft>) => {
     setDraft((d) => ({ ...d, ...patch }));
@@ -229,16 +236,26 @@ function PolicyForm({ project, app, saved, manage, userId, reports, onSaved }: P
             <Switch on={draft.enabled} disabled={locked} label="Requests" describedBy="cps-enabled-h" onChange={(on) => edit({ enabled: on })} />
           </SettingRow>
           <div className={`cps-fields${off ? " is-off" : ""}`}>
-            <SettingRow label="Headers" descriptionId="cps-headers-h" description="Masked by your Privacy rules first.">
+            <SettingRow label="Headers" descriptionId="cps-headers-h" description="Masked by your Security & Privacy rules first.">
               <Switch on={draft.capture_headers} disabled={locked} label="Headers" describedBy="cps-headers-h" onChange={(on) => edit({ capture_headers: on })} />
             </SettingRow>
-            <SettingRow label="Request bodies">
-              <Switch on={draft.capture_request_body} disabled={locked} label="Request bodies" onChange={(on) => edit({ capture_request_body: on })} />
+            <SettingRow label="Request bodies" description={`Small is 1 KB, medium 10 KB, always up to ${formatSize(limit)}.`}>
+              <Segmented
+                label="Request bodies"
+                value={size}
+                disabled={locked}
+                options={sizes}
+                onChange={(v) => {
+                  if (v === "custom") return;
+                  setCustomCap(false);
+                  edit(bodySizePatch(v, limit));
+                }}
+              />
             </SettingRow>
-            <SettingRow label="Response bodies">
-              <Switch on={draft.capture_response_body} disabled={locked} label="Response bodies" onChange={(on) => edit({ capture_response_body: on })} />
+            <SettingRow label="Response bodies" descriptionId="cps-resp-h" description="Captured up to the request body size.">
+              <Switch on={draft.capture_response_body} disabled={locked} label="Response bodies" describedBy="cps-resp-h" onChange={(on) => edit({ capture_response_body: on })} />
             </SettingRow>
-            <SettingRow label="Keep slow traces" descriptionId="cps-slow-h" description="Always keep traces over the slow threshold.">
+            <SettingRow label="Keep slow traces" descriptionId="cps-slow-h" description="Keep slow requests even when sampling drops them.">
               <Switch on={draft.keep_slow_traces} disabled={locked} label="Keep slow traces" describedBy="cps-slow-h" onChange={(on) => edit({ keep_slow_traces: on })} />
             </SettingRow>
           </div>
@@ -247,7 +264,7 @@ function PolicyForm({ project, app, saved, manage, userId, reports, onSaved }: P
         <SettingsCard title="Limits" id="cps-limits">
           <div className={`cps-fields${off ? " is-off" : ""}`}>
             <SettingRow
-              label="Sample rate"
+              label="Traces sample rate"
               htmlFor="cps-rate"
               descriptionId="cps-rate-h"
               description="Share of requests kept. Errors are always kept."
@@ -271,24 +288,7 @@ function PolicyForm({ project, app, saved, manage, userId, reports, onSaved }: P
               </div>
             </SettingRow>
 
-            <SettingRow label="Body size cap" description={`Larger bodies are cut. Default ${formatSize(fallback)}; at most ${formatSize(limit)}.`}>
-              <Segmented
-                label="Body size cap"
-                value={capChoice}
-                disabled={locked}
-                options={[...presets.map((b) => ({ value: String(b), label: formatSize(b) })), { value: CUSTOM, label: "Custom" }]}
-                onChange={(v) => {
-                  if (v === CUSTOM) {
-                    setCustomCap(true);
-                    return;
-                  }
-                  setCustomCap(false);
-                  const bytes = Number(v);
-                  edit({ cap: bytes === fallback ? "" : String(bytes) });
-                }}
-              />
-            </SettingRow>
-            {capChoice === CUSTOM ? (
+            {size === "custom" ? (
               <SettingRow
                 label="Custom cap"
                 htmlFor="cps-cap"

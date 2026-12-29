@@ -27,6 +27,7 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
 	"github.com/apilens/apilens/internal/controlplane/catalog"
+	"github.com/apilens/apilens/internal/controlplane/inboundfilters"
 	"github.com/apilens/apilens/internal/features/replayscrub"
 	"github.com/apilens/apilens/internal/ingest/pipeline"
 	"github.com/apilens/apilens/internal/platform/config"
@@ -59,6 +60,7 @@ type Edge struct {
 	apps     AppResolver
 	sink     pipeline.Sink
 	privacy  PolicySource   // nil: built-in defaults only
+	filters  FilterSource   // nil: no inbound filters
 	metadata MetadataStore  // nil: /v1/metadata answers 503
 	quota    Quota          // nil: no per-project quotas
 	capture  CaptureSource  // nil: default payload cap for every app
@@ -85,6 +87,8 @@ type Edge struct {
 	rejected  *prometheus.CounterVec
 	truncated *prometheus.CounterVec
 	masked    *prometheus.CounterVec
+	// filtered counts request records dropped by inbound filters, by reason.
+	filtered *prometheus.CounterVec
 	// replayScrubbed counts what the replay scrubber replaced, by rule.
 	replayScrubbed *prometheus.CounterVec
 	// appRejected counts records refused because of their app, by reason.
@@ -113,6 +117,9 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		masked: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "apilens_ingest_masked_total", Help: "Records in which the server-side privacy policy masked at least one value, by signal.",
 		}, []string{"signal"}),
+		filtered: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "apilens_ingest_filtered_total", Help: "Request records dropped by a project's inbound filters (health checks, bots, localhost, paths, IPs), by reason.",
+		}, []string{"reason"}),
 		replayScrubbed: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "apilens_ingest_replay_scrubbed_total", Help: "Secrets the ingest role replaced with asterisks in session replay segments before storing them, by rule.",
 		}, []string{"rule"}),
@@ -134,11 +141,14 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 	for _, s := range []string{"requests", "logs", signalRum} {
 		e.masked.WithLabelValues(s)
 	}
+	for _, r := range inboundfilters.Reasons {
+		e.filtered.WithLabelValues(r)
+	}
 	for _, r := range replayscrub.Rules {
 		e.replayScrubbed.WithLabelValues(r)
 	}
 	if reg != nil {
-		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.replayScrubbed, e.appRejected, e.appsCreated)
+		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.filtered, e.replayScrubbed, e.appRejected, e.appsCreated)
 	}
 	return e
 }

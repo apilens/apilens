@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { CodeBlock } from "@/components/code-block";
-import { CopyValue } from "@/components/copy-value";
+import { CopyAction } from "@/components/copy-action";
 import { keysPath } from "@/lib/api-keys";
 import { formatAgo } from "@/lib/first-data";
 import type { IngestStatus } from "@/lib/identity";
@@ -13,7 +12,7 @@ import { connectPath } from "@/lib/landing";
 import { LINKS, extLink } from "@/lib/links";
 import { formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
-import { type AppSetupStatus, SDK_LANGUAGES, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "@/lib/sdk-setup";
+import { type AppSetupStatus, SDK_LANGUAGES, frameworkGuides, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "@/lib/sdk-setup";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { Segmented, SettingRow, SettingsCard, SettingsEmpty, SettingsPage } from "../settings/settings";
 import "../security/security.css";
@@ -29,9 +28,9 @@ export interface SdkSetupLoad {
 
 /**
  * `/project/<project>/settings/sdk` (#817, Figma 03 "SDK setup"): two steps. Install: the language
- * picker in the card's head, one code block with a tab per snippet (install, environment, code;
- * the key is a placeholder: a stored key is never shown, keys are created under API keys and shown
- * once), the API key and the ingest URL. Then one row per app with what its SDK last reported, or
+ * picker in the card's head, then one panel with the three parts in order (install, the key in the
+ * environment, the code; the key is a placeholder: a stored key is never shown, keys are created
+ * under API keys and shown once), each with its Copy, and the API key row. Then one row per app with what its SDK last reported, or
  * that it is still waiting, with a refresh.
  */
 export function SdkSetup({ project, load }: { project: string; projectName: string; load: SdkSetupLoad }) {
@@ -51,8 +50,8 @@ export function SdkSetup({ project, load }: { project: string; projectName: stri
   );
 }
 
-/** Short tab names for the snippets whose code-block titles are sentences; the rest use their title (main.py, pom.xml…). */
-const TAB_LABELS: Readonly<Record<string, string>> = { env: "API key", "posture-env": "Options" };
+/** Short names for the parts whose snippet titles are generic; the code part keeps its file name (main.py, pom.xml…). */
+const PART_LABELS: Readonly<Record<string, string>> = { install: "Install", env: "Set your API key" };
 
 /** A card title with its step number. */
 function Step({ n, children }: { n: number; children: string }) {
@@ -67,15 +66,10 @@ function Step({ n, children }: { n: number; children: string }) {
 function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: string }) {
   const canCreateKey = useCan("api_keys.create").allowed;
   const [language, setLanguage] = useState(SDK_LANGUAGES[0].id);
-  const snippets = setupSnippets(language, project, ingestUrl);
-  const [tab, setTab] = useState(snippets[0]?.id ?? "");
-  const shown = snippets.find((s) => s.id === tab) ?? snippets[0];
+  // Install, the key in the environment and the code, in order; the env-var capture options stay in the docs.
+  const parts = setupSnippets(language, project, ingestUrl).filter((p) => p.id !== "posture-env");
   const docs = sdkDocs(LINKS.docs, language);
   const current = SDK_LANGUAGES.find((l) => l.id === language) ?? SDK_LANGUAGES[0];
-  const pick = (id: string) => {
-    setLanguage(id);
-    setTab(setupSnippets(id, project, ingestUrl)[0]?.id ?? "");
-  };
 
   return (
     <SettingsCard
@@ -90,16 +84,34 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
           ) : null}
         </>
       }
-      actions={<Segmented label="SDK language" value={language} options={SDK_LANGUAGES.map((l) => ({ value: l.id, label: l.label }))} onChange={pick} />}
+      actions={<Segmented label="SDK language" value={language} options={SDK_LANGUAGES.map((l) => ({ value: l.id, label: l.label }))} onChange={setLanguage} />}
     >
-      {shown ? (
-        <div className="st-card__body sdk-code">
-          {snippets.length > 1 ? (
-            <Segmented label="Snippet" value={shown.id} options={snippets.map((s) => ({ value: s.id, label: TAB_LABELS[s.id] ?? s.title }))} onChange={setTab} />
-          ) : null}
-          <CodeBlock key={`${language}-${shown.id}`} snippet={shown} />
-        </div>
-      ) : null}
+      <div className="st-card__body">
+        <ol className="sdk-parts" key={language}>
+          {parts.map((p) => (
+            <li key={p.id} className="sdk-part">
+              <div className="sdk-part__h">
+                <span>{PART_LABELS[p.id] ?? p.title}</span>
+                <CopyAction className="ah-btn ah-btn--ghost ah-btn--sm" text={() => p.code} ariaLabel={`Copy ${p.title}`} textOnly />
+              </div>
+              <pre className="sdk-part__code" tabIndex={0} aria-label={p.title}>
+                {p.code}
+              </pre>
+            </li>
+          ))}
+        </ol>
+        <p className="sdk-guides">
+          <span>Guides:</span>
+          {frameworkGuides(LINKS.docs, language).map((g, i) => (
+            <span key={g.href}>
+              {i > 0 ? <span aria-hidden="true"> · </span> : null}
+              <a className="cp-link" {...extLink(g.href)}>
+                {g.label}
+              </a>
+            </span>
+          ))}
+        </p>
+      </div>
       <SettingRow
         label="API key"
         description={
@@ -117,9 +129,6 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
         <a className="ah-btn ah-btn--secondary ah-btn--sm" href={keysPath(project)}>
           {canCreateKey ? "Create key" : "See keys"}
         </a>
-      </SettingRow>
-      <SettingRow label="Ingest URL">
-        <CopyValue value={ingestUrl} label="ingest URL" />
       </SettingRow>
     </SettingsCard>
   );

@@ -1,11 +1,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { type ActivityFilters as Filters, type AUDIT_GROUPS, filtersQuery, groupLabel, hasFilters, retentionText } from "@/lib/audit";
+import { type ActivityFilters as Filters, type AUDIT_GROUPS, filtersQuery, groupLabel, hasFilters } from "@/lib/audit";
 import type { AuditEvent } from "@/lib/identity";
 import { type SearchParams, trailHrefs } from "@/lib/pagination";
 import { Notice } from "../notice";
 import { Pagination } from "../pagination/pagination";
-import { Footnote, SettingsCard, SettingsEmpty, SettingsPage, SettingsSkeleton } from "../settings/settings";
+import { SettingsCard, SettingsEmpty, SettingsPage, SettingsSkeleton } from "../settings/settings";
 import { ActivityFilters, type PersonOption, type ProjectOption } from "./activity-filters";
 import { ActivityFeed } from "./activity-feed";
 import "../security/security.css";
@@ -148,7 +148,6 @@ export function ActivityView(p: ActivityViewProps) {
         )}
       </SettingsCard>
       <Pagination mode="cursor" newerHref={pages.newerHref} olderHref={pages.olderHref} label="Activity pages" />
-      {p.retentionDays !== null ? <Footnote>{retentionText(p.retentionDays)}</Footnote> : null}
     </>
   );
 }
