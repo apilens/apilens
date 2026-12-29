@@ -4,7 +4,7 @@
 // explore-columns.test.ts.
 import type { RequestRow } from "./identity";
 
-export type ColumnId = "time" | "status" | "method" | "path" | "app" | "env" | "latency" | "consumer" | "size" | "db_ms" | "http_ms";
+export type ColumnId = "time" | "status" | "method" | "path" | "app" | "release" | "commit" | "env" | "latency" | "consumer" | "size" | "db_ms" | "http_ms";
 
 export interface ColumnDef {
   id: ColumnId;
@@ -21,6 +21,9 @@ export const COLUMNS: readonly ColumnDef[] = [
   { id: "method", label: "Method", width: "64px" },
   { id: "path", label: "Endpoint", width: "minmax(140px, 1fr)" },
   { id: "app", label: "App", width: "120px" },
+  // Figma 731:2488: Release after App, 96px mono; Commit next to it, off until turned on.
+  { id: "release", label: "Release", width: "96px" },
+  { id: "commit", label: "Commit", width: "96px" },
   { id: "env", label: "Env", width: "96px" },
   { id: "latency", label: "Latency", width: "80px", align: "end" },
   { id: "consumer", label: "Consumer", width: "140px" },
@@ -29,8 +32,8 @@ export const COLUMNS: readonly ColumnDef[] = [
   { id: "http_ms", label: "Outbound time", width: "120px", align: "end" },
 ];
 
-/** The columns that are off until the viewer turns them on: a request's database and outbound HTTP time (its dependency summary). */
-export const OPT_IN: ReadonlySet<ColumnId> = new Set<ColumnId>(["db_ms", "http_ms"]);
+/** The columns that are off until the viewer turns them on: the commit, and a request's database and outbound HTTP time (its dependency summary). */
+export const OPT_IN: ReadonlySet<ColumnId> = new Set<ColumnId>(["commit", "db_ms", "http_ms"]);
 
 export const columnDef = (id: ColumnId): ColumnDef => COLUMNS.find((c) => c.id === id) ?? COLUMNS[0];
 const isColumn = (v: unknown): v is ColumnId => COLUMNS.some((c) => c.id === v);
@@ -50,11 +53,19 @@ export interface ColumnPrefs {
 
 export const DEFAULT_PREFS: ColumnPrefs = { order: COLUMNS.map((c) => c.id), shown: {}, density: "compact" };
 
-/** A remembered value as prefs: unknown columns dropped, missing ones added at the end. */
+/**
+ * A remembered value as prefs: unknown columns dropped, missing ones (columns added since it was
+ * stored, like Release and Commit) put back at their default place, right after the column they
+ * follow by default, or first.
+ */
 export function readPrefs(v: unknown): ColumnPrefs {
   const o = (typeof v === "object" && v !== null ? v : {}) as Record<string, unknown>;
   const order = Array.isArray(o.order) ? [...new Set(o.order.filter(isColumn))] : [];
-  for (const c of COLUMNS) if (!order.includes(c.id)) order.push(c.id);
+  COLUMNS.forEach((c, i) => {
+    if (order.includes(c.id)) return;
+    const after = i > 0 ? order.indexOf(COLUMNS[i - 1].id) : -1;
+    order.splice(after + 1, 0, c.id);
+  });
   const shown: Partial<Record<ColumnId, boolean>> = {};
   if (typeof o.shown === "object" && o.shown !== null) {
     for (const [k, val] of Object.entries(o.shown)) if (isColumn(k) && typeof val === "boolean") shown[k] = val;
@@ -68,25 +79,26 @@ export const isPrefs = (v: unknown): v is ColumnPrefs => typeof v === "object" &
 
 /**
  * The columns that hide themselves for these rows (until turned on by hand): App and Env when the
- * loaded rows show at most one app or environment, Consumer when no row has one.
+ * loaded rows show at most one app or environment, Consumer and Release when no row has one.
  */
-export function autoHidden(rows: readonly Pick<RequestRow, "app_id" | "environment" | "consumer_id" | "consumer_name">[]): Set<ColumnId> {
+export function autoHidden(rows: readonly (Pick<RequestRow, "app_id" | "environment" | "consumer_id" | "consumer_name"> & Partial<Pick<RequestRow, "release">>)[]): Set<ColumnId> {
   const out = new Set<ColumnId>();
   if (rows.length === 0) return out;
   const distinct = (f: (r: (typeof rows)[number]) => string | undefined) => new Set(rows.map(f).filter((v) => v)).size;
   if (distinct((r) => r.app_id) <= 1) out.add("app");
   if (distinct((r) => r.environment) <= 1) out.add("env");
   if (distinct((r) => (r.consumer_id || r.consumer_name || "").trim()) === 0) out.add("consumer");
+  if (distinct((r) => (r.release ?? "").trim()) === 0) out.add("release");
   return out;
 }
 
 /** Whether a column is on: as the viewer set it, else on unless it hides itself or is one the viewer has to turn on. */
 export const isShown = (prefs: ColumnPrefs, auto: ReadonlySet<ColumnId>, id: ColumnId) => prefs.shown[id] ?? (!auto.has(id) && !OPT_IN.has(id));
 
-/** The columns narrow tables drop: App, Env, Size, DB time and Outbound time under 860px, Method too under 640px. */
+/** The columns narrow tables drop: App, Release, Commit, Env, Size, DB time and Outbound time under 860px, Method too under 640px. */
 export function droppedAt(width: number): Set<ColumnId> {
   const out = new Set<ColumnId>();
-  if (width > 0 && width < 860) for (const id of ["app", "env", "size", "db_ms", "http_ms"] as const) out.add(id);
+  if (width > 0 && width < 860) for (const id of ["app", "release", "commit", "env", "size", "db_ms", "http_ms"] as const) out.add(id);
   if (width > 0 && width < 640) out.add("method");
   return out;
 }

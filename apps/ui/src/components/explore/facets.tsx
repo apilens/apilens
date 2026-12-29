@@ -12,6 +12,7 @@ import {
   type PanelField,
   clearField,
   compactCount,
+  emptyLabel,
   levelOf,
   levelState,
   onlyValue,
@@ -42,6 +43,7 @@ const LABELS: Record<PanelField, string> = {
   level: "Level",
   status: "Status",
   app: "App",
+  release: "Release",
   env: "Environment",
   method: "Method",
   path: "Endpoint",
@@ -57,8 +59,9 @@ const ASYNC: ReadonlySet<PanelField> = new Set(["path", "consumer"]);
 
 export type Values = { value: string; label: string; count: number }[];
 /** `search` is the search the values answer, so typed-ahead text can hide stale values. */
-type Read = { state: "loading" } | { state: "error" } | { state: "ok"; values: Values; search: string; hasMore: boolean };
-type Page = { values: Values; hasMore: boolean };
+/** `empty` is the requests without a value (Release's "No release" row), when the field has one. */
+type Read = { state: "loading" } | { state: "error" } | { state: "ok"; values: Values; search: string; hasMore: boolean; empty?: number };
+type Page = { values: Values; hasMore: boolean; empty?: number };
 
 /** Values a facet lists at first and adds per "Show more" (the top N by count). */
 export const FACET_PAGE = 10;
@@ -89,10 +92,10 @@ export function readFacetPage(path: string): Promise<Page> {
   if (pending) return pending;
   const p = (async () => {
     const res = await fetch(path, { cache: "no-store", headers: { accept: "application/json" } });
-    const body = (await res.json().catch(() => null)) as { ok?: boolean; values?: Values; has_more?: boolean; code?: string; next?: string } | null;
+    const body = (await res.json().catch(() => null)) as { ok?: boolean; values?: Values; has_more?: boolean; empty_count?: number; code?: string; next?: string } | null;
     if (res.status === 401 && body?.code === "session_expired") throw new SessionExpired(body.next ?? "/sign-in");
     if (!body?.ok) throw new Error("facet read failed");
-    const page = { values: body.values ?? [], hasMore: Boolean(body.has_more) };
+    const page: Page = { values: body.values ?? [], hasMore: Boolean(body.has_more), ...(typeof body.empty_count === "number" ? { empty: body.empty_count } : {}) };
     cache.set(path, { at: Date.now(), page });
     if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
     return page;
@@ -134,7 +137,8 @@ function useFacetValues(project: string, q: ExploreQuery, panel: PanelField, sea
   const pathAt = (offset: number) =>
     `/api/projects/${encodeURIComponent(project)}/requests/facets${routeSearch(
       { ...q, conds: others },
-      { field, limit: String(limit), ...(search ? { search } : {}), ...(offset ? { offset: String(offset) } : {}) },
+      // Release also counts the requests without one (its "No release" row), on the first page.
+      { field, limit: String(limit), ...(search ? { search } : {}), ...(offset ? { offset: String(offset) } : {}), ...(field === "release" && !search && !offset ? { empty: "1" } : {}) },
     )}#${refresh}`;
   const path = pathAt(0);
   const [pages, setPages] = useState<{ path: string; extra: Values; hasMore: boolean } | null>(null);
@@ -150,7 +154,7 @@ function useFacetValues(project: string, q: ExploreQuery, panel: PanelField, sea
         readFacetPage(path).then(
           (page) => {
             if (!live) return;
-            setRead({ state: "ok", values: page.values, search, hasMore: page.hasMore });
+            setRead({ state: "ok", values: page.values, search, hasMore: page.hasMore, empty: page.empty });
             setFetching(false);
           },
           (err) => {
@@ -279,7 +283,10 @@ function Facet({
   const [inView, seen] = useInView<HTMLElement>();
   const [read, retry, fetching, more] = useFacetValues(project, q, field, typed, open && seen, refresh);
   const [cap, setCap] = useState(FACET_PAGE);
-  const selected = ticked(q.conds, field);
+  // The empty value (Release's "No release") is a row of its own, after the values.
+  const ticks = ticked(q.conds, field);
+  const selected = ticks.filter((v) => v !== "");
+  const noneTicked = ticks.length > selected.length;
   const active = q.conds.filter((c) => c.field === field).length;
   // Supabase hides an async facet's values until they answer what's typed (useUnifiedLogsPathnameOptions.ts:61).
   const settled = read.state === "ok" && (!async || read.search === typed);
@@ -319,6 +326,10 @@ function Facet({
     setCap(shownCount + FACET_PAGE);
   };
   const searchable = async || (field !== "level" && values.length > SEARCH_FROM);
+  // "No release": the requests without one, under the other filters; shown when there are any (or it is ticked), not while searching.
+  const noneCount = read.state === "ok" ? (read.empty ?? 0) : 0;
+  const none = field === "release" && !needle && read.state === "ok" && (noneCount > 0 || noneTicked) ? { value: "", label: emptyLabel("release"), count: noneCount } : null;
+  const rowsShown = none ? [...local, none] : local;
   const waiting = read.state === "loading" || (async && read.state === "ok" && !settled);
 
   const set = (value: string, on: boolean) =>
@@ -402,7 +413,7 @@ function Facet({
                 </li>
               ))}
             </ul>
-          ) : local.length === 0 ? (
+          ) : rowsShown.length === 0 ? (
             <div className="exf-empty">
               {needle ? (
                 <>
@@ -415,17 +426,18 @@ function Facet({
             </div>
           ) : (
             <ul className={`exf-list${async ? " exf-list--async" : ""}`} aria-label={`${LABELS[field]} values`} style={{ maxHeight: LIST_MAX }}>
-              {local.map((v) => (
+              {rowsShown.map((v) => (
                 <ValueRow
-                  key={v.value}
-                  label={label(v)}
+                  key={v === none ? "\u0000none" : v.value}
+                  label={v === none ? none.label : label(v)}
                   value={v.value}
                   count={v.count}
-                  checked={isOn(v.value)}
+                  checked={v === none ? noneTicked : isOn(v.value)}
                   partial={field === "level" && levelState(q.conds, v.value as Level) === "partial"}
                   onSet={set}
                   onOnly={only}
-                  mono={field === "method"}
+                  mono={field === "method" || (field === "release" && v !== none)}
+                  faint={v === none}
                   body={field === "path" ? <PathText path={v.value} /> : field === "level" ? <LevelBody level={v.value as Level} /> : field === "status" ? <CodeBody code={v.value} /> : undefined}
                 />
               ))}
@@ -497,6 +509,7 @@ function ValueRow({
   onSet,
   onOnly,
   mono,
+  faint = false,
   body,
   partial = false,
 }: {
@@ -509,6 +522,8 @@ function ValueRow({
   onSet: (value: string, on: boolean) => void;
   onOnly: (value: string) => void;
   mono?: boolean;
+  /** A row that is not a value (Release's "No release"): its label muted. */
+  faint?: boolean;
   /** What the label shows in place of the plain text (the field's `component` in Supabase). */
   body?: ReactNode;
 }) {
@@ -520,7 +535,7 @@ function ValueRow({
   return (
     <li className={`exf-item${checked ? " is-checked" : ""}${partial ? " is-partial" : ""}`}>
       <input ref={box} id={id} type="checkbox" checked={checked} onChange={(e) => onSet(value, e.target.checked)} />
-      <label htmlFor={id} className={`exf-label${mono ? " is-mono" : ""}`} title={label}>
+      <label htmlFor={id} className={`exf-label${mono ? " is-mono" : ""}${faint ? " is-faint" : ""}`} title={label}>
         {body ?? <span className="exf-label__text">{label}</span>}
       </label>
       <span className="exf-count" title={`${count.toLocaleString("en-US")} requests`}>

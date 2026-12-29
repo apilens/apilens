@@ -1,6 +1,6 @@
 "use client";
 
-import { type MouseEvent, useId, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useId, useRef, useState } from "react";
 import { copyText } from "@/lib/clipboard";
 import { Icon, type IconName } from "../icons";
 import { PopMenu } from "../pop-menu";
@@ -13,6 +13,10 @@ export interface FieldAction {
   href?: string;
   /** A 16px icon before the label (Figma's field menu: filter for "Show only this", x for "Exclude"). */
   icon?: IconName;
+  /** An icon of its own in place of `icon` (GitHub's mark for "Open in GitHub"). */
+  iconNode?: ReactNode;
+  /** The link leaves APILens: it opens in a new tab, without an opener or referrer. */
+  external?: boolean;
 }
 
 /**
@@ -69,8 +73,8 @@ export function FieldMenu({ label, copy, actions, shown }: { label: string; copy
         ) : null}
         {actions.map((a) =>
           a.href ? (
-            <a key={a.label} role="menuitem" className="cp-sitem" href={a.href} onClick={close}>
-              {a.icon ? <Icon name={a.icon} /> : null}
+            <a key={a.label} role="menuitem" className="cp-sitem" href={a.href} onClick={close} {...(a.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+              {a.iconNode ?? (a.icon ? <Icon name={a.icon} /> : null)}
               <span className="lb">{a.label}</span>
             </a>
           ) : (

@@ -1053,3 +1053,32 @@ span.rd-j-tog { cursor: default; }
 /* The log's next page loading at the end of the scroll (log-table.tsx): a small spinner and note. */
 .exl-more { display: inline-flex; align-items: center; gap: 6px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exl-more .cp-ic { width: 12px; height: 12px; }
+/* A release or commit linked to GitHub (Figma 731:2488): GitHub's 12px mark, then the value. */
+.gh-mark { flex: none; width: 12px; height: 12px; fill: currentColor; }
+.gh-link { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; color: inherit; text-decoration: none; vertical-align: top; }
+.gh-link .gh-mark { color: var(--ink-soft); }
+.gh-link__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-link:hover .gh-link__text { text-decoration: underline; text-underline-offset: 2px; }
+.gh-link:hover .gh-mark { color: var(--ink); }
+.gh-link:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; border-radius: var(--radius-label); }
+.exa-menu .cp-sitem .gh-mark { width: 14px; height: 14px; margin: 1px; stroke: none; }
+/* Release markers over the status chart (release-markers.tsx): a 1px dashed line per release, which
+   takes no pointer (drag-to-zoom goes through), and a 16px chip on top: GitHub's mark and the mono
+   version, or "3 releases" for markers too close to label apart. */
+.relm { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.relm-line { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--ink-soft); transform: translateX(-.5px); opacity: .7; }
+.relm-chip { position: absolute; top: -2px; display: inline-flex; align-items: center; gap: 4px; max-width: 84px; height: 16px; padding: 0 5px; border: 1px solid var(--border-strong); border-radius: var(--radius-label); background: var(--bg); color: var(--ink); font: 500 11px/14px var(--font-mono); cursor: pointer; pointer-events: auto; white-space: nowrap; box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent); }
+.relm-chip:hover, .relm-chip[aria-expanded="true"] { background: var(--surface-2); }
+.relm-chip:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.relm-chip.is-many { font-family: var(--font-sans); }
+.relm-chip__v { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.relm-chip .gh-mark { width: 11px; height: 11px; color: var(--ink-soft); }
+.relm-menu { top: 18px; width: 232px; pointer-events: auto; }
+.relm-menu__label { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0; padding: 6px 8px 4px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.relm-menu__v { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 500 12px/16px var(--font-mono); color: var(--ink); }
+.relm-menu__when { flex-basis: 100%; font-size: 11px; }
+.relm-menu__pick .relm-menu__when { flex-basis: auto; margin-left: auto; color: var(--ink-muted); }
+.relm-menu .exc-menu__item { text-decoration: none; }
+.relm-menu .gh-mark { width: 12px; height: 12px; color: var(--ink-soft); }
+/* The Release facet's "No release" row: not a value, so muted. */
+.exf-label.is-faint, .exf--x .exf-label.is-faint { color: var(--ink-muted); }

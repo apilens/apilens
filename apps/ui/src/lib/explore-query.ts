@@ -147,6 +147,8 @@ function num(s: string, whole: boolean): number | null {
  */
 export function normalizeValue(field: FieldKey, op: Op, raw: string): string | null {
   const v = raw.trim();
+  // Release and commit `=` / `≠` take the empty value: requests without one (the "No release" row).
+  if (v === "" && takesEmpty(field, op)) return "";
   if (v === "" || v.length > TEXT_MAX) return null;
   if (isExtracted(field)) {
     if (op === "gt" || op === "lt") {
@@ -199,6 +201,13 @@ export function normalizeValue(field: FieldKey, op: Op, raw: string): string | n
       return v;
   }
 }
+
+/** The fields whose empty value is a filter (the API's `release:eq:`): requests without a release or commit. */
+export const EMPTY_FIELDS = ["release", "commit"] as const;
+/** Whether `field` takes an empty value with `op`: `=` and `≠` of release and commit. */
+export const takesEmpty = (field: FieldKey, op: Op) => (EMPTY_FIELDS as readonly string[]).includes(field) && (op === "eq" || op === "neq");
+/** How the empty value of release or commit reads: `No release`, `No commit`. */
+export const emptyLabel = (field: (typeof EMPTY_FIELDS)[number]) => `No ${field}`;
 
 /** A condition if `field`, `op` and `raw` make one the API takes, else null. */
 export function makeCond(field: string, op: string, raw: string): Cond | null {
@@ -556,6 +565,9 @@ export function valueText(c: Cond, names: { app?: (id: string) => string | null;
       return c.value === "true" ? "kept in full" : "sampled out";
     case "level":
       return `${c.value[0].toUpperCase()}${c.value.slice(1)}`;
+    case "release":
+    case "commit":
+      return c.value === "" ? "none" : c.value;
     default:
       return c.value;
   }
@@ -702,18 +714,18 @@ export function statusHit(code: number, conds: readonly Cond[]): boolean {
 // Facets ----------------------------------------------------------------------------------------
 
 /** The fields the facet sidebar lists, in its order. */
-export const FACET_FIELDS = ["status", "app", "env", "method", "path", "consumer", "consumer_group"] as const;
+export const FACET_FIELDS = ["status", "app", "release", "env", "method", "path", "consumer", "consumer_group"] as const;
 export type FacetField = (typeof FACET_FIELDS)[number];
-/** Fields the filter bar suggests values for (from the facets API): the facets, release, commit and extracted fields. */
-export type SuggestField = FacetField | "release" | "commit" | "ip" | ExtractedField;
+/** Fields the filter bar suggests values for (from the facets API): the facets, commit, client IP and extracted fields. */
+export type SuggestField = FacetField | "commit" | "ip" | ExtractedField;
 // Client IP suggests too: the busiest 20, or those matching what is typed, never the whole list.
-export const suggestsValues = (f: string): f is SuggestField => (FACET_FIELDS as readonly string[]).includes(f) || f === "release" || f === "commit" || f === "ip" || isExtracted(f);
+export const suggestsValues = (f: string): f is SuggestField => (FACET_FIELDS as readonly string[]).includes(f) || f === "commit" || f === "ip" || isExtracted(f);
 /**
  * The facet sidebar, in its order: Level first, then Status, as Supabase Unified Logs lists them
  * (UnifiedLogs.fields.tsx: Level, Status, Method, Pathname). Level has no counts of its own in the
  * API: its rows sum the Status counts.
  */
-export const PANEL_FIELDS = ["level", "status", "app", "env", "method", "path", "consumer", "consumer_group"] as const;
+export const PANEL_FIELDS = ["level", "status", "app", "release", "env", "method", "path", "consumer", "consumer_group"] as const;
 export type PanelField = (typeof PANEL_FIELDS)[number];
 
 /** The values of `field` ticked in the facets: its `=` conditions. */

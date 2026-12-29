@@ -6,6 +6,8 @@ import { spanLabel } from "@/lib/explore";
 import { compactCount } from "@/lib/explore-query";
 import { type ChartPeriod, bucketAt, bucketSpan, chartPeriod, chartTick, chartTickIndices, formatInstant, isoSecond, moveBucket, type SummaryPart, selectionWindow, timelineTotals, windowText } from "@/lib/explore-timeline";
 import type { RequestTimeline } from "@/lib/identity";
+import type { ReleaseMarker } from "@/lib/release-markers";
+import { ReleaseMarkers } from "./release-markers";
 import { useTimeZone } from "@/lib/time-zone-context";
 
 // Geometry from the Figma (5.1 Final · Explore, Status timeline 219:7511): a legend row, then a
@@ -61,7 +63,19 @@ export function StatusChart({
   levels,
   onLevel,
   summary,
+  releases = [],
+  github = false,
+  releaseUrl = () => null,
+  onRelease,
 }: {
+  /** The releases first seen in the window: markers over the plot. */
+  releases?: readonly ReleaseMarker[];
+  /** Whether the project's repository is on GitHub (the markers show GitHub's mark). */
+  github?: boolean;
+  /** A release's page on GitHub, or null. */
+  releaseUrl?: (release: string) => string | null;
+  /** A marker's "Show requests from …". */
+  onRelease?: (release: string) => void;
   timeline: RequestTimeline | null;
   shown: ReadonlySet<Layer>;
   onRange: (from: string, to: string) => void;
@@ -281,6 +295,18 @@ export function StatusChart({
           {sel ? <rect className="exc-sel" x={lo * slot} y={0} width={(hi - lo + 1) * slot} height={PLOT_H} /> : null}
           {focus !== null && focus < count ? <rect className="exc-focus" x={focus * slot + 1} y={1} width={Math.max(1, slot - 2)} height={PLOT_H - 2} /> : null}
         </svg>
+        {count && releases.length && onRelease ? (
+          <ReleaseMarkers
+            markers={releases}
+            start={bucketSpan(timeline, buckets[0]).start}
+            end={bucketSpan(timeline, buckets[count - 1]).end}
+            width={w}
+            github={github}
+            githubUrl={releaseUrl}
+            onShow={onRelease}
+            onPointerOver={() => setHover(null)}
+          />
+        ) : null}
         {tipIndex !== null && tipAt && buckets[tipIndex] ? <Tip timeline={timeline} index={tipIndex} at={tipAt} width={w} layers={layers.map((l) => l.cls)} /> : null}
         {selWindow && sel ? (
           <div

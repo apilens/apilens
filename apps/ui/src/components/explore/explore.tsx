@@ -34,6 +34,8 @@ export function ExploreView(props: {
   /** The saved view the URL names (`?view=`); null on a fresh visit. */
   view: string | null;
   notice?: ReactNode;
+  /** The project's repository link (Project settings › Integrations); a GitHub one links releases and commits. */
+  repositoryUrl?: string | null;
 }) {
   return <ExploreApp {...props} />;
 }

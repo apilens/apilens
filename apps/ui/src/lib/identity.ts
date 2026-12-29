@@ -17,6 +17,7 @@
 import "server-only";
 import { env } from "./env";
 import type { RepositoryConnectionState } from "./github-connection";
+import type { ReleaseMarker } from "./release-markers";
 import type { ReleaseSuspects, Suspect } from "./suspects";
 
 // ---------------------------------------------------------------------------------------------
@@ -1248,6 +1249,9 @@ export interface RequestRow {
   consumer_group?: string;
   ip_address?: string;
   app_id?: string;
+  /** The release and commit the app reported; absent when none (Explore's Release and Commit columns). */
+  release?: string;
+  commit?: string;
 }
 
 /** A field error of a rejected request (usually a 422), as `GET /requests/{id}` parses it (#577). */
@@ -2160,6 +2164,8 @@ export interface RequestFacets {
   values: { value: string; label: string; count: number }[] | null;
   /** Whether values follow this page (read them with `offset`). */
   has_more?: boolean;
+  /** With `empty`, for release and commit: the requests without a value (Explore's "No release" row). */
+  empty_count?: number;
 }
 
 /** One bucket of `GET /requests/timeline` (#587), oldest first. */
@@ -4730,8 +4736,11 @@ export function createClient(config: ClientConfig) {
       request<{ requests: RequestRow[] | null; next_cursor?: string }>("GET", "/requests", { ...o, query: { project: projectSlug, ...q } }),
     requestTimeline: (projectSlug: string, q: { range?: QueryRange; bucket?: "minute" | "hour" | "day" } & RequestWindow & RequestLogFilters & RequestConditions, o: Authed) =>
       request<RequestTimeline>("GET", "/requests/timeline", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /requests/releases`: the releases first seen in the window under the conditions (the status chart's markers). */
+    requestReleases: (projectSlug: string, q: { range?: QueryRange } & RequestWindow & RequestConditions, o: Authed) =>
+      request<{ releases: ReleaseMarker[] | null }>("GET", "/requests/releases", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /requests/facets` (#1052): requests per value of `field` under the other conditions. */
-    requestFacets: (projectSlug: string, q: { range?: QueryRange; field: RequestFacetField; search?: string; limit?: number; offset?: number } & RequestWindow & RequestConditions, o: Authed) =>
+    requestFacets: (projectSlug: string, q: { range?: QueryRange; field: RequestFacetField; search?: string; limit?: number; offset?: number; empty?: boolean } & RequestWindow & RequestConditions, o: Authed) =>
       request<RequestFacets>("GET", "/requests/facets", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /requests/fields`: the fields extracted from the project's requests, most seen first; method and path narrow to one endpoint. */
     requestFields: (projectSlug: string, q: { method?: string; path?: string; namespace?: "query" | "body" | "response"; search?: string; limit?: number }, o: Authed) =>

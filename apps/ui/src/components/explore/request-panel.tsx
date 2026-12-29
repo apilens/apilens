@@ -49,6 +49,7 @@ import { CopyAction } from "../copy-action";
 import { SseEvents } from "./sse-view";
 import { type FilterApi, filterActions } from "./field-actions";
 import { type FieldAction, FieldMenu } from "./field-menu";
+import { GitHubValue, githubAction, useGitHubUrl } from "./github";
 import { Tip } from "./tip";
 import { Notice } from "../notice";
 import "./explore-drawer.css";
@@ -536,6 +537,8 @@ function RequestTab({ data, project, api }: { data: RequestDetailRead; project: 
   const attrs = Object.entries(r.attributes ?? {});
 
   const sampled = isSampledOut(r);
+  const releaseUrl = useGitHubUrl("release", r.release);
+  const commitUrl = useGitHubUrl("commit", r.commit);
 
   return (
     <div className="rd-blocks">
@@ -566,11 +569,19 @@ function RequestTab({ data, project, api }: { data: RequestDetailRead; project: 
           >
             {r.trace_id ? <code>{r.trace_id}</code> : null}
           </Field>
-          <Field label="Release" copy={r.release}>
-            {r.release ? <code>{r.release}</code> : null}
+          <Field label="Release" copy={r.release} actions={[...fa("release", r.release ?? ""), ...githubAction(releaseUrl)]}>
+            {r.release ? (
+              <code>
+                <GitHubValue field="release" value={r.release} />
+              </code>
+            ) : null}
           </Field>
-          <Field label="Commit" copy={r.commit}>
-            {r.commit ? <code>{r.commit}</code> : null}
+          <Field label="Commit" copy={r.commit} actions={[...fa("commit", r.commit ?? ""), ...githubAction(commitUrl)]}>
+            {r.commit ? (
+              <code>
+                <GitHubValue field="commit" value={r.commit} />
+              </code>
+            ) : null}
           </Field>
         </dl>
       </Block>
