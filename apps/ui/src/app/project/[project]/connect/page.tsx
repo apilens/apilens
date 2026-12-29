@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell";
 import { ConnectWizard } from "@/components/connect/connect-wizard";
-import { getContext, getSession } from "@/lib/auth/server";
+import { getProjectContext, getSession } from "@/lib/auth/server";
 import { env } from "@/lib/env";
 import { identity } from "@/lib/identity";
 import { withSetupReminder } from "@/lib/install";
@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "Connect an app" };
 // Connect an app: the three-step setup a project opens with until its first request.
 export default async function ConnectPage({ params }: { params: Promise<{ project: string }> }) {
   const { project } = await params;
-  const context = await getContext(connectPath(project));
+  const context = await getProjectContext(project);
   const found = findProject(context, project);
   if (!found) notFound();
   // The app list only words "already exists" in step 1; without it the wizard still works.

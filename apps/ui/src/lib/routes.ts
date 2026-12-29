@@ -24,6 +24,18 @@ export function projectHref(slug: string, view?: string, sub?: string): string {
   return href;
 }
 
+/** Where in a trace a link opens: the time its reads look around, and the span to show. */
+export type TraceLink = { start?: string; span?: string };
+
+/** `/project/<slug>/traces/<trace id>`: one trace. */
+export function traceHref(project: string, traceId: string, { start, span }: TraceLink = {}): string {
+  const p = new URLSearchParams();
+  if (start) p.set("start", start);
+  if (span) p.set("span", span);
+  const query = p.toString();
+  return `${projectHref(project, "traces", seg(traceId))}${query ? `?${query}` : ""}`;
+}
+
 /** The organization pages: the Projects list (no section), Team, and the settings sections. */
 export type OrgSection = "" | "team" | "general" | "sso" | "audit";
 

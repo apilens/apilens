@@ -2,6 +2,7 @@
 // to the same page under its current slug. The proxy passes the request's path to Server
 // Components in PATH_HEADER, since a layout is not told the rest of the URL. Pure; no server imports.
 import { projectHref } from "./routes";
+import { safeNext } from "./safe-next";
 
 /** Request header the proxy sets to the request's path and query (it drops any client copy). */
 export const PATH_HEADER = "x-apilens-path";
@@ -20,4 +21,14 @@ export function renamedPath(path: string | null | undefined, from: string, to: s
     if (rest.startsWith("/") && !rest.startsWith("//") && !rest.includes("\\")) return `${target}${rest}`;
   }
   return target;
+}
+
+/**
+ * Where a session refresh comes back to: `path` (from PATH_HEADER) with its query, so a shared
+ * link keeps its filters. An address `safeNext` refuses (over 512 characters) comes back without
+ * its query, and a missing one to the project. The project's layouts and pages all use it, through
+ * `getProjectContext`, and so share one context read.
+ */
+export function returnPath(path: string | null | undefined, project: string): string {
+  return safeNext(path, safeNext(path?.split("?")[0], projectHref(project)));
 }

@@ -35,6 +35,8 @@ describe("sidebarHref", () => {
     const current = new URLSearchParams("range=6h&env=all");
     expect(sidebarHref("shop", "errors", current)).toBe("/project/shop/errors?range=6h&env=all");
     expect(sidebarHref("shop", "performance", current)).toBe("/project/shop/performance?range=6h&env=all");
+    expect(sidebarHref("shop", "traces", current)).toBe("/project/shop/traces?range=6h&env=all");
+    expect(sidebarHref("shop", "dependencies", current)).toBe("/project/shop/dependencies?range=6h&env=all");
     expect(sidebarHref("shop", "explore", current)).toBe("/project/shop/explore?range=6h");
     expect(withScope("/project/shop/deploys", current)).toBe("/project/shop/deploys?range=6h");
   });

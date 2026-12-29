@@ -2,11 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { SetupReminder } from "@/components/onboarding/setup-reminder";
-import { getContext } from "@/lib/auth/server";
+import { getProjectContext } from "@/lib/auth/server";
 import { VIEWS } from "@/lib/data";
 import { LATER_PARAM, LATER_VALUE } from "@/lib/install";
 import { findProject } from "@/lib/scope";
-import { projectHref } from "@/lib/routes";
 
 type Params = { project: string; view: string };
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -23,7 +22,7 @@ const OWN_ROUTE: ReadonlySet<string> = new Set(["access"]);
 export default async function Page({ params, searchParams }: { params: Promise<Params>; searchParams: Promise<SearchParams> }) {
   const { project, view } = await params;
   if (OWN_ROUTE.has(view) || !VIEWS.some((v) => v.slug === view)) notFound();
-  const context = await getContext(projectHref(project, view));
+  const context = await getProjectContext(project);
   if (!findProject(context, project)) notFound();
   // `?setup=later` opens the project with the setup reminder.
   const later = (await searchParams)[LATER_PARAM] === LATER_VALUE;

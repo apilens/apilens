@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ORG_NAV, ORG_SETTINGS_ROUTES, TOP_LEVEL_ROUTES, legacyRedirect, newOrgHref, newProjectHref, orgHref, orgNavActive, projectHref } from "./routes";
+import { ORG_NAV, ORG_SETTINGS_ROUTES, TOP_LEVEL_ROUTES, legacyRedirect, newOrgHref, newProjectHref, orgHref, orgNavActive, projectHref, traceHref } from "./routes";
 
 describe("projectHref", () => {
   it("builds /project/<slug>[/<view>[/<sub>]]", () => {
@@ -15,6 +15,22 @@ describe("projectHref", () => {
     expect(projectHref("a b", "apps")).toBe("/project/a%20b/apps");
     expect(projectHref("shop", "settings", "/privacy")).toBe("/project/shop/settings/privacy");
     expect(projectHref("shop", undefined, "x")).toBe("/project/shop");
+  });
+});
+
+describe("traceHref", () => {
+  const id = "4bf92f3577b34da6a3ce929d0e0e4736";
+
+  it("links a trace, with a start time, a span or both", () => {
+    expect(traceHref("shop", id)).toBe(`/project/shop/traces/${id}`);
+    expect(traceHref("shop", id, { start: "2026-12-27T14:58:13Z" })).toBe(`/project/shop/traces/${id}?start=2026-12-27T14%3A58%3A13Z`);
+    expect(traceHref("shop", id, { start: "2026-12-27T14:58:13Z", span: "00f067aa0ba902b7" })).toBe(`/project/shop/traces/${id}?start=2026-12-27T14%3A58%3A13Z&span=00f067aa0ba902b7`);
+  });
+
+  it("encodes the + of a time with an offset", () => {
+    const href = traceHref("shop", id, { start: "2026-12-27T20:28:13+05:30" });
+    expect(href).toContain("%2B05%3A30");
+    expect(new URL(href, "http://x").searchParams.get("start")).toBe("2026-12-27T20:28:13+05:30");
   });
 });
 

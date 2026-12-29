@@ -2,12 +2,11 @@ import { headers } from "next/headers";
 import { permanentRedirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ProjectStatusProvider } from "@/components/paused-banner";
-import { getContext, getSession } from "@/lib/auth/server";
+import { getProjectContext, getSession } from "@/lib/auth/server";
 import { type ProjectDetail, identity, isApiError } from "@/lib/identity";
 import { PATH_HEADER, renamedPath } from "@/lib/project-redirect";
 import { findProject } from "@/lib/scope";
 import { isSessionExpired } from "@/lib/server-session";
-import { projectHref } from "@/lib/routes";
 
 /** `GET /projects/{slug}` as the signed-in user, or null when the API could not answer. */
 async function loadProject(slug: string): Promise<ProjectDetail | null> {
@@ -28,8 +27,8 @@ async function loadProject(slug: string): Promise<ProjectDetail | null> {
 export default async function ProjectLayout({ children, params }: { children: ReactNode; params: Promise<{ project: string }> }) {
   const { project } = await params;
   const path = (await headers()).get(PATH_HEADER);
-  // The page's own path, so this shares the page's cached context call.
-  const context = await getContext(path?.split("?")[0] || projectHref(project));
+  // This check comes before the page's, so it decides where a session refresh returns to.
+  const context = await getProjectContext(project);
   const found = await loadProject(project);
 
   if (findProject(context, project)) {

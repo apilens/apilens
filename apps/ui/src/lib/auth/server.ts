@@ -2,9 +2,11 @@
 // a page, its `generateMetadata` and anything else rendered in the same request share one
 // session read and one `GET /users/me/context` call.
 import "server-only";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { identity, type UserContext } from "../identity";
+import { PATH_HEADER, returnPath } from "../project-redirect";
 import { requiredSetupRedirect } from "../two-factor-required";
 import { type ServerSession, componentSession, isSessionExpired, redirectToRefresh } from "../server-session";
 
@@ -32,3 +34,11 @@ export const getContext = cache(async (next: string): Promise<UserContext> => {
   if (setup) redirect(setup);
   return ctx;
 });
+
+/**
+ * `getContext` for the project's layouts and pages. All of them return to the request's own
+ * address, query included, so one request makes one context call whatever its URL.
+ */
+export async function getProjectContext(project: string): Promise<UserContext> {
+  return getContext(returnPath((await headers()).get(PATH_HEADER), project));
+}

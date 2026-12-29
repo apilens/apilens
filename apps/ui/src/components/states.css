@@ -12,3 +12,15 @@
 .ps-card--short { height: 112px; }
 .ps-rows { display: grid; gap: var(--space-2); }
 .ps-row { height: 36px; border-radius: var(--radius-control); }
+
+/* StateBox (Figma 647:2557, 647:2826, 647:3083): 560 x 220 in the middle of its room, a hairline
+   around it; a 24px icon, the title, one line, then the action. The marks are 9px crosses on the
+   corners, drawn as two 1px strokes each. */
+.ps-boxwrap { flex: 1; display: grid; place-items: center; min-height: 0; padding: var(--space-6) var(--space-5); overflow: auto; }
+.ps-box { position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 560px; min-height: 220px; padding: var(--space-6); border: 1px solid var(--border); text-align: center; }
+.ps-box__icon .cp-ic { display: block; width: 24px; height: 24px; stroke-width: 1.5; color: var(--ink-soft); }
+.ps-box--error .ps-box__icon .cp-ic { color: var(--error); }
+.ps-box .ps-box__title { margin: var(--space-4) 0 0; font: 600 16px/24px var(--font-sans); color: var(--ink); }
+.ps-box .ps-box__text { margin: var(--space-2) 0 0; font: 400 14px/20px var(--font-sans); color: var(--ink-soft); }
+.ps-box > .ah-btn { margin-top: var(--space-4); }
+.ps-box__marks { --mark: linear-gradient(var(--ink-muted), var(--ink-muted)); position: absolute; inset: -5px; pointer-events: none; background: var(--mark) 0 4px / 9px 1px, var(--mark) 4px 0 / 1px 9px, var(--mark) 100% 4px / 9px 1px, var(--mark) calc(100% - 4px) 0 / 1px 9px, var(--mark) 0 calc(100% - 4px) / 9px 1px, var(--mark) 4px 100% / 1px 9px, var(--mark) 100% calc(100% - 4px) / 9px 1px, var(--mark) calc(100% - 4px) 100% / 1px 9px; background-repeat: no-repeat; }

@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { ExploreMenu, ExploreView } from "@/components/explore/explore";
 import { SetupReminder } from "@/components/onboarding/setup-reminder";
-import { getContext, getSession } from "@/lib/auth/server";
+import { getProjectContext, getSession } from "@/lib/auth/server";
 import { can } from "@/lib/capabilities";
 import { PAGE_SIZE, apiQuery, bucketFor, exploreUrl, hasLegacy, readExploreUrl } from "@/lib/explore-query";
 import { type Environment, type NamedApp, type RequestRow, type RequestTimeline, type SavedView, identity, isApiError } from "@/lib/identity";
@@ -28,7 +28,7 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
   const later = sp[LATER_PARAM] === LATER_VALUE;
   const next = exploreUrl(project, q);
   if (hasLegacy(sp)) redirect(later ? withSetupReminder(next) : next);
-  const context = await getContext(next);
+  const context = await getProjectContext(project);
   const found = findProject(context, project);
   if (!found) notFound();
 

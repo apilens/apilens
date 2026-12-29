@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renamedPath } from "./project-redirect";
+import { renamedPath, returnPath } from "./project-redirect";
 
 describe("renamedPath", () => {
   it("keeps the page and query under the new slug", () => {
@@ -16,5 +16,22 @@ describe("renamedPath", () => {
     expect(renamedPath("/project/shop/\\evil.example", "shop", "shop-api")).toBe("/project/shop-api");
     expect(renamedPath("/project/other/shop", "shop", "shop-api")).toBe("/project/shop-api");
     expect(renamedPath("/shop/traffic", "shop", "shop-api")).toBe("/project/shop-api");
+  });
+});
+
+describe("returnPath", () => {
+  it("keeps the query", () => {
+    expect(returnPath("/project/shop/traces?env=all&min=500", "shop")).toBe("/project/shop/traces?env=all&min=500");
+    expect(returnPath("/project/shop/traffic", "shop")).toBe("/project/shop/traffic");
+  });
+
+  it("drops the query of an address over 512 characters", () => {
+    expect(returnPath(`/project/shop/traces?q=${"x".repeat(512)}`, "shop")).toBe("/project/shop/traces");
+  });
+
+  it("is the project without a path, or with one that leaves the app", () => {
+    expect(returnPath(null, "shop")).toBe("/project/shop");
+    expect(returnPath("", "shop")).toBe("/project/shop");
+    expect(returnPath("//evil.example?x=1", "shop")).toBe("/project/shop");
   });
 });

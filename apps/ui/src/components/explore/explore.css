@@ -84,6 +84,11 @@
 .exs-only:hover { text-decoration: underline; }
 .exs-only:focus-visible { display: block; outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
 .exs-item:hover .exs-only, .exs-item:focus-within .exs-only { display: block; }
+/* The same selects on pages that read one app and one environment (traffic/scope-select.tsx): a row
+   is a link with a tick for the picked value. */
+.exs .exs-pick { color: inherit; text-decoration: none; }
+.tr-scope-tick { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--accent-ink); }
+.tr-scope-tick .cp-ic { width: 14px; height: 14px; stroke-width: 2; }
 @media (max-width: 860px) { .exr-scopes { display: none; } }
 
 /* "?" (Figma's key cap): mono 12/16 in a 4px-radius hairline box, opens the shortcuts. */

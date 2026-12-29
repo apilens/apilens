@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { movedKeysHref } from "@/lib/access";
 import { KEYS_SECTION, keysPath } from "@/lib/api-keys";
-import { getContext } from "@/lib/auth/server";
+import { getProjectContext } from "@/lib/auth/server";
 import { PROJECT_SETTINGS } from "@/lib/data";
 import type { SearchParams } from "@/lib/pagination";
 import { movedSection, projectSection, projectSectionHref, projectSectionTitle } from "@/lib/project-settings";
@@ -32,7 +32,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
   const found = projectSection(section);
   if (!found) notFound();
   const next = `${projectHref(project, "settings")}${section?.[0] ? `/${section[0]}` : ""}`;
-  const context = await getContext(next);
+  const context = await getProjectContext(project);
   const scoped = findProject(context, project);
   if (!scoped) notFound();
   const ctx: SectionContext = { project, projectName: scoped.project.name, context, search: await searchParams, next };
