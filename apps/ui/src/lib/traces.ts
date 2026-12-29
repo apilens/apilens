@@ -145,7 +145,8 @@ export function parseTracesQuery(params: SearchParams, defaultEnv: string): Trac
   const env = upTo(first(params.env), MAX_ENV);
   const method = first(params.method);
   const path = upTo(first(params.path), MAX_PATH);
-  const endpoint = METHOD_RE.test(method) && path.startsWith("/");
+  // A route is stored as its framework names it, which may be without a leading slash.
+  const endpoint = METHOD_RE.test(method) && path !== "";
   const from = first(params.from);
   const to = first(params.to);
   const span = instant(to) - instant(from);
@@ -296,6 +297,7 @@ export function searchParams(q: TracesQuery) {
 export function endpointOptions(endpoints: readonly EndpointTraffic[]): EndpointOption[] {
   const by = new Map<string, EndpointOption & { requests: number }>();
   for (const e of splitDeclared(endpoints).active) {
+    if (!e.path) continue;
     const method = e.method.toUpperCase();
     const key = `${method} ${e.path}`;
     const seen = by.get(key);

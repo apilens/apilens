@@ -102,7 +102,6 @@ describe("the URL", () => {
       { span_kind: "SERVER" },
       { sort: "oldest" },
       { app: "shop" },
-      { method: "GET", path: "orders" },
       { method: "GET" },
       { path: "/orders" },
       { method: "GET; DROP", path: "/orders" },
@@ -116,6 +115,12 @@ describe("the URL", () => {
       { max: "1e3" },
     ];
     for (const params of bad) expect(parseTracesQuery(params, ""), JSON.stringify(params).slice(0, 60)).toEqual(NONE);
+  });
+
+  it("keeps an endpoint whose route has no leading slash", () => {
+    const q = withFilter(NONE, "endpoint", "GET api/orders/{id}");
+    expect(reopen(q)).toEqual({ ...NONE, method: "GET", path: "api/orders/{id}" });
+    expect(traceChips(reopen(q)).map((c) => c.value)).toEqual(["GET api/orders/{id}"]);
   });
 
   it("uses the range when the window is out of order, over 7 days or has one end", () => {
@@ -170,7 +175,7 @@ describe("the API's parameters", () => {
 
   it("lists each endpoint once, busiest over all apps first, without idle routes", () => {
     const ep = (method: string, path: string, requests: number, discovered_only = false) => ({ method, path, requests, discovered_only }) as EndpointTraffic;
-    expect(endpointOptions([ep("GET", "/a", 10), ep("post", "/b", 8), ep("POST", "/b", 7), ep("GET", "/idle", 0, true)])).toEqual([
+    expect(endpointOptions([ep("GET", "/a", 10), ep("post", "/b", 8), ep("POST", "/b", 7), ep("GET", "/idle", 0, true), ep("GET", "", 3)])).toEqual([
       { method: "POST", path: "/b" },
       { method: "GET", path: "/a" },
     ]);

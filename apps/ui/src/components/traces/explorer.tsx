@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { paramsRecord } from "@/lib/explore-query";
 import type { NamedApp, TraceHistogram } from "@/lib/identity";
 import { sdkSetupPath } from "@/lib/landing";
@@ -17,7 +17,6 @@ import { StateBox } from "../states";
 import { ScopePick } from "../traffic/scope-select";
 import { DurationChart } from "./duration-chart";
 import { TraceFilters } from "./filters";
-import { TracesHead } from "./loading";
 import { SpanTable } from "./span-table";
 import { TraceTable } from "./trace-table";
 import "../explore/explore.css";
@@ -26,28 +25,50 @@ import "./traces.css";
 
 type Search = Pick<SpanSearchAnswer, "traces" | "more">;
 
-/** What the server read for one view: null for a read that failed, undefined for one the view does not need. */
+/**
+ * A read the server began and streams when it is done: null when it failed, undefined when the
+ * session could not make it, so the browser reads it instead.
+ */
+type Streamed<T> = Promise<T | null | undefined>;
+
+/** What the server reads for one view; a read the view does not need is left out. */
 export interface TracesFirst {
   /** The view, as `tracesHref` names it. */
   key: string;
   /** This answer; the router can show one again long after it was read. */
   id: string;
-  list?: TraceListPage | null;
-  chart?: TraceHistogram | null;
-  search?: Search | null;
+  list?: Streamed<TraceListPage>;
+  chart?: Streamed<TraceHistogram>;
+  search?: Streamed<Search>;
 }
 
 /** One read of the page, for the view `key`. */
 type Part<T> = { key: string } & ({ state: "loading" | "failed" } | { state: "ok"; data: T });
 type Slot = "list" | "chart" | "search" | "more";
 
-const part = <T,>(key: string, data: T | null | undefined): Part<T> => (data === undefined ? { key, state: "loading" } : data === null ? { key, state: "failed" } : { key, state: "ok", data });
+const part = <T,>(key: string, data: T | null): Part<T> => (data === null ? { key, state: "failed" } : { key, state: "ok", data });
 
 /** The server's answers this tab has had. Back from a trace mounts the page anew with the answer it first had. */
 const shown = new Set<string>();
 
 const NOT_STORED = "Fast, successful requests are only sampled, so theirs may not be stored.";
 const TRY_SHORTER = "Your filters are kept. Try again, or choose a shorter time range.";
+
+/** What a streamed read of the page's own names gave: undefined until it arrives, null when it failed. */
+function useStreamed<T>(read: Promise<T | null>): T | null | undefined {
+  const [value, setValue] = useState<T | null>();
+  useEffect(() => {
+    let live = true;
+    read.then(
+      (v) => live && setValue(v),
+      () => live && setValue(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [read]);
+  return value;
+}
 
 /**
  * The trace explorer: stored traces by filter, duration or span name. The URL is the state, changed
@@ -60,8 +81,8 @@ export function TracesExplorer({
   first,
   defaultEnvironment,
   knownEnvironments,
-  environments,
-  apps,
+  environments: environmentsRead,
+  apps: appsRead,
 }: {
   project: string;
   first: TracesFirst;
@@ -69,19 +90,21 @@ export function TracesExplorer({
   defaultEnvironment: string;
   /** Every environment of the project, to tell whether a remembered one still exists. */
   knownEnvironments: readonly string[];
-  /** The ones the select lists. */
-  environments: readonly string[];
+  /** The ones the select lists; null when they could not be read, and then it lists every one. */
+  environments: Promise<string[] | null>;
   /** Null when they could not be read. */
-  apps: NamedApp[] | null;
+  apps: Promise<NamedApp[] | null>;
 }) {
+  const environments = useStreamed(environmentsRead) ?? knownEnvironments;
+  const apps = useStreamed(appsRead);
   const params = useSearchParams();
   const q = useMemo(() => parseTracesQuery(paramsRecord(new URLSearchParams(params)), defaultEnvironment), [params, defaultEnvironment]);
   // Always names the environment, so two URLs for one view are one key.
   const key = tracesHref(project, q);
 
-  const [list, setList] = useState(() => part(first.key, shown.has(first.id) ? undefined : first.list));
-  const [chart, setChart] = useState(() => part(first.key, shown.has(first.id) ? undefined : first.chart));
-  const [search, setSearch] = useState(() => part(first.key, shown.has(first.id) ? undefined : first.search));
+  const [list, setList] = useState<Part<TraceListPage>>({ key: first.key, state: "loading" });
+  const [chart, setChart] = useState<Part<TraceHistogram>>({ key: first.key, state: "loading" });
+  const [search, setSearch] = useState<Part<Search>>({ key: first.key, state: "loading" });
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
   const [refreshing, setRefreshing] = useState(false);
 
@@ -119,13 +142,33 @@ export function TracesExplorer({
   }, [ask, project, q, key]);
   const readView = useCallback(() => Promise.all(q.q ? [readSearch()] : [readList(), readChart()]), [q.q, readSearch, readList, readChart]);
 
+  /** Shows a read of the server when it arrives, unless something newer took its place. */
+  const take = useCallback(<T,>(slot: Slot, read: Streamed<T> | undefined, show: (p: Part<T>) => void, ownRead: () => void) => {
+    if (!read) return;
+    const stop = new AbortController();
+    running.current.set(slot, stop);
+    read.then(
+      (data) => {
+        if (stop.signal.aborted) return;
+        if (data === undefined) ownRead();
+        else show(part(key, data));
+      },
+      () => {
+        if (!stop.signal.aborted) show(part<T>(key, null));
+      },
+    );
+  }, [key]);
+
   // A URL without an environment gets one: the last this person picked here, else the default. It
   // replaces the entry, so Back never lands on a URL that reads another environment. Nothing is
   // remembered, because nobody picked it. (EnvMemory cannot do this: it misses `pushState`.)
   useEffect(() => {
     if (hasEnv(paramsRecord(new URLSearchParams(params)))) return;
     const env = envToRestore(rememberedEnv(project), defaultEnvironment, knownEnvironments) ?? envParam(defaultEnvironment);
-    window.history.replaceState(null, "", hrefWithEnv(`${window.location.pathname}${window.location.search}`, env));
+    // After this commit's effects: on a full load the router starts to follow the history in one of
+    // them, and Back would skip an entry replaced before that.
+    const timer = window.setTimeout(() => window.history.replaceState(null, "", hrefWithEnv(`${window.location.pathname}${window.location.search}`, env)), 0);
+    return () => window.clearTimeout(timer);
   }, [params, project, defaultEnvironment, knownEnvironments]);
 
   useEffect(() => {
@@ -141,20 +184,24 @@ export function TracesExplorer({
     setMore("idle");
     refreshes.current++;
     setRefreshing(false);
+    const again = held.current === key;
     held.current = key;
     own.current = !answered;
-    if (answered) {
-      setList(part(key, first.list));
-      setChart(part(key, first.chart));
-      setSearch(part(key, first.search));
-    } else {
+    if (!again) {
       // A part may still hold this view from before; it is read again, so its old rows go.
       setList({ key, state: "loading" });
       setChart({ key, state: "loading" });
       setSearch({ key, state: "loading" });
+    }
+    if (answered) {
+      // Each part shows as soon as its own read is done.
+      take("list", first.list, setList, readList);
+      take("chart", first.chart, setChart, readChart);
+      take("search", first.search, setSearch, readSearch);
+    } else {
       readView();
     }
-  }, [key, first, cancel, readView]);
+  }, [key, first, cancel, take, readList, readChart, readSearch, readView]);
 
   useEffect(
     () => () => {
@@ -206,18 +253,18 @@ export function TracesExplorer({
 
   const filtered = hasFilters(q);
   const empty = !q.q && rows.state === "ok" && rows.data.traces.length === 0;
-  const neverStored = empty && !filtered && !rows.data.stored;
+  const noneLately = empty && !filtered && !rows.data.stored;
 
   const head = (
     <TracesHead>
-      {apps || q.app ? (
+      {apps !== null || q.app ? (
         <ScopePick
           field="app"
           picked={q.app}
-          values={apps && apps.map((a) => ({ value: a.id }))}
-          label={(v) => appName(apps, v)}
+          values={apps ? apps.map((a) => ({ value: a.id })) : null}
+          label={(v) => (apps === undefined ? "App" : appName(apps, v))}
           href={(app) => tracesHref(project, { ...q, app })}
-          unread="Couldn’t load the apps."
+          unread={apps === undefined ? "Loading apps…" : "Couldn’t load the apps."}
           onPick={(app) => go({ ...q, app })}
         />
       ) : null}
@@ -241,25 +288,6 @@ export function TracesExplorer({
       </button>
     </TracesHead>
   );
-
-  if (neverStored) {
-    return (
-      <div className="trx">
-        {head}
-        <StateBox
-          marks
-          icon={<Icon name="now" />}
-          title="No traces yet"
-          text="Traces appear once your app sends spans. Update the API Lens SDK to start."
-          action={
-            <Link className="ah-btn ah-btn--primary" href={sdkSetupPath(project)}>
-              Set up tracing
-            </Link>
-          }
-        />
-      </div>
-    );
-  }
 
   return (
     <div className="trx">
@@ -293,7 +321,20 @@ export function TracesExplorer({
           )}
         </>
       ) : empty ? (
-        filtered ? (
+        noneLately ? (
+          // Older traces may still be kept, so this does not say that none was ever sent.
+          <StateBox
+            marks
+            icon={<Icon name="now" />}
+            title="No traces in the last 7 days"
+            text="Traces appear once your app sends spans. If you expected some, check your SDK setup."
+            action={
+              <Link className="ah-btn ah-btn--primary" href={sdkSetupPath(project)}>
+                Set up tracing
+              </Link>
+            }
+          />
+        ) : filtered ? (
           <NoMatch title="No stored traces match" action="Clear filters" onAction={() => go(clearFilters(q))} />
         ) : (
           <NoMatch title="No stored traces match" action="Show the last 7 days" onAction={() => go({ ...q, range: "7d", from: "", to: "", env: "" })} />
@@ -342,6 +383,17 @@ export function TracesExplorer({
         </>
       )}
     </div>
+  );
+}
+
+/** The title row: the page's name, what its traces are, and the page's controls. */
+function TracesHead({ children }: { children: ReactNode }) {
+  return (
+    <header className="trx-head">
+      <h1>Traces</h1>
+      <p>Stored traces only. Failed and slow requests are normally kept; the rest are a sample.</p>
+      <div className="trx-head__end">{children}</div>
+    </header>
   );
 }
 

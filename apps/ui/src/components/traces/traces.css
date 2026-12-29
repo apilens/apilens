@@ -4,7 +4,6 @@
    (44px). The chips, menu and selects are Explore's (explore.css, explore-filter.css). */
 .trx { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); color: var(--ink); font: 400 13px/20px var(--font-sans); }
 .trx p, .trx h1, .trx h2 { margin: 0; }
-.trx-inert { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 .trx-head { flex: none; display: flex; align-items: center; gap: 10px; box-sizing: border-box; min-height: 52px; padding: 0 var(--space-5); border-bottom: 1px solid var(--border); }
 .trx-head h1 { flex: none; font: var(--font-display-weight) 16px/24px var(--font-display); letter-spacing: var(--font-display-tracking); }
@@ -22,7 +21,7 @@
 .trx-exp .exp-pill.is-paused button { cursor: default; }
 .trx-search { flex: 0 1 300px; min-width: 160px; border-color: var(--control-border); background: var(--bg); }
 .trx-search:focus-within { border-color: var(--accent-ink); outline: 1px solid var(--accent-ink); }
-.trx-search input::placeholder, .trx-search .is-prompt { color: var(--ink-muted); }
+.trx-search input::placeholder { color: var(--ink-muted); }
 .trx-search__x { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-right: -4px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-muted); cursor: pointer; }
 .trx-search__x:hover { background: var(--surface-2); color: var(--ink); }
 .trx-search__x:focus-visible { outline: 2px solid var(--accent-ink); }

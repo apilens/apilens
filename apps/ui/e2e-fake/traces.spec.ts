@@ -153,6 +153,23 @@ test("2. a slow first load shows the frame with loading rows, then the traces", 
   await expect(footer(page)).toHaveText("Showing 3 of 3 stored traces");
 });
 
+test("2b. on arrival a slow part holds up no other", async ({ page }) => {
+  await signIn(page, "/project/shop/dependencies");
+  await seed({ rows: ROWS, delay_ms: { histogram: 4000 } });
+  await page.goto(`${PAGE}?env=all`, { waitUntil: "commit" });
+  await expect(names(page)).toHaveText(ALL_NAMES);
+  await expect(page.locator(".trx-chart")).toHaveAttribute("aria-busy", "true");
+  await expect(bar(page, /^1 s to 2 s/)).toBeVisible();
+
+  await seed({ rows: ROWS, delay_ms: { list: 4000 } });
+  await page.goto(`${PAGE}?env=all`, { waitUntil: "commit" });
+  await expect(bar(page, /^1 s to 2 s/)).toBeVisible();
+  await expect(footer(page)).toHaveText("Loading traces…");
+  await expect(names(page)).toHaveText(ALL_NAMES);
+  // Each was read once: the browser used the server's answers.
+  expect([(await reads("list")).length, (await reads("histogram")).length]).toEqual([1, 1]);
+});
+
 test("3. the time range, app and environment change the URL, the chips and every read", async ({ page }) => {
   await signIn(page);
   await expect(names(page)).toHaveText(ALL_NAMES);
@@ -236,6 +253,21 @@ test("5. endpoints and consumers load when their panel opens, without counts, an
   await expectParams(page, { env: "all", method: "POST", path: "/v1/charges" });
   await expect(names(page)).toHaveText(["POST /v1/charges"]);
   await page.getByRole("button", { name: /^Remove filter: Endpoint/ }).click();
+
+  // A route stored without a leading slash filters too, and a list the API cut short says so.
+  await seed({ rows: [...ROWS, { ...CUSTOMER, trace_id: id(8), path: "api/orders/{id}" }] });
+  const busy = Array.from({ length: 499 }, (_, i) => ep("GET", `/busy/${i}`, 1000 - i, SHOP));
+  await post("/__fake/traffic", { project: "shop", envs: { "": { summary: {}, points: [], endpoints: [...busy, ep("GET", "api/orders/{id}", 5, SHOP)] } } });
+  await openField(page, "Endpoint");
+  await expect(page.getByText("Only the 500 busiest endpoints are listed.")).toBeVisible();
+  await page.getByRole("combobox").fill("nothing");
+  await expect(page.getByText("No matches. Only the 500 busiest endpoints are listed.")).toBeVisible();
+  await page.getByRole("combobox").fill("orders");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Change filter: Endpoint = GET api/orders/{id}" })).toBeVisible();
+  await expect(names(page)).toHaveText(["GET api/orders/{id}"]);
+  await page.getByRole("button", { name: /^Remove filter: Endpoint/ }).click();
+  await seed({ rows: ROWS });
 
   await openField(page, "Consumer");
   await expect(values(page, "Consumer")).toHaveText(["Acme Incacme", "globex"]);
@@ -378,8 +410,9 @@ test("11. nothing stored, nothing matching, and no matching span each say so", a
   const box = page.getByRole("status").filter({ has: page.getByRole("heading", { level: 2 }) });
   await seed({});
   await signIn(page);
-  await expect(box).toContainText("No traces yet");
-  await expect(page.locator(".trx-tools")).toHaveCount(0);
+  await expect(box).toContainText("No traces in the last 7 days");
+  // Older traces may still be kept, so the time range and filters stay.
+  await expect(page.locator(".trx-tools")).toBeVisible();
   await box.getByRole("link", { name: "Set up tracing" }).click();
   await page.waitForURL((url) => url.pathname === "/project/shop/settings/sdk");
 
@@ -622,7 +655,7 @@ test("18. no serious accessibility problem in the list, menu, search and states,
     await check(`${theme} chart failed`, page.getByText("Couldn’t load trace durations."));
     await seed({});
     await open(page, `env=all`);
-    await check(`${theme} nothing yet`, page.getByText("No traces yet"));
+    await check(`${theme} nothing yet`, page.getByText("No traces in the last 7 days"));
     await seed({ rows: ROWS });
     await open(page, `env=all`);
     await expect(names(page).first()).toBeVisible();

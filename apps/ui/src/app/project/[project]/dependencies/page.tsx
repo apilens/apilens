@@ -1,10 +1,8 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
-import { getContext } from "@/lib/auth/server";
-import { PATH_HEADER, returnPath } from "@/lib/project-redirect";
+import { getProjectContext } from "@/lib/auth/server";
 import { findProject } from "@/lib/scope";
 
 export const metadata: Metadata = { title: "Dependencies" };
@@ -13,7 +11,7 @@ export const metadata: Metadata = { title: "Dependencies" };
 // 04-trace-dependencies.
 export default async function DependenciesPage({ params }: { params: Promise<{ project: string }> }) {
   const { project } = await params;
-  const context = await getContext(returnPath((await headers()).get(PATH_HEADER), project));
+  const context = await getProjectContext(project);
   if (!findProject(context, project)) notFound();
   return (
     <AppShell context={context} project={project} view="dependencies">

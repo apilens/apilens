@@ -19,7 +19,7 @@ import {
   withFilter,
 } from "@/lib/traces";
 import type { EndpointsAnswer } from "@/lib/traces-read";
-import { TRAFFIC_RANGES } from "@/lib/traffic";
+import { ENDPOINTS_LIMIT, TRAFFIC_RANGES } from "@/lib/traffic";
 import { FilterIcon } from "../explore/filter-icons";
 import { TimeRangePill } from "../explore/time-range";
 import { Tip } from "../explore/tip";
@@ -44,7 +44,7 @@ const MENU_WIDTH = 526;
 const chipText = (c: TraceChip) => [c.label, c.op, c.value].filter(Boolean).join(" ");
 const chipName = (c: TraceChip) => `${chipText(c)}${c.paused ? ", paused" : ""}`;
 
-type Values = { state: "loading" | "failed" } | { state: "ok"; values: readonly Choice[] };
+type Values = { state: "loading" | "failed" } | { state: "ok"; values: readonly Choice[]; /** Less busy values may be missing. */ capped?: boolean };
 
 /** The values of the open filter: its fixed ones, or the project's, read when the panel opens. */
 function useValues(project: string, q: TracesQuery, field: TraceFilterField | null, text: string): Values {
@@ -60,14 +60,16 @@ function useValues(project: string, q: TracesQuery, field: TraceFilterField | nu
     const timer = window.setTimeout(
       async () => {
         let values: readonly Choice[] | null | undefined;
+        let capped = false;
         if (field === "endpoint") {
           const a = await askRoute<EndpointsAnswer>(url, stop.signal);
           values = a && a.endpoints.map((e) => ({ value: `${e.method} ${e.path}`, label: `${e.method} ${e.path}` }));
+          capped = a?.capped ?? false;
         } else {
           const a = await askRoute<{ ok: true; values: { value: string; label?: string }[] }>(url, stop.signal);
           values = a && a.values.map((v) => ({ value: v.value, label: v.label || v.value, ...(v.label && v.label !== v.value ? { detail: v.value } : {}) }));
         }
-        if (values !== undefined) setRead(values ? { url, state: "ok", values } : { url, state: "failed" });
+        if (values !== undefined) setRead(values ? { url, state: "ok", values, capped } : { url, state: "failed" });
       },
       search ? SEARCH_WAIT_MS : 0,
     );
@@ -82,15 +84,16 @@ function useValues(project: string, q: TracesQuery, field: TraceFilterField | nu
   const all: Values = fixed ? { state: "ok", values: fixed } : read.url === url ? read : { state: "loading" };
   const needle = field === "consumer" ? "" : text.trim().toLowerCase();
   if (all.state !== "ok" || !needle) return all;
-  return { state: "ok", values: all.values.filter((v) => v.label.toLowerCase().includes(needle)) };
+  return { ...all, values: all.values.filter((v) => v.label.toLowerCase().includes(needle)) };
 }
 
-/** The value panel's line when it has no values to list. */
+/** The value panel's line: when it has no values to list, or may not list them all. */
 function valuesNote(field: TraceFilterField, values: Values, text: string): string | null {
   const what = field === "endpoint" ? "endpoints" : field === "consumer" ? "consumers" : "values";
   if (values.state !== "ok") return values.state === "loading" ? `Loading ${what}…` : `Couldn’t load ${what}.`;
-  if (values.values.length > 0) return null;
-  return text.trim() ? "No matches." : `No ${what} in this time range.`;
+  const busiest = values.capped ? `Only the ${ENDPOINTS_LIMIT} busiest endpoints are listed.` : null;
+  if (values.values.length > 0) return busiest;
+  return text.trim() ? ["No matches.", busiest].filter(Boolean).join(" ") : `No ${what} in this time range.`;
 }
 
 /**

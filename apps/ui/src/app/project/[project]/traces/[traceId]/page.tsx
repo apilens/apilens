@@ -1,10 +1,8 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
-import { getContext } from "@/lib/auth/server";
-import { PATH_HEADER, returnPath } from "@/lib/project-redirect";
+import { getProjectContext } from "@/lib/auth/server";
 import { projectHref } from "@/lib/routes";
 import { findProject } from "@/lib/scope";
 
@@ -18,7 +16,7 @@ export default async function TracePage({ params }: { params: Promise<{ project:
   const { project, traceId } = await params;
   if (!TRACE_ID.test(traceId)) notFound();
   // The address with its query, so a refreshed session keeps `start` and `span`.
-  const context = await getContext(returnPath((await headers()).get(PATH_HEADER), project));
+  const context = await getProjectContext(project);
   if (!findProject(context, project)) notFound();
   return (
     <AppShell context={context} project={project} view="traces" trail={[{ label: "Traces", href: projectHref(project, "traces") }, { label: traceId, mono: true }]}>

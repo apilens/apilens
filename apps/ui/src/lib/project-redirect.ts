@@ -26,8 +26,8 @@ export function renamedPath(path: string | null | undefined, from: string, to: s
 /**
  * Where a session refresh comes back to: `path` (from PATH_HEADER) with its query, so a shared
  * link keeps its filters. An address `safeNext` refuses (over 512 characters) comes back without
- * its query, and a missing one to the project. The project's layout and its pages must pass
- * `getContext` this same value to share one context read.
+ * its query, and a missing one to the project. The project's layouts and pages all use it, through
+ * `getProjectContext`, and so share one context read.
  */
 export function returnPath(path: string | null | undefined, project: string): string {
   return safeNext(path, safeNext(path?.split("?")[0], projectHref(project)));

@@ -11,7 +11,7 @@ export interface TraceListPage {
   total: number;
   /** "" on the last page. */
   next_cursor: string;
-  /** False only when a read showed that the last 7 days are empty. */
+  /** False only when a read showed that the last 7 days are empty; older traces may still be kept. */
   stored: boolean;
 }
 
@@ -19,7 +19,8 @@ export interface TraceListPage {
 export type TraceListAnswer = { ok: true } & TraceListPage;
 export type HistogramAnswer = { ok: true; histogram: TraceHistogram };
 export type SpanSearchAnswer = { ok: true; traces: SpanSearchRow[]; more: boolean };
-export type EndpointsAnswer = { ok: true; endpoints: EndpointOption[] };
+/** `capped`: the API gave its most, so less busy endpoints may be missing. */
+export type EndpointsAnswer = { ok: true; endpoints: EndpointOption[]; capped: boolean };
 
 /** How long the check may take: it costs as much as a full 7-day list. */
 export const STORED_CHECK_MS = 3000;
@@ -31,7 +32,8 @@ type Client = Pick<IdentityClient, "traces">;
  * One page of the trace list. When the first page is empty and nothing narrows it, one more read
  * asks whether the project stored any trace in the last 7 days, in any environment. `stored` is
  * false only when a read showed that it did not: with a filter set, or a check that failed or took
- * too long, it stays true, so the page never wrongly says that no trace was ever sent.
+ * too long, it stays true. Traces are kept for longer than the 7 days a read covers, so false does
+ * not mean that none was ever sent.
  */
 export async function readTraces(session: Session, project: string, q: TracesQuery, cursor = "", client: Client = identity()): Promise<TraceListPage> {
   const page = await session.call((o) => client.traces(project, { ...listParams(q), ...(cursor ? { cursor } : {}) }, o));

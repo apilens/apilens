@@ -24,7 +24,10 @@ vi.mock("../server-session", async (orig) => ({
   },
 }));
 
-const { getContext } = await import("./server");
+let path: string | null = null;
+vi.mock("next/headers", () => ({ headers: async () => new Headers(path ? { "x-apilens-path": path } : {}) }));
+
+const { getContext, getProjectContext } = await import("./server");
 
 const CTX: UserContext = {
   user: {
@@ -70,5 +73,15 @@ describe("getContext", () => {
     const err = new ApiError({ status: 503, code: "unavailable", message: "down" });
     call.mockRejectedValue(err);
     await expect(getContext("/shop/incidents")).rejects.toBe(err);
+  });
+});
+
+describe("getProjectContext", () => {
+  it("returns to the request's address with its query", async () => {
+    payload = null;
+    path = "/project/shop/access/activity?actor=u1&range=7d";
+    await expect(getProjectContext("shop")).rejects.toEqual(new Redirect(path));
+    path = null;
+    await expect(getProjectContext("shop")).rejects.toEqual(new Redirect("/project/shop"));
   });
 });
