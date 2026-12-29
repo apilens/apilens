@@ -26,6 +26,7 @@ describe("section menus", () => {
     expect(shown(menu)).toEqual([
       { title: "Project", items: ["General", "Environments", "SDK setup"] },
       { title: "Data", items: ["Capture", "Privacy", "Usage"] },
+      { title: "Processing", items: ["Inbound filters"] },
     ]);
     expect(menu.groups[0].items[0].href).toBe("/project/shop/settings");
   });

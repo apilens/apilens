@@ -5,7 +5,7 @@
 import { PROJECT_SETTINGS } from "./data";
 import { projectHref } from "./routes";
 
-export const PROJECT_SETTINGS_GROUPS = ["Project", "Data"] as const;
+export const PROJECT_SETTINGS_GROUPS = ["Project", "Data", "Processing"] as const;
 export type ProjectSettingsGroup = (typeof PROJECT_SETTINGS_GROUPS)[number];
 
 export interface ProjectSection {
@@ -22,6 +22,7 @@ export const PROJECT_SECTIONS: readonly ProjectSection[] = [
   { slug: "environments", label: "Environments", group: "Project", summary: "The environments your SDKs report from." },
   { slug: "sdk", label: "SDK setup", group: "Project", summary: "Install and configure an SDK for this project." },
   { slug: "capture", label: "Capture", group: "Data", summary: "What each app's SDKs capture and send." },
+  { slug: "inbound-filters", label: "Inbound filters", group: "Processing", summary: "Requests dropped at the ingest edge: health checks, bots, localhost, your paths and IPs." },
   { slug: "privacy", label: "Privacy", group: "Data", summary: "Fields masked at the ingest edge before anything is stored." },
   { slug: "usage", label: "Usage", group: "Data", summary: "What the project sent, what was lost on the way, the quota and how long data is kept." },
 ];
