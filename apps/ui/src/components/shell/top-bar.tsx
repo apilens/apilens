@@ -75,7 +75,7 @@ export function TopBar({
     <header className={`tb${onMenu ? "" : " tb--bare"}`} aria-label="Top bar">
       {onMenu ? (
         <button type="button" className="tb-icon tb-menu" aria-label="Open navigation" onClick={onMenu}>
-          <Icon name="menu" />
+          <RailIcon name="panel" />
         </button>
       ) : null}
       <Link href="/" className="tb-home" aria-label="APILens home">

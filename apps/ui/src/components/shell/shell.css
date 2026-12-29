@@ -1,5 +1,5 @@
-/* App chrome, Supabase style: 48px top bar with scope crumbs over a 48px icon rail that
-   expands to --sidebar-w (always, never, or while hovered). Tokens from tokens.css only; every
+/* App chrome, Supabase style: 48px top bar with scope crumbs over the sidebar, open at --sidebar-w
+   or collapsed to 48px of icons (html[data-sidebar], lib/sidebar.ts), never by hovering. Tokens from tokens.css only; every
    sidebar and top-bar icon is --icon-nav and one colour (--ink-muted) in every state (Figma 3.30). */
 .shell { --tb-h: 48px; --rl-w: 48px; --rl-open: var(--sidebar-w); display: flex; flex-direction: column; height: 100dvh; background: var(--bg); }
 .shell-body { flex: 1; min-height: 0; display: flex; }
@@ -97,18 +97,12 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 .tb [data-tip]:hover::after, .tb [data-tip]:focus-visible::after { opacity: 1; transition-delay: 300ms; }
 
 /* ---------------------------------------------------------------- rail */
-.shell-rail { position: relative; z-index: 30; flex: none; width: var(--rl-w); }
-.shell-rail:has(.rl--expanded) { width: var(--rl-open); }
+/* Supabase Studio's sidebar (packages/ui/src/components/shadcn/ui/sidebar.tsx): border-r (:243),
+   width transition 100ms linear (:224,236). The page moves with it: nothing ever slides over the page.
+   The rule is an inset shadow, not a border, so the 48px holds a full 32px row (Supabase's size-8). */
+.shell-rail { position: relative; z-index: 30; flex: none; width: var(--rl-open); transition: width .1s linear; }
 .rl { height: 100%; }
-/* Supabase Studio's sidebar (packages/ui/src/components/shadcn/ui/sidebar.tsx, studio Sidebar.tsx):
-   13rem / 3rem wide (sidebar.tsx:20,22), border-r (:243), width transition 100ms linear (:224,236). */
-.rl-panel { position: absolute; inset: 0 auto 0 0; width: var(--rl-w); display: flex; flex-direction: column; padding: 0; box-shadow: inset -1px 0 0 var(--border); background: var(--bg); overflow: hidden; transition: width .1s linear, box-shadow .1s linear; }
-.rl--expanded .rl-panel { width: var(--rl-open); }
-/* Expand on hover: opens over the page while the pointer is on it, or while the keyboard moves
-   through it (:focus-visible), never because a click left focus on a row: the mode only changes from
-   the sidebar control (Supabase's "expandable" behaviour, Sidebar.tsx:103-111). */
-/* The rule is an inset shadow, not a border, so the 48px holds a full 32px row (Supabase's size-8). */
-.rl--hover .rl-panel:hover, .rl--hover .rl-panel:has(:focus-visible) { width: var(--rl-open); box-shadow: inset -1px 0 0 var(--border), var(--shadow-frame); transition-delay: .1s; }
+.rl-panel { height: 100%; display: flex; flex-direction: column; box-shadow: inset -1px 0 0 var(--border); background: var(--bg); overflow: hidden; }
 
 .rl-nav { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
 /* SidebarGroup p-2 (sidebar.tsx:416), SidebarMenu gap-1 (:488). */
@@ -120,7 +114,8 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 /* SidebarMenuButton (sidebar.tsx:509,519,527): h-8, py-2 px-1.5, gap-2, rounded-md (8px), text-sm
    (13px in Studio), svg size-5; text-foreground-lighter at rest; hover bg-sidebar-accent/50 and
    foreground; active bg-sidebar-accent, font-medium, text-foreground. Icons stroke 1.5 (Sidebar.tsx:59). */
-.rl-item { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 8px 6px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-muted); font: 450 13px/calc(1.25 / 0.875) var(--font-sans); text-decoration: none; white-space: nowrap; text-align: left; cursor: pointer; transition: width .1s, height .1s, padding .1s; }
+/* Clipped, so a collapsed row's hidden label never makes the list scroll sideways. */
+.rl-item { position: relative; overflow: clip; display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 8px 6px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-muted); font: 450 13px/calc(1.25 / 0.875) var(--font-sans); text-decoration: none; white-space: nowrap; text-align: left; cursor: pointer; transition: width .1s, height .1s, padding .1s; }
 .rl-item:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); color: var(--ink); }
 /* The current page carries the brand: accent-soft fill, accent ink for icon and label. */
 /* The current page: soft fill, accent label; the icon keeps the one icon colour. */
@@ -128,12 +123,11 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 .rl-item:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-ink); }
 .rl-ic { position: relative; flex: none; display: grid; place-items: center; width: var(--icon-nav); height: var(--icon-nav); color: var(--ink-muted); }
 .rl-svg { width: var(--icon-nav); height: var(--icon-nav); flex: none; }
-/* An area row: the open one is filled with a darker label; while the hover sidebar rests as icons the
-   area holding the page keeps the fill so you still see where you are. */
+/* An area row: the open one is filled with a darker label. */
 .rl-areawrap { display: flex; flex-direction: column; gap: 2px; }
 .rl-area.is-open { background: var(--surface-2); color: var(--ink); font-weight: 500; }
 .rl-area.has-current:not(.is-open) { color: var(--ink); }
-.rl-chev { flex: none; display: grid; place-items: center; width: var(--icon-chevron); height: var(--icon-chevron); margin-left: auto; color: var(--ink-muted); opacity: 0; transition: opacity .1s, transform .1s; }
+.rl-chev { flex: none; display: grid; place-items: center; width: var(--icon-chevron); height: var(--icon-chevron); margin-left: auto; color: var(--ink-muted); transition: transform .1s; }
 .rl-chev-svg { width: var(--icon-chevron); height: var(--icon-chevron); }
 .rl-area.is-open .rl-chev { transform: rotate(90deg); }
 /* Pages inside the open area: flat, lined up with the area's label; the current one accent, no fill. */
@@ -142,22 +136,27 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 .rl-page:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); color: var(--ink); }
 .rl-page.on { color: var(--accent-ink); font-weight: 500; }
 .rl-page:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-ink); }
-.rl--hover .rl-panel:not(:hover):not(:has(:focus-visible)) .rl-pages { display: none; }
-.rl--hover .rl-panel:not(:hover):not(:has(:focus-visible)) .rl-area.has-current { background: var(--surface-2); }
 /* Supabase's ActiveDot (Sidebar.tsx:261): 8px at top-2 left-4.5 of the row, i.e. 2px/12px into the icon box. */
 .rl-dot { position: absolute; top: 2px; left: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
-.rl-lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .1s; }
-.rl-ct { padding: 0 6px; border-radius: var(--radius-label); background: var(--surface-2); font: 500 11px/18px var(--font-mono); color: var(--ink); opacity: 0; }
+.rl-lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rl-ct { padding: 0 6px; border-radius: var(--radius-label); background: var(--surface-2); font: 500 11px/18px var(--font-mono); color: var(--ink); }
 .rl-item.on .rl-ct { background: var(--bg); }
-.rl--expanded .rl-lb, .rl--expanded .rl-ct, .rl--expanded .rl-chev, .rl--drawer .rl-lb, .rl--drawer .rl-ct, .rl--drawer .rl-chev,
-.rl--hover .rl-panel:hover .rl-lb, .rl--hover .rl-panel:hover .rl-ct, .rl--hover .rl-panel:hover .rl-chev,
-.rl--hover .rl-panel:has(:focus-visible) .rl-lb, .rl--hover .rl-panel:has(:focus-visible) .rl-ct, .rl--hover .rl-panel:has(:focus-visible) .rl-chev { opacity: 1; }
-.rl--expanded .rl-dot, .rl--drawer .rl-dot, .rl--hover .rl-panel:hover .rl-dot, .rl--hover .rl-panel:has(:focus-visible) .rl-dot { display: none; }
-/* The sidebar control, pinned to the bottom (SidebarFooter p-2). Access and Project settings sit
-   right under the pages, after a divider (.rl-group--settings). */
-.rl-foot { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px; }
-/* The sidebar control is a full row (panel icon + "Sidebar"), the same size as the rows above it. */
-.rl-control.is-open { background: var(--surface-2); color: var(--ink); }
+/* Collapsed: icons only, on desktop. The label stays in the accessibility tree (faded, not removed);
+   pointing at or focusing an icon names it beside the sidebar. The tip is fixed, so the scrolling list
+   cannot clip it: its top stays the row's own, its left clears the sidebar. */
+.rl-dot { display: none; }
+@media (min-width: 861px) {
+  html[data-sidebar="collapsed"] .shell-rail { width: var(--rl-w); }
+  html[data-sidebar="collapsed"] .rl :is(.rl-lb, .rl-ct, .rl-chev) { opacity: 0; }
+  html[data-sidebar="collapsed"] .rl .rl-pages { display: none; }
+  html[data-sidebar="collapsed"] .rl .rl-dot { display: block; }
+  html[data-sidebar="collapsed"] .rl-area.has-current { background: var(--surface-2); }
+  html[data-sidebar="collapsed"] .rl-item[data-tip]::after {
+    content: attr(data-tip) / ""; position: fixed; white-space: pre; left: calc(var(--rl-w) + 8px); pointer-events: none; opacity: 0;
+    padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--surface-2); color: var(--ink); font: 500 12px/16px var(--font-sans); transition: opacity .12s;
+  }
+  html[data-sidebar="collapsed"] .rl-item[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transition-delay: .3s; }
+}
 
 /* ---------------------------------------------------------------- secondary sidebar (#1051)
    Supabase's product menu. Panel: 256px default and min, 512px max (ProjectLayout/index.tsx:318-320).
@@ -215,6 +214,8 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
 /* ---------------------------------------------------------------- phones: drawer */
 @media (max-width: 860px) {
   .tb { padding: 0 12px 0 8px; }
+  /* The drawer has nothing to collapse. */
+  .rl-foot { display: none; }
   .tb-menu { display: grid; border-color: transparent; border-radius: var(--radius-card); }
   .tb-crumbs { padding-left: 4px; }
   .tb-crumb--view { display: flex; }
@@ -230,7 +231,7 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
   .shell-side { position: fixed; z-index: 45; inset: var(--tb-h) auto 0 0; width: 288px; flex-direction: column; overflow-y: auto; background: var(--bg); box-shadow: inset -1px 0 0 var(--border), var(--shadow-frame); transform: translateX(-100%); transition: transform .15s ease-out; }
   .shell.is-open .shell-side { transform: none; }
   .shell-rail, .shell-side .rl { width: auto; height: auto; }
-  .shell-rail .rl-panel, .rl--hover .rl-panel:hover, .rl--hover .rl-panel:has(:focus-visible) { position: static; width: auto; box-shadow: none; }
+  .shell-rail .rl-panel { height: auto; box-shadow: none; }
   .shell-rail .rl-nav { overflow: visible; }
   .shell-menu { display: block; border-top: 1px solid var(--border); }
   .shell-menu .sp { width: auto; box-shadow: none; animation: none; }
@@ -245,7 +246,7 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
   .shell.is-open .shell-scrim { display: block; position: fixed; inset: var(--tb-h) 0 0 0; z-index: 44; background: color-mix(in srgb, var(--bg) 72%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rl-panel, .rl-lb, .shell-rail, .shell-side { transition: none; }
+  .shell-rail, .shell-side { transition: none; }
   .sp--enter { animation: none; }
 }
 

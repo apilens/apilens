@@ -6,12 +6,13 @@ import { CapabilitiesProvider } from "@/lib/permissions";
 import { lastOrg } from "@/lib/landing";
 import { type ContextOrg, type UserContext, findOrg, findProject, released } from "@/lib/scope";
 import { viewLabel } from "@/lib/nav-sections";
+import { toggleSidebar } from "@/lib/sidebar";
 import { resolveTimeZone } from "@/lib/time-zone";
 import { TimeZoneProvider } from "@/lib/time-zone-context";
 import { PausedBanner } from "./paused-banner";
 import { homeView } from "@/lib/landing";
 import { ScopeSwitcher } from "./scope-switcher";
-import { Rail, type RailMode, useRailMode } from "./shell/rail";
+import { Rail } from "./shell/rail";
 import { hadPanel, notePanel, panelWidth } from "./shell/side-panel";
 import { type Crumb, TopBar } from "./shell/top-bar";
 import "./shell/shell.css";
@@ -22,8 +23,8 @@ import "./shell/shell.css";
  * pages in project scope (`project`), and the organization's (Projects, Team, Organization
  * settings) in organization scope (`org`, where `view` is the org page's section). Account scope
  * (`account`: `/settings/*` and `/organizations`) has no rail and no organization crumb (#1051).
- * The rail is expanded or expands on hover (the sidebar control at its foot, remembered;
- * `[` flips between the two). Below 860px the rail is a drawer opened from the top bar, and
+ * The rail is open or collapsed to icons (the button at its foot or `[`, remembered; never by
+ * hovering, lib/sidebar.ts). Below 860px the rail is a drawer opened from the top bar, and
  * the bar also names the page and the open incidents (#998).
  * ⌘K opens the scope switcher. `context` is the signed-in user's `GET /users/me/context`; the page
  * has already checked that `project` or `org` is in it. The page renders inside
@@ -45,7 +46,6 @@ export function AppShell({
   view,
   menu,
   trail,
-  rail,
   children,
 }: {
   context: UserContext;
@@ -56,8 +56,6 @@ export function AppShell({
   menu?: ReactNode;
   /** A detail page's breadcrumb after the project crumb (TopBar's `trail`). */
   trail?: Crumb[];
-  /** The sidebar mode while the user has not picked one (see useRailMode). */
-  rail?: RailMode;
   children?: ReactNode;
 }) {
   const found = projectSlug ? findProject(context, projectSlug) : undefined;
@@ -73,7 +71,6 @@ export function AppShell({
   // so no phone menu button either).
   const sideless = account && !menu;
   const path = usePathname() ?? "";
-  const [mode, setMode] = useRailMode(rail);
   const [drawer, setDrawer] = useState(false);
   const [switcher, setSwitcher] = useState(false);
   // Leaving a section with a menu for a page without one: the menu's width folds to 0 once (120ms).
@@ -90,11 +87,11 @@ export function AppShell({
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSwitcher((s) => !s);
-      } else if (e.key === "[" && !typing && !mod) setMode(mode === "expanded" ? "hover" : "expanded");
+      } else if (e.key === "[" && !typing && !mod && !account) toggleSidebar();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [mode, setMode]);
+  }, [account]);
 
   return (
     <TimeZoneProvider timeZone={resolveTimeZone(context.user.preferences)}>
@@ -118,8 +115,7 @@ export function AppShell({
               <div className={`shell-side${menu ? " has-menu" : ""}${account ? " no-rail" : ""}`}>
                 {account ? null : (
                   <div className="shell-rail">
-                    {/* The mode the user picked holds on every page, beside a section menu too. */}
-                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} data={{ rum: released(context, "rum"), logs: released(context, "logs") }} mode={mode} onMode={setMode} drawer={drawer} />
+                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} data={{ rum: released(context, "rum"), logs: released(context, "logs") }} />
                   </div>
                 )}
                 {menu ? <div className="shell-menu">{menu}</div> : null}
