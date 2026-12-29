@@ -1,0 +1,50 @@
+---
+title: "Inbound filters"
+description: "Drop noise at the ingest edge: health checks, bots, localhost, your own paths and IP addresses. Dropped requests are not stored and not counted."
+---
+
+Inbound filters are per-project rules for request records. A request that matches is dropped at the ingest edge before anything else happens: it is not stored, not charged to the quota and not counted as accepted. Spans and logs are never filtered.
+
+Open them under **Project settings → Inbound filters** (`/project/<project>/settings/inbound-filters`). Everyone who can see the project can read them; project **Editors** and **Admins** can change them. A change reaches every ingest edge within a minute.
+
+## Filters
+
+Three built-in filters you switch on or off:
+
+| Filter | Drops | On by default |
+| --- | --- | --- |
+| **Health checks** | Requests whose whole path is `/health`, `/healthz`, `/healthcheck`, `/health-check`, `/ready`, `/readyz`, `/live`, `/livez`, `/ping` or `/status`, in any case, with or without a trailing slash. `/api/health` is kept. | Yes |
+| **Bots and crawlers** | Requests whose user agent is a search engine crawler or an uptime monitor: Googlebot, Bingbot, anything with `crawler`, `spider` or `bot/`, UptimeRobot, Pingdom, StatusCake, Better Uptime, Datadog Synthetics. Headless browsers are kept. | Yes |
+| **Localhost** | Requests from a loopback client IP: `127.0.0.0/8` or `::1`. | No |
+
+A project that never saved its filters uses these defaults.
+
+## Custom filters
+
+Your own rules, for every app in the project, at most 50 of each:
+
+- **Paths**: glob patterns that must match the whole path. `*` matches within one segment, `**` across segments. `/internal/*` drops `/internal/jobs` but not `/internal/jobs/7`; `/internal/**` drops both. A pattern starts with `/` and is at most 200 characters. It is checked against the exact path (without the query string) and the route template.
+- **IP addresses**: client IPs or CIDR ranges, such as `203.0.113.9` or `10.0.0.0/8`. They are saved in canonical form.
+
+## What was dropped
+
+**Filtered, last 7 days** shows how many requests the health check and bot filters dropped, and how many the custom filters and localhost dropped together. The same counts appear on the [Usage](/platform/project-settings#usage) section and in [Ingest health](/ingest/ingest-health) as rejected records with the reasons `filtered_health_check`, `filtered_bot`, `filtered_localhost`, `filtered_path` and `filtered_ip`. They are noise you chose to drop, so they never count as ingest trouble. The counts need the Valkey store; an install without it says so.
+
+## API
+
+```http
+GET /api/v1/projects/{slug}/inbound-filters
+PUT /api/v1/projects/{slug}/inbound-filters
+```
+
+```json
+{
+  "health_checks": true,
+  "bots": true,
+  "localhost": false,
+  "paths": ["/internal/*"],
+  "ips": ["10.0.0.0/8"]
+}
+```
+
+`PUT` replaces all five fields. The response adds `updated_at`, `updated_by` and `filtered` (the 7-day counts, or `null` without counters). An entry that is not accepted answers `400 invalid_request` with a detail naming it, such as `paths[1]: must start with /`. Every change is recorded in the [activity log](/platform/activity-log) as `inbound_filters.updated`.

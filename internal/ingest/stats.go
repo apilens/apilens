@@ -170,6 +170,12 @@ func (e *Edge) rejectRecords(ctx context.Context, projectID uuid.UUID, signal st
 // rejectRecordsFor is rejectRecords with an explicit health reason.
 func (e *Edge) rejectRecordsFor(ctx context.Context, projectID uuid.UUID, signal string, idents []string, reason string, t tally) {
 	e.records.WithLabelValues(signal, "rejected").Add(float64(len(idents)))
+	e.countRejected(ctx, projectID, idents, reason, t)
+}
+
+// countRejected attributes records refused for reason to their apps in t,
+// on a best-effort basis (no Prometheus count).
+func (e *Edge) countRejected(ctx context.Context, projectID uuid.UUID, idents []string, reason string, t tally) {
 	distinct := map[string]bool{}
 	var lookup []string
 	for i, id := range idents {

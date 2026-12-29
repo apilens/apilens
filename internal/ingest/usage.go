@@ -215,3 +215,36 @@ func (v *ValkeyStats) ProjectBytes(ctx context.Context, projectID uuid.UUID, day
 	}
 	return out, nil
 }
+
+// RejectedByReason returns the rejected records of the apps appIDs by
+// reason, summed over the UTC days of days (the inbound filters' counts).
+func (v *ValkeyStats) RejectedByReason(ctx context.Context, appIDs []uuid.UUID, days []time.Time) (map[string]int64, error) {
+	out := map[string]int64{}
+	if len(appIDs) == 0 || len(days) == 0 {
+		return out, nil
+	}
+	cmds := make(valkey.Commands, 0, len(appIDs)*len(days))
+	for _, appID := range appIDs {
+		for _, d := range days {
+			cmds = append(cmds, v.client.B().Hgetall().Key(statsKey(appID, d)).Build())
+		}
+	}
+	for _, res := range v.client.DoMulti(ctx, cmds...) {
+		m, err := res.AsStrMap()
+		if err != nil && !valkey.IsValkeyNil(err) {
+			return nil, fmt.Errorf("ingest usage: %w", err)
+		}
+		for field, s := range m {
+			reason, ok := strings.CutPrefix(field, statRejectedPrefix)
+			if !ok {
+				continue
+			}
+			n, err := strconv.ParseInt(s, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("ingest usage: field %s: %w", field, err)
+			}
+			out[reason] += n
+		}
+	}
+	return out, nil
+}

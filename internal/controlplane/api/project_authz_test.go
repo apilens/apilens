@@ -97,22 +97,25 @@ func TestProjectOperationsFailClosedWithoutGuard(t *testing.T) {
 	NewProjects(nil, nil, nil, nil, ratelimit.Rate{}, logger).Register(api)
 	NewAPIKeys(nil, nil, logger).Register(api)
 	NewPrivacy(nil, nil, logger).Register(api)
+	NewInboundFilters(nil, nil, logger).Register(api)
 
 	shop := ProjectsPath + "/shop"
 	for name, resp := range map[string]*httptest.ResponseRecorder{
-		"list-projects":      api.Get(OrgsPath + "/acme/projects"),
-		"create-project":     api.Post(OrgsPath+"/acme/projects", map[string]any{"name": "Shop", "slug": "shop"}),
-		"get-project":        api.Get(shop),
-		"update-project":     api.Patch(shop, map[string]any{"name": "X"}),
-		"add-environment":    api.Post(shop+"/environments", map[string]any{"name": "qa"}),
-		"remove-environment": api.Delete(shop + "/environments/qa"),
-		"list-environments":  api.Get(shop + "/environments"),
-		"update-environment": api.Patch(shop+"/environments/qa", map[string]any{"hidden": true}),
-		"order-environments": api.Put(shop+"/environments/order", map[string]any{"names": []string{"qa"}}),
-		"list-api-keys":      api.Get(shop + "/api-keys"),
-		"revoke-api-key":     api.Delete(shop + "/api-keys/" + uuid.NewString()),
-		"get-privacy-policy": api.Get(shop + "/privacy-policy"),
-		"put-privacy-policy": api.Put(shop+"/privacy-policy", map[string]any{}),
+		"list-projects":       api.Get(OrgsPath + "/acme/projects"),
+		"create-project":      api.Post(OrgsPath+"/acme/projects", map[string]any{"name": "Shop", "slug": "shop"}),
+		"get-project":         api.Get(shop),
+		"update-project":      api.Patch(shop, map[string]any{"name": "X"}),
+		"add-environment":     api.Post(shop+"/environments", map[string]any{"name": "qa"}),
+		"remove-environment":  api.Delete(shop + "/environments/qa"),
+		"list-environments":   api.Get(shop + "/environments"),
+		"update-environment":  api.Patch(shop+"/environments/qa", map[string]any{"hidden": true}),
+		"order-environments":  api.Put(shop+"/environments/order", map[string]any{"names": []string{"qa"}}),
+		"list-api-keys":       api.Get(shop + "/api-keys"),
+		"revoke-api-key":      api.Delete(shop + "/api-keys/" + uuid.NewString()),
+		"get-privacy-policy":  api.Get(shop + "/privacy-policy"),
+		"put-privacy-policy":  api.Put(shop+"/privacy-policy", map[string]any{}),
+		"get-inbound-filters": api.Get(shop + "/inbound-filters"),
+		"put-inbound-filters": api.Put(shop+"/inbound-filters", map[string]any{"health_checks": true, "bots": true, "localhost": false}),
 	} {
 		r := resp.Result()
 		var p struct {

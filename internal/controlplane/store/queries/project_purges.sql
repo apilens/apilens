@@ -105,6 +105,9 @@ DELETE FROM uptime_monitors WHERE project_id = @project_id;
 -- name: PurgeProjectPrivacyPolicies :execrows
 DELETE FROM privacy_policies WHERE project_id = @project_id;
 
+-- name: PurgeProjectInboundFilters :execrows
+DELETE FROM inbound_filters WHERE project_id = @project_id;
+
 -- name: PurgeProjectCapturePolicies :execrows
 DELETE FROM capture_policies WHERE app_id IN (SELECT a.id FROM apps a WHERE a.project_id = @project_id::uuid);
 
