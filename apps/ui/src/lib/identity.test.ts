@@ -440,6 +440,12 @@ describe("operations", () => {
       "/projects/{slug}/privacy-policy",
       (c) => c.putPrivacyPolicy("a/b?c", { mask_query_params: [], mask_headers: [], mask_body_fields: [] }, authed),
     ],
+    ["GET", "/projects/{slug}/inbound-filters", (c) => c.getInboundFilters("a/b?c", authed)],
+    [
+      "PUT",
+      "/projects/{slug}/inbound-filters",
+      (c) => c.putInboundFilters("a/b?c", { health_checks: true, bots: true, localhost: false, paths: [], ips: [] }, authed),
+    ],
     ["GET", "/projects/{project}/alerts/health-checks", (c) => c.listHealthChecks("a/b?c", authed)],
     [
       "POST",

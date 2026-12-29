@@ -150,6 +150,7 @@ export const AUDIT_CATALOGUE: Record<string, { group: AuditGroup; sentence: Sent
   "endpoint_settings.updated": { group: "data", sentence: did("updated the settings of endpoint") },
   "capture_policy.updated": { group: "data", sentence: did("updated the capture policy of") },
   "privacy_policy.updated": { group: "data", sentence: did("updated the privacy policy of") },
+  "inbound_filters.updated": { group: "data", sentence: did("updated the inbound filters of") },
   "detector_settings.updated": { group: "alerts", sentence: did("updated the settings of Detector") },
   "detector_exclusion.created": { group: "alerts", sentence: did("added an Exclusion to Detector") },
   "detector_exclusion.deleted": { group: "alerts", sentence: did("removed an Exclusion from Detector") },
@@ -222,7 +223,12 @@ export interface ActivityFilters {
   from?: string;
   /** Last day, inclusive, `YYYY-MM-DD` (UTC). */
   to?: string;
+  /** Text the changed thing's name contains (the API's `q`, case-insensitive, ≤ 200 chars). */
+  q?: string;
 }
+
+/** The longest search the API takes (`q`, maxLength 200). */
+export const AUDIT_SEARCH_MAX = 200;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -242,17 +248,19 @@ export function parseActivityFilters(params: ParamsInput): ActivityFilters {
   const from = first(params, "from");
   const to = first(params, "to");
   const project = first(params, "project");
+  const q = first(params, "q")?.trim().slice(0, AUDIT_SEARCH_MAX);
   return {
     ...(who && UUID.test(who) ? { who: who.toLowerCase() } : {}),
     ...(project && PROJECT_SLUG.test(project) ? { project } : {}),
     ...(isAuditGroup(group) ? { group } : {}),
     ...(isDay(from) ? { from } : {}),
     ...(isDay(to) ? { to } : {}),
+    ...(q ? { q } : {}),
   };
 }
 
 /** True when any filter is set. */
-export const hasFilters = (f: ActivityFilters) => !!(f.who || f.project || f.group || f.from || f.to);
+export const hasFilters = (f: ActivityFilters) => !!(f.who || f.project || f.group || f.from || f.to || f.q);
 
 /** The query string of `f` (no `?`), for links and the export. */
 export function filtersQuery(f: ActivityFilters): string {
@@ -262,6 +270,7 @@ export function filtersQuery(f: ActivityFilters): string {
   if (f.group) p.set("group", f.group);
   if (f.from) p.set("from", f.from);
   if (f.to) p.set("to", f.to);
+  if (f.q) p.set("q", f.q);
   return p.toString();
 }
 
@@ -290,6 +299,7 @@ export function apiFilters(f: ActivityFilters, actions: readonly AuditAction[]):
     ...(f.who ? { actor: f.who } : {}),
     ...(f.from ? { from: `${f.from}T00:00:00Z` } : {}),
     ...(f.to ? { to: `${nextDay(f.to)}T00:00:00Z` } : {}),
+    ...(f.q ? { q: f.q } : {}),
   };
   if (!f.group) return [base];
   return groupFilters(f.group, actions).map((action) => ({ ...base, action }));

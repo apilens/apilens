@@ -7,17 +7,18 @@
 
 import { type KeyboardEvent, type ReactNode, useRef } from "react";
 import { radioKeyTarget } from "@/lib/radio-group";
+import { CopyAction } from "../copy-action";
 import { PageHeader } from "../page-header";
 import "./settings.css";
 
 /**
  * A settings page: the section's title as the H1 with its one-line lead, at most one primary
- * action at the right (`actions`), then the cards, in the page frame's settings width
- * (`.page--measure`, --page-narrow: page.css forbids a page its own width).
+ * action at the right (`actions`), then the cards, in the page frame's settings column
+ * (`.page--measure`: --page-settings, 720px; `wide` for table pages: --page-settings-wide, 880px).
  */
-export function SettingsPage({ title, lead, actions, children }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function SettingsPage({ title, lead, actions, wide, children }: { title: string; lead?: ReactNode; actions?: ReactNode; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="page page--measure st">
+    <div className={`page page--measure${wide ? " page--wide" : ""} st`}>
       <PageHeader title={title} lead={lead} actions={actions} className="st-head" />
       <div className="st-stack">{children}</div>
     </div>
@@ -370,5 +371,17 @@ export function SettingsEmpty({ title, children, action }: { title: string; chil
       {children ? <p>{children}</p> : null}
       {action ? <div className="st-empty__a">{action}</div> : null}
     </div>
+  );
+}
+
+/** A read-only mono value with a plain Copy button, for a SettingRow's control (a slug, an id, a URL). */
+export function CopyField({ id, value, label, wide }: { id?: string; value: string; label: string; wide?: boolean }) {
+  return (
+    <>
+      <div className={`st-input st-input--mono${wide ? "" : " st-input--copy"}`}>
+        <input id={id} value={value} readOnly spellCheck={false} aria-label={label} onFocus={(e) => e.currentTarget.select()} />
+      </div>
+      <CopyAction text={() => value} ariaLabel={`Copy ${label}`} textOnly />
+    </>
   );
 }

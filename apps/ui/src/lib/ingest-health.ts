@@ -8,7 +8,7 @@ import { formatPercent } from "./format";
 import { projectHref } from "./routes";
 
 /** The section of project settings that shows an app's ingest health (its "apps" card group). */
-export const INGEST_SECTION = "usage";
+export const INGEST_SECTION = "stats";
 
 /** UTC days the panel covers, today included (`days` of `GET /apps/{id}/ingest-stats`). */
 export const INGEST_DAYS = 7;

@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/valkey-io/valkey-go"
+
+	"github.com/apilens/apilens/internal/controlplane/inboundfilters"
 )
 
 // Ingest health per project and minute (Incidents: ingest-trouble holdback).
@@ -45,9 +47,9 @@ const (
 // minute.
 type MinuteHealth struct {
 	Accepted int64
-	// Rejected is the records refused for a reason other than being invalid:
-	// over quota, of a refused app, or not taken because the sink was
-	// unavailable.
+	// Rejected is the records refused for a reason other than being invalid
+	// or dropped by an inbound filter: over quota, of a refused app, or not
+	// taken because the sink was unavailable.
 	Rejected int64
 	// Backpressure is the part of Rejected the sink could not take (queue
 	// full, shutting down, insert retries exhausted).
@@ -85,7 +87,7 @@ func (t tally) health() MinuteHealth {
 		}
 		h.Accepted += c.Accepted
 		for reason, n := range c.RejectedBy {
-			if reason == ReasonInvalid {
+			if reason == ReasonInvalid || inboundfilters.IsReason(reason) {
 				continue
 			}
 			h.Rejected += n

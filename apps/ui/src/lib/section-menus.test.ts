@@ -24,8 +24,8 @@ describe("section menus", () => {
     const menu = projectSettingsMenu("shop");
     expect(menu.title).toBe("Project settings");
     expect(shown(menu)).toEqual([
-      { title: "Project", items: ["General", "Environments", "SDK setup"] },
-      { title: "Data", items: ["Capture", "Privacy", "Usage"] },
+      { title: "Project", items: ["General", "Apps", "Environments", "SDK setup", "Stats"] },
+      { title: "Processing", items: ["Capture", "Inbound filters", "Security & Privacy"] },
     ]);
     expect(menu.groups[0].items[0].href).toBe("/project/shop/settings");
   });

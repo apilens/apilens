@@ -22,6 +22,7 @@ export function CopyAction({
   className = "ah-btn ah-btn--ghost ah-btn--sm",
   disabled,
   iconOnly = false,
+  textOnly = false,
   onResult,
   ref,
 }: {
@@ -34,6 +35,8 @@ export function CopyAction({
   disabled?: boolean;
   /** Only the icon shows (a tooltip carries the name); the result still swaps it for a check. */
   iconOnly?: boolean;
+  /** Only the word shows (Figma's settings rows: a plain "Copy"); the result still swaps the word. */
+  textOnly?: boolean;
   /** Told whether it worked, for a page that adds its own words or selects the text. */
   onResult?: (ok: boolean) => void;
   ref?: Ref<HTMLButtonElement>;
@@ -59,7 +62,7 @@ export function CopyAction({
         })
       }
     >
-      {said === "copied" ? <Icon name="check" /> : <Icon name={icon} />}
+      {textOnly ? null : said === "copied" ? <Icon name="check" /> : <Icon name={icon} />}
       {iconOnly ? null : <span>{said === "copied" ? "Copied" : said === "failed" ? "Couldn’t copy" : label}</span>}
     </button>
   );

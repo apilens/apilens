@@ -39,6 +39,11 @@ const REJECT_REASONS: Record<string, string> = {
   app_deleted: "App deleted",
   app_limit: "Apps-per-project limit reached",
   app_rate_limit: "Too many new apps this hour",
+  filtered_health_check: "Inbound filter: health check",
+  filtered_bot: "Inbound filter: bot or uptime monitor",
+  filtered_localhost: "Inbound filter: localhost",
+  filtered_path: "Inbound filter: path",
+  filtered_ip: "Inbound filter: IP address",
   unspecified: "Reason not recorded",
 };
 

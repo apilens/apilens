@@ -26,7 +26,7 @@ const SDK_MASKING_DOCS = `${LINKS.docs.replace(/\/+$/, "")}/sdk-reference/maskin
 export function PrivacySettings({ project, policy }: { project: string; projectName: string; policy: PrivacyPolicy | null }) {
   const manage = useCan("project.update").allowed;
   return (
-    <SettingsPage title="Privacy" lead="Values that match are replaced with [redacted] before anything is stored.">
+    <SettingsPage title="Security & Privacy" lead="Values that match are replaced with [redacted] before anything is stored.">
       {policy === null ? (
         <p className="pk-load-err" role="alert">
           Couldn’t load this project’s privacy policy. Reload the page to try again.

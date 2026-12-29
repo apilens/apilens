@@ -1,11 +1,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { type ActivityFilters as Filters, type AUDIT_GROUPS, filtersQuery, groupLabel, hasFilters, retentionText } from "@/lib/audit";
+import { type ActivityFilters as Filters, type AUDIT_GROUPS, filtersQuery, groupLabel, hasFilters } from "@/lib/audit";
 import type { AuditEvent } from "@/lib/identity";
 import { type SearchParams, trailHrefs } from "@/lib/pagination";
 import { Notice } from "../notice";
 import { Pagination } from "../pagination/pagination";
-import { Footnote, SettingsCard, SettingsEmpty, SettingsPage, SettingsSkeleton } from "../settings/settings";
+import { SettingsCard, SettingsEmpty, SettingsPage, SettingsSkeleton } from "../settings/settings";
 import { ActivityFilters, type PersonOption, type ProjectOption } from "./activity-filters";
 import { ActivityFeed } from "./activity-feed";
 import "../security/security.css";
@@ -14,7 +14,7 @@ import "./activity.css";
 /** Access › Activity's page (Figma 09): the title, its lead and the export; the section menu is the layout's (#1051). */
 export function ActivityFrame({ projectName, actions, children }: { projectName: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <SettingsPage title="Activity" lead={`Everything that changed in ${projectName} and who did it.`} actions={actions}>
+    <SettingsPage wide title="Activity" lead={`Everything that changed in ${projectName} and who did it.`} actions={actions}>
       {children}
     </SettingsPage>
   );
@@ -148,7 +148,6 @@ export function ActivityView(p: ActivityViewProps) {
         )}
       </SettingsCard>
       <Pagination mode="cursor" newerHref={pages.newerHref} olderHref={pages.olderHref} label="Activity pages" />
-      {p.retentionDays !== null ? <Footnote>{retentionText(p.retentionDays)}</Footnote> : null}
     </>
   );
 }

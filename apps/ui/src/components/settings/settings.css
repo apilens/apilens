@@ -1,11 +1,11 @@
 /* The settings anatomy (Figma 5.13 "Settings, made lean"): page → cards → rows.
-   Rules: tokens.css only. Width is the page frame's (.page--measure, --page-narrow); spacing is
+   Rules: tokens.css only. Width is the page frame's (.page--measure, --page-settings); card sides are 24px (Figma 3.25 Settings card); spacing is
    the 4/8/12/16/24/32/48 scale and the layout tokens (--card-pad, --card-gap, --stack-gap,
    --control-h); radii and colours are tokens. Every inset below reads the two locals here, so a
    card's head, rows, table cells, body and status line line up on one edge. Type:
    card title 15/22 600 · row label 14/20 500 · body 13/20 · small 12/18. */
 
-.st { --st-x: var(--card-pad); --st-y: var(--space-3); }
+.st { --st-x: var(--space-6); --st-y: var(--space-3); }
 .st-stack { display: flex; flex-direction: column; gap: var(--card-gap); }
 .st-stack > .pk-load-err { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--error); }
 .st .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -40,6 +40,7 @@
 .st-row__control { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); max-width: 60%; }
 .st-row__control .st-input { width: 320px; }
 .st-row__control .st-input--sm { width: 96px; }
+.st-row__control .st-input--select { width: 140px; }
 .st-row--top .st-row__control { flex-wrap: wrap; justify-content: flex-start; width: 400px; }
 
 /* Inputs and selects */
@@ -71,7 +72,9 @@
 /* Segmented: a control-height track, buttons 2px inside it. */
 .st-seg { display: inline-flex; gap: 2px; height: var(--control-h); padding: 2px; border-radius: var(--radius-control); background: var(--surface-2); }
 .st-seg button { height: 100%; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-label); background: transparent; color: var(--ink-muted); font: 400 13px/20px var(--font-sans); cursor: pointer; }
-.st-seg button.on { background: var(--surface-1); color: var(--ink); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+.st-seg button.on { background: color-mix(in srgb, var(--ink) 12%, var(--surface-2)); color: var(--ink); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .24); }
+/* Light: the picked option is the white card colour raised off the grey track. */
+[data-theme="light"] .st-seg button.on { background: var(--surface-1); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
 .st-seg button:disabled { cursor: not-allowed; }
 .st-seg button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 
@@ -158,8 +161,8 @@
 .st-empty p { margin: 0; max-width: 420px; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .st-empty__a { margin-top: var(--space-2); }
 
-/* Code block inside a card (light in light mode, follows tokens in dark). */
-.st-code { margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-1); font: 400 12px/20px var(--font-mono); color: var(--ink); white-space: pre; overflow-x: auto; }
+/* Code block inside a card: inset in the page colour (a pale well in light, a dark one in dark). */
+.st-code { margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg); font: 400 12px/20px var(--font-mono); color: var(--ink); white-space: pre; overflow-x: auto; }
 .st-code .k { color: var(--info); }
 .st-code .s { color: var(--accent-ink); }
 
@@ -174,3 +177,13 @@
   .st-row__control .st-input, .st-row--top .st-row__control, .st-row__control .st-field { width: 100%; }
   .st-tiles { grid-auto-flow: row; grid-template-columns: 1fr; }
 }
+
+/* A CopyField's value box: 260px for a short value (a URL); `wide` keeps the row's 320px. */
+.st-row__control .st-input--copy { width: 260px; }
+
+/* Selects carry a chevron (Figma: "Viewer ▾", "Anyone ▾"); the native arrow is hidden. */
+.st-input:has(> select) { position: relative; padding-right: var(--space-8); }
+.st-input > select { appearance: none; -webkit-appearance: none; }
+.st-input:has(> select)::after { content: ""; position: absolute; top: 50%; right: var(--space-3); width: 10px; height: 10px; margin-top: -5px; background: var(--ink-muted); pointer-events: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat; }
