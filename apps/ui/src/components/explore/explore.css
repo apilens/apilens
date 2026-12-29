@@ -1002,9 +1002,11 @@ button.rd-st__head:hover { background: var(--surface-2); }
 .rd-st__app { padding: 0 6px; border-radius: var(--radius-label); background: var(--error-soft); font: 500 11px/18px var(--font-sans); color: var(--error); }
 .rd-st__chev { display: inline-flex; flex: none; margin-top: 2px; color: var(--ink-soft); }
 .rd-st__chev .cp-ic { width: 14px; height: 14px; }
-.rd-st__code { display: flex; margin: 0; border-top: 1px solid var(--border); background: var(--error-tint); box-shadow: inset 3px 0 0 var(--error); font: 400 12px/20px var(--font-mono); color: var(--ink); }
-.rd-st__gutter { flex: none; min-width: 52px; padding: 4px 10px 4px 0; text-align: right; color: var(--error); user-select: none; }
-.rd-st__code code { min-width: 0; padding: 4px 12px 4px 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rd-st__code { display: grid; padding: 4px 0; margin: 0; border-top: 1px solid var(--border); background: var(--error-tint); box-shadow: inset 3px 0 0 var(--error); font: 400 12px/20px var(--font-mono); color: var(--ink); }
+.rd-st__row { display: flex; }
+.rd-st__row.is-gap code { color: var(--ink-soft); }
+.rd-st__gutter { flex: none; min-width: 52px; padding: 0 10px 0 0; text-align: right; color: var(--error); user-select: none; }
+.rd-st__code code { min-width: 0; padding: 0 12px 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rd-st__note { padding: 6px 10px; font: 400 12px/18px var(--font-mono); color: var(--ink-soft); }
 .rd-st__fold button { width: 100%; padding: 6px 10px; border: 0; background: var(--surface-1); text-align: left; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); cursor: pointer; }
 .rd-st__fold button:hover { color: var(--ink); background: var(--surface-2); }

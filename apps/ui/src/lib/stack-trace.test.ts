@@ -206,3 +206,34 @@ describe("newestFirst and openFrameIndex", () => {
     expect(openFrameIndex([])).toBe(-1);
   });
 });
+
+describe("Python 3.13 statements over several lines", () => {
+  const PY313 = `Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/fastapi/routing.py", line 212, in run_endpoint_function
+    return await dependant.call(
+    ...<3 lines>...
+    )
+  File "/usr/local/lib/python3.13/site-packages/anyio/to_thread.py", line 56, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/usr/local/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/app/main.py", line 144, in flaky_checkout
+    raise PaymentGatewayError("payment gateway timed out after 3 retries")
+main.PaymentGatewayError: payment gateway timed out after 3 retries
+`;
+  it("keeps each frame's lines as its code, drops the carets, and reports no stray rows", () => {
+    const [b] = parseException(PY313).blocks;
+    expect(b.frames.map((f) => f.note ?? null)).toEqual([null, null, null, null]);
+    expect(b.frames[0].code).toBe("return await dependant.call(\n...<3 lines>...\n)");
+    expect(b.frames[1].code).toBe("return await get_async_backend().run_sync_in_worker_thread(\n    func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter\n)");
+    expect(b.frames[2].code).toBe("return await future");
+    expect(b.frames[3]).toMatchObject({ fn: "flaky_checkout", line: 144, inApp: true });
+    expect(b.type).toBe("main.PaymentGatewayError");
+  });
+});
