@@ -326,9 +326,3 @@ export function frameLocation(f: StackFrame): string {
 export function newestFirst(frames: readonly StackFrame[], format: StackFormat): StackFrame[] {
   return format === "python" ? [...frames].reverse() : [...frames];
 }
-
-/** The frame a stack opens on (frames newest first): the latest of the app's own, else the latest. */
-export function openFrameIndex(frames: readonly StackFrame[]): number {
-  const app = frames.findIndex((f) => f.inApp && !f.note);
-  return app >= 0 ? app : frames.findIndex((f) => !f.note);
-}

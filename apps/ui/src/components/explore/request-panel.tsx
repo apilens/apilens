@@ -38,7 +38,7 @@ import {
   requestDetailPath,
   sizeLabel,
 } from "@/lib/request-detail";
-import { type StackFormat, type StackFrame, exceptionLog, exceptionLogs, frameLocation, newestFirst, openFrameIndex, parseException } from "@/lib/stack-trace";
+import { type StackFormat, type StackFrame, exceptionLog, exceptionLogs, frameLocation, newestFirst, parseException } from "@/lib/stack-trace";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { isEventStream, parseEventStream } from "@/lib/event-stream";
@@ -100,7 +100,7 @@ export function RequestDrawer({ label, onClose, children }: { label: string; onC
  * (ServiceFlowPanel.tsx:120 `gap-x-5 px-4`, triggers `py-2.5`, tabs.tsx:69 `text-sm`, a 2px
  * underline on the active one): Request (summary, client, query, headers, body), Response (the
  * failure first, then status, headers and body), Exception (only when the request raised one: each
- * exception's stack, Sentry's way) and Raw. It opens on Exception when there is one, else on
+ * exception's type, message and the app's own code) and Raw. It opens on Exception when there is one, else on
  * Response when the request failed (#988). The footer (`border-t py-1.5 pl-4 pr-3 text-xs`) holds the keys
  * and previous / next. `row` is the loaded row when the request is in the list; `inList` false
  * says it is outside it, with "Show it in the list".
@@ -1235,11 +1235,10 @@ function ValidationTable({ errors }: { errors: { loc: string; msg: string; type:
 }
 
 /**
- * The Exception tab: every exception the request raised, Sentry's way, one card each. The type and
- * message head the card (with Copy), then the stack trace, most recent call first (Oldest first
- * flips it). Each frame is one row: file, function, line, and "In app" on the app's own code. The
- * latest app frame opens on its source line, numbered and highlighted; any frame with a line opens
- * on click. Runs of library frames fold into one row; causes follow, folded, each with its stack.
+ * The Exception tab: every exception the request raised, one card each, kept plain. The type and
+ * message head the card (Copy copies the full traceback), then only the app's own code, the latest
+ * call first: where it is and the line that ran. Library frames are left out; with no app frame,
+ * the frame that raised it stands in. Causes follow as one line each.
  */
 function ExceptionTab({ excs }: { excs: TraceLog[] }) {
   return (
@@ -1259,11 +1258,10 @@ function ExceptionTab({ excs }: { excs: TraceLog[] }) {
 
 function ExceptionCard({ index, payload, type, message }: { index: string | null; payload: string; type?: string; message?: string }) {
   const parsed = useMemo(() => parseException(payload), [payload]);
-  const [newest, setNewest] = useState(true);
   const [raised, ...causes] = parsed.blocks;
   const shownType = type || raised?.type || "";
   const shownMessage = message ?? raised?.message ?? "";
-  const stack = parsed.format !== "raw" && raised;
+  const frames = raised ? ownFrames(raised.frames, parsed.format) : [];
   return (
     <article className="rd-xcard" aria-label={`Exception${index ? ` ${index}` : ""}: ${shownType}`}>
       <header className="rd-xcard__h">
@@ -1274,133 +1272,50 @@ function ExceptionCard({ index, payload, type, message }: { index: string | null
         </div>
         <SectionCopy text={() => payload} what="the full exception" disabled={!payload} />
       </header>
-      {parsed.truncated !== null ? (
-        <Notice className="ex-notice">
-          {parsed.truncated.toLocaleString("en-US")} chars were cut from the middle of this exception to fit the 64 KiB limit. The start and the root cause are kept.
-        </Notice>
-      ) : null}
-      {stack ? (
+      {parsed.format === "raw" || !raised ? (
+        payload ? <pre className="rd-xcard__raw">{payload}</pre> : null
+      ) : (
         <>
-          <div className="rd-st__bar">
-            <span className="rd-st__title">Stack trace</span>
-            <button type="button" className="rd-st__order" aria-pressed={!newest} onClick={() => setNewest((n) => !n)}>
-              {newest ? "Newest first" : "Oldest first"}
-            </button>
-          </div>
-          <Frames frames={raised.frames} format={parsed.format} newest={newest} />
+          {frames.length ? (
+            <ol className="rd-own">
+              {frames.map((f, i) => (
+                <OwnFrame key={i} frame={f} />
+              ))}
+            </ol>
+          ) : null}
           {causes.map((b, i) => (
-            <details key={i} className="rd-xcause">
-              <summary>
-                <span className="rd-xcause__label">{b.label}</span>
-                <code className="rd-xcard__type">{b.type}</code>
-                {b.message ? <span className="rd-xcause__msg">{b.message}</span> : null}
-              </summary>
-              <Frames frames={b.frames} format={parsed.format} newest={newest} />
-            </details>
+            <p key={i} className="rd-own__cause">
+              <span>{b.label}</span> <code className="rd-xcard__type">{b.type}</code>
+              {b.message ? `: ${b.message}` : ""}
+            </p>
           ))}
         </>
-      ) : payload ? (
-        <pre className="rd-xcard__raw">{payload}</pre>
-      ) : null}
+      )}
     </article>
   );
 }
 
-/**
- * A block's frames in the order picked, each run of two or more library frames folded until
- * asked for (around the app's own only: a stack of only library frames stays whole).
- */
-function Frames({ frames, format, newest }: { frames: StackFrame[]; format: StackFormat; newest: boolean }) {
-  const latest = useMemo(() => newestFirst(frames, format), [frames, format]);
-  const ordered = newest ? latest : [...latest].reverse();
-  const [open, setOpen] = useState<Set<StackFrame>>(() => {
-    const at = openFrameIndex(latest);
-    return new Set(at >= 0 ? [latest[at]] : []);
-  });
-  const [unfolded, setUnfolded] = useState<Set<StackFrame>>(new Set());
-  if (!frames.length) return <p className="rd-empty rd-xcard__none">No frames were reported for this exception.</p>;
-  const toggle = (f: StackFrame) =>
-    setOpen((m) => {
-      const next = new Set(m);
-      if (!next.delete(f)) next.add(f);
-      return next;
-    });
-  const anyApp = frames.some((f) => f.inApp);
-  const out: ReactNode[] = [];
-  for (let i = 0; i < ordered.length; ) {
-    let j = i;
-    while (j < ordered.length && !ordered[j].inApp && !ordered[j].note) j++;
-    const run = j - i;
-    const first = ordered[i];
-    if (anyApp && run >= 2 && !unfolded.has(first) && !ordered.slice(i, j).some((f) => open.has(f))) {
-      out.push(
-        <li key={`fold-${i}`} className="rd-st__fold">
-          <button type="button" onClick={() => setUnfolded((m) => new Set(m).add(first))}>
-            Show {run} library frames
-          </button>
-        </li>,
-      );
-      i = j;
-      continue;
-    }
-    const end = run > 0 ? j : i + 1;
-    for (let k = i; k < end; k++) out.push(<FrameRow key={k} frame={ordered[k]} open={open.has(ordered[k])} onToggle={() => toggle(ordered[k])} />);
-    i = end;
-  }
-  return <ol className="rd-st">{out}</ol>;
+/** The app's own frames, latest call first; with none, the frame that raised the exception. */
+function ownFrames(frames: StackFrame[], format: StackFormat): StackFrame[] {
+  const latest = newestFirst(frames, format).filter((f) => !f.note);
+  const own = latest.filter((f) => f.inApp);
+  return own.length ? own : latest.slice(0, 1);
 }
 
-/**
- * One frame: `dir/file.py in fn at line 42`, "In app" on the app's own code. With a source line it
- * opens on it, highlighted, the first line numbered: Python prints the statement that ran, over
- * several lines when it spans them (`...<N lines>...` for a long middle).
- */
-function FrameRow({ frame: f, open, onToggle }: { frame: StackFrame; open: boolean; onToggle: () => void }) {
-  if (f.note) return <li className="rd-st__note">{f.note}</li>;
-  // A library's file reads from its package, as Sentry shows it (`anyio/_backends/_asyncio.py`);
-  // the full path stays in the title.
-  const shown = f.file.replace(/^.*[\\/](?:site|dist)-packages[\\/]|^.*[\\/]node_modules[\\/]/, "");
-  const cut = shown.lastIndexOf("/") + 1;
-  const head = (
-    <span className="rd-st__loc">
-      <span className="rd-st__file" title={f.file}>
-        {cut > 0 ? <span className="rd-st__dir">{shown.slice(0, cut)}</span> : null}
-        {shown.slice(cut)}
-      </span>
-      {f.fn ? (
-        <>
-          <span className="rd-st__kw">in</span>
-          <span className="rd-st__fn">{f.fn}</span>
-        </>
-      ) : null}
-      {f.line !== null ? (
-        <>
-          <span className="rd-st__kw">at line</span>
-          <span className="rd-st__ln">{f.line}</span>
-        </>
-      ) : null}
-      {f.inApp ? <span className="rd-st__app">In app</span> : null}
-    </span>
-  );
+/** One frame: `main.py:144 in flaky_checkout`, then its code (first line numbered). */
+function OwnFrame({ frame: f }: { frame: StackFrame }) {
+  const file = f.file.split("/").pop() ?? f.file;
   return (
-    <li className={`rd-st__frame${f.inApp ? " is-app" : ""}${open ? " is-open" : ""}`}>
+    <li className="rd-own__f">
+      <p className="rd-own__at" title={frameLocation(f)}>
+        <span className="rd-own__file">{f.line !== null ? `${file}:${f.line}` : file}</span>
+        {f.fn ? <span className="rd-own__fn"> in {f.fn}</span> : null}
+      </p>
       {f.code ? (
-        <button type="button" className="rd-st__head" aria-expanded={open} title={frameLocation(f)} onClick={onToggle}>
-          {head}
-          <span className="rd-st__chev" aria-hidden="true">
-            <Icon name={open ? "chevronUp" : "chevronDown"} />
-          </span>
-        </button>
-      ) : (
-        <div className="rd-st__head" title={frameLocation(f)}>
-          {head}
-        </div>
-      )}
-      {open && f.code ? (
-        <pre className="rd-st__code" aria-label={`Line ${f.line ?? ""}`}>
+        <pre className="rd-own__code">
           {f.code.split("\n").map((text, i) => (
-            <span key={i} className={`rd-st__row${/^\.\.\.<\d+ lines?>\.\.\.$/.test(text) ? " is-gap" : ""}`}>
-              <span className="rd-st__gutter">{i === 0 ? (f.line ?? "") : ""}</span>
+            <span key={i} className="rd-own__row">
+              <span className="rd-own__ln">{i === 0 ? (f.line ?? "") : ""}</span>
               <code>{text}</code>
             </span>
           ))}
