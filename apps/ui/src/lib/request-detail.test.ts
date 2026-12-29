@@ -16,6 +16,7 @@ import {
   utf8Bytes,
   levelTone,
   markerSegments,
+  drawerTabs,
   moveTab,
   offsetMs,
   contentTypeOf,
@@ -271,6 +272,11 @@ describe("small readers", () => {
     expect(moveTab("End", "response")).toBe("raw");
     expect(moveTab("Home", "raw")).toBe("request");
     expect(moveTab("Enter", "raw")).toBeNull();
+    const withExc = drawerTabs(1);
+    expect(withExc).toEqual(["request", "response", "exception", "raw"]);
+    expect(moveTab("ArrowRight", "response", withExc)).toBe("exception");
+    expect(moveTab("ArrowLeft", "raw", withExc)).toBe("exception");
+    expect(drawerTabs(0)).toEqual(["request", "response", "raw"]);
   });
 
   it("encodes the Route Handler path", () => {

@@ -309,3 +309,17 @@ export function frameLocation(f: StackFrame): string {
   const at = f.line !== null ? `${f.file}:${f.line}` : f.file;
   return f.fn && at ? `${at} in ${f.fn}` : f.fn || at;
 }
+
+/**
+ * A block's frames with the most recent call first, as Sentry shows them: Python prints the
+ * oldest first, Node and Java the newest.
+ */
+export function newestFirst(frames: readonly StackFrame[], format: StackFormat): StackFrame[] {
+  return format === "python" ? [...frames].reverse() : [...frames];
+}
+
+/** The frame a stack opens on (frames newest first): the latest of the app's own, else the latest. */
+export function openFrameIndex(frames: readonly StackFrame[]): number {
+  const app = frames.findIndex((f) => f.inApp && !f.note);
+  return app >= 0 ? app : frames.findIndex((f) => !f.note);
+}
