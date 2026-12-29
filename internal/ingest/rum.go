@@ -17,7 +17,6 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
 	"github.com/apilens/apilens/internal/controlplane/privacy"
-	"github.com/apilens/apilens/internal/features/releases"
 	"github.com/apilens/apilens/internal/ingest/pipeline"
 	"github.com/apilens/apilens/internal/platform/server"
 )
@@ -464,11 +463,6 @@ func (e *Edge) handleRum(w http.ResponseWriter, r *http.Request) {
 	}
 	for range rows {
 		t.accept(appID, env)
-	}
-	if len(rows) > 0 {
-		sawReleases(e, p.ProjectID, rows[:1], func(pipeline.RumEventRow) releases.Sighting {
-			return releases.Sighting{AppID: appID, Environment: env, Version: rel}
-		})
 	}
 	e.answerRum(w, len(rows), inv)
 }

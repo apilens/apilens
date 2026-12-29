@@ -541,7 +541,3 @@ func countTriggered(events []db.AlertEvent, incident *uuid.UUID) int64 {
 	}
 	return n
 }
-
-func (f *fakeIncidents) SetIncidentCauseRelease(context.Context, db.SetIncidentCauseReleaseParams) error {
-	return nil
-}

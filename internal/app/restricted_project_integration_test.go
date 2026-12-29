@@ -439,7 +439,7 @@ func (f *restrictedFixture) resolve(path string) (string, bool, string) {
 				return id
 			}
 			switch segment {
-			case "deploys", "requests", "logs", "releases", "mutes", "exclusions":
+			case "deploys", "requests", "logs", "mutes", "exclusions":
 				return uuid.NewString() // rows the fixture never creates; the guard answers first
 			}
 		}
@@ -525,7 +525,7 @@ func TestRestrictedProjectHiddenFromEveryOperation(t *testing.T) {
 			continue
 		}
 		if op.Method != http.MethodGet || !strings.Contains(op.Path, "{id}") || strings.Contains(path, "/deploys/") || strings.Contains(path, "/requests/") ||
-			strings.Contains(path, "/logs/") || strings.Contains(path, "/releases/") {
+			strings.Contains(path, "/logs/") {
 			continue
 		}
 		if resp := f.call(op, path, f.outsider); resp.Code == http.StatusNotFound {
