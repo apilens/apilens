@@ -1,9 +1,9 @@
 ---
 title: "Project settings"
-description: "Every section of a project's settings: general (with the danger zone), environments, SDK setup, capture, privacy and usage (with ingest health per app and retention)."
+description: "Every section of a project's settings: general (with the danger zone), environments, SDK setup, capture, inbound filters, privacy and usage (with ingest health per app and retention)."
 ---
 
-Open a project's settings from the sidebar (`/project/<project>/settings`). The sections are listed on the left in two groups: **Project** and **Data**. Everyone who can see the project can open every section and read it; viewers get read-only forms with the reason next to them. Who may change what is in the [role matrix](/platform/project-access#role-matrix).
+Open a project's settings from the sidebar (`/project/<project>/settings`). The sections are listed on the left in groups: **Project**, **Data** and **Processing** (inbound filters). Everyone who can see the project can open every section and read it; viewers get read-only forms with the reason next to them. Who may change what is in the [role matrix](/platform/project-access#role-matrix).
 
 API keys and the people with access are not here: they are on the project's [Access](/platform/project-access) page.
 
@@ -30,6 +30,10 @@ What each app's SDKs capture and send, changed remotely without a deploy: whethe
 ### Privacy
 
 Fields masked at the ingest edge before anything is stored: the **Server-side deny list** of query parameter, header and body field patterns, for the whole project or one app. **Test a request** shows what a sample request looks like after masking. Editors and admins can change it. See [Masking](/sdk-reference/masking).
+
+### Inbound filters
+
+Requests dropped at the ingest edge before they are stored or counted: health checks, bots and crawlers, localhost, and your own paths and IP addresses. **Filtered, last 7 days** shows what was dropped. Editors and admins can change them. See [Inbound filters](/platform/inbound-filters).
 
 ### Usage
 
