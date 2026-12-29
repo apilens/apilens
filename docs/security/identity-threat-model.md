@@ -186,7 +186,10 @@ still protect organization SSO — single-use Valkey `state`, PKCE S256, `nonce`
 |---|---|
 | Token guessing | Random token, stored hashed, with an expiry (#281) |
 | Accepting an invite meant for someone else | Accept needs a session whose verified email equals the invite email, otherwise `invite_email_mismatch` (#282) |
-| Information leak from the public lookup | Returns only org name and slug, inviter name, a masked email, role and expiry; rate-limited (#282) |
+| A forwarded or leaked link used to sign in | The link alone only creates an account, for the invited address, within 15 minutes of being emailed (as long as an emailed code works); once an account exists it opens only with a code, so the link signs in at most once. Two-factor and enforced SSO still apply. Residual: whoever reads the email first within those 15 minutes can join as that address, as they could with a code |
+| An account made beforehand with the invitee's address | Any existing account, verified or not, needs a code sent to the address |
+| Mail scanners opening the link | Opening it changes nothing; only the button's POST creates an account or sends a code |
+| Information leak from the public lookup | Returns only org name and slug, inviter name, a masked email, role and expiry, and signed out how the invitee signs in (which tells the link's holder whether the address has an account, as sign up does); rate-limited (#282) |
 | Granting roles above the inviter's | Only admins and owners invite; allowed roles are `admin`, `member` and `viewer` (never `owner`); the role check runs through SpiceDB (#281, #293) |
 | Invite spam | 50 emails per call; resend cooldown of 5 min |
 | Domain-join abuse | Join needs `domain_join` on the org and a verified email in an `allowed_domains` entry; public email domains never match (#283) |

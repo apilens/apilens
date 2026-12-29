@@ -249,5 +249,7 @@
 .sx .ob-card { margin: 0; background: color-mix(in srgb, var(--surface-1) 88%, transparent); border-radius: var(--radius-card); }
 .ob-row.iv-row--ok > .ob-ic, .ob-row.iv-row--ok small { color: var(--ok); }
 .ob-row.iv-row--warn > .ob-ic, .ob-row.iv-row--warn small { color: var(--warn); }
+/* The names of a new invitee, under the invitation card. */
+.iv-form:not(:empty) { margin-top: var(--sx-gap-next); }
 .sx-actions .iv-secondary { width: 100%; justify-content: center; gap: 8px; }
 .sx-actions .ah-btn--primary .ob-ic { margin-right: 6px; }

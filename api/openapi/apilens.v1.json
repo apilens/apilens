@@ -12319,6 +12319,21 @@
             ],
             "type": "string"
           },
+          "sign_in": {
+            "description": "Signed out only: what the invitee has to do. join: just their name (new, and the link was emailed in the last 15 minutes); code: a name and an emailed code (new, older link); existing: an emailed code to their account; restore: the same, and it restores their account, which is scheduled for deletion; sso: their organization's single sign-on at sso_start_url.",
+            "enum": [
+              "join",
+              "code",
+              "existing",
+              "restore",
+              "sso"
+            ],
+            "type": "string"
+          },
+          "sso_start_url": {
+            "description": "With sign_in sso: where that single sign-on starts.",
+            "type": "string"
+          },
           "viewer": {
             "description": "With a session: invitee when its user's verified email is the invited address, unverified when it is but is not verified yet, other for another address. Absent when signed out.",
             "enum": [
@@ -12445,6 +12460,59 @@
           "email",
           "status"
         ],
+        "type": "object"
+      },
+      "InvitedJoinBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/InvitedJoinBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "first_name": {
+            "description": "The first name, trimmed, at most 100 characters. Only used when an account is created.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "last_name": {
+            "description": "The last name, trimmed, at most 100 characters. Only used when an account is created.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "remember": {
+            "description": "Keep the session for identity.refresh_token_ttl (30 days) instead of identity.refresh_token_ttl_short (24 hours).",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "InvitedJoinResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/InvitedJoinResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "retry_after": {
+            "description": "A code was emailed: seconds before another can be requested.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SignInResponse",
+            "description": "The session of the account just created. Absent when a code was emailed."
+          }
+        },
         "type": "object"
       },
       "Inviter": {
@@ -25506,6 +25574,34 @@
         ],
         "type": "object"
       },
+      "VerifyInvitationInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/VerifyInvitationInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "code": {
+            "description": "The 6-digit code from the email. Spaces and hyphens are ignored.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "remember": {
+            "description": "Keep the session for identity.refresh_token_ttl (30 days) instead of identity.refresh_token_ttl_short (24 hours).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "Window": {
         "additionalProperties": false,
         "properties": {
@@ -28708,6 +28804,300 @@
           }
         ],
         "summary": "Accept an invitation",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/invitations/{token}/join": {
+      "post": {
+        "description": "Public. What the invitation page's button does for a signed-out invitee; the address is always the invited one. When it has no account and the link was emailed in the last 15 minutes, opening the link proved the inbox: the account is created with the names given and `session` is answered. In every other case a 6-digit code is emailed to the invited address and only `retry_after` is answered; `POST /api/v1/auth/invitations/{token}/verify` takes the code. So the link alone never signs in to an account that already exists. Calling it again resends the code. It does not accept the invitation: accept it with the session. An address whose organization enforces single sign-on answers 403 `sso_required` with `start_url`. A link that no longer works answers as the lookup does. Rate-limited per client IP and per email address.",
+        "operationId": "join-from-invitation",
+        "parameters": [
+          {
+            "description": "The token of the invitation link (/invite/{token}).",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "description": "The token of the invitation link (/invite/{token}).",
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitedJoinBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitedJoinResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`, `invite_malformed`.",
+            "x-apilens-codes": [
+              "invalid_request",
+              "invite_malformed"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `invalid_token`.",
+            "x-apilens-codes": [
+              "invalid_token"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `sso_required`.",
+            "x-apilens-codes": [
+              "sso_required"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict. Codes: `account_exists`.",
+            "x-apilens-codes": [
+              "account_exists"
+            ]
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Gone. Codes: `invite_accepted`, `invite_expired`, `invite_replaced`, `invite_revoked`, `org_deleted`.",
+            "x-apilens-codes": [
+              "invite_accepted",
+              "invite_expired",
+              "invite_replaced",
+              "invite_revoked",
+              "org_deleted"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`, `resend_cooldown`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited",
+              "resend_cooldown"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "summary": "Sign in from an invitation",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/invitations/{token}/verify": {
+      "post": {
+        "description": "Public. Checks the code `POST /api/v1/auth/invitations/{token}/join` emailed to the invited address and signs in as `POST /api/v1/auth/email/verify` does, two-factor authentication included. An account scheduled for deletion is restored. It does not accept the invitation: accept it with the session. Rate-limited per email address.",
+        "operationId": "verify-invitation-code",
+        "parameters": [
+          {
+            "description": "The token of the invitation link (/invite/{token}).",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "description": "The token of the invitation link (/invite/{token}).",
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyInvitationInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `code_expired`, `code_used`, `invalid_code`, `invalid_request`, `invite_malformed`.",
+            "x-apilens-codes": [
+              "code_expired",
+              "code_used",
+              "invalid_code",
+              "invalid_request",
+              "invite_malformed"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `invalid_token`.",
+            "x-apilens-codes": [
+              "invalid_token"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `sso_required`.",
+            "x-apilens-codes": [
+              "sso_required"
+            ]
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Gone. Codes: `invite_accepted`, `invite_expired`, `invite_replaced`, `invite_revoked`, `org_deleted`.",
+            "x-apilens-codes": [
+              "invite_accepted",
+              "invite_expired",
+              "invite_replaced",
+              "invite_revoked",
+              "org_deleted"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`, `too_many_attempts`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited",
+              "too_many_attempts"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "summary": "Sign in from an invitation with the emailed code",
         "tags": [
           "Auth"
         ]

@@ -826,29 +826,33 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 	handoff := identity.NewValkeyHandoffStore(a.valkey)
 	ssoEnforcement := identity.NewSSOEnforcement(identitydb.New(a.pool), a.cfg.Identity.Issuer)
 	identity.NewHandoff(a.cfg.Identity, handoff, limiter, a.logger).Register(a.server.API())
-	identity.NewEmailStart(a.cfg.Identity, identity.EmailStartDeps{
+	emailStart := identity.NewEmailStart(a.cfg.Identity, identity.EmailStartDeps{
 		Tokens: emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode}),
 		Users:  identitydb.New(a.pool),
 		Jobs:   a.jobs,
 		Audit:  audit.New(a.pool),
 		SSO:    ssoEnforcement,
-	}, limiter, a.logger).Register(a.server.API())
+	}, limiter, a.logger)
+	emailStart.Register(a.server.API())
 	identity.NewSSOLookup(a.cfg.Identity, identitydb.New(a.pool), limiter, a.logger).Register(a.server.API())
-	// Invitation links live under /api/v1/auth, so the identity role serves
-	// them; accepting writes the membership through the outbox.
-	controlplaneapi.NewInvitationLinks(orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs).WithMaxProjectMembers(a.cfg.Access.MaxDirectMembersPerProject), limiter,
-		ratelimit.Rate(a.cfg.Identity.RateLimits.InvitationLookupPerIP), a.logger).Register(a.server.API())
 	controlplaneapi.NewUnsubscribes(alerts.NewUnsubscribes(a.pool), limiter,
 		ratelimit.Rate(a.cfg.Identity.RateLimits.InvitationLookupPerIP), a.logger).Register(a.server.API())
-	identity.NewEmailVerify(a.cfg.Identity, identity.EmailVerifyDeps{
+	emailVerify := identity.NewEmailVerify(a.cfg.Identity, identity.EmailVerifyDeps{
 		Codes:    emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode}),
 		Users:    identity.NewPGSignInUsers(a.pool),
 		Sessions: sessions,
 		PreAuth:  identity.NewValkeyPreAuthStore(a.valkey),
 		Audit:    audit.New(a.pool),
-	}, limiter, a.logger).Register(a.server.API())
+	}, limiter, a.logger)
+	emailVerify.Register(a.server.API())
 	accounts := account.New(a.pool, orgs.NewOwnership(a.pool)).WithJobs(a.jobs)
 	identity.NewAccount(accounts, a.logger).Register(a.server.API())
+	// Invitation links live under /api/v1/auth, so the identity role serves
+	// them; accepting writes the membership through the outbox.
+	controlplaneapi.NewInvitationLinks(orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs).WithMaxProjectMembers(a.cfg.Access.MaxDirectMembersPerProject), limiter,
+		ratelimit.Rate(a.cfg.Identity.RateLimits.InvitationLookupPerIP), a.logger).
+		WithSignIn(identity.NewInvitedSignIn(emailStart, emailVerify, accounts), ratelimit.Rate(a.cfg.Identity.RateLimits.EmailStartPerIP)).
+		Register(a.server.API())
 	identity.NewOnboarding(accounts, a.logger).Register(a.server.API())
 	kek, err := a.cfg.Identity.KEK()
 	if err != nil {

@@ -108,6 +108,11 @@ type InvitationPreview struct {
 	// Projects are the project roles the invitation carries; the public
 	// page shows their names only.
 	Projects []InvitationProject
+	// Email is the invited address and SentAt when the link was last emailed
+	// to it. Both are for deciding how the invitee signs in; the public page
+	// must never show them.
+	Email  string
+	SentAt time.Time
 	// Viewer says whether the signed-in viewer is the invitee
 	// (ViewerInvitee, ViewerUnverified, ViewerOther); "" when signed out.
 	Viewer string
@@ -238,7 +243,13 @@ func (s *InvitationService) Lookup(ctx context.Context, token string, viewer uui
 	if err != nil {
 		return InvitationPreview{}, err
 	}
+	sentAt := inv.CreatedAt
+	if inv.ResentAt != nil {
+		sentAt = *inv.ResentAt
+	}
 	return InvitationPreview{
+		Email:       inv.Email,
+		SentAt:      sentAt,
 		Viewer:      who,
 		OrgName:     inv.OrgName,
 		OrgSlug:     inv.OrgSlug,

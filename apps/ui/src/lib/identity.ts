@@ -691,6 +691,23 @@ export interface InvitationPreview {
    * is but isn't verified yet, `other` for another address. Absent when signed out.
    */
   viewer?: "invitee" | "unverified" | "other";
+  /** Signed out only: what the invitee has to do to sign in. */
+  sign_in?: InviteSignIn;
+  /** With `sign_in: "sso"`: where that single sign-on starts. */
+  sso_start_url?: string;
+}
+
+/**
+ * How a signed-out invitee signs in: `join` just their name (new, link emailed in the last 15
+ * minutes), `code` a name and an emailed code, `existing` a code to their account, `restore` the
+ * same for an account scheduled for deletion, `sso` their organization's single sign-on.
+ */
+export type InviteSignIn = "join" | "code" | "existing" | "restore" | "sso";
+
+/** `POST /auth/invitations/{token}/join`: a session, or the wait after emailing a code. */
+export interface InvitationJoined {
+  session?: SignInResult;
+  retry_after?: number;
 }
 
 /** `POST /auth/invitations/{token}/accept` (#282). */
@@ -4696,6 +4713,10 @@ export function createClient(config: ClientConfig) {
     // api: invitations --------------------------------------------------------------------
     invitationLookup: (token: string, o?: CallOptions) =>
       request<InvitationPreview>("GET", `/auth/invitations/${seg(token)}`, o),
+    invitationJoin: (token: string, body: { first_name?: string; last_name?: string; remember?: boolean }, o?: CallOptions) =>
+      request<InvitationJoined>("POST", `/auth/invitations/${seg(token)}/join`, { ...o, body }),
+    invitationVerify: (token: string, body: { code: string; remember?: boolean }, o?: CallOptions) =>
+      request<SignInResult>("POST", `/auth/invitations/${seg(token)}/verify`, { ...o, body }),
     invitationAccept: (token: string, o: Authed) =>
       request<InvitationAccepted>("POST", `/auth/invitations/${seg(token)}/accept`, o),
 
