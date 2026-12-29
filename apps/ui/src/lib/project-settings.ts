@@ -24,6 +24,7 @@ export const PROJECT_SECTIONS: readonly ProjectSection[] = [
   { slug: "sdk", label: "SDK setup", group: "Project", summary: "Install and configure an SDK for this project." },
   { slug: "stats", label: "Stats", group: "Project", summary: "What the project sent, what was lost on the way, the quota and how long data is kept." },
   { slug: "capture", label: "Capture", group: "Processing", summary: "What each app's SDKs capture and send." },
+  { slug: "inbound-filters", label: "Inbound filters", group: "Processing", summary: "Requests dropped at the ingest edge: health checks, bots, localhost, your paths and IPs." },
   { slug: "privacy", label: "Security & Privacy", group: "Processing", summary: "Fields masked at the ingest edge before anything is stored." },
 ];
 

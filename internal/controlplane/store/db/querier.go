@@ -212,6 +212,8 @@ type Querier interface {
 	// The settings row of one endpoint of an app; no row means the defaults.
 	GetEndpointSettings(ctx context.Context, arg GetEndpointSettingsParams) (EndpointSetting, error)
 	GetHealthCheck(ctx context.Context, arg GetHealthCheckParams) (HealthCheck, error)
+	// The inbound filters of a project; no row means the defaults apply.
+	GetInboundFilters(ctx context.Context, projectID uuid.UUID) (GetInboundFiltersRow, error)
 	// One Incident of a project by its number. Returns pgx.ErrNoRows when the
 	// project has none.
 	GetIncidentByRef(ctx context.Context, arg GetIncidentByRefParams) (Incident, error)
@@ -760,6 +762,7 @@ type Querier interface {
 	PurgeProjectEndpointSettings(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectEnvironments(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectHealthChecks(ctx context.Context, projectID uuid.UUID) (int64, error)
+	PurgeProjectInboundFilters(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectIncidentRefs(ctx context.Context, projectID uuid.UUID) (int64, error)
 	// The Timeline goes with its Incidents (ON DELETE CASCADE). Run after
 	// PurgeProjectAlertEvents, which holds the Alerts pointing at them.
@@ -981,6 +984,7 @@ type Querier interface {
 	UpsertEmailUnsubscribe(ctx context.Context, arg UpsertEmailUnsubscribeParams) (UpsertEmailUnsubscribeRow, error)
 	UpsertEndpointSettings(ctx context.Context, arg UpsertEndpointSettingsParams) (EndpointSetting, error)
 	UpsertEnvironment(ctx context.Context, arg UpsertEnvironmentParams) (UpsertEnvironmentRow, error)
+	UpsertInboundFilters(ctx context.Context, arg UpsertInboundFiltersParams) (UpsertInboundFiltersRow, error)
 	// Creates or replaces an organization's OIDC connection. created_at and
 	// last_login_at survive a replace.
 	UpsertOrgSSOConnection(ctx context.Context, arg UpsertOrgSSOConnectionParams) (OrgSsoConnection, error)

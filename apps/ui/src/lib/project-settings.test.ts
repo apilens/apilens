@@ -10,6 +10,7 @@ describe("PROJECT_SECTIONS", () => {
       "Project: SDK setup",
       "Project: Stats",
       "Processing: Capture",
+      "Processing: Inbound filters",
       "Processing: Security & Privacy",
     ]);
   });

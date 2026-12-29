@@ -1,9 +1,9 @@
 ---
 title: "Project settings"
-description: "Every section of a project's settings: general (with the danger zone), environments, SDK setup, capture, privacy and usage (with ingest health per app and retention)."
+description: "Every section of a project's settings: general (with the danger zone), environments, SDK setup, capture, inbound filters, privacy and usage (with ingest health per app and retention)."
 ---
 
-Open a project's settings from the sidebar (`/project/<project>/settings`). The sections are listed on the left in two groups: **Project** (General, Environments, SDK setup, Stats) and **Processing** (Capture, Security & Privacy). Everyone who can see the project can open every section and read it; viewers get read-only forms with the reason next to them. Who may change what is in the [role matrix](/platform/project-access#role-matrix).
+Open a project's settings from the sidebar (`/project/<project>/settings`). The sections are listed on the left in two groups: **Project** (General, Apps, Environments, SDK setup, Stats) and **Processing** (Capture, Inbound filters, Security & Privacy). Everyone who can see the project can open every section and read it; viewers get read-only forms with the reason next to them. Who may change what is in the [role matrix](/platform/project-access#role-matrix).
 
 API keys and the people with access are not here: they are on the project's [Access](/platform/project-access) page.
 
@@ -44,6 +44,10 @@ One page for what the project sent, what was lost on the way and how long it is 
 ### Capture
 
 What each app's SDKs capture and send, changed remotely without a deploy: whether requests are captured at all, headers, **Request bodies** (Never, Small 1 KB, Medium 10 KB, or Always up to the install's limit), response bodies (up to the same size), the **traces sample rate** (errors are always kept) and **Keep slow traces** (slow requests are kept even when sampling drops them); each app has its own policy. **What the SDKs run with** shows the config each environment's SDK reported when it started; the SDK applies the narrower of it and the policy. Project admins can change it. See [Data privacy](/getting-started/data-privacy#remote-capture-policy).
+
+### Inbound filters
+
+Requests dropped at the ingest edge before they are stored or counted: health checks, bots and crawlers, localhost, and your own paths and IP addresses. **Filtered, last 7 days** shows what was dropped. Editors and admins can change them. See [Inbound filters](/platform/inbound-filters).
 
 ### Security & Privacy
 

@@ -284,6 +284,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	var reqRows []pipeline.RequestRow
 	payloadCaps := map[uuid.UUID]int{}
 	rds := e.redactors(p.ProjectID)
+	filters := e.matcher(r.Context(), p.ProjectID)
 	var rejected int64
 	for i, rs := range req.GetResourceSpans() {
 		ri := resources[i]
@@ -305,7 +306,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 				}
 				row.ProjectID, row.AppID = p.ProjectID, appID
 				rows = append(rows, row)
-				if req, ok := serverRequest(row, otlpPayload(sp.GetAttributes())); ok {
+				if req, ok := serverRequest(row, otlpPayload(sp.GetAttributes())); ok && !e.filterRequestRow(filters, &req) {
 					red, aerr := rds.get(r.Context(), appID)
 					if aerr != nil {
 						e.otlpFail(w, c, signal, aerr)

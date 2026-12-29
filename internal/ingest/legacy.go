@@ -178,6 +178,9 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 		return ""
 	}, inv)
 	e.rejectInvalid(r.Context(), p.ProjectID, signal, inv, t)
+	// Inbound filters drop noise before it is charged to the quota, stored
+	// or counted as accepted.
+	recs = e.filterRequests(r.Context(), p.ProjectID, recs, t)
 	if len(recs) == 0 {
 		e.answer(w, signal, 0, nil, inv)
 		return

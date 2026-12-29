@@ -12,6 +12,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/apps"
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/identity/audit"
+	"github.com/apilens/apilens/internal/controlplane/inboundfilters"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/controlplane/projects"
@@ -146,6 +147,17 @@ func TestProjectAuditEvents(t *testing.T) {
 	prev, next = last(audit.PrivacyPolicyUpdated, p.ID, "project", p.ID.String())
 	if h, _ := next["headers"].([]any); len(h) != 1 || h[0] != "x-session" || len(prev) != 1 {
 		t.Fatalf("privacy_policy.updated = %v -> %v", prev, next)
+	}
+
+	// Inbound filters: only what changed from the defaults is recorded.
+	if _, err := inboundfilters.NewService(pool).WithAudit(rec).Put(ctx, owner, p.ID, inboundfilters.Filters{
+		HealthChecks: true, Bots: false, Paths: []string{"/internal/*"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	prev, next = last(audit.InboundFiltersUpdated, p.ID, "project", p.ID.String())
+	if paths, _ := next["paths"].([]any); len(paths) != 1 || paths[0] != "/internal/*" || next["bots"] != false || prev["bots"] != true || len(next) != 2 {
+		t.Fatalf("inbound_filters.updated = %v -> %v", prev, next)
 	}
 
 	// Invitation revoke (org-wide).
