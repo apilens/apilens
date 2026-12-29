@@ -977,16 +977,39 @@ span.rd-j-tog { cursor: default; }
 .rd-xcard__frames { padding: 6px 0; max-height: 420px; }
 .rd-xcard__none { margin: 0; padding: 8px 12px; }
 .rd-xcard__raw { margin: 0; padding: 10px 12px; max-height: 420px; overflow: auto; font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.rd-cframe { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 2px 12px; font: 400 12px/18px var(--font-mono); color: var(--ink-muted); }
-.rd-cframe__fn { min-width: 0; overflow-wrap: anywhere; }
-.rd-cframe__at { margin-left: auto; font-size: 11px; color: var(--ink-muted); white-space: nowrap; }
-.rd-cframe__code { flex-basis: 100%; padding-left: var(--space-4); white-space: pre-wrap; }
-.rd-cframe.is-app { color: var(--ink); background: var(--error-tint); box-shadow: inset 2px 0 0 var(--error); }
-.rd-cframe.is-app .rd-cframe__fn { font-weight: 600; }
-.rd-frame--fold { padding: 0 12px; }
-.rd-frame--fold button { padding: 1px 0; border: 0; background: none; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); cursor: pointer; }
-.rd-frame--fold button::before { content: "⋯ "; }
-.rd-frame--fold button:hover { color: var(--ink); text-decoration: underline; }
+/* The Exception tab's stack (Sentry's frame list): one bordered row per frame, the app's own in
+   full ink with an "In app" mark, the open one showing its numbered source line highlighted. */
+.rd-xtab { gap: var(--space-4); }
+.rd-st__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 10px 12px 6px; }
+.rd-st__title { font: 500 12px/18px var(--font-sans); color: var(--ink); }
+.rd-st__order { padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-control); background: none; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); cursor: pointer; }
+.rd-st__order:hover { color: var(--ink); border-color: var(--border-strong); }
+.rd-st__order:focus-visible, .rd-st__head:focus-visible, .rd-st__fold button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.rd-st { margin: 0 12px 12px; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; }
+.rd-st > li + li { border-top: 1px solid var(--border); }
+.rd-st__frame { color: var(--ink-muted); }
+.rd-st__head { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 7px 10px; border: 0; background: none; text-align: left; font: 400 12px/18px var(--font-mono); color: inherit; }
+button.rd-st__head { cursor: pointer; }
+button.rd-st__head:hover { background: var(--surface-2); }
+.rd-st__frame.is-app { color: var(--ink); }
+.rd-st__frame.is-open > .rd-st__head { background: var(--surface-2); }
+.rd-st__loc { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
+.rd-st__file { min-width: 0; overflow-wrap: anywhere; }
+.rd-st__frame.is-app .rd-st__file, .rd-st__frame.is-app .rd-st__fn { font-weight: 600; }
+.rd-st__dir { color: var(--ink-soft); font-weight: 400; }
+.rd-st__kw { font-family: var(--font-sans); color: var(--ink-soft); }
+.rd-st__fn { overflow-wrap: anywhere; }
+.rd-st__app { padding: 0 6px; border-radius: var(--radius-label); background: var(--error-soft); font: 500 11px/18px var(--font-sans); color: var(--error); }
+.rd-st__chev { display: inline-flex; flex: none; margin-top: 2px; color: var(--ink-soft); }
+.rd-st__chev .cp-ic { width: 14px; height: 14px; }
+.rd-st__code { display: flex; margin: 0; border-top: 1px solid var(--border); background: var(--error-tint); box-shadow: inset 3px 0 0 var(--error); font: 400 12px/20px var(--font-mono); color: var(--ink); }
+.rd-st__gutter { flex: none; min-width: 52px; padding: 4px 10px 4px 0; text-align: right; color: var(--error); user-select: none; }
+.rd-st__code code { min-width: 0; padding: 4px 12px 4px 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rd-st__note { padding: 6px 10px; font: 400 12px/18px var(--font-mono); color: var(--ink-soft); }
+.rd-st__fold button { width: 100%; padding: 6px 10px; border: 0; background: var(--surface-1); text-align: left; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); cursor: pointer; }
+.rd-st__fold button:hover { color: var(--ink); background: var(--surface-2); }
+.rd-xcause > .rd-st { margin-top: 10px; }
+.exd-error__go { align-self: flex-start; justify-self: start; margin-top: 4px; font-size: 13px; text-align: left; }
 .rd-xcause { border-top: 1px solid var(--border); }
 .rd-xcause > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2); padding: 8px 12px; cursor: pointer; }
 .rd-xcause > summary:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
