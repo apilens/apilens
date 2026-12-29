@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectFormat, exceptionLog, exceptionLogs, frameLocation, parseException, parseJava, parseNode, parsePython, splitHeader } from "./stack-trace";
+import { detectFormat, exceptionLog, exceptionLogs, frameLocation, newestFirst, openFrameIndex, parseException, parseJava, parseNode, parsePython, splitHeader } from "./stack-trace";
 
 const PY_CHAIN = `Traceback (most recent call last):
   File "/app/shop/payments.py", line 6, in pay
@@ -189,5 +189,20 @@ describe("parseException", () => {
   it("formats a frame location", () => {
     expect(frameLocation({ fn: "pay", file: "a.py", line: 3, code: "", inApp: true })).toBe("a.py:3 in pay");
     expect(frameLocation({ fn: "", file: "node:x", line: null, code: "", inApp: false })).toBe("node:x");
+  });
+});
+
+describe("newestFirst and openFrameIndex", () => {
+  const lib = (fn: string) => ({ fn, file: "/site-packages/x.py", line: 1, code: "x", inApp: false });
+  const app = (fn: string) => ({ fn, file: "main.py", line: 9, code: "y", inApp: true });
+  it("puts Python's last frame first and leaves Node and Java alone", () => {
+    const frames = [lib("a"), app("b"), lib("c")];
+    expect(newestFirst(frames, "python").map((f) => f.fn)).toEqual(["c", "b", "a"]);
+    expect(newestFirst(frames, "java").map((f) => f.fn)).toEqual(["a", "b", "c"]);
+  });
+  it("opens on the latest app frame, else the latest frame", () => {
+    expect(openFrameIndex([lib("c"), app("b"), lib("a")])).toBe(1);
+    expect(openFrameIndex([{ ...lib("n"), note: "... 3 more" }, lib("a")])).toBe(1);
+    expect(openFrameIndex([])).toBe(-1);
   });
 });

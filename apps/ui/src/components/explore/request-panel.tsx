@@ -24,6 +24,7 @@ import {
   declaredSize,
   defaultExpanded,
   detailRead,
+  drawerTabs,
   formatExact,
   formatPartialJson,
   isBinaryType,
@@ -37,7 +38,7 @@ import {
   requestDetailPath,
   sizeLabel,
 } from "@/lib/request-detail";
-import { type StackFrame, exceptionLog, exceptionLogs, frameLocation, parseException } from "@/lib/stack-trace";
+import { type StackFormat, type StackFrame, exceptionLog, exceptionLogs, frameLocation, newestFirst, openFrameIndex, parseException } from "@/lib/stack-trace";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { isEventStream, parseEventStream } from "@/lib/event-stream";
@@ -98,8 +99,9 @@ export function RequestDrawer({ label, onClose, children }: { label: string; onC
  * link, Copy as cURL, Copy JSON and Close (Esc). Tabs as Supabase's `ui` Tabs
  * (ServiceFlowPanel.tsx:120 `gap-x-5 px-4`, triggers `py-2.5`, tabs.tsx:69 `text-sm`, a 2px
  * underline on the active one): Request (summary, client, query, headers, body), Response (the
- * failure first, then status, headers and body) and Raw. It opens on Response
- * when the request failed (#988). The footer (`border-t py-1.5 pl-4 pr-3 text-xs`) holds the keys
+ * failure first, then status, headers and body), Exception (only when the request raised one: each
+ * exception's stack, Sentry's way) and Raw. It opens on Exception when there is one, else on
+ * Response when the request failed (#988). The footer (`border-t py-1.5 pl-4 pr-3 text-xs`) holds the keys
  * and previous / next. `row` is the loaded row when the request is in the list; `inList` false
  * says it is outside it, with "Show it in the list".
  */
@@ -156,13 +158,18 @@ export function RequestPanel({
   const r: RequestRow | null = detail?.request ?? row;
   const cls = r ? statusClass(r.status_code) : "other";
   // Until the reader picks a tab: Response when the request failed, else Request (#988).
+  const excs = useMemo(() => exceptionLogs(detail?.logs ?? []), [detail]);
+  const tabs = drawerTabs(excs.length);
   const failed = detail ? leadSection(detail.request, Boolean(exceptionLog(detail.logs ?? []))) !== "summary" || detail.request.status_code >= 400 : (row?.status_code ?? 0) >= 400;
-  const tab: DrawerTab = picked ?? (failed ? "response" : "request");
+  // Until the reader picks a tab: Exception when there is one, Response when the request failed, else
+  // Request (#988). A picked Exception falls back the same way on a request that raised none.
+  const fallback: DrawerTab = excs.length ? "exception" : failed ? "response" : "request";
+  const tab: DrawerTab = picked && tabs.includes(picked) ? picked : fallback;
 
   // The sections are a row of tabs across the top: ←/→ (Home/End) move between them; ↑/↓ keep
   // walking the requests, everywhere in the drawer.
   const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const next = moveTab(e.key, tab);
+    const next = moveTab(e.key, tab, tabs);
     if (next === null) return;
     e.preventDefault();
     e.stopPropagation();
@@ -227,7 +234,7 @@ export function RequestPanel({
       ) : null}
 
       <div className="exd-menu" role="tablist" aria-label="Request details" aria-orientation="horizontal" onKeyDown={onTabKey}>
-        {DRAWER_TABS.map((x) => (
+        {DRAWER_TABS.filter((x) => tabs.includes(x.slug)).map((x) => (
           <button
             key={x.slug}
             type="button"
@@ -238,7 +245,8 @@ export function RequestPanel({
             tabIndex={tab === x.slug ? 0 : -1}
             onClick={() => setPicked(x.slug)}
           >
-            <span>{x.label}</span>
+            <span>{x.slug === "exception" && excs.length > 1 ? "Exceptions" : x.label}</span>
+            {x.slug === "exception" && excs.length > 1 ? <span className="exd-menu__n">{excs.length}</span> : null}
           </button>
         ))}
       </div>
@@ -268,7 +276,9 @@ export function RequestPanel({
           ) : tab === "request" ? (
             <RequestTab key={id} data={load.data} project={project} api={api} />
           ) : tab === "response" ? (
-            <ResponseTab key={id} data={load.data} project={project} api={api} />
+            <ResponseTab key={id} data={load.data} project={project} api={api} excs={excs} onException={() => setPicked("exception")} />
+          ) : tab === "exception" ? (
+            <ExceptionTab key={id} excs={excs} />
           ) : (
             <RawTab data={load.data} />
           )}
@@ -586,21 +596,19 @@ function RequestTab({ data, project, api }: { data: RequestDetailRead; project: 
 
 /**
  * The Response tab (#1061, redesigned in b5), shaped as the Request tab: an Overview (status,
- * latency, body size and type), a failure's Error, validation errors and exception (#988), then
- * Body | Headers (HeadersBodyTabs, Body first). The body is not repeated inside the Error block.
+ * latency, body size and type), a failure's Error, validation errors (#988), then Body | Headers
+ * (HeadersBodyTabs, Body first). The body is not repeated inside the Error block. Exceptions are
+ * in full in their own tab; the Error block names the first and links there.
  */
-function ResponseTab({ data, project, api }: { data: RequestDetailRead; project: string; api: FilterApi }) {
+function ResponseTab({ data, project, api, excs, onException }: { data: RequestDetailRead; project: string; api: FilterApi; excs: TraceLog[]; onException: () => void }) {
   const r = data.request;
   const appSlug = useAppSlug(r.app_id);
-  const excs = useMemo(() => exceptionLogs(data.logs ?? []), [data.logs]);
-  // The exceptions are in full in the Exceptions tab below; the Error block only points there.
   const summary = errorSummary(r, null);
   const validation = r.validation_errors ?? [];
   // The Body block shows the response body; the Error block repeats it only when that block can't.
   const bodyBelow = !isSampledOut(r) && Boolean(r.response_body);
 
-  // Figma 111:8542: the failure first (an error card), then the overview table, the exception's
-  // stack, then Body | Headers.
+  // Figma 111:8542: the failure first (an error card), then the overview table, then Body | Headers.
   return (
     <div className="rd-blocks exd-resp">
       {summary ? (
@@ -609,7 +617,11 @@ function ResponseTab({ data, project, api }: { data: RequestDetailRead; project:
           <p className="exd-error__title">{summary.title.replace(/^\d{3}\s+/, "")}</p>
           {summary.detail ? <p className="exd-error__detail">{summary.detail}</p> : null}
           {excs.length && !summary.detail ? <p className="exd-error__detail">{excLine(excs[0])}</p> : null}
-          {excs.length > 1 ? <p className="exd-error__detail">{excs.length} exceptions were raised: see Exceptions below.</p> : null}
+          {excs.length ? (
+            <button type="button" className="rd-linkbtn exd-error__go" onClick={onException}>
+              {excs.length > 1 ? `View the ${excs.length} exceptions` : "View the exception"}
+            </button>
+          ) : null}
           {summary.body && !bodyBelow ? <ErrorBody text={r.response_body} start={summary.body} more={summary.more} /> : null}
         </section>
       ) : null}
@@ -622,20 +634,6 @@ function ResponseTab({ data, project, api }: { data: RequestDetailRead; project:
         </Field>
         <Field label="Body">{bodySummary(r.response_size, r.response_headers, r.response_body)}</Field>
       </dl>
-      {excs.length ? (
-        <section className="exd-xsec" aria-label={excs.length === 1 ? "Exception" : "Exceptions"}>
-          <h3 className="exd-sec__h">{excs.length === 1 ? "Exception" : `Exceptions · ${excs.length}`}</h3>
-          {excs.map((l, i) => (
-            <ExceptionCard
-              key={`${l.timestamp}-${i}`}
-              index={excs.length > 1 ? `${i + 1}/${excs.length}` : null}
-              payload={l.payload || l.message}
-              type={l.attributes?.["exception.type"]}
-              message={l.attributes?.["exception.message"]}
-            />
-          ))}
-        </section>
-      ) : null}
       {validation.length ? (
         <Block title="Validation" meta={[`${validation.length} ${validation.length === 1 ? "field" : "fields"}`]} tone="error">
           <ValidationTable errors={validation} />
@@ -1237,15 +1235,35 @@ function ValidationTable({ errors }: { errors: { loc: string; msg: string; type:
 }
 
 /**
- * One exception in the Response tab's Exceptions: its type and message once, as the card's head
- * (with Copy), the raised exception's frames under it, then each cause folded. Runs of library
- * frames between the app's own fold into one "N library frames" line.
+ * The Exception tab: every exception the request raised, Sentry's way, one card each. The type and
+ * message head the card (with Copy), then the stack trace, most recent call first (Oldest first
+ * flips it). Each frame is one row: file, function, line, and "In app" on the app's own code. The
+ * latest app frame opens on its source line, numbered and highlighted; any frame with a line opens
+ * on click. Runs of library frames fold into one row; causes follow, folded, each with its stack.
  */
+function ExceptionTab({ excs }: { excs: TraceLog[] }) {
+  return (
+    <div className="rd-blocks rd-xtab">
+      {excs.map((l, i) => (
+        <ExceptionCard
+          key={`${l.timestamp}-${i}`}
+          index={excs.length > 1 ? `${i + 1}/${excs.length}` : null}
+          payload={l.payload || l.message}
+          type={l.attributes?.["exception.type"]}
+          message={l.attributes?.["exception.message"]}
+        />
+      ))}
+    </div>
+  );
+}
+
 function ExceptionCard({ index, payload, type, message }: { index: string | null; payload: string; type?: string; message?: string }) {
   const parsed = useMemo(() => parseException(payload), [payload]);
+  const [newest, setNewest] = useState(true);
   const [raised, ...causes] = parsed.blocks;
   const shownType = type || raised?.type || "";
   const shownMessage = message ?? raised?.message ?? "";
+  const stack = parsed.format !== "raw" && raised;
   return (
     <article className="rd-xcard" aria-label={`Exception${index ? ` ${index}` : ""}: ${shownType}`}>
       <header className="rd-xcard__h">
@@ -1261,11 +1279,15 @@ function ExceptionCard({ index, payload, type, message }: { index: string | null
           {parsed.truncated.toLocaleString("en-US")} chars were cut from the middle of this exception to fit the 64 KiB limit. The start and the root cause are kept.
         </Notice>
       ) : null}
-      {parsed.format === "raw" || !raised ? (
-        payload ? <pre className="rd-xcard__raw">{payload}</pre> : null
-      ) : (
+      {stack ? (
         <>
-          <Frames frames={raised.frames} />
+          <div className="rd-st__bar">
+            <span className="rd-st__title">Stack trace</span>
+            <button type="button" className="rd-st__order" aria-pressed={!newest} onClick={() => setNewest((n) => !n)}>
+              {newest ? "Newest first" : "Oldest first"}
+            </button>
+          </div>
+          <Frames frames={raised.frames} format={parsed.format} newest={newest} />
           {causes.map((b, i) => (
             <details key={i} className="rd-xcause">
               <summary>
@@ -1273,32 +1295,48 @@ function ExceptionCard({ index, payload, type, message }: { index: string | null
                 <code className="rd-xcard__type">{b.type}</code>
                 {b.message ? <span className="rd-xcause__msg">{b.message}</span> : null}
               </summary>
-              <Frames frames={b.frames} />
+              <Frames frames={b.frames} format={parsed.format} newest={newest} />
             </details>
           ))}
         </>
-      )}
+      ) : payload ? (
+        <pre className="rd-xcard__raw">{payload}</pre>
+      ) : null}
     </article>
   );
 }
 
-/** A block's frames, with each run of two or more library frames folded until asked for. */
-function Frames({ frames }: { frames: StackFrame[] }) {
-  const [shown, setShown] = useState<Set<number>>(new Set());
+/**
+ * A block's frames in the order picked, each run of two or more library frames folded until
+ * asked for (around the app's own only: a stack of only library frames stays whole).
+ */
+function Frames({ frames, format, newest }: { frames: StackFrame[]; format: StackFormat; newest: boolean }) {
+  const latest = useMemo(() => newestFirst(frames, format), [frames, format]);
+  const ordered = newest ? latest : [...latest].reverse();
+  const [open, setOpen] = useState<Set<StackFrame>>(() => {
+    const at = openFrameIndex(latest);
+    return new Set(at >= 0 ? [latest[at]] : []);
+  });
+  const [unfolded, setUnfolded] = useState<Set<StackFrame>>(new Set());
   if (!frames.length) return <p className="rd-empty rd-xcard__none">No frames were reported for this exception.</p>;
+  const toggle = (f: StackFrame) =>
+    setOpen((m) => {
+      const next = new Set(m);
+      if (!next.delete(f)) next.add(f);
+      return next;
+    });
   const anyApp = frames.some((f) => f.inApp);
   const out: ReactNode[] = [];
-  for (let i = 0; i < frames.length; ) {
+  for (let i = 0; i < ordered.length; ) {
     let j = i;
-    while (j < frames.length && !frames[j].inApp && !frames[j].note) j++;
+    while (j < ordered.length && !ordered[j].inApp && !ordered[j].note) j++;
     const run = j - i;
-    // Library frames fold only around the app's own; a stack of only library frames stays whole.
-    if (anyApp && run >= 2 && !shown.has(i)) {
-      const at = i;
+    const first = ordered[i];
+    if (anyApp && run >= 2 && !unfolded.has(first) && !ordered.slice(i, j).some((f) => open.has(f))) {
       out.push(
-        <li key={`fold-${at}`} className="rd-frame rd-frame--fold">
-          <button type="button" onClick={() => setShown((m) => new Set(m).add(at))}>
-            {run} library frames
+        <li key={`fold-${i}`} className="rd-st__fold">
+          <button type="button" onClick={() => setUnfolded((m) => new Set(m).add(first))}>
+            Show {run} library frames
           </button>
         </li>,
       );
@@ -1306,25 +1344,60 @@ function Frames({ frames }: { frames: StackFrame[] }) {
       continue;
     }
     const end = run > 0 ? j : i + 1;
-    for (let k = i; k < end; k++) out.push(<CardFrame key={k} frame={frames[k]} />);
+    for (let k = i; k < end; k++) out.push(<FrameRow key={k} frame={ordered[k]} open={open.has(ordered[k])} onToggle={() => toggle(ordered[k])} />);
     i = end;
   }
-  return <ol className="rd-frames rd-xcard__frames">{out}</ol>;
+  return <ol className="rd-st">{out}</ol>;
 }
 
 /**
- * One frame on one line: the function, then where it is, muted. Only the file's name and line are
- * shown (a Java frame's function already names its package and class); the full location is its title.
+ * One frame: `dir/file.py in fn at line 42`, "In app" on the app's own code. With a source line it
+ * opens on it, numbered and highlighted as the line that ran (the SDK sends that line only).
  */
-function CardFrame({ frame: f }: { frame: StackFrame }) {
-  if (f.note) return <li className="rd-frame rd-frame--note">{f.note}</li>;
-  const file = f.file.split("/").pop() ?? f.file;
-  const where = f.line !== null ? `${file}:${f.line}` : file;
+function FrameRow({ frame: f, open, onToggle }: { frame: StackFrame; open: boolean; onToggle: () => void }) {
+  if (f.note) return <li className="rd-st__note">{f.note}</li>;
+  const cut = f.file.lastIndexOf("/") + 1;
+  const head = (
+    <span className="rd-st__loc">
+      <span className="rd-st__file" title={f.file}>
+        {cut > 0 ? <span className="rd-st__dir">{f.file.slice(0, cut)}</span> : null}
+        {f.file.slice(cut)}
+      </span>
+      {f.fn ? (
+        <>
+          <span className="rd-st__kw">in</span>
+          <span className="rd-st__fn">{f.fn}</span>
+        </>
+      ) : null}
+      {f.line !== null ? (
+        <>
+          <span className="rd-st__kw">at line</span>
+          <span className="rd-st__ln">{f.line}</span>
+        </>
+      ) : null}
+      {f.inApp ? <span className="rd-st__app">In app</span> : null}
+    </span>
+  );
   return (
-    <li className={`rd-cframe${f.inApp ? " is-app" : ""}`} title={frameLocation(f)}>
-      <span className="rd-cframe__fn">{f.fn || where}</span>
-      {f.fn && where ? <span className="rd-cframe__at">{where}</span> : null}
-      {f.code ? <code className="rd-cframe__code">{f.code}</code> : null}
+    <li className={`rd-st__frame${f.inApp ? " is-app" : ""}${open ? " is-open" : ""}`}>
+      {f.code ? (
+        <button type="button" className="rd-st__head" aria-expanded={open} title={frameLocation(f)} onClick={onToggle}>
+          {head}
+          <span className="rd-st__chev" aria-hidden="true">
+            <Icon name={open ? "chevronUp" : "chevronDown"} />
+          </span>
+        </button>
+      ) : (
+        <div className="rd-st__head" title={frameLocation(f)}>
+          {head}
+        </div>
+      )}
+      {open && f.code ? (
+        <pre className="rd-st__code" aria-label={`Line ${f.line ?? ""}`}>
+          <span className="rd-st__gutter">{f.line ?? ""}</span>
+          <code>{f.code}</code>
+        </pre>
+      ) : null}
     </li>
   );
 }
