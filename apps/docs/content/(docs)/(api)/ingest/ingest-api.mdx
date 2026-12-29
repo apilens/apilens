@@ -25,8 +25,6 @@ The browser endpoints (`/v1/rum`, `/v1/rum/replay`) are different: they take a p
 | `POST /v1/traces` | Spans. Body `{"spans": [SpanRecord, ...]}`. |
 | `POST /v1/logs` | Log records. Body `{"logs": [LogRecord, ...]}`. |
 | `POST /v1/deploys` | Deploy markers. Body `{"deploys": [...]}`; each needs `release`. |
-| `POST /v1/releases` | A release from CI: version, commits, URL, deploy time. See [reference](/api-reference/ingest-release). |
-| `GET /v1/releases/latest` | The app's latest release with a known head commit, where CI's next commit range starts. See [reference](/api-reference/ingest-latest-release). |
 | `POST /v1/metadata` | The app's framework, versions, route templates and SDK config, sent once per process start. See [reference](/api-reference/ingest-app-metadata). |
 | `POST /v1/heartbeat` | SDK process liveness; answers the capture policy. See [Heartbeat](/ingest/heartbeat). |
 | `POST /v1/rum` | Browser events (page views, web vitals, fetch and XHR calls, errors). See [reference](/api-reference/ingest-rum). |

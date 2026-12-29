@@ -48,7 +48,7 @@ internal/platform/      infrastructure only (config, server, modules, pg, ch, ca
 internal/ingest/        write path, edge role (pipeline/ batches rows into ClickHouse)
 internal/analytics/     read path, query role (query/ engine and dashboard API, fields/)
 internal/controlplane/  tenants and access: identity/, authz/, orgs, projects, apikeys, apps
-internal/features/      one folder per product module (retention, alerts, releases, ...)
+internal/features/      one folder per product module (retention, alerts, issues, ...)
 internal/migrations/    embedded goose migrations for Postgres and ClickHouse
 internal/gen/pb/        generated protobuf (committed)
 proto/                  protobuf contracts (buf)
