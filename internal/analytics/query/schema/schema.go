@@ -127,6 +127,7 @@ type Field struct {
 	Match       Match
 	Columns     []string // fixed expressions over physical columns, never input
 	Guard       string   // predicate a row needs to have a value (db_ms needs a summary)
+	Empty       bool     // eq and neq take an empty value: eq "" matches rows without one (no release)
 	Facet       *Facet   // nil: not a facet
 	Group       string   // expression grouped by; empty means not groupable
 	Select      string   // expression a raw row selects; empty means not selectable
@@ -136,6 +137,10 @@ type Field struct {
 
 // Allows reports whether f takes op.
 func (f *Field) Allows(op Op) bool { return slices.Contains(f.Ops, op) }
+
+// TakesEmpty reports whether f takes an empty value with op: eq and neq on
+// a field marked Empty, where "" means "has none".
+func (f *Field) TakesEmpty(op Op) bool { return f.Empty && (op == OpEq || op == OpNeq) }
 
 // Measure is a named aggregate.
 type Measure struct {

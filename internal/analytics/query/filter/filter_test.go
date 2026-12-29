@@ -136,3 +136,23 @@ func TestWithoutDropsTheField(t *testing.T) {
 		t.Fatalf("fields left = %v, want [method]", f)
 	}
 }
+
+// TestEmptyValue checks release and commit take an empty eq or neq value
+// (requests without one), and every other field and operator refuses it.
+func TestEmptyValue(t *testing.T) {
+	for _, s := range []string{"release:eq:", "release:neq: ", "commit:eq:"} {
+		c, err := filter.ParseCondition(s, &ds)
+		if err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+		f, _ := ds.Field(c.Field)
+		if c.Value() != "" || filter.Check(c, f) != nil {
+			t.Fatalf("%s: %+v", s, c)
+		}
+	}
+	for _, s := range []string{"release:contains:", "release:ncontains:", "path:eq:", "consumer:eq:", "env:neq:"} {
+		if _, err := filter.ParseCondition(s, &ds); err == nil {
+			t.Errorf("%s: want an error", s)
+		}
+	}
+}

@@ -138,11 +138,11 @@ var requestFields = []schema.Field{
 	{Key: "trace_id", Label: "Trace id", Description: "The W3C trace id of the request.", Synonyms: []string{"trace"}, Type: schema.TypeString, Ops: textOps, Match: schema.MatchText, Columns: []string{"trace_id"}, Select: "trace_id"},
 	{
 		Key: "release", Label: "Release", Description: "The release the app reported.", Synonyms: []string{"version", "deploy"}, Type: schema.TypeString, Ops: textOps, Match: schema.MatchText,
-		Columns: []string{"release"}, Group: "release", Select: "release", Facet: &schema.Facet{Value: "release", NonEmpty: "release != ''", Search: "release ILIKE ?"},
+		Columns: []string{"release"}, Group: "release", Select: "release", Empty: true, Facet: &schema.Facet{Value: "release", NonEmpty: "release != ''", Search: "release ILIKE ?"},
 	},
 	{
 		Key: "commit", Label: "Commit", Description: "The commit the app reported.", Synonyms: []string{"sha"}, Type: schema.TypeString, Ops: textOps, Match: schema.MatchText,
-		Columns: []string{"commit"}, Group: "commit", Select: "commit", Facet: &schema.Facet{Value: "commit", NonEmpty: "commit != ''", Search: "commit ILIKE ?"},
+		Columns: []string{"commit"}, Group: "commit", Select: "commit", Empty: true, Facet: &schema.Facet{Value: "commit", NonEmpty: "commit != ''", Search: "commit ILIKE ?"},
 	},
 	{
 		Key: "method", Label: "Method", Description: "The HTTP method, upper case.", Synonyms: []string{"verb", "http_method"}, Type: schema.TypeEnum,

@@ -195,6 +195,7 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerTrafficLatency(api, s)
 	registerSlowestRequests(api, s)
 	registerRequestFacets(api, s)
+	registerReleaseMarkers(api, s)
 	registerRequestFields(api, s)
 	registerQueryEngine(api, s)
 	registerMCP(api, s)

@@ -18612,6 +18612,69 @@
         ],
         "type": "object"
       },
+      "ReleaseMarker": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "Where the marker goes: deployed_at when present, else first_seen.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "commit": {
+            "description": "The commit its first request reported; empty when none.",
+            "type": "string"
+          },
+          "deployed_at": {
+            "description": "The earliest deploy of the release reported inside the window for the scope; absent when none.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "first_seen": {
+            "description": "When the release served its first request under the filters.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "release": {
+            "description": "The release name or version the app reported.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "release",
+          "commit",
+          "first_seen",
+          "at"
+        ],
+        "type": "object"
+      },
+      "ReleaseMarkersOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ReleaseMarkersOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "releases": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseMarker"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "releases"
+        ],
+        "type": "object"
+      },
       "ReleaseMetrics": {
         "additionalProperties": false,
         "properties": {
@@ -19690,6 +19753,12 @@
             "readOnly": true,
             "type": "string"
           },
+          "empty_count": {
+            "description": "With empty, for release and commit: requests without a value of field (under the same filters, search aside).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "field": {
             "description": "The field counted.",
             "type": "string"
@@ -19787,6 +19856,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "commit": {
+            "description": "Commit of the app that served the request. Absent as release is.",
+            "type": "string"
+          },
           "consumer_group": {
             "description": "Consumer group the SDK reported; empty when none.",
             "type": "string"
@@ -19831,6 +19904,10 @@
           },
           "raw_path": {
             "description": "Requested path with its query string, as the SDK sent it after redaction.",
+            "type": "string"
+          },
+          "release": {
+            "description": "Release of the app that served the request. Absent when it reported none, and on reads other than GET /api/v1/requests.",
             "type": "string"
           },
           "request_size": {
@@ -50279,7 +50356,7 @@
     },
     "/api/v1/requests": {
       "get": {
-        "description": "The raw request log of the range, newest first, narrowed by any combination of filters (consumer, group, IP, method, route, URL and payload substrings, sizes, status, latency, sampling, trace). Pages with next_cursor; from and to narrow the window inside the range. An invalid status filter, filter condition or cursor answers 422. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env, status and level take eq and neq (status values are codes 404, classes 4xx or ranges 500-503; level values are success, warning and error); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b), as do db_ms and http_ms (the request's database and outbound HTTP time in ms, from its dependency summary; a request without a summary matches none of them); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. GET /api/v1/datasets/requests/fields lists the same fields with types and descriptions. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The raw request log of the range, newest first, narrowed by any combination of filters (consumer, group, IP, method, route, URL and payload substrings, sizes, status, latency, sampling, trace). Pages with next_cursor; from and to narrow the window inside the range. An invalid status filter, filter condition or cursor answers 422. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env, status and level take eq and neq (status values are codes 404, classes 4xx or ranges 500-503; level values are success, warning and error); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b), as do db_ms and http_ms (the request's database and outbound HTTP time in ms, from its dependency summary; a request without a summary matches none of them); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. release and commit also take eq and neq with an empty value (release:eq:): the requests without one, or with one. GET /api/v1/datasets/requests/fields lists the same fields with types and descriptions. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-requests",
         "parameters": [
           {
@@ -50624,7 +50701,7 @@
     },
     "/api/v1/requests/facets": {
       "get": {
-        "description": "How many requests of the range carry each value of field (status code, method, app id, environment, route template, consumer id or consumer group, release, commit, client IP, or an extracted field such as body.customer.id), most first, at most limit values. Takes the filters of list-requests; the filter conditions on field itself are left out, so every value of the field is counted under the other filters. search narrows path, consumer, consumer_group, ip, release and commit to values containing it, ignoring case. offset skips that many values of the same order, so a long list pages; has_more says whether values follow this page. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "How many requests of the range carry each value of field (status code, method, app id, environment, route template, consumer id or consumer group, release, commit, client IP, or an extracted field such as body.customer.id), most first, at most limit values. Takes the filters of list-requests; the filter conditions on field itself are left out, so every value of the field is counted under the other filters. search narrows path, consumer, consumer_group, ip, release and commit to values containing it, ignoring case. offset skips that many values of the same order, so a long list pages; has_more says whether values follow this page. With empty, release and commit also count the requests without a value as empty_count; filter field:eq: (an empty value) lists those requests. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-request-facets",
         "parameters": [
           {
@@ -50761,6 +50838,16 @@
                 "array",
                 "null"
               ]
+            }
+          },
+          {
+            "description": "Also count the requests without a value of field, as empty_count (release and commit only; filter field:eq: with an empty value lists them).",
+            "explode": false,
+            "in": "query",
+            "name": "empty",
+            "schema": {
+              "description": "Also count the requests without a value of field, as empty_count (release and commit only; filter field:eq: with an empty value lists them).",
+              "type": "boolean"
             }
           }
         ],
@@ -50924,6 +51011,129 @@
         ]
       }
     },
+    "/api/v1/requests/releases": {
+      "get": {
+        "description": "The releases whose first request (under the filters of list-requests, looking back 30 days before the window) falls inside the window, oldest first, at most 50. Each carries when it was first seen and, when a deploy of it was reported inside the window for the scope, the earliest such deploy; at is the deploy time when there is one, else the first-seen time. Explore draws them as markers on its status chart. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-request-releases",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of the window (RFC 3339, inclusive); clamped to the range.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of the window (RFC 3339, inclusive); clamped to the range.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the window (RFC 3339, exclusive); clamped to the range.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of the window (RFC 3339, exclusive); clamped to the range.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "field:op:value conditions, as in GET /api/v1/requests.",
+            "explode": true,
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "description": "field:op:value conditions, as in GET /api/v1/requests.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseMarkersOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Release markers: releases first seen in the window of the filtered request log",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
     "/api/v1/requests/slowest": {
       "get": {
         "description": "The raw requests of the range (or one environment, or one app) with the longest response time, slowest first (ties: newest first). Endpoints excluded from metrics are left out. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
@@ -51035,7 +51245,7 @@
     },
     "/api/v1/requests/timeline": {
       "get": {
-        "description": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env, status and level take eq and neq (status values are codes 404, classes 4xx or ranges 500-503; level values are success, warning and error); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b), as do db_ms and http_ms (the request's database and outbound HTTP time in ms, from its dependency summary; a request without a summary matches none of them); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. GET /api/v1/datasets/requests/fields lists the same fields with types and descriptions. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env, status and level take eq and neq (status values are codes 404, classes 4xx or ranges 500-503; level values are success, warning and error); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b), as do db_ms and http_ms (the request's database and outbound HTTP time in ms, from its dependency summary; a request without a summary matches none of them); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. release and commit also take eq and neq with an empty value (release:eq:): the requests without one, or with one. GET /api/v1/datasets/requests/fields lists the same fields with types and descriptions. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-request-timeline",
         "parameters": [
           {

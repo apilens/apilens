@@ -47,7 +47,8 @@ func registerRequestFacets(api huma.API, s *Service) {
 			"at most limit values. Takes the filters of list-requests; " +
 			"the filter conditions on field itself are left out, so every value of the field is counted under the other filters. " +
 			"search narrows path, consumer, consumer_group, ip, release and commit to values containing it, ignoring case. offset skips that many " +
-			"values of the same order, so a long list pages; has_more says whether values follow this page." + readAccess,
+			"values of the same order, so a long list pages; has_more says whether values follow this page. With empty, release and commit also count " +
+			"the requests without a value as empty_count; filter field:eq: (an empty value) lists those requests." + readAccess,
 		Tags: []string{"Dashboard"}, Security: security,
 	}, s.requestFacets)
 }
@@ -61,6 +62,7 @@ type requestFacetsInput struct {
 	From   time.Time `query:"from" doc:"Start of the window (RFC 3339, inclusive); clamped to the range."`
 	To     time.Time `query:"to" doc:"End of the window (RFC 3339, exclusive); clamped to the range."`
 	Filter []string  `query:"filter,explode" maxItems:"50" doc:"field:op:value conditions, as in GET /api/v1/requests; those on field are left out."`
+	Empty  bool      `query:"empty" doc:"Also count the requests without a value of field, as empty_count (release and commit only; filter field:eq: with an empty value lists them)."`
 }
 
 type facetValue struct {
@@ -74,7 +76,21 @@ type requestFacetsOutput struct {
 		Field   string       `json:"field" doc:"The field counted."`
 		Values  []facetValue `json:"values" doc:"Most requests first, then by value."`
 		HasMore bool         `json:"has_more" doc:"Whether more values follow this page (read them with offset)."`
+		// A pointer, so it is left out unless empty was asked for a field that has it.
+		EmptyCount *uint64 `json:"empty_count,omitempty" doc:"With empty, for release and commit: requests without a value of field (under the same filters, search aside)."`
 	}
+}
+
+// emptyQuery is the SQL counting the requests without a value of field under
+// clauses, for the fields whose empty value is a filter (release, commit);
+// ok is false for any other field.
+func emptyQuery(field string, clauses []string) (string, bool) {
+	f, known := requestsDataset.Field(field)
+	if !known || !f.Empty || len(f.Columns) != 1 {
+		return "", false
+	}
+	// The column comes from the dataset, never from input.
+	return `SELECT count() FROM api_requests WHERE ` + strings.Join(append(clauses[:len(clauses):len(clauses)], f.Columns[0]+" = ''"), " AND "), true
 }
 
 // facetQuery is the SQL counting values of field under clauses, and its
@@ -142,6 +158,14 @@ func (s *Service) requestFacets(ctx context.Context, in *requestFacetsInput) (*r
 		return nil, err
 	}
 	limit := min(max(in.Limit, 1), maxFacetValues)
+	var empty *uint64
+	if eq, ok := emptyQuery(in.Field, clauses); in.Empty && ok {
+		n, err := s.countEmpty(ctx, eq, args)
+		if err != nil {
+			return nil, err
+		}
+		empty = &n
+	}
 	q, args, err := facetQuery(in.Field, in.Search, limit, in.Offset, clauses, args)
 	if err != nil {
 		return nil, err
@@ -155,6 +179,7 @@ func (s *Service) requestFacets(ctx context.Context, in *requestFacetsInput) (*r
 	defer func() { _ = rows.Close() }()
 	out := &requestFacetsOutput{}
 	out.Body.Field = in.Field
+	out.Body.EmptyCount = empty
 	out.Body.Values = []facetValue{}
 	for rows.Next() {
 		var v facetValue
@@ -171,4 +196,15 @@ func (s *Service) requestFacets(ctx context.Context, in *requestFacetsInput) (*r
 		out.Body.HasMore = true
 	}
 	return out, nil
+}
+
+// countEmpty runs an emptyQuery.
+func (s *Service) countEmpty(ctx context.Context, q string, args []any) (uint64, error) {
+	qctx, cancel := queryCtx(ctx)
+	defer cancel()
+	var n uint64
+	if err := s.ch.QueryRow(qctx, q, args...).Scan(&n); err != nil {
+		return 0, internalError("request facets", err)
+	}
+	return n, nil
 }
