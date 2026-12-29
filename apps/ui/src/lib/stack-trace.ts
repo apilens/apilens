@@ -117,6 +117,12 @@ export function parsePython(text: string): ExceptionBlock[] {
   return out;
 }
 
+/** Lines joined with their common indent removed. */
+function dedent(lines: string[]): string {
+  const pad = Math.min(...lines.map((l) => l.length - l.trimStart().length));
+  return lines.map((l) => l.slice(pad).trimEnd()).join("\n");
+}
+
 function pythonBlock(lines: string[]): ExceptionBlock {
   const frames: StackFrame[] = [];
   const header: string[] = [];
@@ -130,12 +136,15 @@ function pythonBlock(lines: string[]): ExceptionBlock {
     if (!trimmed || /^(Exception Group )?Traceback \(most recent call last\):$/.test(trimmed)) continue;
     const f = line.match(PY_FRAME);
     if (f) {
-      const next = lines[i + 1];
-      const code = next !== undefined && /^\s{4,}\S/.test(next) && !PY_FRAME.test(next) ? next.trim() : "";
-      if (code) i++;
-      // Skip the `^^^^` caret line Python 3.11+ prints under the code.
-      while (lines[i + 1] !== undefined && /^\s+[~^]+\s*$/.test(lines[i + 1])) i++;
-      frames.push({ fn: f[3] ?? "", file: f[1], line: Number(f[2]), code, inApp: pyInApp(f[1]) });
+      // Every indented line under the frame is its source: Python 3.13 prints a statement that
+      // spans lines in full (`...<3 lines>...` for the middle). The `^^^^` / `~~~^^` lines Python
+      // 3.11+ prints under the code are dropped.
+      const src: string[] = [];
+      while (lines[i + 1] !== undefined && /^\s{4,}\S/.test(lines[i + 1]) && !PY_FRAME.test(lines[i + 1])) {
+        i++;
+        if (!/^\s+[~^]+\s*$/.test(lines[i])) src.push(lines[i]);
+      }
+      frames.push({ fn: f[3] ?? "", file: f[1], line: Number(f[2]), code: dedent(src), inApp: pyInApp(f[1]) });
     } else if (/^\s/.test(line)) {
       frames.push({ fn: "", file: "", line: null, code: "", inApp: false, note: trimmed });
     } else {
