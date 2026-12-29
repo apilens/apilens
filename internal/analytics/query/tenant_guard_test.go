@@ -16,7 +16,7 @@ import (
 // chsql.Scope, instead.
 var handWrittenTenant = []string{
 	"consumers.go", "deploy_detail.go", "detectors.go", "handlers.go", "instances.go", "issues.go", "logs_detail.go",
-	"logs_facets.go", "performance_issues.go", "query.go", "releases.go", "request_detail.go", "request_deps.go",
+	"logs_facets.go", "performance_issues.go", "query.go", "request_detail.go", "request_deps.go",
 	"request_fields.go", "rum_replays.go", "trace_attribution.go", "traces.go", "trace_search.go",
 	// The catalog of extracted fields reads api_request_fields, a catalog table, not a dataset.
 	"query_engine.go",

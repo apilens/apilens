@@ -606,10 +606,6 @@ used only when no commit SHA is set). So with nothing configured, a GitHub
 Actions build reports its `GITHUB_SHA` as both release and commit. A value you
 pass in code always wins over the environment.
 
-To attach commits, a URL and exact deploy times to a release, run the
-[`apilens/action-release`](../action-release) GitHub Action or call
-`POST /v1/releases` from CI.
-
 ## Configuration reference
 
 Option names are the Python SDK's, camelCased. Durations are in milliseconds

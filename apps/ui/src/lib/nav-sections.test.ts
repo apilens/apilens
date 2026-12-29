@@ -52,7 +52,7 @@ describe("viewOffered", () => {
 
 describe("navTree", () => {
   const all = [
-    { slug: "incidents", label: "Incidents" }, { slug: "releases", label: "Releases" }, { slug: "apps", label: "Apps" },
+    { slug: "incidents", label: "Incidents" }, { slug: "apps", label: "Apps" },
     { slug: "explore", label: "Explore" }, { slug: "traffic", label: "Traffic" }, { slug: "performance", label: "Performance" }, { slug: "errors", label: "Errors" }, { slug: "consumers", label: "Consumers" },
     { slug: "logs", label: "Logs" }, { slug: "traces", label: "Traces" }, { slug: "spans", label: "Spans" }, { slug: "rum", label: "Real users" }, { slug: "access", label: "Access" },
   ];
@@ -64,7 +64,7 @@ describe("navTree", () => {
   });
   it("orders plain rows, areas and Real users as the design does", () => {
     const t = navTree(data, "traffic", all);
-    expect(t.main.map((e) => e.label)).toEqual(["Incidents", "Releases", "Apps", "API", "Logs", "Traces", "Real users"]);
+    expect(t.main.map((e) => e.label)).toEqual(["Incidents", "Apps", "API", "Logs", "Traces", "Real users"]);
   });
   it("turns an area with one page into a plain row named after the area", () => {
     const logs = navTree(data, "traffic", all).main.find((e) => e.label === "Logs");

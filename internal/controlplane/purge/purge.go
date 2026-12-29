@@ -365,8 +365,6 @@ var postgresDeletes = []struct {
 	{"request_exports", (*db.Queries).PurgeProjectRequestExports},
 	{"project_members", (*db.Queries).PurgeProjectMembers},
 	{"invitation_project_grants", (*db.Queries).PurgeProjectInvitationGrants},
-	{"release_health_checks", (*db.Queries).PurgeProjectReleaseHealthChecks},
-	{"releases", (*db.Queries).PurgeProjectReleases}, // environments and commits cascade
 	{"apps", (*db.Queries).PurgeProjectApps},
 	{"api_keys", (*db.Queries).PurgeProjectAPIKeys},
 	{"environments", (*db.Queries).PurgeProjectEnvironments},

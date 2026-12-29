@@ -1,5 +1,7 @@
 # 0026 — Releases: found in the data, judged by the requests they serve, tied to the issues and incidents they cause
 
+**Status.** Superseded (removed 2026-12-28; Releases being redesigned). The release registry, adoption, health and bad-release check, the GitHub connection and suspect commits, Issue resolution by release or commit, `projects.release_ordering`, the `/v1/releases` ingest endpoints, the `/api/v1/releases` reads and `packages/action-release` were removed from the codebase (migrations postgres 00092 and clickhouse 00027 drop their tables). The raw `release`, `commit` and `environment` attributes on telemetry rows, the release filter and the SDKs' release detection stay. This record is kept as history; nothing below describes current behaviour.
+
 **Context.** APILens already knows a lot about releases. It does not show any of it.
 
 - The Python, TypeScript and Java SDKs stamp `release` and `commit` on every request, log and span. The browser SDK stamps `release`. OTLP `service.version` maps to `release`.

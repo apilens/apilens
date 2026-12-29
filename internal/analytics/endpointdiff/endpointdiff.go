@@ -1,8 +1,6 @@
-// Package endpointdiff compares the endpoints of an app on two sides: the
-// hour before and after a deploy, or two releases over the same amount of
-// traffic (ADR 0026). It reads ClickHouse and knows nothing of HTTP, so the
-// query API (deploy and release endpoints) and the release check
-// (internal/features/releases) share one comparison and one notion of "worse".
+// Package endpointdiff compares the endpoints of an app on two sides, such as
+// the hour before and after a deploy. It reads ClickHouse and knows nothing
+// of HTTP, so callers share one comparison and one notion of "worse".
 package endpointdiff
 
 import (
@@ -71,8 +69,8 @@ var Rollup = Source{
 	Server: "sumIf(server_errors, %s)", Latency: "quantilesTDigestMergeIf(0.5, 0.75, 0.9, 0.95, 0.99)(latency, %s)",
 }
 
-// Raw compares from the raw requests, for sides the rollup cannot split (two
-// releases).
+// Raw compares from the raw requests, for sides the rollup cannot split
+// (sides not split by time).
 var Raw = Source{
 	Table: "api_requests", Requests: "countIf(%s)", Client: "countIf((%s) AND status_code >= 400 AND status_code < 500)",
 	Server: "countIf((%s) AND status_code >= 500)", Latency: "quantilesTDigestIf(0.5, 0.75, 0.9, 0.95, 0.99)(response_time_ms, %s)",
