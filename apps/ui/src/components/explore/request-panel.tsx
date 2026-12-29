@@ -1352,16 +1352,20 @@ function Frames({ frames, format, newest }: { frames: StackFrame[]; format: Stac
 
 /**
  * One frame: `dir/file.py in fn at line 42`, "In app" on the app's own code. With a source line it
- * opens on it, numbered and highlighted as the line that ran (the SDK sends that line only).
+ * opens on it, highlighted, the first line numbered: Python prints the statement that ran, over
+ * several lines when it spans them (`...<N lines>...` for a long middle).
  */
 function FrameRow({ frame: f, open, onToggle }: { frame: StackFrame; open: boolean; onToggle: () => void }) {
   if (f.note) return <li className="rd-st__note">{f.note}</li>;
-  const cut = f.file.lastIndexOf("/") + 1;
+  // A library's file reads from its package, as Sentry shows it (`anyio/_backends/_asyncio.py`);
+  // the full path stays in the title.
+  const shown = f.file.replace(/^.*[\\/](?:site|dist)-packages[\\/]|^.*[\\/]node_modules[\\/]/, "");
+  const cut = shown.lastIndexOf("/") + 1;
   const head = (
     <span className="rd-st__loc">
       <span className="rd-st__file" title={f.file}>
-        {cut > 0 ? <span className="rd-st__dir">{f.file.slice(0, cut)}</span> : null}
-        {f.file.slice(cut)}
+        {cut > 0 ? <span className="rd-st__dir">{shown.slice(0, cut)}</span> : null}
+        {shown.slice(cut)}
       </span>
       {f.fn ? (
         <>
@@ -1394,8 +1398,12 @@ function FrameRow({ frame: f, open, onToggle }: { frame: StackFrame; open: boole
       )}
       {open && f.code ? (
         <pre className="rd-st__code" aria-label={`Line ${f.line ?? ""}`}>
-          <span className="rd-st__gutter">{f.line ?? ""}</span>
-          <code>{f.code}</code>
+          {f.code.split("\n").map((text, i) => (
+            <span key={i} className={`rd-st__row${/^\.\.\.<\d+ lines?>\.\.\.$/.test(text) ? " is-gap" : ""}`}>
+              <span className="rd-st__gutter">{i === 0 ? (f.line ?? "") : ""}</span>
+              <code>{text}</code>
+            </span>
+          ))}
         </pre>
       ) : null}
     </li>
