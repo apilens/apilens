@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TraceRow, TraceTimeline } from "./identity";
-import { shapeSegments } from "./trace-shape";
+import { shapeSlices } from "./trace-shape";
 import { traceStateQuery, traceViewQuery, traceViewState } from "./trace-views";
 import { asRequestTimeline, parseTracesQuery, timelineParams, timelineSummary, tracesCsv, tracesJson } from "./traces";
 
@@ -89,32 +89,34 @@ describe("saved views of Traces", () => {
 });
 
 describe("the timeline cell", () => {
-  const span = (id: string, parent: string, service: string, start: number, dur: number) => ({ span_id: id, parent_id: parent, service, app_id: "", kind: "internal", dep_kind: "", name: id, start_ms: start, duration_ms: dur, error: false });
+  const span = (id: string, parent: string, service: string, start: number, dur: number, kind = "internal") => ({ span_id: id, parent_id: parent, service, app_id: "", kind, dep_kind: "", name: id, start_ms: start, duration_ms: dur, error: false });
 
-  it("colours each moment by the deepest span running, and leaves gaps empty", () => {
-    const segs = shapeSegments([span("root", "", "orders", 0, 100), span("db", "root", "orders-db", 10, 20), span("call", "root", "inventory", 50, 30)], 120);
-    expect(segs.map((s) => [s.from, s.to, s.span?.span_id ?? null])).toEqual([
-      [0, 10 / 120, "root"],
-      [10 / 120, 30 / 120, "db"],
-      [30 / 120, 50 / 120, "root"],
-      [50 / 120, 80 / 120, "call"],
-      [80 / 120, 100 / 120, "root"],
-      [100 / 120, 1, null],
+  it("is one slice per service hop on a 40-step grid, the root across the whole trace", () => {
+    const slices = shapeSlices([span("root", "", "orders", 0, 100, "server"), span("db", "root", "orders", 10, 20, "client"), span("hop", "root", "inventory", 50, 30, "server")], 100);
+    expect(slices).toEqual([
+      { service: "orders", start: 0, end: 40, durationMs: 100, root: true },
+      { service: "inventory", start: 20, end: 32, durationMs: 30, root: false },
     ]);
   });
 
-  it("treats a span whose parent is not stored as a root", () => {
-    const segs = shapeSegments([span("a", "missing", "x", 0, 10), span("b", "a", "y", 2, 2)], 10);
-    expect(segs.map((s) => s.span?.span_id)).toEqual(["a", "b", "a"]);
+  it("merges overlapping hops of one service, never into the root", () => {
+    const slices = shapeSlices(
+      [span("root", "", "gw", 0, 100, "server"), span("a", "root", "inv", 10, 30, "server"), span("b", "root", "inv", 30, 30, "server"), span("c", "root", "inv", 80, 10, "server")],
+      100,
+    );
+    expect(slices.map((s) => [s.service, s.start, s.end, s.durationMs])).toEqual([
+      ["gw", 0, 40, 100],
+      ["inv", 4, 24, 50],
+      ["inv", 32, 36, 10],
+    ]);
   });
 
-  it("reads neighbouring spans of one service as one stretch", () => {
-    const segs = shapeSegments([span("root", "", "orders", 0, 100), span("q1", "root", "orders", 10, 20), span("q2", "root", "orders", 30, 20)], 100);
-    expect(segs).toHaveLength(1);
-    expect(segs[0]).toMatchObject({ from: 0, to: 1 });
+  it("gives a hop too short for the grid one step", () => {
+    const [, tiny] = shapeSlices([span("root", "", "a", 0, 1000, "server"), span("t", "root", "b", 500, 1, "server")], 1000);
+    expect(tiny.end - tiny.start).toBe(1);
   });
 
   it("is empty without spans", () => {
-    expect(shapeSegments([], 10)).toEqual([]);
+    expect(shapeSlices([], 10)).toEqual([]);
   });
 });

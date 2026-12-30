@@ -1,62 +1,79 @@
-// The trace list's timeline cell: a trace's spans laid over its duration as one bar, each moment
-// coloured by the service of the deepest span running then (the work actually being done), with
-// the gaps where no span runs left empty. Reads `GET /traces/shapes`.
+// The trace list's Timeline cell, built as Sentry's trace breakdown (explore/tables/tracesTable):
+// one slice per service hop, from each service's entry span (the trace's root, a server or consumer
+// span, or a span whose parent belongs to another service), positioned on a grid of `SLICES` steps
+// over the trace's own start and end. Overlapping entry spans of one service merge into one slice,
+// except the root; nested hops of another service lie on top of it. Reads `GET /traces/shapes`.
 import type { TraceShapeSpan } from "./identity";
 
-/** One piece of the bar: `[from, to)` as fractions of the trace, and the first span of the service doing the work then. */
-export interface ShapeSegment {
-  from: number;
-  to: number;
-  /** Null for a gap no stored span covers. */
-  span: TraceShapeSpan | null;
+/** The grid the slices snap to (Sentry's BREAKDOWN_SLICES). */
+export const SLICES = 40;
+
+/** One slice of the bar: `[start, end)` in grid steps, and how long its service really ran (ms). */
+export interface ShapeSlice {
+  service: string;
+  start: number;
+  end: number;
+  durationMs: number;
+  root: boolean;
 }
 
-/** Each span's depth under its trace's roots (a span whose parent is not stored counts as a root). */
-function depths(spans: readonly TraceShapeSpan[]): Map<string, number> {
+/** The spans a service's work begins with: the trace's roots and every hop into a service. */
+function entrySpans(spans: readonly TraceShapeSpan[]): (TraceShapeSpan & { root: boolean })[] {
   const byId = new Map(spans.map((s) => [s.span_id, s]));
-  const out = new Map<string, number>();
-  const depth = (s: TraceShapeSpan, seen: Set<string>): number => {
-    const known = out.get(s.span_id);
-    if (known !== undefined) return known;
+  return spans.flatMap((s) => {
     const parent = s.parent_id ? byId.get(s.parent_id) : undefined;
-    // A cycle in bad data stops at the span seen twice.
-    const d = parent && !seen.has(parent.span_id) ? depth(parent, seen.add(s.span_id)) + 1 : 0;
-    out.set(s.span_id, d);
-    return d;
-  };
-  for (const s of spans) depth(s, new Set());
-  return out;
+    const root = !parent;
+    const entry = root || s.kind === "server" || s.kind === "consumer" || parent.service !== s.service;
+    return entry ? [{ ...s, root }] : [];
+  });
 }
 
-/**
- * The bar's segments over `[0, duration]` ms: between each two span edges, the deepest span running
- * (the later start on a tie), merged while one service does the work; empty stretches are gaps.
- */
-export function shapeSegments(spans: readonly TraceShapeSpan[], durationMs: number): ShapeSegment[] {
-  const total = Math.max(durationMs, ...spans.map((s) => s.start_ms + s.duration_ms), 0);
-  if (total <= 0 || spans.length === 0) return [];
-  const depth = depths(spans);
-  const edges = [...new Set([0, total, ...spans.flatMap((s) => [s.start_ms, s.start_ms + s.duration_ms])])].filter((e) => e >= 0 && e <= total).sort((a, b) => a - b);
-  const out: ShapeSegment[] = [];
-  for (let i = 0; i < edges.length - 1; i++) {
-    const a = edges[i];
-    const b = edges[i + 1];
-    if (b <= a) continue;
-    const mid = (a + b) / 2;
-    let pick: TraceShapeSpan | null = null;
-    for (const s of spans) {
-      if (s.start_ms > mid || s.start_ms + s.duration_ms < mid) continue;
-      if (!pick) pick = s;
-      else {
-        const ds = depth.get(s.span_id) ?? 0;
-        const dp = depth.get(pick.span_id) ?? 0;
-        if (ds > dp || (ds === dp && s.start_ms > pick.start_ms)) pick = s;
-      }
-    }
-    // One stretch per service at a time: neighbouring spans of one service read as one piece.
-    const last = out[out.length - 1];
-    if (last && (last.span === null ? pick === null : pick !== null && last.span.service === pick.service)) last.to = b / total;
-    else out.push({ from: a / total, to: b / total, span: pick });
+/** The length of the union of `ranges` (ms). */
+function covered(ranges: [number, number][]): number {
+  const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
+  let total = 0;
+  let at = -Infinity;
+  for (const [a, b] of sorted) {
+    const from = Math.max(a, at);
+    if (b > from) total += b - from;
+    at = Math.max(at, b);
   }
-  return out;
+  return total;
+}
+
+/** The trace's breakdown: slices in drawing order (earlier first, so later hops lie on top). */
+export function shapeSlices(spans: readonly TraceShapeSpan[], durationMs: number, slices = SLICES): ShapeSlice[] {
+  const total = Math.max(durationMs, ...spans.map((s) => s.start_ms + s.duration_ms), 0);
+  const step = (ms: number) => Math.min(slices, Math.max(0, Math.round((ms * slices) / (total || 1))));
+  const rows = entrySpans(spans)
+    .map((s) => {
+      const from = Math.max(0, s.start_ms);
+      const to = Math.min(total, s.start_ms + s.duration_ms);
+      const start = total > 0 ? step(from) : 0;
+      const end = total > 0 ? Math.min(slices, Math.max(start + 1, step(to))) : slices;
+      return { s, from, to, start, end };
+    })
+    .filter((r) => r.end > r.start)
+    .sort((a, b) => a.start - b.start || a.from - b.from || b.end - a.end || b.to - a.to);
+
+  type Open = ShapeSlice & { to: number; parts: [number, number][] };
+  const out: Open[] = [];
+  let stack: Open[] = [];
+  for (const r of rows) {
+    stack = stack.filter((o) => o.to >= r.from);
+    const into = [...stack].reverse().find((o) => !o.root && !r.s.root && o.service === r.s.service && o.to >= r.from);
+    if (into) {
+      into.end = Math.max(into.end, r.end);
+      into.to = Math.max(into.to, r.to);
+      into.parts.push([r.from, r.to]);
+      continue;
+    }
+    const slice: Open = { service: r.s.service, start: r.start, end: r.end, durationMs: 0, root: r.s.root, to: r.to, parts: [[r.from, r.to]] };
+    out.push(slice);
+    stack.push(slice);
+  }
+  return out.map(({ service, start, end, root, parts }) => {
+    const ms = covered(parts);
+    return { service, start, end, root, durationMs: ms > 0 ? ms : 0 };
+  });
 }

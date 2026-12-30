@@ -77,7 +77,7 @@
 .trx-table--traces th:nth-child(2) { width: 150px; }
 .trx-table--traces th:nth-child(3) { width: 84px; }
 .trx-table--traces th:nth-child(5) { width: 170px; }
-.trx-table--traces th:nth-child(6) { width: 200px; }
+.trx-table--traces th:nth-child(6) { width: 224px; }
 .trx-table--traces th:nth-child(7) { width: 64px; }
 .trx-table--traces th:nth-child(8) { width: 88px; }
 /* Columns hidden from the Columns menu. */
@@ -97,13 +97,17 @@
 .trx-code { flex: none; color: var(--ink-muted); font: 400 12px/16px var(--font-mono); }
 .trx-code.is-warn { color: var(--warn); }
 .trx-code.is-error { color: var(--error); }
-/* The Timeline cell: one 14px bar of the trace's spans, coloured by service; gaps stay empty. */
-.trx-shape { display: block; height: 8px; overflow: hidden; border-radius: var(--radius-mark); background: var(--surface-2); cursor: pointer; }
+/* The Timeline cell, as Sentry's trace breakdown: a flat 200 x 15px strip on the bare track, square
+   slices that touch, no gaps or borders. Hover lifts the slice 3px and washes out other services. */
+.trx-table td.trx-shapecell { overflow: visible; }
+.trx-shape { display: block; width: 200px; height: 15px; background: var(--surface-2); cursor: pointer; }
 .trx-shape--loading { opacity: .5; }
-.trx-shape__seg { position: absolute; top: 0; bottom: 0; min-width: 1px; transition: opacity .12s; }
-.trx-shape__seg.is-gap { background: transparent; }
-/* Hovering one service dims the others (Sentry's breakdown). */
-.trx-shape__seg.is-dim { opacity: .3; }
+.trx-shape__slice { position: absolute; top: 0; height: 15px; min-width: 1px; transition: transform .2s cubic-bezier(.4, 0, .2, 1), filter .2s cubic-bezier(.4, 0, .2, 1); }
+.trx-shape__slice.is-washed { filter: saturate(.7) contrast(.9) brightness(1.2); }
+/* Sentry's wash is made for a light page; on a dark one the other services dim instead. */
+:root[data-theme="dark"] .trx-shape__slice.is-washed { filter: saturate(.6) brightness(.55); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .trx-shape__slice.is-washed { filter: saturate(.6) brightness(.55); } }
+.trx-shape__slice.is-up { transform: translateY(-3px); }
 .trx-shape__card { position: fixed; z-index: 95; transform: translate(-50%, calc(-100% - 8px)); max-width: 320px; padding: 8px 10px; pointer-events: none; font: 400 12px/16px var(--font-sans); text-align: center; }
 .trx-shape__card p { margin: 0; }
 .trx-shape__who { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--ink); }
