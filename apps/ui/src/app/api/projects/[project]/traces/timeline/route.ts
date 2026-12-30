@@ -1,6 +1,6 @@
-// GET /api/projects/{slug}/traces/histogram?<Traces page state>: the stored traces per duration
-// bucket, from `GET /traces/histogram` as the signed-in user. The duration filter is left out, so a
-// selected bar is drawn among the others. Answers `{ok: true, histogram}` or `{ok: false, code}`
+// GET /api/projects/{slug}/traces/timeline?<Traces page state>: the stored traces per time bucket,
+// OK or failed, from `GET /traces/timeline` as the signed-in user. The status filter is left out, so
+// the legend keeps both counts. Answers `{ok: true, timeline}` or `{ok: false, code}`
 // (`session_expired` with 401).
 import { type NextRequest, NextResponse } from "next/server";
 import { isProjectSlug } from "@/lib/api-keys";
@@ -8,8 +8,8 @@ import { InputError, ROUTE_ERROR_CODES, checkRequest, fromError } from "@/lib/au
 import { paramsRecord } from "@/lib/explore-query";
 import { identity } from "@/lib/identity";
 import { isSessionExpired, withSession } from "@/lib/server-session";
-import { histogramParams, parseTracesQuery } from "@/lib/traces";
-import { type HistogramAnswer, logReadFailure } from "@/lib/traces-read";
+import { parseTracesQuery, timelineParams } from "@/lib/traces";
+import { type TimelineAnswer, logReadFailure } from "@/lib/traces-read";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ project: string }> }) {
   const { project } = await params;
@@ -18,11 +18,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ proj
       checkRequest(req);
       if (!isProjectSlug(project)) throw new InputError(422, ROUTE_ERROR_CODES.validation, "invalid project");
       const q = parseTracesQuery(paramsRecord(req.nextUrl.searchParams), "");
-      const histogram = await session.call((o) => identity().traceHistogram(project, histogramParams(q), o));
-      return NextResponse.json({ ok: true, histogram } satisfies HistogramAnswer, { headers: { "Cache-Control": "no-store" } });
+      const timeline = await session.call((o) => identity().traceTimeline(project, timelineParams(q), o));
+      return NextResponse.json({ ok: true, timeline } satisfies TimelineAnswer, { headers: { "Cache-Control": "no-store" } });
     } catch (err) {
       if (isSessionExpired(err)) throw err;
-      logReadFailure("traces/histogram", err);
+      logReadFailure("traces/timeline", err);
       return fromError(err);
     }
   });

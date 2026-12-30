@@ -57,7 +57,7 @@ const SENT_KEPT = 8;
 /** How long after F the C of "F then C" (clear filters) counts. */
 const CHORD_MS = 1000;
 
-function useNarrow(): boolean {
+export function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const m = window.matchMedia(`(max-width: ${DRAWER_AT}px)`);

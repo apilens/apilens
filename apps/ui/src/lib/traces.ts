@@ -5,7 +5,9 @@
 // Traces are stored for a sample of requests, so nothing here is a count of the traffic.
 import { stampText } from "./explore";
 import { type Cond, type ExploreRange, routeSearch } from "./explore-query";
-import type { DependencyKind, EndpointTraffic, QueryRange, SpanSearchRow, TraceFilterParams, TraceHistogramBucket, TraceKind, TraceRow } from "./identity";
+import { csvField } from "./explore-detail";
+import { type SummaryPart, errorShare } from "./explore-timeline";
+import type { DependencyKind, EndpointTraffic, QueryRange, RequestTimeline, SpanSearchRow, TraceFilterParams, TraceHistogramBucket, TraceKind, TraceRow, TraceTimeline } from "./identity";
 import { projectHref, traceHref } from "./routes";
 import { ENV_ALL, envParam } from "./scope-defaults";
 import { TRAFFIC_RANGES, parseAppParam, splitDeclared } from "./traffic";
@@ -224,7 +226,7 @@ export function tracesHref(project: string, q: TracesQuery): string {
 }
 
 /** A route handler of the page (`part` as in `traces/<part>`) for the same state, `cursor` for a next page. */
-export function tracesApi(project: string, q: TracesQuery, part: "" | "histogram" | "spans" | "endpoints" = "", cursor = ""): string {
+export function tracesApi(project: string, q: TracesQuery, part: "" | "histogram" | "timeline" | "spans" | "endpoints" = "", cursor = ""): string {
   const more = cursor ? `&${new URLSearchParams({ cursor })}` : "";
   return `/api/projects/${encodeURIComponent(project)}/traces${part ? `/${part}` : ""}${tracesSearch(q)}${more}`;
 }
@@ -302,6 +304,35 @@ export function listParams(q: TracesQuery): TraceFilterParams & { sort: TraceSor
     sort: q.sort,
     limit: PAGE_SIZE,
   };
+}
+
+/**
+ * `GET /traces/timeline`: every filter of the list but its status, so the chart's legend keeps the
+ * other status's count when one is picked (as Explore's levels do).
+ */
+export function timelineParams(q: TracesQuery): TraceFilterParams {
+  const { sort: _sort, limit: _limit, status: _status, ...rest } = listParams(q);
+  return rest;
+}
+
+/** The trace timeline in the request timeline's shape, so Explore's StatusChart draws it: OK as success, failed as error. */
+export function asRequestTimeline(t: TraceTimeline): RequestTimeline {
+  return {
+    from: t.from,
+    to: t.to,
+    bucket_seconds: t.bucket_seconds,
+    buckets: (t.buckets ?? []).map((b) => ({ ts: b.ts, requests: b.traces, successful: b.ok, client_errors: 0, server_errors: b.failed })),
+  };
+}
+
+/** The chart's totals line, as Explore's: `222,730 traces · 1.6% failed · 100 ms p95`. */
+export function timelineSummary(t: TraceTimeline): SummaryPart[] {
+  const parts: SummaryPart[] = [{ n: t.total.toLocaleString("en-US"), word: t.total === 1 ? "trace" : "traces" }];
+  if (t.total > 0) {
+    parts.push({ n: errorShare(t.failed / t.total), word: "failed" });
+    parts.push({ n: t.p95_ms < 1 ? "<1 ms" : durationLabel(t.p95_ms >= 1000 ? Math.round(t.p95_ms / 10) * 10 : Math.round(t.p95_ms)), word: "p95" });
+  }
+  return parts;
 }
 
 /** `GET /traces/spans`: only what a span search can narrow by. */
@@ -507,4 +538,27 @@ export const listFooter = (shown: number, total: number): string => `Showing ${c
 export function searchFooter(shown: number, more: boolean): string {
   if (more) return `Showing ${traces(shown)} with a matching stored span. More match, so narrow the search or the time range.`;
   return `${traces(shown)} with a matching stored span`;
+}
+
+// Export ------------------------------------------------------------------------------------------
+
+/** The fields a trace export writes, in order. */
+export const TRACE_EXPORT_COLUMNS = ["trace_id", "start", "duration_ms", "kind", "method", "path", "root_name", "root_status_code", "spans", "errors", "services", "consumer_id", "environment", "db_calls", "db_ms", "http_calls", "http_ms"] as const;
+type ExportColumn = (typeof TRACE_EXPORT_COLUMNS)[number];
+const exportValue = (r: TraceRow, c: ExportColumn) => (c === "services" ? (r.services ?? []).join(" ") : (r[c] ?? ""));
+
+/** Traces as CSV, one row each, services space-separated. */
+export function tracesCsv(rows: readonly TraceRow[]): string {
+  const lines = [TRACE_EXPORT_COLUMNS.join(",")];
+  for (const r of rows) lines.push(TRACE_EXPORT_COLUMNS.map((c) => csvField(exportValue(r, c))).join(","));
+  return `${lines.join("\r\n")}\r\n`;
+}
+
+/** Traces as pretty JSON, only the exported fields. */
+export function tracesJson(rows: readonly TraceRow[]): string {
+  return JSON.stringify(
+    rows.map((r) => Object.fromEntries(TRACE_EXPORT_COLUMNS.map((c) => [c, c === "services" ? (r.services ?? []) : (r[c] ?? null)]))),
+    null,
+    2,
+  );
 }

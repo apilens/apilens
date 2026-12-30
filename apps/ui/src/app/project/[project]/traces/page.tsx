@@ -4,12 +4,13 @@ import { AppShell } from "@/components/app-shell";
 import { TracesMenu } from "@/components/traces/facets";
 import { type TracesFirst, TracesExplorer } from "@/components/traces/explorer";
 import { getProjectContext, getSession } from "@/lib/auth/server";
+import { can } from "@/lib/capabilities";
 import { visibleEnvironments } from "@/lib/environments";
 import { identity, isApiError } from "@/lib/identity";
 import { findProject } from "@/lib/scope";
 import { defaultEnv } from "@/lib/scope-defaults";
 import { isSessionExpired } from "@/lib/server-session";
-import { histogramParams, parseTracesQuery, searchParams as spanSearchParams, tracesHref } from "@/lib/traces";
+import { parseTracesQuery, timelineParams, searchParams as spanSearchParams, tracesHref } from "@/lib/traces";
 import { logReadFailure, readTraces } from "@/lib/traces-read";
 
 export const metadata: Metadata = { title: "Traces" };
@@ -57,14 +58,21 @@ export default async function TracesPage({ params, searchParams }: { params: Pro
         }
       : {
           list: read(() => readTraces(session, project, q), "traces"),
-          chart: read(() => session.call((o) => identity().traceHistogram(project, histogramParams(q), o)), "traces/histogram"),
+          chart: read(() => session.call((o) => identity().traceTimeline(project, timelineParams(q), o)), "traces/timeline"),
         }),
   };
   const apps = read(() => session.call((o) => identity().projectApps(project, o))).then((a) => (a ? (a.apps ?? []) : null));
+  // Saved views of Traces (surface "traces"): the title's views select. A small read, awaited so the title has them.
+  const saved = await read(() => session.call((o) => identity().listSavedViews(project, "traces", o)));
   const environments = read(() => session.call((o) => identity().listEnvironments(project, o))).then((e) => (e ? visibleEnvironments(e.environments ?? []).map((v) => v.name) : null));
   return (
     <AppShell context={context} project={project} view="traces" menu={<TracesMenu project={project} defaultEnvironment={fallback} apps={apps} />}>
-      <TracesExplorer project={project} first={first} defaultEnvironment={fallback} knownEnvironments={names} environments={environments} apps={apps} />
+      <TracesExplorer project={project} first={first} defaultEnvironment={fallback} knownEnvironments={names} environments={environments}
+        apps={apps}
+        views={saved ? (saved.views ?? []) : null}
+        userId={context.user.id}
+        admin={can(context.capabilities, project, "capture.manage")}
+      />
     </AppShell>
   );
 }

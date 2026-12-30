@@ -17,20 +17,14 @@
 .trx-exp .exp-pill__op { font-family: inherit; }
 .trx-exp .exp-pill.is-paused { opacity: .45; }
 .trx-exp .exp-pill.is-paused button { cursor: default; }
-.trx-clear { margin-left: 0; flex: none; }
-.trx-search { flex: 0 1 260px; height: 28px; margin-left: auto; min-width: 160px; border-color: var(--control-border); background: var(--bg); }
-.trx-search:focus-within { border-color: var(--accent-ink); outline: 1px solid var(--accent-ink); }
-.trx-search input::placeholder { color: var(--ink-muted); }
-.trx-search__x { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-right: -4px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-muted); cursor: pointer; }
-.trx-search__x:hover { background: var(--surface-2); color: var(--ink); }
-.trx-search__x:focus-visible { outline: 2px solid var(--accent-ink); }
-.trx-search__x .cp-ic { width: 14px; height: 14px; }
+.trx-clear { flex: none; }
+/* The row's input fills what the pills leave, as Explore's (.exp-field); an open field shows as "Field =". */
+.trx-add { display: flex; align-items: center; gap: 6px; }
+.trx-add__field { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.trx-add__field .exp-input { flex: 1; min-width: 0; }
+.trx-draft { flex: none; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); white-space: nowrap; }
 
 /* Add filter (Figma 645:2239): the filters in a 300px panel, the open one's values in one beside it. */
-.trx-add { position: relative; flex: none; }
-.trx-add__btn { height: 26px; padding: 0 2px; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; }
-.trx-add__btn:hover, .trx-add__btn[aria-expanded="true"] { color: var(--ink); }
-.trx-add__btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .trx-menu { position: absolute; top: calc(100% + 4px); z-index: 40; display: flex; align-items: flex-start; gap: 6px; }
 .exp-menu.exp-menu--x.trx-panel { position: relative; inset: auto; flex: none; }
 .trx-panel ul, .trx-values ul { margin: 0; padding: 0; list-style: none; }
@@ -86,6 +80,12 @@
 .trx-table--traces th:nth-child(6) { width: 140px; }
 .trx-table--traces th:nth-child(7) { width: 64px; }
 .trx-table--traces th:nth-child(8) { width: 140px; }
+/* Columns hidden from the Columns menu. */
+.trx-table--traces[data-hide~="status"] :is(th, td):nth-child(3),
+.trx-table--traces[data-hide~="services"] :is(th, td):nth-child(5),
+.trx-table--traces[data-hide~="split"] :is(th, td):nth-child(6),
+.trx-table--traces[data-hide~="spans"] :is(th, td):nth-child(7),
+.trx-table--traces[data-hide~="duration"] :is(th, td):nth-child(8) { display: none; }
 .trx-table--spans th:nth-child(2) { width: 192px; }
 .trx-table--spans th:nth-child(3) { width: 132px; }
 .trx-table--spans th:nth-child(4) { width: 212px; }
@@ -134,7 +134,6 @@ button.trx-sort:hover { color: var(--ink); }
   .exr-scopes.trx-scopes { display: flex; }
   .trx-tools { flex-wrap: wrap; height: auto; padding-block: var(--space-2); gap: var(--space-2); }
   .trx-tools .trx-exp { flex-basis: 100%; height: auto; }
-  .trx-search { flex: 1 1 100%; }
   .trx-scroll { min-height: 240px; }
 }
 @media (max-width: 640px) {

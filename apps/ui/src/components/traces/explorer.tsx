@@ -2,27 +2,34 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { type FormEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { paramsRecord } from "@/lib/explore-query";
-import type { NamedApp, TraceHistogram } from "@/lib/identity";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { asExploreQuery, paramsRecord, rangeText } from "@/lib/explore-query";
+import { useTimeZone } from "@/lib/time-zone-context";
+import { withView } from "@/lib/explore-views";
+import type { NamedApp, SavedView, TraceTimeline } from "@/lib/identity";
 import { sdkSetupPath } from "@/lib/landing";
 import { envParam, envToRestore, hasEnv, hrefWithEnv, rememberEnv, rememberedEnv } from "@/lib/scope-defaults";
-import { MAX_SEARCH, type TracesQuery, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, rowHref, searchFooter, spanRowHref, tracesApi, tracesHref } from "@/lib/traces";
+import { PAGE_SIZE, type TracesQuery, asRequestTimeline, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, rowHref, searchFooter, spanRowHref, timelineSummary, tracesApi, tracesHref } from "@/lib/traces";
+import { openViewOf } from "@/lib/trace-views";
 import type { TraceLinkState } from "@/lib/trace";
 import { type OpenTrace, isPlainClick, listSearch, neighborTrace, openTraceOf, parseOpenTrace, withOpenTrace } from "@/lib/trace-drawer";
-import type { HistogramAnswer, SpanSearchAnswer, TraceListAnswer, TraceListPage } from "@/lib/traces-read";
+import type { SpanSearchAnswer, TimelineAnswer, TraceListAnswer, TraceListPage } from "@/lib/traces-read";
 import { appName } from "@/lib/traffic";
+import { useNarrow } from "../explore/explore-app";
 import { FilterIcon } from "../explore/filter-icons";
+import { StatusChart } from "../explore/status-chart";
+import { useStored } from "../explore/use-stored";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
 import { Tip } from "../explore/tip";
 import { ScopePick } from "../traffic/scope-select";
-import { DurationChart } from "./duration-chart";
 import { TRACES_REFRESH_EVENT } from "./facets";
 import { TraceFilters } from "./filters";
 import { SpanTable } from "./span-table";
 import { TraceDrawer } from "./trace-drawer";
-import { TraceTable } from "./trace-table";
+import { TRACE_COLUMNS, type TraceColumn, TraceTable } from "./trace-table";
+import { TraceColumnsMenu, TraceExportMenu } from "./toolbar";
+import { TracesSaveView, TracesViewTitle } from "./views";
 import "../explore/explore.css";
 import "../explore/explore-filter.css";
 import "./traces.css";
@@ -42,7 +49,7 @@ export interface TracesFirst {
   /** This answer; the router can show one again long after it was read. */
   id: string;
   list?: Streamed<TraceListPage>;
-  chart?: Streamed<TraceHistogram>;
+  chart?: Streamed<TraceTimeline>;
   search?: Streamed<Search>;
 }
 
@@ -57,7 +64,14 @@ const shown = new Set<string>();
 
 const NOT_STORED = "Fast, successful requests are only sampled, so theirs may not be stored.";
 const ABOUT = "Stored traces only. Failed and slow requests are normally kept; the rest are a sample.";
+/** The chart while its first read is on its way: no bars yet, so the plot keeps its height. */
+const EMPTY_TIMELINE = { from: "", to: "", bucket_seconds: 60, buckets: [] };
 const TRY_SHORTER = "Your filters are kept. Try again, or choose a shorter time range.";
+/** Live reads the newest traces and the chart again this often (Explore's 10 s), while the tab is shown. */
+const LIVE_MS = 10_000;
+const isColumn = (v: unknown): v is TraceColumn => TRACE_COLUMNS.some((c) => c.id === v);
+const isColumns = (v: unknown): v is TraceColumn[] => Array.isArray(v) && v.every(isColumn);
+const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
 
@@ -90,9 +104,17 @@ export function TracesExplorer({
   knownEnvironments,
   environments: environmentsRead,
   apps: appsRead,
+  views,
+  userId,
+  admin,
 }: {
   project: string;
   first: TracesFirst;
+  /** Saved views of Traces; null when they could not be read. */
+  views: SavedView[] | null;
+  userId: string;
+  /** Whether the user may change views shared with the project. */
+  admin: boolean;
   /** What a URL without `env` reads; the server used the same. */
   defaultEnvironment: string;
   /** Every environment of the project, to tell whether a remembered one still exists. */
@@ -102,6 +124,7 @@ export function TracesExplorer({
   /** Null when they could not be read. */
   apps: Promise<NamedApp[] | null>;
 }) {
+  const tz = useTimeZone();
   const environments = useStreamed(environmentsRead) ?? knownEnvironments;
   const apps = useStreamed(appsRead);
   const params = useSearchParams();
@@ -113,7 +136,7 @@ export function TracesExplorer({
   const key = tracesHref(project, q);
 
   const [list, setList] = useState<Part<TraceListPage>>({ key: first.key, state: "loading" });
-  const [chart, setChart] = useState<Part<TraceHistogram>>({ key: first.key, state: "loading" });
+  const [chart, setChart] = useState<Part<TraceTimeline>>({ key: first.key, state: "loading" });
   const [search, setSearch] = useState<Part<Search>>({ key: first.key, state: "loading" });
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
   const [refreshing, setRefreshing] = useState(false);
@@ -143,8 +166,8 @@ export function TracesExplorer({
     if (a !== undefined) setList(part<TraceListPage>(key, a));
   }, [ask, project, q, key]);
   const readChart = useCallback(async () => {
-    const a = await ask<HistogramAnswer>("chart", tracesApi(project, q, "histogram"));
-    if (a !== undefined) setChart(part(key, a && a.histogram));
+    const a = await ask<TimelineAnswer>("chart", tracesApi(project, q, "timeline"));
+    if (a !== undefined) setChart(part(key, a && a.timeline));
   }, [ask, project, q, key]);
   const readSearch = useCallback(async () => {
     const a = await ask<SpanSearchAnswer>("search", tracesApi(project, q, "spans"));
@@ -221,10 +244,12 @@ export function TracesExplorer({
     [cancel],
   );
 
+  // The open saved view stays in the URL as the filters move, so its title shows they changed.
+  const viewId = openViewOf(params);
   const go = (next: TracesQuery) => {
-    const href = tracesHref(project, next);
+    const href = withView(tracesHref(project, next), viewId || null);
     // Without `window.history.state`: its Next.js mark would keep `useSearchParams` from updating.
-    if (href !== key) window.history.pushState(null, "", href);
+    if (href !== withView(key, viewId || null)) window.history.pushState(null, "", href);
   };
 
   /**
@@ -287,8 +312,45 @@ export function TracesExplorer({
     if (refreshes.current === mine) setRefreshing(false);
   };
 
+  // Live, Explore's: on by default, the newest traces and the chart again every 10 s while the tab is
+  // shown and no trace is open; a fixed window has nothing newer, so it pauses there.
+  const [live, setLive] = useState(true);
+  const canLive = !(q.from && q.to);
+  const liveOn = live && canLive;
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const drawerOpen = opened !== null;
+  useEffect(() => {
+    if (!liveOn || drawerOpen) return;
+    const t = window.setInterval(() => {
+      // Rows read further down stay put: a refresh would take the list back to its first page.
+      if (document.visibilityState === "visible" && !extendedRef.current) void refreshRef.current();
+    }, LIVE_MS);
+    return () => window.clearInterval(t);
+  }, [liveOn, drawerOpen]);
+
+  const [hidden, setHidden] = useStored<TraceColumn[]>("apilens.traces.columns.hidden.v1", [], isColumns);
+  const [saveOpen, setSaveOpen] = useState(false);
+  // The sidebar toggle, Explore's: folds the shell's menu (the facets) on wide screens, opens its drawer on phones.
+  const narrow = useNarrow();
+  const [facetsHidden, setFacetsHidden] = useStored<boolean>("apilens.traces.facets.hidden", false, isBool);
+  useEffect(() => {
+    const menu = document.querySelector<HTMLElement>(".shell-menu");
+    if (!menu) return;
+    if (facetsHidden && !narrow) menu.setAttribute("data-ex-hidden", "");
+    else menu.removeAttribute("data-ex-hidden");
+    return () => menu.removeAttribute("data-ex-hidden");
+  }, [facetsHidden, narrow]);
+  const toggleFacets = () => {
+    if (narrow) document.querySelector<HTMLButtonElement>(".tb-menu")?.click();
+    else setFacetsHidden(!facetsHidden);
+  };
+  const sideLabel = narrow || facetsHidden ? "Show filters" : "Hide filters";
+
   const at = <T,>(p: Part<T>): Part<T> => (p.key === key ? p : { key, state: "loading" });
   const rows = at(list);
+  const extendedRef = useRef(false);
+  extendedRef.current = rows.state === "ok" && rows.data.traces.length > PAGE_SIZE;
   const bars = at(chart);
   const found = at(search);
 
@@ -352,6 +414,7 @@ export function TracesExplorer({
 
   const head = (
     <TracesHead
+      title={<TracesViewTitle project={project} query={q} defaultEnv={defaultEnvironment} views={views} userId={userId} admin={admin} current={viewId} onSaveNew={() => setSaveOpen(true)} />}
       scopes={
         <>
           {/* Shown while the apps are read or when they could not be, so the row never shifts. */}
@@ -381,6 +444,8 @@ export function TracesExplorer({
         </>
       }
     >
+      <TracesSaveView project={project} query={q} defaultEnv={defaultEnvironment} open={saveOpen} onOpen={setSaveOpen} />
+      <span className="exr-divider" aria-hidden="true" />
       <Tip label="Refresh traces">
         <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon" aria-label="Refresh traces" aria-busy={refreshing || undefined} onClick={refresh}>
           {refreshing ? (
@@ -392,6 +457,19 @@ export function TracesExplorer({
           )}
         </button>
       </Tip>
+      <TraceColumnsMenu hidden={hidden} onHidden={setHidden} />
+      <TraceExportMenu project={project} query={q} rangeLabel={rangeText(asExploreQuery(q), tz)} />
+      <Tip label={ABOUT}>
+        <button type="button" className="exr-keys" aria-label={`About traces: ${ABOUT}`}>
+          ?
+        </button>
+      </Tip>
+      <Tip label={!canLive ? "Live needs a relative time range" : liveOn ? "Pause live mode" : "Start live mode"}>
+        <button type="button" className={`exr-live${liveOn ? " is-on" : ""}`} aria-label="Live" aria-pressed={liveOn} disabled={!canLive} onClick={() => setLive(!liveOn)}>
+          <span className="exr-live__dot" aria-hidden="true" />
+          {liveOn ? "Live" : "Paused"}
+        </button>
+      </Tip>
     </TracesHead>
   );
 
@@ -399,8 +477,19 @@ export function TracesExplorer({
     <>
       <div className="trx">
         {head}
-        <div className="trx-tools" role="group" aria-label="Filters">
-          <TraceFilters project={project} query={q} onChange={go} end={<SpanSearchField value={q.q} onSearch={(text) => go({ ...q, q: text })} />} />
+        {/* The filter row, Explore's: the sidebar toggle, a hairline, then the filter bar. */}
+        <div className="exr-tools" role="toolbar" aria-label="Filters">
+          <div className="exr-side">
+            <Tip label={sideLabel}>
+              <button type="button" className="exr-sidebtn" aria-label={sideLabel} aria-expanded={narrow ? false : !facetsHidden} onClick={toggleFacets}>
+                <Icon name={!narrow && facetsHidden ? "panelOpen" : "panelClose"} />
+              </button>
+            </Tip>
+          </div>
+          <span className="exr-divider" aria-hidden="true" />
+          <div className="exr-filter">
+            <TraceFilters project={project} query={q} onChange={go} />
+          </div>
         </div>
         {dropped.length ? (
           <p className="trx-note is-warn" role="status">
@@ -456,16 +545,20 @@ export function TracesExplorer({
         ) : (
           <>
             {rows.state === "failed" && bars.state === "failed" ? null : (
-              <DurationChart
-                query={q}
-                histogram={bars.state === "ok" ? bars.data : null}
-                failed={bars.state === "failed"}
-                matching={rows.state === "ok" ? rows.data.total : null}
-                onChange={go}
-                onRetry={() => {
-                  setChart({ key, state: "loading" });
-                  readChart();
+              <StatusChart
+                kind="traces"
+                timeline={bars.state === "ok" ? asRequestTimeline(bars.data) : bars.state === "failed" ? null : EMPTY_TIMELINE}
+                shown={new Set(q.outcome === "ok" ? ["2xx"] : q.outcome === "error" ? ["5xx"] : ["2xx", "5xx"]) as ReadonlySet<"2xx" | "5xx">}
+                onRange={(from, to) => go({ ...q, from, to })}
+                levels={{
+                  success: { count: bars.state === "ok" ? bars.data.total - bars.data.failed : null, state: q.outcome === "ok" ? "on" : "off" },
+                  error: { count: bars.state === "ok" ? bars.data.failed : null, state: q.outcome === "error" ? "on" : "off" },
                 }}
+                onLevel={(l) => {
+                  const pick = l === "success" ? "ok" : "error";
+                  go({ ...q, outcome: q.outcome === pick ? "" : pick });
+                }}
+                summary={bars.state === "ok" ? timelineSummary(bars.data) : null}
               />
             )}
             {rows.state === "failed" ? (
@@ -483,7 +576,7 @@ export function TracesExplorer({
               />
             ) : (
               <>
-                <TraceTable project={project} rows={rows.state === "ok" ? rows.data.traces : null} sort={q.sort} onSort={(sort) => go({ ...q, sort })} onEnd={more === "idle" ? loadMore : undefined} openId={openId} onOpen={onRowOpen} />
+                <TraceTable project={project} hide={hidden} rows={rows.state === "ok" ? rows.data.traces : null} sort={q.sort} onSort={(sort) => go({ ...q, sort })} onEnd={more === "idle" ? loadMore : undefined} openId={openId} onOpen={onRowOpen} />
                 {/* Explore's footer: the count on the left; the next page loads as the last rows come into view. */}
                 <footer className="exl-foot trx-foot">
                   <p role="status">{rows.state !== "ok" ? "Loading traces…" : listFooter(rows.data.traces.length, rows.data.total)}</p>
@@ -522,51 +615,17 @@ export function TracesExplorer({
 }
 
 /** The title row, Explore's: the page's name with what its traces are, its scopes, then its actions. */
-function TracesHead({ scopes, children }: { scopes: ReactNode; children: ReactNode }) {
+function TracesHead({ title, scopes, children }: { title: ReactNode; scopes: ReactNode; children: ReactNode }) {
   return (
     <header className="exr-head trx-head">
-      <h1 className="exr-title">Traces</h1>
-      <Tip label={ABOUT}>
-        <span className="trx-about" role="img" aria-label={ABOUT}>
-          <Icon name="help" />
-        </span>
-      </Tip>
+      <h1 className="exr-title">{title}</h1>
       <div className="exr-scopes trx-scopes" role="group" aria-label="Scope">
         {scopes}
       </div>
-      <div className="exr-head__end">{children}</div>
+      <div className="exr-head__end" role="toolbar" aria-label="Traces actions">
+        {children}
+      </div>
     </header>
-  );
-}
-
-/** "Find spans by name": sent on Enter, since each search reads many spans; an empty one ends the search. */
-function SpanSearchField({ value, onSearch }: { value: string; onSearch: (text: string) => void }) {
-  const [text, setText] = useState(value);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => setText(value), [value]);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    onSearch(text.trim());
-  };
-  return (
-    <form className="ah-search trx-search" role="search" onSubmit={submit}>
-      <Icon name="explore" />
-      <input ref={input} type="text" aria-label="Find spans by name" placeholder="Find spans by name" value={text} maxLength={MAX_SEARCH} spellCheck={false} autoComplete="off" enterKeyHint="search" onChange={(e) => setText(e.target.value)} />
-      {text || value ? (
-        <button
-          type="button"
-          className="trx-search__x"
-          aria-label="Clear search"
-          onClick={() => {
-            setText("");
-            onSearch("");
-            input.current?.focus();
-          }}
-        >
-          <Icon name="x" />
-        </button>
-      ) : null}
-    </form>
   );
 }
 

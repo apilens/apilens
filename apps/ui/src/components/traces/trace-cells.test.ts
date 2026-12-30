@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { percentileBuckets } from "./duration-chart";
 import { serviceColour, timeSplit } from "./trace-table";
 
 describe("timeSplit", () => {
@@ -12,16 +11,6 @@ describe("timeSplit", () => {
   it("ignores time without calls, and a zero duration", () => {
     expect(timeSplit({ duration_ms: 10, db_ms: 5, db_calls: 0, http_ms: 0, http_calls: 0 })).toEqual({ db: 0, http: 0, code: 1 });
     expect(timeSplit({ duration_ms: 0, db_ms: 5, db_calls: 1, http_ms: 0, http_calls: 0 })).toEqual({ db: 0, http: 0, code: 0 });
-  });
-});
-
-describe("percentileBuckets", () => {
-  it("names the bucket each share of the traces falls in", () => {
-    const b = [{ traces: 10 }, { traces: 40 }, { traces: 45 }, { traces: 5 }];
-    expect(percentileBuckets(b, [0.5, 0.95])).toEqual([1, 2]);
-  });
-  it("is -1 with no traces", () => {
-    expect(percentileBuckets([{ traces: 0 }], [0.5])).toEqual([-1]);
   });
 });
 

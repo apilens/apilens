@@ -1586,6 +1586,27 @@ export interface TraceFacet {
   has_more: boolean;
 }
 
+/** One time bucket of `GET /traces/timeline`, oldest first: its stored traces by start, OK or failed. */
+export interface TraceTimelineBucket {
+  ts: string;
+  traces: number;
+  ok: number;
+  failed: number;
+}
+
+/** `GET /traces/timeline`: the stored traces of a filter (its status aside) per time bucket, with totals. */
+export interface TraceTimeline {
+  range: string;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: TraceTimelineBucket[];
+  total: number;
+  failed: number;
+  p50_ms: number;
+  p95_ms: number;
+}
+
 /** `GET /traces/histogram`: the stored traces of a filter per duration bucket (its duration bounds aside). Sampled, like the list. */
 export interface TraceHistogram {
   range: string;
@@ -2194,7 +2215,7 @@ export interface LogFields {
 }
 
 /** The dashboard surfaces a saved view belongs to. */
-export type SavedViewSurface = "explore" | "endpoints" | "errors" | "performance" | "consumers" | "apps" | "logs";
+export type SavedViewSurface = "explore" | "endpoints" | "errors" | "performance" | "consumers" | "apps" | "logs" | "traces";
 
 /** A saved view (`/projects/{project}/views`): a named filter state of one surface, private or shared. */
 export interface SavedView {
@@ -5041,6 +5062,7 @@ export function createClient(config: ClientConfig) {
     traces: (projectSlug: string, q: TraceFilterParams & { sort?: "latest" | "slowest"; limit?: number; offset?: number; cursor?: string }, o: Authed) =>
       request<Traces>("GET", "/traces", { ...o, query: { project: projectSlug, ...q } }),
     traceHistogram: (projectSlug: string, q: TraceFilterParams, o: Authed) => request<TraceHistogram>("GET", "/traces/histogram", { ...o, query: { project: projectSlug, ...q } }),
+    traceTimeline: (projectSlug: string, q: TraceFilterParams, o: Authed) => request<TraceTimeline>("GET", "/traces/timeline", { ...o, query: { project: projectSlug, ...q } }),
     traceFacet: (projectSlug: string, q: TraceFilterParams & { field: TraceFacetField; q?: string; limit?: number }, o: Authed) =>
       request<TraceFacet>("GET", "/traces/facets", { ...o, query: { project: projectSlug, ...q } }),
     spanSearch: (

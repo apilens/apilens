@@ -50,9 +50,11 @@ function TracesMenuBody({ project, defaultEnvironment, apps: appsRead }: { proje
       actions={
         facetsSet(q) ? (
           <span className="exf-actions">
-            <button type="button" className="exf-clear" onClick={() => go(clearFacets(q))}>
-              Reset
-            </button>
+            <Tip label="Clear the sidebar's filters">
+              <button type="button" className="exf-reset" onClick={() => go(clearFacets(q))}>
+                Reset
+              </button>
+            </Tip>
           </span>
         ) : undefined
       }

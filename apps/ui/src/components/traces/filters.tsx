@@ -8,6 +8,7 @@ import {
   type TraceFilterField,
   type TracesQuery,
   TRACE_FIELDS,
+  MAX_SEARCH,
   askRoute,
   clearFilters,
   consumersApi,
@@ -99,14 +100,14 @@ function valuesNote(field: TraceFilterField, values: Values, text: string): stri
 }
 
 /**
- * The filter row's chips and its "Add filter…" menu (Figma 645:2239): the time range, then each
- * active filter with a button to change it and one to remove it. The menu lists the filters, and
- * beside them the values of the one that is open; one box searches whichever list is current.
+ * The filter row, Explore's (PillBar): the time range, then each active filter with a button to
+ * change it and one to remove it, then one input that fills the rest of the row ("Add filter…").
+ * Typing narrows the fields, and the values of the open one; text that names no field searches
+ * spans by name (Enter, or the first option), shown as its own pill. Clear sits at the row's end.
  * During a span search the filters it cannot use are dimmed and out of reach.
  */
-export function TraceFilters({ project, query: q, onChange, end }: { project: string; query: TracesQuery; onChange: (next: TracesQuery) => void; /** Shown at the row's end, before Clear (the span search). */ end?: ReactNode }) {
+export function TraceFilters({ project, query: q, onChange }: { project: string; query: TracesQuery; onChange: (next: TracesQuery) => void }) {
   const id = useId();
-  const add = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -119,12 +120,16 @@ export function TraceFilters({ project, query: q, onChange, end }: { project: st
   const needle = text.trim().toLowerCase();
   const fields = field ? TRACE_FIELDS : TRACE_FIELDS.filter((f) => f.label.toLowerCase().includes(needle));
   const usable = fields.filter((f) => !paused.includes(f.field));
+  /** The first option while text is typed and no field is open: search spans by that name. */
+  const spanText = !field ? text.trim().slice(0, MAX_SEARCH) : "";
+  const lead = spanText ? 1 : 0;
   const values = useValues(project, q, open ? field : null, text);
   const choices = field && values.state === "ok" ? values.values : [];
   const note = field ? valuesNote(field, values, text) : null;
-  const size = field ? choices.length : usable.length;
+  const size = field ? choices.length : lead + usable.length;
   const current = Math.min(at, Math.max(0, size - 1));
-  const activeId = field ? (choices[current] ? `${id}-v-${current}` : undefined) : usable[current] ? `${id}-f-${usable[current].field}` : undefined;
+  const fieldAt = (i: number) => usable[i - lead];
+  const activeId = field ? (choices[current] ? `${id}-v-${current}` : undefined) : lead && current === 0 ? `${id}-span` : fieldAt(current) ? `${id}-f-${fieldAt(current).field}` : undefined;
 
   const show = (next: TraceFilterField | null) => {
     const value = next ? filterValue(q, next) : "";
@@ -141,7 +146,12 @@ export function TraceFilters({ project, query: q, onChange, end }: { project: st
   };
   const close = () => {
     setOpen(false);
-    add.current?.focus();
+    setField(null);
+    setText("");
+  };
+  const searchSpans = (name: string) => {
+    onChange({ ...q, q: name });
+    close();
   };
   const set = (f: TraceFilterField, value: string) => {
     onChange(withFilter(q, f, value));
@@ -150,7 +160,7 @@ export function TraceFilters({ project, query: q, onChange, end }: { project: st
 
   useLayoutEffect(() => {
     if (!open) return;
-    const left = add.current?.getBoundingClientRect().left ?? 0;
+    const left = input.current?.getBoundingClientRect().left ?? 0;
     setShift(Math.max(8 - left, Math.min(0, window.innerWidth - 8 - MENU_WIDTH - left)));
     input.current?.focus();
   }, [open]);
@@ -180,9 +190,10 @@ export function TraceFilters({ project, query: q, onChange, end }: { project: st
       act(() => {
         if (field) {
           if (choices[current]) set(field, choices[current].value);
-        } else if (usable[current]) show(usable[current].field);
+        } else if (lead && current === 0) searchSpans(spanText);
+        else if (fieldAt(current)) show(fieldAt(current).field);
       });
-    else if (!field && e.key === "ArrowRight" && box.selectionStart === text.length && usable[current]) act(() => show(usable[current].field));
+    else if (!field && e.key === "ArrowRight" && box.selectionStart === text.length && fieldAt(current)) act(() => show(fieldAt(current).field));
     else if (field && text === "" && (e.key === "ArrowLeft" || e.key === "Backspace")) act(back);
   };
 
@@ -196,6 +207,37 @@ export function TraceFilters({ project, query: q, onChange, end }: { project: st
             onChange("range" in s ? { ...q, range: s.range as TracesQuery["range"], from: "", to: "" } : { ...q, ...s });
           }}
         />
+        {q.q ? (
+          <li className="exp-pill">
+            <button
+              type="button"
+              className="exp-pill__body"
+              aria-label={`Change span search: ${q.q}`}
+              title={`Span name contains ${q.q}`}
+              onClick={() => {
+                show(null);
+                setText(q.q);
+              }}
+            >
+              <span className="exp-pill__field">Span name</span> <span className="exp-pill__op">contains</span> <span className="exp-pill__value">{q.q}</span>
+            </button>
+            <Tip label="Remove filter">
+              <button
+                type="button"
+                className="exp-pill__x"
+                aria-label={`Remove span search: ${q.q}`}
+                onClick={() => {
+                  onChange({ ...q, q: "" });
+                  input.current?.focus();
+                }}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                </svg>
+              </button>
+            </Tip>
+          </li>
+        ) : null}
         {traceChips(q).map((c) => (
           <li key={c.field} className={`exp-pill${c.paused ? " is-paused" : ""}`}>
             <button type="button" className="exp-pill__body" aria-label={`Change filter: ${chipName(c)}`} title={chipText(c)} disabled={c.paused} onClick={() => show(c.field)}>
@@ -210,7 +252,7 @@ export function TraceFilters({ project, query: q, onChange, end }: { project: st
                 disabled={c.paused}
                 onClick={() => {
                   onChange(withFilter(q, c.field, ""));
-                  add.current?.focus();
+                  input.current?.focus();
                 }}
               >
                 <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -223,7 +265,7 @@ export function TraceFilters({ project, query: q, onChange, end }: { project: st
       </ul>
       <div
         ref={root}
-        className="trx-add"
+        className="exp-field trx-add"
         onBlur={(e) => {
           if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
         }}
@@ -233,34 +275,40 @@ export function TraceFilters({ project, query: q, onChange, end }: { project: st
           close();
         }}
       >
-        <button ref={add} type="button" className="trx-add__btn" aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : show(null))}>
-          Add filter…
-        </button>
+        <div className="trx-add__field">
+          {field ? (
+            <span className="trx-draft">
+              {fieldLabel(field)} <span className="exp-pill__op">=</span>
+            </span>
+          ) : null}
+          <input
+            ref={input}
+            type="text"
+            role="combobox"
+            className="exp-input"
+            aria-label={field ? `Find a value for ${fieldLabel(field)}` : "Add filter, or search spans by name"}
+            aria-expanded={open && size > 0}
+            aria-controls={open && size > 0 ? (field ? `${id}-values` : `${id}-fields`) : undefined}
+            aria-autocomplete="list"
+            aria-activedescendant={open ? activeId : undefined}
+            placeholder={field === "endpoint" ? "Find an endpoint…" : field === "consumer" ? "Find a consumer…" : field ? "Pick a value…" : "Add filter…"}
+            value={text}
+            maxLength={MAX_SEARCH}
+            spellCheck={false}
+            autoComplete="off"
+            onFocus={() => !open && show(field)}
+            onClick={() => !open && show(field)}
+            onChange={(e) => {
+              setText(e.target.value);
+              setAt(0);
+              if (!open) setOpen(true);
+            }}
+            onKeyDown={onKeyDown}
+          />
+        </div>
         {open ? (
           <div className="trx-menu" role="dialog" aria-label="Add filter" style={{ left: shift }} onMouseDown={(e) => e.target !== input.current && e.preventDefault()}>
             <div className="ah-pop exp-menu exp-menu--x trx-panel">
-              <label className="exp-menu__input">
-                <FilterIcon name="filter" />
-                <input
-                  ref={input}
-                  type="text"
-                  role="combobox"
-                  aria-label={field ? `Find a value for ${fieldLabel(field)}` : "Filter traces by"}
-                  aria-expanded={size > 0}
-                  aria-controls={size > 0 ? (field ? `${id}-values` : `${id}-fields`) : undefined}
-                  aria-autocomplete="list"
-                  aria-activedescendant={activeId}
-                  placeholder={field === "endpoint" ? "Find an endpoint…" : field === "consumer" ? "Find a consumer…" : "Filter traces by…"}
-                  value={text}
-                  spellCheck={false}
-                  autoComplete="off"
-                  onChange={(e) => {
-                    setText(e.target.value);
-                    setAt(0);
-                  }}
-                  onKeyDown={onKeyDown}
-                />
-              </label>
               {field ? (
                 <>
                   <p className="exp-menu__head trx-menu__back">
@@ -300,11 +348,21 @@ export function TraceFilters({ project, query: q, onChange, end }: { project: st
                   <p className="exp-menu__head" id={`${id}-head`}>
                     Fields
                   </p>
-                  {fields.length ? (
+                  {lead || fields.length ? (
                     <ul id={`${id}-fields`} role="listbox" aria-labelledby={`${id}-head`}>
+                      {lead ? (
+                        <li id={`${id}-span`} role="option" aria-selected={current === 0} className={current === 0 ? "is-active" : undefined} onMouseMove={() => current !== 0 && setAt(0)} onClick={() => searchSpans(spanText)}>
+                          <span className="exp-menu__ic">
+                            <Icon name="explore" />
+                          </span>
+                          <span className="exp-menu__text">
+                            Span name contains <strong>{spanText}</strong>
+                          </span>
+                        </li>
+                      ) : null}
                       {fields.map((f) => {
                         const off = paused.includes(f.field);
-                        const active = field ? f.field === field : usable[current]?.field === f.field;
+                        const active = field ? f.field === field : fieldAt(current)?.field === f.field;
                         return (
                           <li
                             key={f.field}
@@ -313,7 +371,7 @@ export function TraceFilters({ project, query: q, onChange, end }: { project: st
                             aria-selected={active}
                             aria-disabled={off || undefined}
                             className={active ? "is-active" : undefined}
-                            onMouseMove={() => !field && !off && !active && setAt(usable.indexOf(f))}
+                            onMouseMove={() => !field && !off && !active && setAt(lead + usable.indexOf(f))}
                             onClick={() => !off && show(f.field)}
                           >
                             <span className="exp-menu__ic">{ICONS[f.field]}</span>
@@ -350,9 +408,8 @@ export function TraceFilters({ project, query: q, onChange, end }: { project: st
           </div>
         ) : null}
       </div>
-      {end}
-      {hasFilters(q) ? (
-        <button type="button" className="exp-clear trx-clear" onClick={() => onChange(clearFilters(q))}>
+      {hasFilters(q) || q.q ? (
+        <button type="button" className="exp-clear trx-clear" onClick={() => onChange({ ...clearFilters(q), q: "" })}>
           Clear
         </button>
       ) : null}

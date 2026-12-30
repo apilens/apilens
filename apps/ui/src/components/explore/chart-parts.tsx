@@ -2,9 +2,8 @@
 
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
-// The bar chart's pieces, shared by Explore's status timeline (status-chart.tsx) and the Traces
-// duration chart (traces/duration-chart.tsx), so both draw from one geometry: a 60px plot of bars
-// 2px apart with square corners, the hover band, the selection, the keyboard focus ring, the
+// The bar chart's pieces of Explore's status timeline (status-chart.tsx, which Traces uses too),
+// kept apart so other charts can draw from one geometry: a 60px plot of bars 2px apart with square corners, the hover band, the selection, the keyboard focus ring, the
 // floating tooltip and the axis row under the plot. Classes are explore.css's .exc-*.
 
 /** The plot's height, in px (Figma 219:7511). */

@@ -82,7 +82,24 @@ export function RowText({ href, text, mono = false, onOpen }: { href: string; te
 export const Failed = ({ n }: { n: number }) => <td className={`trx-num ${n > 0 ? "is-failed" : "is-quiet"}`}>{n > 0 ? n.toLocaleString("en-US") : "–"}</td>;
 
 /** The table of the list and of the search: only its rows scroll. `rows` null draws loading ones. */
-export function TableFrame({ label, kind, columns, head, rows, onEnd }: { label: string; /** Its column widths in traces.css. */ kind: "traces" | "spans"; columns: number; head: ReactNode; rows: ReactNode[] | null; /** Called when the last rows scroll into view, as Explore loads its next page. */ onEnd?: () => void }) {
+export function TableFrame({
+  label,
+  kind,
+  columns,
+  head,
+  rows,
+  onEnd,
+  hide,
+}: {
+  label: string;
+  /** Its column widths in traces.css. */ kind: "traces" | "spans";
+  columns: number;
+  head: ReactNode;
+  rows: ReactNode[] | null;
+  /** Called when the last rows scroll into view, as Explore loads its next page. */ onEnd?: () => void;
+  /** Columns the Columns menu hid, by id (traces.css hides them). */
+  hide?: readonly string[];
+}) {
   const scroller = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const call = useRef(onEnd);
@@ -96,7 +113,7 @@ export function TableFrame({ label, kind, columns, head, rows, onEnd }: { label:
   }, [rows]);
   return (
     <div ref={scroller} className="trx-scroll" tabIndex={-1}>
-      <table className={`trx-table trx-table--${kind}`} aria-label={label} aria-busy={rows === null || undefined}>
+      <table className={`trx-table trx-table--${kind}`} aria-label={label} aria-busy={rows === null || undefined} data-hide={hide?.length ? hide.join(" ") : undefined}>
         <thead>
           <tr>{head}</tr>
         </thead>
@@ -182,7 +199,37 @@ function Services({ names }: { names: readonly string[] }) {
  * which services it crossed, where its time went, how many spans and failures, and how long it took
  * next to the slowest on the page.
  */
-export function TraceTable({ project, rows, sort, onSort, onEnd, openId, onOpen }: { project: string; rows: readonly TraceRow[] | null; sort: TraceSort; onSort: (sort: TraceSort) => void; onEnd?: () => void; /** The trace open in the drawer. */ openId?: string | null; onOpen?: (href: string, e: MouseEvent<HTMLAnchorElement>) => void }) {
+/** The columns the Columns menu can hide, with their place in the row (traces.css). Time and Trace always show. */
+export const TRACE_COLUMNS = [
+  { id: "status", label: "Status" },
+  { id: "services", label: "Services" },
+  { id: "split", label: "Time spent" },
+  { id: "spans", label: "Spans" },
+  { id: "duration", label: "Duration" },
+] as const;
+export type TraceColumn = (typeof TRACE_COLUMNS)[number]["id"];
+
+export function TraceTable({
+  project,
+  rows,
+  sort,
+  onSort,
+  onEnd,
+  openId,
+  onOpen,
+  hide,
+}: {
+  project: string;
+  rows: readonly TraceRow[] | null;
+  sort: TraceSort;
+  onSort: (sort: TraceSort) => void;
+  onEnd?: () => void;
+  /** The trace open in the drawer. */
+  openId?: string | null;
+  onOpen?: (href: string, e: MouseEvent<HTMLAnchorElement>) => void;
+  /** Columns hidden from the Columns menu (TRACE_COLUMNS ids). */
+  hide?: readonly TraceColumn[];
+}) {
   const tz = useTimeZone();
   const slowest = Math.max(1, ...(rows ?? []).map((r) => r.duration_ms));
   return (
@@ -190,6 +237,7 @@ export function TraceTable({ project, rows, sort, onSort, onEnd, openId, onOpen 
       label="Stored traces"
       kind="traces"
       onEnd={onEnd}
+      hide={hide}
       columns={8}
       head={
         <>
