@@ -467,7 +467,6 @@ export function PillBar({
 
   return (
     <div className="exp">
-      <FilterIcon name="filter" />
       <ul className="exp-pills" aria-label="Active filters">
           {shown.map(({ c, i }, n) => {
             const value = pillValue(c);
