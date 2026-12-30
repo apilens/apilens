@@ -9,6 +9,7 @@ import { BAR_ROOM, type GapReason, type TraceTree, type TreeNode, type TreeRow, 
 import { Icon } from "../icons";
 import { StateBox } from "../states";
 import { SpanIcon } from "./span-icon";
+import { SpanPanel } from "./span-panel";
 
 /** Heights in px that the drawn window depends on; trace.css uses the same numbers. */
 const ROW_H = 30;
@@ -31,19 +32,27 @@ const NONE: ReadonlySet<string> = new Set();
  * The span tree beside its timeline (Figma 641:807). Only the rows in view are in the page, and the
  * tree is one tab stop: the arrow keys move and open, Enter or Space selects. It is mounted anew
  * for each answer, so its open rows belong to one trace as it was read.
+ *
+ * Picking a span opens its panel (SpanPanel, as Apitally's) in the timeline's place; the names
+ * stay, the picked row highlighted. Another row switches the panel, and the arrow keys walk it;
+ * ×, Esc or the same row again closes it and the bars come back.
  */
 export function Waterfall({
   tree,
   findings,
   selected,
   onSelect,
+  details,
 }: {
   tree: TraceTree;
   /** Null until the summary has arrived, which may be after the rows are drawn. */
   findings: readonly TracePerformanceFinding[] | null;
   /** The span of the URL, "" for none. It may not be in the tree. */
   selected: string;
-  onSelect: (spanId: string) => void;
+  /** `replace` while the arrow keys walk the open panel, so they leave no history behind. */
+  onSelect: (spanId: string, how?: "push" | "replace") => void;
+  /** Where the span panel reads a span's details. */
+  details: { project: string; traceId: string; start: string };
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => initialOpen(tree, findings ?? [], selected));
   const [logs, setLogs] = useState(true);
@@ -62,6 +71,30 @@ export function Waterfall({
   const reveal = useRef<string | null>(null);
   const takeFocus = useRef(false);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
+  /** The span panel shows over the timeline: open for a linked span, and whenever a span is picked. */
+  const [panel, setPanel] = useState(() => tree.spans.has(selected));
+  const panelSpan = panel ? tree.spans.get(selected) : undefined;
+  const panelOpen = panelSpan !== undefined;
+  const closePanel = useCallback(() => {
+    setPanel(false);
+    takeFocus.current = true;
+    redraw();
+  }, []);
+  // Esc closes the panel before anything else takes it (the drawer's own Esc reads `defaultPrevented`).
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+      if (document.querySelector(".org-pop, .ext-pop, .ah-dialog[open]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closePanel();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [panelOpen, closePanel]);
 
   const keep = useMemo(() => new Set(selected ? [selected] : []), [selected]);
   const rows = useMemo(() => visibleRows(tree, { logs, failedOnly, open, keep }), [tree, logs, failedOnly, open, keep]);
@@ -151,15 +184,24 @@ export function Waterfall({
     });
   }, []);
   const pick = useCallback((r: TreeRow) => {
-    if (r.type === "span") onSelect(r.span.span_id);
-    else if (r.type === "gap") toggle(r.key);
-  }, [onSelect, toggle]);
+    if (r.type === "span") {
+      // The open row again closes its panel; any other span opens (or switches) it.
+      if (panelOpen && r.span.span_id === selected) setPanel(false);
+      else {
+        setPanel(true);
+        onSelect(r.span.span_id);
+      }
+    } else if (r.type === "gap") toggle(r.key);
+  }, [onSelect, toggle, panelOpen, selected]);
 
   const moveTo = (i: number) => {
     takeFocus.current = true;
     setFocusKey(rows[i].key);
     redraw();
     scrollTo(i, false);
+    // With the panel open the arrows walk it: the span moved to is shown.
+    const r = rows[i];
+    if (panelOpen && r.type === "span") onSelect(r.span.span_id, "replace");
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const row = rows[focused];
@@ -227,6 +269,7 @@ export function Waterfall({
           }
         />
       ) : null}
+      <div className={`trw-wrap${panelOpen ? " has-panel" : ""}`} hidden={unfailed}>
       <div
         className="trw"
         hidden={unfailed}
@@ -272,6 +315,12 @@ export function Waterfall({
             </div>
           </div>
         </div>
+      </div>
+      {panelSpan ? (
+        <div className="trw-panel">
+          <SpanPanel key={panelSpan.span.span_id} project={details.project} traceId={details.traceId} start={details.start} span={panelSpan.span} offsetMs={panelSpan.at - tree.startMs} onClose={closePanel} />
+        </div>
+      ) : null}
       </div>
     </>
   );
