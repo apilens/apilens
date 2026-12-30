@@ -61,8 +61,10 @@ export function RowText({ href, text, mono = false }: { href: string; text: stri
 
 export const Failed = ({ n }: { n: number }) => <td className={`trx-num${n > 0 ? " is-failed" : ""}`}>{n.toLocaleString("en-US")}</td>;
 
+type TableKind = "traces" | "spans" | "dependencies";
+
 /** The table of the list and of the search: only its rows scroll. `rows` null draws loading ones. */
-export function TableFrame({ label, kind, columns, head, rows }: { label: string; /** Its column widths in traces.css. */ kind: "traces" | "spans"; columns: number; head: ReactNode; rows: ReactNode[] | null }) {
+export function TableFrame({ label, kind, columns, head, rows }: { label: string; /** Its column widths, in traces.css or dependencies.css. */ kind: TableKind; columns: number; head: ReactNode; rows: ReactNode[] | null }) {
   return (
     <div className="trx-scroll" tabIndex={-1}>
       <table className={`trx-table trx-table--${kind}`} aria-label={label} aria-busy={rows === null || undefined}>

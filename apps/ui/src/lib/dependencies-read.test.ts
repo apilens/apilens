@@ -1,0 +1,139 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type DependencyId, parseDependenciesQuery } from "./dependencies";
+import { readCalls, readDependencies, readSummary } from "./dependencies-read";
+import { ApiError, type Dependencies, type DependencyRow, type DependencySpan, type DependencySpans } from "./identity";
+import { SessionExpiredError } from "./server-session";
+import { STORED_CHECK_MS } from "./traces-read";
+
+const APP = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
+const ROW = { kind: "db", system: "postgresql", target: "payments", operation: "SELECT", calls: 3 } as DependencyRow;
+const KIND = { kind: "db" as const, calls: 3, errors: 0, total_ms: 30 };
+const answer = (dependencies: DependencyRow[]): Dependencies => ({ range: "24h", from: "", to: "", requests: 5, request_ms: 100, kinds: dependencies.length ? [KIND] : [], dependencies, more: 0 });
+const EMPTY = { requests: 5, request_ms: 100, kinds: [], dependencies: [], more: 0 };
+const down = () => new ApiError({ status: 503, code: "unavailable" });
+
+const session = { call: <T>(fn: (o: { accessToken: string }) => Promise<T>) => fn({ accessToken: "at" }) };
+
+type Options = { signal?: AbortSignal };
+/** A read that gives each call the next answer: a value, an error, or what a function makes of its options. */
+function answering<T>(answers: (T | Error | ((o: Options) => Promise<T>))[]) {
+  return vi.fn(async (_project: string, _q: Record<string, unknown>, o: Options) => {
+    const next = answers.shift();
+    if (next === undefined) throw new Error("one read too many");
+    if (next instanceof Error) throw next;
+    return typeof next === "function" ? (next as (o: Options) => Promise<T>)(o) : next;
+  });
+}
+const client = (...answers: Parameters<typeof answering<Dependencies>>[0]) => {
+  const dependencies = answering(answers);
+  return { dependencies, params: () => dependencies.mock.calls.map((c) => c[1]) };
+};
+const query = (url: Record<string, string>) => parseDependenciesQuery(url, "production");
+const read = (url: Record<string, string>, c: ReturnType<typeof client>) => readDependencies(session, "shop", query(url), c as never);
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("readDependencies", () => {
+  it("17. reads once when there are rows, and the summary without the kind", async () => {
+    const url = { range: "6h", app: APP, method: "POST", path: "/v1/charges", dep: "db" };
+    const params = { range: "6h", env: "production", app: APP, method: "POST", path: "/v1/charges" };
+    const rows = client(answer([ROW]));
+    expect(await read(url, rows)).toEqual({ ...EMPTY, kinds: [KIND], dependencies: [ROW], counted: true });
+    expect(rows.params()).toEqual([{ ...params, kind: "db" }]);
+
+    for (const dependencies of [[ROW], []]) {
+      const c = client(answer(dependencies));
+      expect(await readSummary(session, "shop", query(url), c as never)).toMatchObject({ dependencies, counted: true });
+      expect(c.params()).toEqual([params]);
+    }
+    // Nothing narrows this one, and it still does not check.
+    const plain = client(answer([]));
+    expect((await readSummary(session, "shop", query({}), plain as never)).counted).toBe(true);
+    expect(plain.dependencies).toHaveBeenCalledTimes(1);
+  });
+
+  it("18. says nothing was counted when 7 days of every environment are empty too", async () => {
+    const c = client(answer([]), answer([]));
+    expect(await read({}, c)).toEqual({ ...EMPTY, counted: false });
+    expect(c.params()).toEqual([{ range: "24h", env: "production" }, { range: "7d" }]);
+  });
+
+  it("19. says something was counted when 7 days have a dependency", async () => {
+    expect(await read({}, client(answer([]), answer([ROW])))).toEqual({ ...EMPTY, counted: true });
+  });
+
+  it("20. assumes something was counted when the check fails or takes over 3 seconds", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await read({}, client(answer([]), down()))).toEqual({ ...EMPTY, counted: true });
+    expect(log).toHaveBeenCalledExactlyOnceWith("trace read failed: dependencies/counted status=503 code=unavailable request_id=-");
+
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    const c = client(answer([]), (o) => new Promise((_, reject) => o.signal?.addEventListener("abort", () => reject(new ApiError({ status: 0, code: "timeout" })))));
+    const page = read({}, c);
+    await vi.waitFor(() => expect(c.dependencies).toHaveBeenCalledTimes(2));
+    limit.abort();
+    expect((await page).counted).toBe(true);
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(STORED_CHECK_MS);
+    expect(STORED_CHECK_MS).toBe(3000);
+  });
+
+  it("21. does not check with a kind, an endpoint or an app set", async () => {
+    for (const url of [{ dep: "queue" }, { method: "GET", path: "/" }, { app: APP }] as Record<string, string>[]) {
+      const c = client(answer([]));
+      expect((await read(url, c)).counted).toBe(true);
+      expect(c.dependencies).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("22. does not check when the read already covered 7 days of every environment", async () => {
+    const c = client(answer([]));
+    expect((await read({ range: "7d", env: "all" }, c)).counted).toBe(false);
+    expect(c.dependencies).toHaveBeenCalledTimes(1);
+    // One environment, or a window, is not everything.
+    expect((await read({ range: "7d" }, client(answer([]), answer([ROW])))).counted).toBe(true);
+    expect((await read({ range: "7d", env: "all", from: "2026-12-20T10:00:00Z", to: "2026-12-21T10:00:00Z" }, client(answer([]), answer([ROW])))).counted).toBe(true);
+  });
+});
+
+describe("readCalls", () => {
+  const SPAN: DependencySpan = {
+    trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", span_id: "00f067aa0ba902b7", name: "POST", service_name: "payments-api", start: "2026-12-27T14:57:47Z", duration_ms: 4210, status: "error",
+    method: "POST", path: "/v1/charges", consumer_id: "acme", attributes: { "url.full": "https://api.stripe.com/v1/charges?key=secret", "db.statement": "SELECT secret" },
+  };
+  const spans = (...list: DependencySpan[]): DependencySpans => ({ range: "24h", from: "", to: "", spans: list });
+  async function calls(url: Record<string, string>, open: DependencyId, next: DependencySpans | Error) {
+    const dependencySpans = answering([next]);
+    const list = await readCalls(session, "shop", { ...query({ ...url, sel_kind: open.kind, sel_system: open.system }), open }, { dependencySpans } as never);
+    return { list, params: dependencySpans.mock.calls[0][1] };
+  }
+
+  it("23. asks for exactly the open dependency", async () => {
+    const all = await calls({ env: "all", from: "2026-12-26T10:00:00Z", to: "2026-12-27T10:00:00Z", app: APP, method: "POST", path: "/v1/charges", dep: "http", calls: "latest", failed: "1" }, { kind: "http", system: "http", target: "api.stripe.com", operation: "POST" }, spans());
+    expect(all.params).toEqual({
+      from: "2026-12-26T10:00:00Z", to: "2026-12-27T10:00:00Z", app: APP, method: "POST", path: "/v1/charges",
+      kind: "http", system: "http", target: "api.stripe.com", has_target: true, operation: "POST", status: "error", sort: "latest", limit: 20,
+    });
+    const bare = await calls({}, { kind: "db", system: "sqlite", target: "", operation: "" }, spans());
+    expect(bare.params).toEqual({ range: "24h", env: "production", kind: "db", system: "sqlite", target: "", has_target: true, sort: "slowest", limit: 20 });
+  });
+
+  it("24. keeps the attributes on the server", async () => {
+    const { list } = await calls({}, { kind: "http", system: "http", target: "api.stripe.com", operation: "POST" }, spans(SPAN, { ...SPAN, status: "unset", attributes: null }));
+    const { trace_id, span_id, start, duration_ms, method, path } = SPAN;
+    expect(list).toEqual([
+      { trace_id, span_id, title: "POST api.stripe.com/v1/charges", start, duration_ms, failed: true, method, path },
+      { trace_id, span_id, title: "POST", start, duration_ms, failed: false, method, path },
+    ]);
+    expect(JSON.stringify(list)).not.toContain("secret");
+  });
+
+  it("25. does not hide that the session is over, or that a read failed", async () => {
+    const over = () => new SessionExpiredError();
+    await expect(read({}, client(over()))).rejects.toThrow(SessionExpiredError);
+    await expect(read({}, client(answer([]), over()))).rejects.toThrow(SessionExpiredError);
+    await expect(readSummary(session, "shop", query({ dep: "db" }), client(over()) as never)).rejects.toThrow(SessionExpiredError);
+    await expect(calls({}, { kind: "db", system: "sqlite", target: "", operation: "" }, over())).rejects.toThrow(SessionExpiredError);
+    await expect(read({}, client(down()))).rejects.toThrow("unavailable");
+  });
+});

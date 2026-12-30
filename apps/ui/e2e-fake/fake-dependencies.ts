@@ -1,0 +1,166 @@
+// The query role's dependencies for the fake server: `GET /dependencies` and `/dependencies/spans`
+// over seeded groups and spans, with the API's filters, order and limits
+// (internal/analytics/query/traces.go). `fake-identity.ts` checks the user and the project first.
+// Types only are imported, because Node runs this file as it is.
+import type { Dependencies, DependencyKind, DependencyRow, DependencySpan, DependencySpans } from "../src/lib/identity.ts";
+
+/** Whose requests made the calls, and when; what it leaves out is production, no app, no endpoint and now. */
+interface Caller {
+  environment?: string;
+  app_id?: string;
+  method?: string;
+  path?: string;
+  start?: string;
+}
+/** What one endpoint's requests counted of one dependency. */
+export interface FakeGroup extends Caller {
+  kind: DependencyKind;
+  system: string;
+  target?: string;
+  operation?: string;
+  /** Requests that called it; every call was its own request when left out. */
+  requests?: number;
+  calls: number;
+  errors?: number;
+  total_ms: number;
+  max_ms?: number;
+}
+/** One endpoint's requests, whether or not they called anything. */
+export interface FakeRequests extends Caller {
+  requests: number;
+  request_ms: number;
+}
+/** A stored span that is a call. */
+export interface FakeCall extends Caller {
+  kind: DependencyKind;
+  system: string;
+  target?: string;
+  operation?: string;
+  trace_id: string;
+  span_id: string;
+  name: string;
+  duration_ms: number;
+  status?: "ok" | "error" | "unset";
+  attributes?: Record<string, string>;
+}
+
+/**
+ * The reads a test can make fail or wait: `kind` is the list of one kind, `check` the 7 days of every
+ * environment and nothing else, `all` any other list, and `calls` the stored spans.
+ */
+export type DependencyReadName = "all" | "kind" | "check" | "calls";
+
+export interface DependencySeed {
+  requests?: FakeRequests[];
+  groups?: FakeGroup[];
+  calls?: FakeCall[];
+  fail?: DependencyReadName[];
+  delay_ms?: Partial<Record<DependencyReadName, number>>;
+}
+
+let seed: DependencySeed = {};
+let reads: { read: DependencyReadName; query: Record<string, string> }[] = [];
+
+/** Replaces every seeded number, call, failure and delay, and forgets the reads; `{}` is a project that calls nothing. */
+export function seedDependencies(next: DependencySeed): void {
+  seed = next;
+  reads = [];
+}
+/** The reads answered (or failed) since the last seed, oldest first, without `project`. */
+export const dependencyReads = () => reads;
+
+type Answer = { status: 200; body: Dependencies | DependencySpans } | { status: 422 | 503; code: string };
+
+const RANGE_MS: Record<string, number> = { "1h": 3_600_000, "6h": 21_600_000, "24h": 86_400_000, "7d": 604_800_000 };
+/** The most dependencies the API lists. */
+const LISTED = 200;
+
+const sum = <T>(list: readonly T[], of: (t: T) => number) => list.reduce((n, t) => n + of(t), 0);
+const round = (n: number, digits: number) => Math.round(n * 10 ** digits) / 10 ** digits;
+
+export async function dependenciesAnswer(path: string, p: URLSearchParams): Promise<Answer> {
+  const { requests = [], groups = [], calls = [], fail = [], delay_ms: delays = {} } = seed;
+  const get = (key: string) => p.get(key) ?? "";
+  const query = Object.fromEntries([...p].filter(([k]) => k !== "project"));
+  const read: DependencyReadName = path.endsWith("/spans") ? "calls" : get("kind") ? "kind" : Object.keys(query).length === 1 && query.range === "7d" ? "check" : "all";
+  reads.push({ read, query });
+  // Taken before the wait, so a test can change what the next read does while this one waits.
+  const wait = delays[read] ?? 0;
+  if (wait) await new Promise((done) => setTimeout(done, wait));
+  if (fail.includes(read)) return { status: 503, code: "unavailable" };
+
+  const to = Date.parse(get("to")) || Date.now() + 1000;
+  const from = Date.parse(get("from")) || to - (RANGE_MS[get("range")] ?? RANGE_MS["24h"]);
+  const inScope = (c: Caller) => {
+    const at = c.start ? Date.parse(c.start) : Date.now();
+    return (
+      at >= from && at < to &&
+      (!get("env") || (c.environment ?? "production") === get("env")) &&
+      (!get("app") || c.app_id === get("app")) &&
+      (!get("method") || c.method === get("method").toUpperCase()) &&
+      (!get("path") || c.path === get("path"))
+    );
+  };
+  const window = { range: get("range") || "24h", from: new Date(from).toISOString(), to: new Date(to).toISOString() };
+
+  if (read === "calls") {
+    if (!["db", "http", "cache", "queue", "other"].includes(get("kind"))) return { status: 422, code: "validation_failed" };
+    const found = calls.filter(
+      (c) =>
+        inScope(c) &&
+        c.kind === get("kind") &&
+        (!get("system") || c.system === get("system")) &&
+        ((!get("target") && get("has_target") !== "true") || (c.target ?? "") === get("target")) &&
+        (!get("operation") || c.operation === get("operation").toUpperCase()) &&
+        (!get("status") || (c.status ?? "ok") === get("status")),
+    );
+    const spans = found.map((c): DependencySpan => ({
+      trace_id: c.trace_id,
+      span_id: c.span_id,
+      name: c.name,
+      service_name: "payments-api",
+      start: c.start ?? new Date().toISOString(),
+      duration_ms: c.duration_ms,
+      status: c.status ?? "ok",
+      method: c.method ?? "",
+      path: c.path ?? "",
+      consumer_id: "",
+      attributes: c.attributes ?? {},
+    }));
+    const latest = (a: DependencySpan, b: DependencySpan) => Date.parse(b.start) - Date.parse(a.start) || a.span_id.localeCompare(b.span_id);
+    spans.sort((a, b) => (get("sort") === "latest" ? 0 : b.duration_ms - a.duration_ms) || latest(a, b));
+    return { status: 200, body: { ...window, spans: spans.slice(0, Number(get("limit") || 20)) } };
+  }
+
+  // The requests are of the whole scope, whatever kind is asked for.
+  const scoped = requests.filter(inScope);
+  const total = { requests: sum(scoped, (r) => r.requests), request_ms: sum(scoped, (r) => r.request_ms) };
+  const counted = groups.filter((g) => inScope(g) && (!get("kind") || g.kind === get("kind")));
+  const by = <K extends string>(key: (g: FakeGroup) => K) => {
+    const out = new Map<K, FakeGroup[]>();
+    for (const g of counted) out.set(key(g), [...(out.get(key(g)) ?? []), g]);
+    return [...out.values()];
+  };
+  const kinds = by((g) => g.kind)
+    .map((list) => ({ kind: list[0].kind, calls: sum(list, (g) => g.calls), errors: sum(list, (g) => g.errors ?? 0), total_ms: sum(list, (g) => g.total_ms) }))
+    .sort((a, b) => b.total_ms - a.total_ms || b.calls - a.calls || a.kind.localeCompare(b.kind));
+  const nameOf = (g: Pick<FakeGroup, "kind" | "system" | "target" | "operation">) => JSON.stringify([g.kind, g.system, g.target ?? "", g.operation ?? ""]);
+  const dependencies = by(nameOf)
+    .map((list): DependencyRow => {
+      const [{ kind, system, target = "", operation = "" }] = list;
+      const n = { requests: sum(list, (g) => g.requests ?? g.calls), calls: sum(list, (g) => g.calls), errors: sum(list, (g) => g.errors ?? 0), total_ms: sum(list, (g) => g.total_ms) };
+      const avg = n.total_ms / n.calls;
+      return {
+        kind, system, target, operation, ...n,
+        avg_ms: round(avg, 2),
+        max_ms: Math.max(...list.map((g) => g.max_ms ?? avg)),
+        calls_per_request: round(n.calls / n.requests, 2),
+        request_p50_ms: 0,
+        request_p95_ms: 0,
+        share_of_request_ms: total.request_ms ? round(n.total_ms / total.request_ms, 4) : null,
+        share_of_requests: total.requests ? round(n.requests / total.requests, 4) : null,
+      };
+    })
+    .sort((a, b) => b.total_ms - a.total_ms || b.calls - a.calls || nameOf(a).localeCompare(nameOf(b)));
+  return { status: 200, body: { ...window, ...total, kinds, dependencies: dependencies.slice(0, LISTED), more: Math.max(0, dependencies.length - LISTED) } };
+}
