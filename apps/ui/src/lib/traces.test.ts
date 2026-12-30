@@ -6,6 +6,7 @@ import {
   TRACE_FIELDS,
   bucketLabel,
   bucketName,
+  droppedParams,
   clearFilters,
   consumersApi,
   durationCaption,
@@ -196,7 +197,7 @@ describe("filters", () => {
     expect(traceChips({ ...FULL, q: "" }).map((c) => `${c.label} ${c.op} ${c.value}`)).toEqual([
       "Endpoint = POST /v1/charges/{id}",
       "Outcome = Failed",
-      "Duration  500 ms to 1 s",
+      "Duration = 500 ms to 1 s",
       "Type = Request",
       "Consumer = acme & co",
       "Dependency = Database",
@@ -206,7 +207,7 @@ describe("filters", () => {
     expect(duration(500, 0)).toEqual(["≥ 500 ms"]);
     expect(duration(0, 1)).toEqual(["< 1 ms"]);
     expect(duration(0, 0)).toEqual([]);
-    expect(duration(1500, 60_000)).toEqual([" 1.5 s to 1 min"]);
+    expect(duration(1500, 60_000)).toEqual(["= 1.5 s to 1 min"]);
   });
 
   it("replaces a filter's earlier value, both ends of a duration included", () => {
@@ -276,8 +277,8 @@ describe("rows", () => {
     expect(status(200, 2)).toEqual({ text: "200", tone: "neutral" });
     expect(status(422)).toEqual({ text: "422", tone: "warn" });
     expect(status(503)).toEqual({ text: "503", tone: "error" });
-    expect(status(0, 1)).toEqual({ text: "Failed", tone: "error" });
-    expect(status(0)).toEqual({ text: "OK", tone: "neutral" });
+    expect(status(0, 1)).toEqual({ text: "Error", tone: "error" });
+    expect(status(0)).toEqual({ text: "–", tone: "none" });
   });
 
   it("links with the start time only when the trace is shorter than a day", () => {
@@ -294,7 +295,7 @@ describe("rows", () => {
   });
 
   it("names a dependency by system and target", () => {
-    expect(spanDependency({ dep_system: "postgresql", dep_target: "payments" })).toBe("postgresql · payments");
+    expect(spanDependency({ dep_system: "postgresql", dep_target: "payments" })).toBe("postgresql / payments");
     expect(spanDependency({ dep_system: "redis", dep_target: "" })).toBe("redis");
     expect(spanDependency({ dep_system: "", dep_target: "" })).toBe("");
   });
@@ -311,5 +312,15 @@ describe("rows", () => {
     expect(searchFooter(7, false)).toBe("7 traces with a matching stored span");
     expect(searchFooter(1, false)).toBe("1 trace with a matching stored span");
     expect(searchFooter(100, true)).toBe("Showing 100 traces with a matching stored span. More match, so narrow the search or the time range.");
+  });
+});
+
+describe("droppedParams", () => {
+  const read = (s: string) => droppedParams(new URLSearchParams(s), parseTracesQuery(Object.fromEntries(new URLSearchParams(s)), "production"));
+  it("names the filters a link had that could not be read", () => {
+    expect(read("env=all&status=nope&method=POST")).toEqual(["method=POST", "status=nope"]);
+  });
+  it("leaves out the defaults and the filters that were read", () => {
+    expect(read("env=all&range=24h&sort=latest&consumer=acme")).toEqual([]);
   });
 });

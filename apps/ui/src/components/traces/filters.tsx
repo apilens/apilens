@@ -9,10 +9,12 @@ import {
   type TracesQuery,
   TRACE_FIELDS,
   askRoute,
+  clearFilters,
   consumersApi,
   fieldLabel,
   filterValue,
   fixedChoices,
+  hasFilters,
   pausedFilters,
   traceChips,
   tracesApi,
@@ -37,8 +39,8 @@ const ICONS: Record<TraceFilterField, ReactNode> = {
 
 /** How long after the last key a consumer search is sent. */
 const SEARCH_WAIT_MS = 250;
-/** The menu's two panels side by side, with the gap between them (Figma 645:2239). */
-const MENU_WIDTH = 526;
+/** The menu's width: one panel, whose fields give way to the open one's values, as Explore's. */
+const MENU_WIDTH = 300;
 
 /** A chip's text, as it reads on screen. */
 const chipText = (c: TraceChip) => [c.label, c.op, c.value].filter(Boolean).join(" ");
@@ -102,7 +104,7 @@ function valuesNote(field: TraceFilterField, values: Values, text: string): stri
  * beside them the values of the one that is open; one box searches whichever list is current.
  * During a span search the filters it cannot use are dimmed and out of reach.
  */
-export function TraceFilters({ project, query: q, onChange }: { project: string; query: TracesQuery; onChange: (next: TracesQuery) => void }) {
+export function TraceFilters({ project, query: q, onChange, end }: { project: string; query: TracesQuery; onChange: (next: TracesQuery) => void; /** Shown at the row's end, before Clear (the span search). */ end?: ReactNode }) {
   const id = useId();
   const add = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -259,36 +261,74 @@ export function TraceFilters({ project, query: q, onChange }: { project: string;
                   onKeyDown={onKeyDown}
                 />
               </label>
-              <p className="exp-menu__head" id={`${id}-head`}>
-                Fields
-              </p>
-              {fields.length ? (
-                <ul id={`${id}-fields`} role="listbox" aria-labelledby={`${id}-head`}>
-                  {fields.map((f) => {
-                    const off = paused.includes(f.field);
-                    const active = field ? f.field === field : usable[current]?.field === f.field;
-                    return (
-                      <li
-                        key={f.field}
-                        id={`${id}-f-${f.field}`}
-                        role="option"
-                        aria-selected={active}
-                        aria-disabled={off || undefined}
-                        className={active ? "is-active" : undefined}
-                        onMouseMove={() => !field && !off && !active && setAt(usable.indexOf(f))}
-                        onClick={() => !off && show(f.field)}
-                      >
-                        <span className="exp-menu__ic">{ICONS[f.field]}</span>
-                        <span className="exp-menu__text">{f.label}</span>
-                        {off ? <span className="exp-menu__detail">paused</span> : null}
-                      </li>
-                    );
-                  })}
-                </ul>
+              {field ? (
+                <>
+                  <p className="exp-menu__head trx-menu__back">
+                    <button type="button" onClick={back}>
+                      Fields
+                    </button>
+                    <span aria-hidden="true">/</span>
+                    <span>{fieldLabel(field)}</span>
+                  </p>
+                  {choices.length ? (
+                    <ul id={`${id}-values`} className="trx-values" role="listbox" aria-label={`${fieldLabel(field)} values`}>
+                      {choices.map((v, i) => (
+                        <li
+                          key={v.value}
+                          id={`${id}-v-${i}`}
+                          role="option"
+                          aria-selected={i === current}
+                          className={i === current ? "is-active" : undefined}
+                          title={v.label}
+                          onMouseMove={() => i !== current && setAt(i)}
+                          onClick={() => set(field, v.value)}
+                        >
+                          <span className={field === "endpoint" ? "is-mono" : undefined}>{v.label}</span>
+                          {v.detail ? <small>{v.detail}</small> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {note ? (
+                    <p className={`exp-menu__note${values.state === "failed" ? " is-error" : ""}`} role={values.state === "failed" ? "alert" : "status"}>
+                      {note}
+                    </p>
+                  ) : null}
+                </>
               ) : (
-                <p className="exp-menu__note" role="status">
-                  No matches.
-                </p>
+                <>
+                  <p className="exp-menu__head" id={`${id}-head`}>
+                    Fields
+                  </p>
+                  {fields.length ? (
+                    <ul id={`${id}-fields`} role="listbox" aria-labelledby={`${id}-head`}>
+                      {fields.map((f) => {
+                        const off = paused.includes(f.field);
+                        const active = field ? f.field === field : usable[current]?.field === f.field;
+                        return (
+                          <li
+                            key={f.field}
+                            id={`${id}-f-${f.field}`}
+                            role="option"
+                            aria-selected={active}
+                            aria-disabled={off || undefined}
+                            className={active ? "is-active" : undefined}
+                            onMouseMove={() => !field && !off && !active && setAt(usable.indexOf(f))}
+                            onClick={() => !off && show(f.field)}
+                          >
+                            <span className="exp-menu__ic">{ICONS[f.field]}</span>
+                            <span className="exp-menu__text">{f.label}</span>
+                            {off ? <span className="exp-menu__detail">paused</span> : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="exp-menu__note" role="status">
+                      No matches.
+                    </p>
+                  )}
+                </>
               )}
               <p className="exp-menu__keys" aria-hidden="true">
                 <span>
@@ -297,42 +337,25 @@ export function TraceFilters({ project, query: q, onChange }: { project: string;
                 <span>
                   <kbd>↵</kbd> pick
                 </span>
+                {field ? (
+                  <span>
+                    <kbd>⌫</kbd> back
+                  </span>
+                ) : null}
                 <span>
                   <kbd>Esc</kbd> close
                 </span>
               </p>
             </div>
-            {field ? (
-              <div className="ah-pop trx-values">
-                {choices.length ? (
-                  <ul id={`${id}-values`} role="listbox" aria-label={`${fieldLabel(field)} values`}>
-                    {choices.map((v, i) => (
-                      <li
-                        key={v.value}
-                        id={`${id}-v-${i}`}
-                        role="option"
-                        aria-selected={i === current}
-                        className={i === current ? "is-active" : undefined}
-                        title={v.label}
-                        onMouseMove={() => i !== current && setAt(i)}
-                        onClick={() => set(field, v.value)}
-                      >
-                        <span className={field === "endpoint" ? "is-mono" : undefined}>{v.label}</span>
-                        {v.detail ? <small>{v.detail}</small> : null}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {note ? (
-                  <p className={`exp-menu__note${values.state === "failed" ? " is-error" : ""}`} role={values.state === "failed" ? "alert" : "status"}>
-                    {note}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
           </div>
         ) : null}
       </div>
+      {end}
+      {hasFilters(q) ? (
+        <button type="button" className="exp-clear trx-clear" onClick={() => onChange(clearFilters(q))}>
+          Clear
+        </button>
+      ) : null}
     </div>
   );
 }
