@@ -409,7 +409,7 @@ export function sortEndpoints(endpoints: readonly EndpointTraffic[], sort: Endpo
     .map((x) => x.e);
 }
 
-// Declared routes and path search (#1003) ---------------------------------------------------------
+// Path search (#1003) ----------------------------------------------------------------------------
 
 /** The longest path search the table takes. */
 export const MAX_ENDPOINT_SEARCH = 200;
@@ -427,23 +427,6 @@ export function searchEndpoints(endpoints: readonly EndpointTraffic[], search: s
   const needle = search.trim().toLowerCase();
   if (!needle) return [...endpoints];
   return endpoints.filter((e) => `${e.method.toUpperCase()} ${e.path}`.toLowerCase().includes(needle));
-}
-
-/**
- * The endpoints with traffic apart from the routes an app declared without any (`discovered_only`):
- * those have zero counts, so the table would show them like fast endpoints; they are listed on
- * their own instead.
- */
-export function splitDeclared(endpoints: readonly EndpointTraffic[]): { active: EndpointTraffic[]; declared: EndpointTraffic[] } {
-  const active: EndpointTraffic[] = [];
-  const declared: EndpointTraffic[] = [];
-  for (const e of endpoints) (e.discovered_only ? declared : active).push(e);
-  return { active, declared };
-}
-
-/** `3 declared routes without traffic`, `1 declared route without traffic`. */
-export function declaredLabel(n: number): string {
-  return `${n.toLocaleString("en-US")} declared ${n === 1 ? "route" : "routes"} without traffic`;
 }
 
 export const TRAFFIC_LOAD_FAILED ="We couldn’t load traffic just now.";
