@@ -222,6 +222,7 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerTraces(api, s)
 	registerTraceReads(api, s)
 	registerTraceSearch(api, s)
+	registerTraceFacets(api, s)
 	registerDependencyDetail(api, s)
 	registerDependencyStatus(api, s)
 	registerDependencyLatency(api, s)

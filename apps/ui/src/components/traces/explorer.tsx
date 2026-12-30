@@ -16,6 +16,7 @@ import { StateBox } from "../states";
 import { Tip } from "../explore/tip";
 import { ScopePick } from "../traffic/scope-select";
 import { DurationChart } from "./duration-chart";
+import { TraceFacetPanel } from "./facets";
 import { TraceFilters } from "./filters";
 import { SpanTable } from "./span-table";
 import { TraceTable } from "./trace-table";
@@ -108,6 +109,8 @@ export function TracesExplorer({
   const [search, setSearch] = useState<Part<Search>>({ key: first.key, state: "loading" });
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
   const [refreshing, setRefreshing] = useState(false);
+  /** Bumped by Refresh, so the facet counts are read again too. */
+  const [refreshTick, setRefreshTick] = useState(0);
 
   /** Counts the refreshes, and the views that end one, so only the latest stops the spinner. */
   const refreshes = useRef(0);
@@ -223,6 +226,7 @@ export function TracesExplorer({
     own.current = true;
     setMore("idle");
     setRefreshing(true);
+    setRefreshTick((n) => n + 1);
     const again = <T,>(p: Part<T>): Part<T> => (p.state === "failed" ? { key, state: "loading" } : p);
     setList(again);
     setChart(again);
@@ -304,6 +308,7 @@ export function TracesExplorer({
 
   return (
     <div className="trx">
+      <TraceFacetPanel project={project} query={q} apps={apps} onChange={go} refresh={refreshTick} />
       {head}
       <div className="trx-tools" role="group" aria-label="Filters">
         <TraceFilters project={project} query={q} onChange={go} end={<SpanSearchField value={q.q} onSearch={(text) => go({ ...q, q: text })} />} />
