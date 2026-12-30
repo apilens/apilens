@@ -1,8 +1,6 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
-import { traceHref } from "@/lib/routes";
 import type { TraceLinkState } from "@/lib/trace";
 import type { OpenTrace } from "@/lib/trace-drawer";
 import { DrawerSheet } from "../explore/drawer-sheet";
@@ -16,7 +14,7 @@ let opened = 0;
 
 /**
  * The trace a row of the Traces list opens, in Explore's drawer over the list: the trace page's
- * header (no breadcrumb, with Open full page and Close) and waterfall, then Explore's footer with
+ * header (no breadcrumb, with Close) and waterfall, then Explore's footer with
  * previous / next. The page reads it in the browser: nothing was read for it on arrival.
  */
 export function TraceDrawer({
@@ -66,27 +64,19 @@ export function TraceDrawer({
 function Body({ project, open, onGo, onClose }: { project: string; open: OpenTrace; onGo: (link: TraceLinkState) => void; onClose: () => void }) {
   // One trace, read from its start time when the drawer opened; undefined: the browser reads the summary.
   const [first] = useState<TraceFirst>(() => ({ id: `drawer-${++opened}`, start: open.start, summary: Promise.resolve(undefined) }));
-  const full = traceHref(project, open.traceId, { start: open.start, span: open.span });
   const drawer = useMemo<TraceInDrawer>(
     () => ({
       go: onGo,
       onClose,
       actions: (
-        <>
-          <Tip label="Open this trace on its own page">
-            <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={full} prefetch={false}>
-              Open full page
-            </Link>
-          </Tip>
-          <Tip label="Close" keys={["Esc"]}>
-            <button type="button" className="ah-x" aria-label="Close trace details" aria-keyshortcuts="Escape" onClick={onClose}>
-              <Icon name="x" />
-            </button>
-          </Tip>
-        </>
+        <Tip label="Close" keys={["Esc"]}>
+          <button type="button" className="ah-x" aria-label="Close trace details" aria-keyshortcuts="Escape" onClick={onClose}>
+            <Icon name="x" />
+          </button>
+        </Tip>
       ),
     }),
-    [full, onGo, onClose],
+    [onGo, onClose],
   );
   return <TracePage project={project} traceId={open.traceId} first={first} drawer={drawer} />;
 }

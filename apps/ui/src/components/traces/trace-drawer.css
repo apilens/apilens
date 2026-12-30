@@ -39,3 +39,6 @@
 @media (max-width: 860px) {
   .trp--drawer .trw-tools { padding-block: var(--space-2); }
 }
+
+/* The Services fact: one service per line. */
+.trd-service { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

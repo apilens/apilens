@@ -6,10 +6,11 @@ import type { TracePerformanceFinding } from "@/lib/identity";
 import { spanTitle } from "@/lib/span-title";
 import { levelTone } from "@/lib/request-detail";
 import { findingBadge, traceDuration } from "@/lib/trace";
-import { BAR_ROOM, type GapReason, type TraceTree, type TreeNode, type TreeRow, allOpen, initialOpen, isFailed, placeOf, spanKey, ticks, visibleRows, wayTo, wayToFailures } from "@/lib/trace-tree";
+import { BAR_ROOM, type GapReason, type TraceTree, type TreeNode, type TreeRow, initialOpen, isFailed, placeOf, spanKey, ticks, visibleRows, wayTo, wayToFailures } from "@/lib/trace-tree";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
 import { SpanIcon } from "./span-icon";
+import { serviceColour } from "../traces/trace-table";
 import { SpanPanel } from "./span-panel";
 
 /** Heights in px that the drawn window depends on; trace.css uses the same numbers. */
@@ -27,7 +28,6 @@ const GAP_TEXT: Record<GapReason, string> = {
 };
 
 const union = (a: ReadonlySet<string>, b: ReadonlySet<string>): ReadonlySet<string> => ([...b].every((k) => a.has(k)) ? a : new Set([...a, ...b]));
-const NONE: ReadonlySet<string> = new Set();
 
 /**
  * The span tree beside its timeline (Figma 641:807). Only the rows in view are in the page, and the
@@ -250,8 +250,6 @@ export function Waterfall({
           if (!failedOnly) setOpen((o) => union(o, wayToFailures(tree, { logs, keep })));
           setFailedOnly((v) => !v);
         }}
-        onExpand={hasSpans ? () => setOpen(allOpen(tree)) : undefined}
-        onCollapse={hasSpans ? () => setOpen(NONE) : undefined}
       />
       {selected && !tree.spans.has(selected) ? (
         <p className="trw-line" role="status">
@@ -333,8 +331,6 @@ function WaterfallTools({
   onLogs,
   failedOnly,
   onFailedOnly,
-  onExpand,
-  onCollapse,
   loading = false,
 }: {
   logs: boolean;
@@ -342,8 +338,6 @@ function WaterfallTools({
   /** Undefined leaves the button out: a trace without spans has none that failed. */
   failedOnly?: boolean;
   onFailedOnly?: () => void;
-  onExpand?: () => void;
-  onCollapse?: () => void;
   loading?: boolean;
 }) {
   return (
@@ -356,16 +350,6 @@ function WaterfallTools({
       <button type="button" className="trw-toggle" aria-pressed={logs} disabled={loading} onClick={onLogs}>
         Logs
       </button>
-      {onExpand || onCollapse || loading ? (
-        <div className="trw-tools__end">
-          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" disabled={loading} onClick={onExpand}>
-            Expand all
-          </button>
-          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" disabled={loading} onClick={onCollapse}>
-            Collapse all
-          </button>
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -429,7 +413,6 @@ const Row = memo(function Row({
   if (r.type === "span") {
     const s = r.span;
     const failed = isFailed(s);
-    const service = s.service_name !== tree.spans.get(s.parent_span_id)?.span.service_name ? s.service_name : "";
     const width = Math.max(3, (place?.width ?? 0) * scale);
     const takes = traceDuration(s.duration_ms);
     const short = spanTitle(s.name);
@@ -439,7 +422,7 @@ const Row = memo(function Row({
     name = (
       <>
         <SpanIcon span={s} />
-        <span className="trw-text" title={s.name}>
+        <span className="trw-text" title={[s.name, s.service_name, short.detail].filter(Boolean).join(" · ")}>
           {short.title}
         </span>
         {failed ? <span className="ah-badge ah-badge--error">Failed</span> : null}
@@ -449,16 +432,11 @@ const Row = memo(function Row({
             {b}
           </span>
         ))}
-        {service || short.detail ? (
-          <span className="trw-service" title={service || short.detail}>
-            {service || short.detail}
-          </span>
-        ) : null}
       </>
     );
     mark = (
       <>
-        <span className="trw-bar" style={{ left, width }} />
+        <span className="trw-bar" style={{ left, width, ...(failed || selected ? {} : { background: serviceColour(s.service_name || "?") }) }} title={`${s.service_name || "Unknown service"} · ${takes}`} />
         <span className="trw-took" style={{ left: left + width + 6 }}>
           {takes}
         </span>
