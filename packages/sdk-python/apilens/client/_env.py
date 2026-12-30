@@ -110,6 +110,7 @@ ENV_OPTIONS: dict[str, Callable[..., Any]] = {
     "max_payload_bytes": parse_int,
     "capture_validation_errors": parse_bool,
     "capture_locals": parse_bool,
+    "capture_source_context": parse_bool,
     "capture_content_types": parse_list,
     "redact_query_params": parse_list,
     "redact_headers": parse_list,

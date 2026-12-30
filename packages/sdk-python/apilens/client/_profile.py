@@ -80,6 +80,13 @@ def profile_defaults(value: Any, *, name: str = "capture_profile") -> dict[str, 
 NO_LOCALS_PROFILES = frozenset({"metadata", "redacted"})
 
 
+def effective_capture_source_context(capture_source_context: Any, profile: Any) -> bool:
+    """``capture_source_context`` as it applies under ``profile``: off under
+    ``metadata`` and ``redacted`` (source lines can hold literals) whatever
+    was set."""
+    return bool(capture_source_context) and normalize_profile(profile) not in NO_LOCALS_PROFILES
+
+
 def effective_capture_locals(capture_locals: Any, profile: Any) -> bool:
     """``capture_locals`` as it applies under ``profile``: off under
     ``metadata`` and ``redacted`` whatever was set."""
@@ -91,6 +98,7 @@ __all__ = [
     "NO_LOCALS_PROFILES",
     "CaptureProfile",
     "effective_capture_locals",
+    "effective_capture_source_context",
     "normalize_profile",
     "profile_defaults",
 ]

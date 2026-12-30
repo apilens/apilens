@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectFormat, exceptionLog, exceptionLogs, exceptionTags, frameLocation, newestFirst, parseException, parseJava, parseNode, parsePython, splitHeader } from "./stack-trace";
+import { detectFormat, exceptionLog, exceptionLogs, exceptionTags, frameLocation, newestFirst, parseException, parseJava, parseNode, parsePython, splitHeader, frameRows, openFrameKey, type StackFrame } from "./stack-trace";
 
 const PY_CHAIN = `Traceback (most recent call last):
   File "/app/shop/payments.py", line 6, in pay
@@ -258,6 +258,39 @@ describe("Python frame locals", () => {
   });
 });
 
+describe("Python source context", () => {
+  it("reads the SDK's Context section, before Locals, with the line that ran marked", () => {
+    const text = [
+      "Traceback (most recent call last):",
+      '  File "/app/main.py", line 144, in flaky_checkout',
+      '    raise PaymentGatewayError("payment gateway timed out")',
+      "    Context:",
+      "      142 |     if attempts >= 3:",
+      "      143 | ",
+      '    > 144 |         raise PaymentGatewayError("payment gateway timed out")',
+      "      145 |     return charge",
+      "    Locals:",
+      "      attempts = 3",
+      "main.PaymentGatewayError: payment gateway timed out",
+    ].join("\n");
+    const [block] = parsePython(text);
+    const f = block.frames[0];
+    expect(f.code).toBe('raise PaymentGatewayError("payment gateway timed out")');
+    expect(f.context).toEqual([
+      { line: 142, code: "    if attempts >= 3:", current: false },
+      { line: 143, code: "", current: false },
+      { line: 144, code: '        raise PaymentGatewayError("payment gateway timed out")', current: true },
+      { line: 145, code: "    return charge", current: false },
+    ]);
+    expect(f.locals).toEqual([["attempts", "3"]]);
+  });
+
+  it("leaves context out for older payloads", () => {
+    const [block] = parsePython(['Traceback (most recent call last):', '  File "/app/main.py", line 1, in f', "    x()", "ValueError: no"].join("\n"));
+    expect(block.frames[0].context).toBeUndefined();
+  });
+});
+
 describe("exceptionTags", () => {
   it("shows only what the SDK sent", () => {
     expect(exceptionTags(null)).toEqual([]);
@@ -267,5 +300,28 @@ describe("exceptionTags", () => {
     expect(exceptionTags({ "exception.handled": "false" })).toEqual([{ key: "handled", value: "false", bad: true }]);
     expect(exceptionTags({ "exception.escaped": "true" })).toEqual([{ key: "handled", value: "false", bad: true }]);
     expect(exceptionTags({ "exception.escaped": "false" })).toEqual([{ key: "handled", value: "true", bad: false }]);
+  });
+});
+
+describe("frameRows", () => {
+  const app = (fn: string): StackFrame => ({ fn, file: "/app/main.py", line: 1, code: "", inApp: true });
+  const lib = (fn: string): StackFrame => ({ fn, file: "/usr/lib/python3.13/site-packages/x.py", line: 1, code: "", inApp: false });
+
+  it("keeps app frames as rows and folds each run of library frames into one", () => {
+    const rows = frameRows([app("raiser"), lib("a"), lib("b"), lib("c"), app("handler"), lib("d")]);
+    expect(rows.map((r) => (r.kind === "frame" ? r.frame.fn : r.frames.map((f) => f.fn).join("+")))).toEqual(["raiser", "a+b+c", "handler", "d"]);
+    expect(openFrameKey(rows)).toBe(rows[0].key);
+  });
+
+  it("keeps the newest frame as a row when none is the app's own", () => {
+    const rows = frameRows([lib("a"), lib("b"), lib("c")]);
+    expect(rows[0]).toMatchObject({ kind: "frame" });
+    expect(rows[1]).toMatchObject({ kind: "library" });
+    expect(openFrameKey(rows)).toBe(rows[0].key);
+  });
+
+  it("leaves notes out", () => {
+    const rows = frameRows([app("x"), { fn: "", file: "", line: null, code: "", inApp: false, note: "... 3 more" }]);
+    expect(rows).toHaveLength(1);
   });
 });
