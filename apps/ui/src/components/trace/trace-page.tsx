@@ -9,6 +9,7 @@ import { projectHref, traceHref } from "@/lib/routes";
 import { type TraceAsk, type TraceLinkState, askTrace, needsWholeTrace, onlyRequest, onlyRequestText, parseTraceLink, requestHref, traceApi } from "@/lib/trace";
 import type { LightTraceAnswer, TraceSummaryAnswer } from "@/lib/trace-read";
 import { buildTree } from "@/lib/trace-tree";
+import { withBrowserRoot } from "@/lib/trace-vitals";
 import { FilterIcon } from "../explore/filter-icons";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
@@ -153,7 +154,10 @@ export function TracePage({
     if (shown) drawn.current = true;
   }, [shown]);
   const trace = shown?.trace ?? null;
-  const tree = useMemo(() => trace && buildTree(trace), [trace]);
+  // A browser trace's root is the page's fetch call, which the browser recorded: it leads the tree, and
+  // its absence among the server's spans is no missing part.
+  const rooted = useMemo(() => (trace ? withBrowserRoot(trace, facts?.browser) : null), [trace, facts?.browser]);
+  const tree = useMemo(() => rooted && buildTree(rooted.trace), [rooted]);
 
   /** The body's view: the waterfall, or every log of the trace (when it has some). */
   const select = useCallback((span: string, how: "push" | "replace" = "push") => {
@@ -225,7 +229,7 @@ export function TracePage({
         <Failure title="Couldn’t load the spans" text="The trace’s summary is still correct. Try again in a moment." onRetry={() => readLight(start)} />
       ) : trace && tree ? (
         <>
-          <MissingNotice summary={facts} trace={trace} start={start} onLoadWhole={loadWhole} />
+          <MissingNotice summary={facts && rooted?.rooted ? { ...facts, has_root: true } : facts} trace={rooted?.trace ?? trace} start={start} onLoadWhole={loadWhole} />
           {facts ? <FindingsNotice findings={facts.performance_issues} tree={tree} /> : null}
           {/* One view: logs sit in the tree under their span and in that span's details. */}
           <div className="trp-main">

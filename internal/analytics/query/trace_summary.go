@@ -53,6 +53,18 @@ type traceBrowser struct {
 	OSName         string       `json:"os_name" doc:"Operating system."`
 	ViewStart      *time.Time   `json:"view_start" doc:"When the page view began: navigation start for a document load (web vitals are counted from it), the route change otherwise; null when the view's start was not received."`
 	Vitals         []traceVital `json:"vitals" nullable:"false" doc:"The view's web vitals, the latest value of each (LCP, INP, CLS, FCP, TTFB)."`
+	Call           traceCall    `json:"call" doc:"The fetch or XHR call that started the trace: the trace's root, which the browser recorded (its span is not stored with the server's spans)."`
+}
+
+// traceCall is the browser call behind a trace, as real user monitoring recorded it.
+type traceCall struct {
+	SpanID     string    `json:"span_id" doc:"The call's span id, sent in its traceparent header: the parent of the server's first span."`
+	Method     string    `json:"method" doc:"HTTP method."`
+	URLHost    string    `json:"url_host" doc:"Host of the called URL."`
+	URLPath    string    `json:"url_path" doc:"Path of the called URL, without its query string."`
+	StatusCode int       `json:"status_code" doc:"HTTP status; 0 when the call got no response."`
+	Start      time.Time `json:"start" doc:"When the page made the call."`
+	DurationMs float64   `json:"duration_ms" doc:"How long the page waited for the answer, in milliseconds."`
 }
 
 // traceVital is one web vital of a view: milliseconds, or a layout shift score for CLS.
@@ -251,17 +263,23 @@ func (s *Service) traceBrowserView(ctx context.Context, project uuid.UUID, trace
 		viewID string
 		b      traceBrowser
 		n      uint64
+		status uint16
 	)
 	err = s.ch.QueryRow(ctx, `
 		SELECT count(), argMin(toString(view_id), timestamp), argMin(view_path, timestamp), argMin(toString(browser_name), timestamp),
-		       argMin(toString(browser_version), timestamp), argMin(toString(os_name), timestamp)
-		FROM rum_events WHERE `+where+` AND type = 'resource'`, args...).Scan(&n, &viewID, &b.ViewPath, &b.BrowserName, &b.BrowserVersion, &b.OSName)
+		       argMin(toString(browser_version), timestamp), argMin(toString(os_name), timestamp),
+		       argMin(span_id, timestamp), argMin(toString(method), timestamp), argMin(toString(url_host), timestamp),
+		       argMin(url_path, timestamp), argMin(status_code, timestamp), min(timestamp), argMin(duration_ms, timestamp)
+		FROM rum_events WHERE `+where+` AND type = 'resource'`, args...).Scan(&n, &viewID, &b.ViewPath, &b.BrowserName, &b.BrowserVersion, &b.OSName,
+		&b.Call.SpanID, &b.Call.Method, &b.Call.URLHost, &b.Call.URLPath, &status, &b.Call.Start, &b.Call.DurationMs)
 	if err != nil {
 		return nil, internalError("trace browser view", err)
 	}
 	if n == 0 || viewID == "" {
 		return nil, nil
 	}
+	b.Call.StatusCode = int(status)
+	b.Call.Start = b.Call.Start.UTC()
 	scope, vargs, err := chsql.Scope(traceDataset, traceSource, project, bounds.from, bounds.to)
 	if err != nil {
 		return nil, internalError("trace browser vitals", err)

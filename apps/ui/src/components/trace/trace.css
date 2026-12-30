@@ -84,7 +84,7 @@
 .trw-head { position: sticky; top: 0; z-index: 2; display: flex; box-sizing: border-box; height: 32px; border-bottom: 1px solid var(--border); background: var(--bg); font: 400 12px/31px var(--font-sans); color: var(--ink-soft); }
 .trw-head__name { flex: none; box-sizing: border-box; width: var(--names); padding-left: var(--space-5); }
 .trw-head__line { position: relative; flex: 1; min-width: 0; }
-.trw-head__line span { position: absolute; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trw-head__line > span { position: absolute; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trw-body { position: relative; }
 .trw-grid { position: absolute; inset: 0 0 0 var(--names); }
 .trw-grid span { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); }

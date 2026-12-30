@@ -11,3 +11,5 @@
 .trh-vital.is-fair .trh-vital__value { color: var(--warn); }
 .trh-vital.is-poor { border-color: color-mix(in srgb, var(--error) 50%, var(--border)); }
 .trh-vital.is-poor .trh-vital__value { color: var(--error); }
+.trh-chip__icon { display: inline-flex; align-self: center; }
+.trh-chip__icon svg { width: 13px; height: 13px; fill: none; stroke: var(--ink-muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }

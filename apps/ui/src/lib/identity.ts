@@ -1431,6 +1431,19 @@ export interface TraceBrowser {
   /** When the page view began (navigation start for a document load, which vitals count from); null when not received. Absent from older servers. */
   view_start?: string | null;
   vitals: { name: "LCP" | "INP" | "CLS" | "FCP" | "TTFB"; value: number }[];
+  /** The fetch or XHR call that started the trace, as the browser recorded it: the trace's root. Absent from older servers. */
+  call?: TraceBrowserCall;
+}
+
+/** The browser call behind a trace: its span id is the server's first span's parent. */
+export interface TraceBrowserCall {
+  span_id: string;
+  method: string;
+  url_host: string;
+  url_path: string;
+  status_code: number;
+  start: string;
+  duration_ms: number;
 }
 
 export interface TraceSummary {
