@@ -22,6 +22,7 @@ import {
 import { askTrace, traceApi, traceDuration } from "@/lib/trace";
 import type { TraceLogAnswer, TraceSpanAnswer } from "@/lib/trace-read";
 import { isFailed } from "@/lib/trace-tree";
+import { spanTitle } from "@/lib/span-title";
 import { askRoute } from "@/lib/traces";
 import { CopyAction } from "../copy-action";
 import { Tip } from "../explore/tip";
@@ -140,13 +141,13 @@ export function SpanPanel({
     <section className="trs" aria-label={`Span ${span.name}`}>
       <header className="trs-head">
         <div className="trs-head__text">
-          <SpanName name={span.name} />
+          <h2 className="trs-short">
+            <SpanIcon span={span} />
+            <span className="trs-short__text">{spanTitle(span.name).title}</span>
+          </h2>
           {/* One line: what it is, how long, when, whose; self time and "usual" only when they say something. */}
           <p className="trs-meta">
-            <span className="trs-meta__item">
-              <SpanIcon span={span} />
-              {spanKindWords(span)}
-            </span>
+            <span className="trs-meta__item">{spanKindWords(span)}</span>
             <span className="trs-meta__item">{traceDuration(span.duration_ms)}</span>
             <span className="trs-meta__item">at {traceDuration(offsetMs)}</span>
             {span.service_name ? (
@@ -165,7 +166,6 @@ export function SpanPanel({
           </p>
         </div>
         <div className="trs-head__actions">
-          <CopyAction className="trs-icon" iconOnly label="Copy name" ariaLabel="Copy the span's name" text={() => span.name} />
           {explore ? (
             <Tip label="Open request in Explore">
               <Link className="trs-icon" href={explore} prefetch={false} aria-label="Open request in Explore">
@@ -178,6 +178,13 @@ export function SpanPanel({
           </button>
         </div>
       </header>
+      {/* The whole name (a statement, a URL) when the title shortened it: a quiet code box, copy inside. */}
+      {spanTitle(span.name).title !== span.name.trim() ? (
+        <div className="trs-code">
+          <SpanName name={span.name} />
+          <CopyAction className="trs-icon trs-code__copy" iconOnly label="Copy" ariaLabel="Copy the span's name" text={() => span.name} />
+        </div>
+      ) : null}
       <div className="trs-body">
         {read.state === "loading" ? (
           <div className="trs-rows" aria-busy="true" aria-label="Loading span details">

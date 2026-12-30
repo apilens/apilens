@@ -41,3 +41,12 @@
 .trs-icon:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .trs-icon .cp-ic { width: 15px; height: 15px; }
 .spd-attr--id { margin: 0 var(--space-5); }
+
+/* The header's title: the span's short name (UPDATE products), its icon before it. */
+.trs-short { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; color: var(--ink); font: 500 14px/20px var(--font-sans); }
+.trs-short .cp-ic { flex: none; width: 15px; height: 15px; color: var(--ink-muted); }
+.trs-short__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The whole name under the header, as code: hairline box, mono, copy at its top right. */
+.trs-code { position: relative; margin: var(--space-3) var(--space-5) 0; padding: 8px 36px 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-1); }
+.trs-code .trs-title { font: 400 12px/18px var(--font-mono); color: var(--ink-soft); }
+.trs-code__copy { position: absolute; top: 4px; right: 4px; }
