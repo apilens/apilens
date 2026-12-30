@@ -17,7 +17,6 @@ import {
   otherEvents,
   otherLogAttributes,
   preciseMs,
-  selfTimeMs,
   spanException,
   spanKindWords,
   stackTail,
@@ -51,11 +50,9 @@ export function SpanPanel({
   traceId,
   start,
   span,
-  offsetMs,
   logs = [],
   focusLog = null,
   traceStartMs,
-  childSpans = [],
   onClose,
 }: {
   project: string;
@@ -102,7 +99,6 @@ export function SpanPanel({
     return () => stop.abort();
   }, [project, span.service_name, span.name, span.kind, span.start]);
   const compared = usual ? usualComparison(span.duration_ms, usual.avg_ms, usual.samples) : null;
-  const self = useMemo(() => selfTimeMs(span, childSpans), [span, childSpans]);
   const explore = span.kind === "server" ? exploreUrl(project, { conds: [{ field: "trace_id", op: "eq", value: traceId }], ...(windowAround(span.start, 30) ?? {}) }) : null;
 
   const failed = isFailed(span);
@@ -124,29 +120,22 @@ export function SpanPanel({
             {failed ? <span className="ah-badge ah-badge--error">Failed</span> : null}
           </h2>
           {/* One line: what it is, how long, when, whose; self time and "usual" only when they say something. */}
+          {/* One line: how long it took (tinted only when much slower than usual, the numbers on hover) and whose it is. */}
           <p className="trs-meta">
-            <span className="trs-meta__item trs-meta__took" title="How long the span took">
-              {preciseMs(span.duration_ms)}
-            </span>
-            <span className="trs-meta__item" title="When the span started, from the start of the trace">
-              starts at {preciseMs(offsetMs)}
-            </span>
+            {compared && usual && compared.tone !== "plain" && compared.tone !== "good" && !failed ? (
+              <Tip label={`${compared.text}: usually ${traceDuration(usual.avg_ms)} on average (median ${traceDuration(usual.p50_ms)}, p95 ${traceDuration(usual.p95_ms)}, ${usual.samples.toLocaleString("en-US")} stored spans)`}>
+                <span className={`trs-meta__item trs-meta__took spd-usual is-${compared.tone}`}>{preciseMs(span.duration_ms)}</span>
+              </Tip>
+            ) : (
+              <span className="trs-meta__item trs-meta__took" title="How long the span took">
+                {preciseMs(span.duration_ms)}
+              </span>
+            )}
             {span.service_name ? (
               <span className="trs-meta__item">
                 <span className="trs-service-dot" style={{ background: serviceColour(span.service_name) }} aria-hidden="true" />
                 {span.service_name}
               </span>
-            ) : null}
-            {childSpans.length && self < span.duration_ms ? (
-              <span className="trs-meta__item" title="Time spent in this span itself, outside its child spans">
-                self {preciseMs(self)}
-              </span>
-            ) : null}
-            {/* "Faster than usual" says nothing about a span that failed. */}
-            {compared && usual && compared.tone !== "plain" && !failed ? (
-              <Tip label={`Usual for this span: avg ${traceDuration(usual.avg_ms)}, median ${traceDuration(usual.p50_ms)}, p95 ${traceDuration(usual.p95_ms)}, from ${usual.samples.toLocaleString("en-US")} stored spans`}>
-                <span className={`trs-meta__item spd-usual is-${compared.tone}`}>{compared.text}</span>
-              </Tip>
             ) : null}
           </p>
         </div>
@@ -386,7 +375,6 @@ function Attributes({ rows, spanId }: { project: string; rows: [string, string][
     );
   return (
     <section className="spd-attrs" aria-label="Attributes">
-      <h3 className="trs-sub">Attributes</h3>
       <div className="spd-attr spd-attr--id">
         <span className="spd-attr__key">span id</span>
         <span className="spd-attr__value">{spanId}</span>
