@@ -24708,6 +24708,129 @@
         ],
         "type": "object"
       },
+      "TraceShape": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_ms": {
+            "description": "From the first span's start to the last span's end, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "spans": {
+            "description": "Spans, by start.",
+            "items": {
+              "$ref": "#/components/schemas/TraceShapeSpan"
+            },
+            "type": "array"
+          },
+          "start": {
+            "description": "Start of the trace's first stored span.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "trace_id": {
+            "description": "The trace id.",
+            "type": "string"
+          },
+          "truncated": {
+            "description": "True when the trace has more spans than max_spans and the rest were left out.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "trace_id",
+          "start",
+          "duration_ms",
+          "spans",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "TraceShapeSpan": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "description": "App the span was sent for (an app of the project).",
+            "type": "string"
+          },
+          "dep_kind": {
+            "description": "What the span calls: db, http, cache, queue or other; empty when it is not a dependency call.",
+            "type": "string"
+          },
+          "duration_ms": {
+            "description": "Duration, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "error": {
+            "description": "Whether the span failed (status error).",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "OpenTelemetry span kind: server, client, internal, producer or consumer.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Span name, e.g. GET /orders/{id} or SELECT orders.",
+            "type": "string"
+          },
+          "parent_id": {
+            "description": "Parent span id; empty for a root span.",
+            "type": "string"
+          },
+          "service": {
+            "description": "Service that recorded the span.",
+            "type": "string"
+          },
+          "span_id": {
+            "description": "Span id (16 lowercase hex characters).",
+            "type": "string"
+          },
+          "start_ms": {
+            "description": "When the span started, in milliseconds after the trace's first span.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "span_id",
+          "parent_id",
+          "service",
+          "app_id",
+          "kind",
+          "dep_kind",
+          "name",
+          "start_ms",
+          "duration_ms",
+          "error"
+        ],
+        "type": "object"
+      },
+      "TraceShapesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TraceShapesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "traces": {
+            "description": "The traces asked for that are stored, in the order asked.",
+            "items": {
+              "$ref": "#/components/schemas/TraceShape"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "traces"
+        ],
+        "type": "object"
+      },
       "TraceSpanOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -54121,6 +54244,144 @@
           }
         ],
         "summary": "Durations of the stored traces",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/traces/shapes": {
+      "get": {
+        "description": "For the rows of the trace list: each trace's spans with their service, app, kind and timing relative to the trace's first span, by start, so a row can draw the trace over its duration. A trace with more than max_spans spans answers its root and its earliest spans, with truncated set. Traces not stored in the project are left out. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-trace-shapes",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The traces to draw: W3C trace ids (32 lowercase hex characters), repeated. Traces not stored in the project in the window are left out.",
+            "explode": true,
+            "in": "query",
+            "name": "trace_id",
+            "schema": {
+              "description": "The traces to draw: W3C trace ids (32 lowercase hex characters), repeated. Traces not stored in the project in the window are left out.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Most spans per trace; a trace with more answers its root and its earliest spans, with truncated set.",
+            "explode": false,
+            "in": "query",
+            "name": "max_spans",
+            "schema": {
+              "default": 200,
+              "description": "Most spans per trace; a trace with more answers its root and its earliest spans, with truncated set.",
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceShapesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Trace shapes: the spans of up to 100 traces, for a mini timeline",
         "tags": [
           "Dashboard"
         ]
