@@ -64,6 +64,14 @@ describe("init", () => {
     expect(ingest).not.toHaveBeenCalled();
   });
 
+  it("starts the first page view at navigation start, which web vitals count from", async () => {
+    const origin = Date.now() - 1500;
+    vi.spyOn(performance, "timeOrigin", "get").mockReturnValue(origin);
+    const { ofType } = start();
+    const [first] = await ofType("view");
+    expect(Date.parse(first.timestamp)).toBe(origin);
+  });
+
   it("does not throw when sessionStorage is not available", async () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new DOMException("denied", "SecurityError");

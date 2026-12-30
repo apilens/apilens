@@ -210,6 +210,17 @@ func TestSavedViews(t *testing.T) {
 	if code := do(http.MethodDelete, views+"/"+logsView.ID, alice, nil, nil); code != http.StatusNoContent {
 		t.Fatalf("delete logs view: %d", code)
 	}
+	// The Traces page saves its URL state under the surface "traces".
+	var tracesView view
+	if code := do(http.MethodPost, views, alice, map[string]any{"name": "Failed checkouts", "surface": "traces", "filter": map[string]any{"query": "outcome=error&q=charge"}}, &tracesView); code != http.StatusCreated {
+		t.Fatalf("create traces view: %d", code)
+	}
+	if got := names(alice, "?surface=traces"); len(got) != 1 || got[0] != "Failed checkouts" || tracesView.Filter["query"] != "outcome=error&q=charge" {
+		t.Errorf("alice traces views: %v, filter %v", got, tracesView.Filter)
+	}
+	if code := do(http.MethodDelete, views+"/"+tracesView.ID, alice, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("delete traces view: %d", code)
+	}
 	if code := do(http.MethodGet, views, outsider, nil, nil); code != http.StatusNotFound {
 		t.Errorf("outsider list: %d, want 404", code)
 	}

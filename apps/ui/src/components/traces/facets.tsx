@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, use, useEffect, useId, useMemo, useState } from "react";
 import { asExploreQuery, compactCount, paramsRecord } from "@/lib/explore-query";
 import type { NamedApp, TraceFacetField } from "@/lib/identity";
-import { type TracesQuery, askRoute, parseTracesQuery, tracesHref, tracesSearch } from "@/lib/traces";
+import { type TraceRows, type TracesQuery, askRoute, parseTracesQuery, tracesHref, tracesSearch } from "@/lib/traces";
 import { appName } from "@/lib/traffic";
 import type { FacetAnswer } from "@/app/api/projects/[project]/traces/facets/route";
 import { Icon } from "../icons";
@@ -21,18 +21,18 @@ export const TRACES_REFRESH_EVENT = "apilens:traces-refresh";
  * page) with the trace facets in it. It reads the page's filters from the URL and changes them with
  * `pushState`, as the list does, so the two always show one state.
  */
-export function TracesMenu({ project, defaultEnvironment, apps }: { project: string; defaultEnvironment: string; apps: Promise<NamedApp[] | null> }) {
+export function TracesMenu({ project, defaultEnvironment, apps, rows = "traces" }: { project: string; defaultEnvironment: string; apps: Promise<NamedApp[] | null>; /** The page's rows, so a pick stays on it. */ rows?: TraceRows }) {
   return (
     <Suspense fallback={<SidePanel title="Traces">{null}</SidePanel>}>
-      <TracesMenuBody project={project} defaultEnvironment={defaultEnvironment} apps={apps} />
+      <TracesMenuBody project={project} defaultEnvironment={defaultEnvironment} apps={apps} rows={rows} />
     </Suspense>
   );
 }
 
-function TracesMenuBody({ project, defaultEnvironment, apps: appsRead }: { project: string; defaultEnvironment: string; apps: Promise<NamedApp[] | null> }) {
+function TracesMenuBody({ project, defaultEnvironment, apps: appsRead, rows }: { project: string; defaultEnvironment: string; apps: Promise<NamedApp[] | null>; rows: TraceRows }) {
   const apps = use(appsRead);
   const params = useSearchParams();
-  const q = useMemo(() => parseTracesQuery(paramsRecord(new URLSearchParams(params)), defaultEnvironment), [params, defaultEnvironment]);
+  const q = useMemo(() => parseTracesQuery(paramsRecord(new URLSearchParams(params)), defaultEnvironment, rows), [params, defaultEnvironment, rows]);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     const again = () => setRefresh((n) => n + 1);
@@ -50,9 +50,11 @@ function TracesMenuBody({ project, defaultEnvironment, apps: appsRead }: { proje
       actions={
         facetsSet(q) ? (
           <span className="exf-actions">
-            <button type="button" className="exf-clear" onClick={() => go(clearFacets(q))}>
-              Reset
-            </button>
+            <Tip label="Clear the sidebar's filters">
+              <button type="button" className="exf-reset" onClick={() => go(clearFacets(q))}>
+                Reset
+              </button>
+            </Tip>
           </span>
         ) : undefined
       }

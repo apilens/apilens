@@ -24,7 +24,7 @@ var logFacetColumns = map[string]struct{ value, label, nonEmpty, search string }
 	"origin":   {value: "origin", nonEmpty: "origin != ''"},
 	"endpoint": {value: "concat(endpoint_method, ' ', endpoint_path)", nonEmpty: "endpoint_path != ''", search: "endpoint_path ILIKE ?"},
 	"status":   {value: "toString(status_code)", nonEmpty: "status_code != 0"},
-	"consumer": {value: "consumer_id", label: "any(consumer_name)", nonEmpty: "consumer_id != ''", search: "(consumer_id ILIKE ? OR consumer_name ILIKE ?)"},
+	"consumer": {value: "consumer_id", label: "argMaxIf(consumer_name, timestamp, consumer_name != '')", nonEmpty: "consumer_id != ''", search: "(consumer_id ILIKE ? OR consumer_name ILIKE ?)"},
 	"release":  {value: "release", nonEmpty: "release != ''", search: "release ILIKE ?"},
 	"template": {value: "message_template", nonEmpty: "message_template != ''", search: "message_template ILIKE ?"},
 }

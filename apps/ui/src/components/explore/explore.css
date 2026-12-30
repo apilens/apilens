@@ -62,13 +62,16 @@
 .exv-form__actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .exv-form__gap { flex: 1; }
 .exv-form__delete { color: var(--error); }
-/* App and Environment in the title row: 26px selects 6px apart, 12px after the title; a 14px icon,
-   what is picked (12/16) and a chevron. Set, they turn accent-soft with the accent ink. */
-.exr-scopes { flex: none; display: flex; align-items: center; gap: 6px; margin-left: 4px; }
-.exr-scope { display: inline-flex; align-items: center; gap: 6px; max-width: 180px; height: 26px; padding: 0 8px 0 10px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--bg); color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; transition: background-color .12s; }
+/* The page filters (Figma 3.31 Filter bar, page-filters.tsx): App, Environment and Time range joined
+   in one 28px control, a hairline between them; a 14px icon, what is picked (12/16) and a chevron.
+   A picked app or environment turns accent ink. */
+.exr-scopes { flex: none; display: flex; align-items: stretch; box-sizing: border-box; height: 28px; margin-right: 4px; border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--surface-1); }
+.exr-scope { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 180px; padding: 0 8px 0 10px; box-sizing: border-box; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; transition: background-color .12s; }
+.exr-scope + .exr-scope { border-left: 1px solid var(--control-border); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.exr-scope:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .exr-scope:hover, .exr-scope[aria-expanded="true"] { background: var(--surface-2); }
-.exr-scope.is-set { border-color: transparent; background: var(--accent-soft); color: var(--accent-ink); }
-.exr-scope:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.exr-scope.is-set { color: var(--accent-ink); }
+.exr-scope:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .exr-scope .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: currentColor; opacity: .8; }
 .exr-scope__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Their popover: the facet's rows (32px, 14px accent checkbox, 13/20 name, mono count, "Only" on hover). */
@@ -107,15 +110,27 @@
 
 /* The filter row (Figma 5.1 Final · Explore, 219:6911): 48px under a hairline, 16px sides, 8px
    gaps: the 26px sidebar toggle (16px panel icon), a 20px hairline, then the filter bar. */
-.exr-tools { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
-.exr-side { flex: none; display: flex; align-items: center; }
-.exr-divider { flex: none; width: 1px; height: 20px; background: var(--border); }
+.exr-tools { flex: none; display: flex; align-items: flex-start; gap: 8px; box-sizing: border-box; min-height: 48px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.exr-side { flex: none; display: flex; align-items: center; height: 28px; }
+.exr-divider { flex: none; width: 1px; height: 20px; margin-top: 4px; background: var(--border); }
 .exr-sidebtn { position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-soft); cursor: pointer; }
 .exr-sidebtn:hover { background: var(--surface-2); color: var(--ink); }
 .exr-sidebtn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .exr-sidebtn .cp-ic { width: 16px; height: 16px; stroke-width: 1.5; }
 .exr-sidebtn__n { position: absolute; top: -2px; right: -4px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: var(--radius-label); background: var(--accent); color: var(--on-accent); font: 500 10px/14px var(--font-mono); }
-.exr-filter { flex: 1 1 0; min-width: 0; display: flex; align-items: center; height: 100%; }
+/* Many filters wrap onto more lines and the row grows with them, so none is ever hidden. */
+.exr-filter { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-start; min-height: 28px; }
+/* Narrow: the filter box takes its own line under the page filters, which share theirs. */
+@media (max-width: 1100px) {
+  .exr-tools { flex-wrap: wrap; }
+  .exr-tools .exr-scopes { flex: 0 1 auto; min-width: 0; margin-right: 0; }
+  .exr-tools .exr-filter.exr-filter { flex: 1 1 100%; }
+}
+@media (max-width: 560px) {
+  .exr-tools .exr-scopes { flex: 1 1 0; }
+  .exr-scope { flex: 1 1 auto; justify-content: center; padding: 0 8px; }
+  .exr-scope .cp-ic:last-child { display: none; }
+}
 
 /* Toolbar buttons: the shared tiny button (`.ah-btn.ah-btn--sm`, #1062) at Supabase's `size="tiny"`:
    26px, 12px text, 14px icons; `secondary` = Supabase `default`, with its control border.
@@ -130,10 +145,11 @@
 
 .exr-banner { flex: none; margin: 4px 8px; padding: 4px 8px; border-radius: var(--radius-card); background: var(--warn-soft); color: var(--ink); font: 400 12px/16px var(--font-sans); }
 
-/* The filter bar (Figma 219:6816): no box of its own; the time pill, the condition pills and
-   "Add filter…" 6px apart, Clear at the end. */
-.exp { position: relative; flex: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; height: 100%; }
-.exp-pills { display: flex; flex-wrap: nowrap; flex: 0 1 auto; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+/* The filter box (Figma 3.31 Filter bar, Filter field): its own 28px control beside the page
+   filters; a filter icon, the 22px condition pills and "Add filter…" 6px apart, Clear at the end. */
+.exp { position: relative; flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; box-sizing: border-box; min-width: 0; min-height: 28px; padding: 1px 8px; }
+.exp-pills:empty { display: none; }
+.exp-pills { display: flex; flex-wrap: wrap; flex: 0 1 auto; gap: 4px 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .exp-pill { flex: none; display: inline-flex; align-items: stretch; max-width: 320px; height: 26px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--surface-2); box-sizing: border-box; }
 .exp-pill__body { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 100%; padding: 0 6px 0 8px; border: 0; background: none; color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .exp-pill__body:focus-visible, .exp-pill__x:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; border-radius: var(--radius-label); }
@@ -142,16 +158,12 @@
 .exp-pill.is-not .exp-pill__op { color: var(--error); }
 .exp-pill__value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exp-pill__value.is-mono { font-family: var(--font-mono); }
-/* The time pill (Figma 219:6817): a 12px clock and the range, 6px apart, ink. */
-.exp-pill--time .exp-pill__body { gap: 6px; padding: 0 8px; }
-.exp-pill--time .cp-ic { width: 12px; height: 12px; flex: none; stroke-width: 1.5; color: var(--ink-soft); }
-.exp-pill--time:has(.exp-pill__x) .exp-pill__body { padding-right: 6px; }
 /* The remove cell (Figma 54:157): 22px wide, a hairline before it, a 12px x. */
-.exp-pill__x { display: grid; place-items: center; flex: none; width: 22px; height: 100%; padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 0 var(--radius-label) var(--radius-label) 0; background: none; color: var(--ink-muted); cursor: pointer; }
+.exp-pill__x { display: grid; place-items: center; flex: none; width: 26px; height: 100%; padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 0 var(--radius-label) var(--radius-label) 0; background: none; color: var(--ink-muted); cursor: pointer; }
 .exp-pill__x:hover { background: var(--border); color: var(--ink); }
 .exp-pill__x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-.exp-field { position: relative; flex: 1 1 140px; min-width: 120px; }
-.exp-input { width: 100%; height: 26px; padding: 0; border: 0; background: transparent; color: var(--ink); font: 400 12px/16px var(--font-sans); outline: none; }
+.exp-field { position: relative; flex: 1 1 72px; min-width: 72px; }
+.exp-input { width: 100%; height: 22px; padding: 0; border: 0; background: transparent; color: var(--ink); font: 400 12px/16px var(--font-sans); outline: none; }
 .exp-input::placeholder { color: var(--ink-muted); }
 .exp-clear { flex: none; margin-left: auto; height: 22px; padding: 0 6px; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .exp-clear:hover { background: var(--surface-2); color: var(--ink); }
@@ -353,12 +365,6 @@ button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); ou
 .exd-nav:disabled { opacity: .35; cursor: default; }
 
 @media (max-width: 759px) {
-  /* Phones (UnifiedLogs.tsx:710 `order-first w-full`): the filter box takes its own first row. */
-  /* Phones (UnifiedLogs.tsx:710 `order-first w-full`): the toggle and the filter box take the
-     first row, the buttons wrap under it. */
-  .exr-tools { flex-wrap: wrap; height: auto; padding-bottom: 8px; }
-  .exr-side { height: 44px; }
-  .exr-filter { flex-basis: calc(100% - 50px); height: 44px; }
   .exd-sheet { width: 100vw; border-left: 0; }
   .exd-keys { visibility: hidden; }
   .ext { flex-direction: column; }
@@ -969,30 +975,8 @@ span.rd-j-tog { cursor: default; }
 .exd-menu__n--error { background: var(--error-soft); color: var(--error); }
 /* Several exceptions in the Exceptions tab, one after the other. */
 .rd-excs { display: grid; gap: var(--space-3); }
-/* One exception of the Exceptions tab: its head once, then its frames and folded causes. */
-.rd-xcard { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; }
-.rd-xcard__h { display: flex; align-items: flex-start; gap: var(--space-2); padding: 10px 12px; background: var(--error-tint); border-bottom: 1px solid var(--border); }
-.rd-xcard__n { flex: none; padding: 0 6px; border-radius: var(--radius-label); background: var(--error-soft); font: 500 11px/18px var(--font-mono); color: var(--error); }
-.rd-xcard__what { display: grid; gap: 2px; flex: 1; min-width: 0; }
-.rd-xcard__type { font: 600 12px/18px var(--font-mono); color: var(--error); overflow-wrap: anywhere; }
-.rd-xcard__msg { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
-.rd-xcard__h .rd-copybtn { flex: none; margin: -2px -4px 0 0; }
-.rd-xcard > .ex-notice { margin: 8px 12px 0; }
-.rd-xcard__frames { padding: 6px 0; max-height: 420px; }
-.rd-xcard__none { margin: 0; padding: 8px 12px; }
-.rd-xcard__raw { margin: 0; padding: 10px 12px; max-height: 420px; overflow: auto; font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-/* The Exception tab, kept plain: under the type and message, only the app's own frames, each
-   `file:line in fn` then its code on the subtle surface, the first line numbered. */
+/* The Exception tab: the shared exception view (exception-view.css) for each exception. */
 .rd-xtab { gap: var(--space-4); }
-.rd-own { display: grid; gap: 12px; margin: 0; padding: 12px; list-style: none; }
-.rd-own__f { display: grid; gap: 6px; min-width: 0; }
-.rd-own__at { margin: 0; font: 400 12px/18px var(--font-mono); color: var(--ink-muted); overflow-wrap: anywhere; }
-.rd-own__file { color: var(--ink); font-weight: 600; }
-.rd-own__code { display: grid; margin: 0; padding: 8px 0; border-radius: var(--radius-control); background: var(--surface-2); box-shadow: inset 3px 0 0 var(--error); font: 400 12px/20px var(--font-mono); color: var(--ink); }
-.rd-own__row { display: flex; }
-.rd-own__ln { flex: none; min-width: 48px; padding-right: 12px; text-align: right; color: var(--ink-soft); user-select: none; }
-.rd-own__code code { min-width: 0; padding-right: 12px; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
-.rd-own__cause { margin: 0; padding: 8px 12px; border-top: 1px solid var(--border); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
 .exd-error__go { align-self: flex-start; justify-self: start; margin-top: 4px; font-size: 13px; text-align: left; }
 /* A foldable block (Overview): its header is the toggle. */
 .rd-block--fold > summary { list-style: none; cursor: pointer; border-radius: var(--radius-control); }

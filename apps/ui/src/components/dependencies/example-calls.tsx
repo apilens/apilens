@@ -18,6 +18,8 @@ import {
 } from "@/lib/dependencies";
 import type { DependencyRow } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
+import { DrawerSheet } from "../explore/drawer-sheet";
+import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
 
 /** Rows drawn while the calls are read. */
@@ -27,12 +29,12 @@ const SORTS: readonly { sort: CallSort; label: string }[] = [
   { sort: "latest", label: "Latest" },
 ];
 /** A menu or dialog that is open, other than the drawer. It takes Escape first. */
-const OPEN_MENU = '[role="dialog"]:not(.dpx-drawer), [role="menu"], dialog[open]';
+const OPEN_MENU = '[role="dialog"]:not(.dpx-drawer), [role="menu"], .exp-menu, dialog[open]';
 
 /**
- * One dependency in a drawer (Figma 645:2158): its numbers from the table's row, then stored calls
- * to it, each a link to its trace with its span selected. The page beside it stays in use, so
- * another row changes what it shows. × and Escape close it.
+ * One dependency in Explore's drawer (Figma 645:2158): its numbers from the table's row, then stored
+ * calls to it, each a link to its trace with its span selected. Another row changes what it shows.
+ * ×, Escape and a click elsewhere on the page close it.
  */
 export function ExampleCalls({
   project,
@@ -47,6 +49,7 @@ export function ExampleCalls({
   onOnlyFailed,
   onRetry,
   onClose,
+  onDismiss,
 }: {
   project: string;
   dependency: DependencyId;
@@ -62,7 +65,10 @@ export function ExampleCalls({
   onSort: (sort: CallSort) => void;
   onOnlyFailed: (on: boolean) => void;
   onRetry: () => void;
+  /** × and Escape. */
   onClose: () => void;
+  /** A click outside the drawer, which has its own use for the focus. */
+  onDismiss: () => void;
 }) {
   const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
@@ -94,16 +100,18 @@ export function ExampleCalls({
   ];
 
   return (
-    <div className="ah-drawer dpx-drawer" role="dialog" aria-modal="false" aria-labelledby={`${id}-title`}>
-      <header className="dpx-drawer__head">
-        <div className="dpx-drawer__top">
-          <h2 ref={title} id={`${id}-title`} tabIndex={-1} title={dependencyTitle(d)}>
+    <DrawerSheet label={dependencyTitle(d)} rows=".trx-table tbody tr" className="dpx-drawer" onClose={onDismiss}>
+      <div className="exd">
+        <header className="exd-head">
+          <h2 ref={title} tabIndex={-1} title={dependencyTitle(d)}>
             {dependencyTitle(d)}
           </h2>
-          <button type="button" className="ah-x" aria-label="Close" aria-keyshortcuts="Escape" onClick={onClose}>
-            <Icon name="x" />
-          </button>
-        </div>
+          <Tip label="Close" keys={["Esc"]}>
+            <button type="button" className="ah-x" aria-label="Close" aria-keyshortcuts="Escape" onClick={onClose}>
+              <Icon name="x" />
+            </button>
+          </Tip>
+        </header>
         <dl className="dpx-facts">
           {facts.map((f) => (
             <div key={f.label}>
@@ -112,36 +120,36 @@ export function ExampleCalls({
             </div>
           ))}
         </dl>
-      </header>
-      <section className="dpx-drawer__body" aria-labelledby={`${id}-calls`}>
-        <div className="dpx-calls__head">
-          <h3 id={`${id}-calls`}>Example calls</h3>
-          {isGrouped(d) ? null : (
+        <section className="dpx-drawer__body" aria-labelledby={`${id}-calls`}>
+          <div className="dpx-calls__head">
+            <h3 id={`${id}-calls`}>Example calls</h3>
+            {isGrouped(d) ? null : (
+              <>
+                <div className="dpx-calls__sort" role="group" aria-label="Order">
+                  {SORTS.map((s) => (
+                    <button key={s.sort} type="button" className="dpx-chip" aria-pressed={sort === s.sort} onClick={() => onSort(s.sort)}>
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="dpx-chip" aria-pressed={onlyFailed} onClick={() => onOnlyFailed(!onlyFailed)}>
+                  Failed only
+                </button>
+              </>
+            )}
+          </div>
+          {isGrouped(d) ? (
+            <p className="dpx-note">These are many small dependencies counted together, so there are no example calls.</p>
+          ) : (
             <>
-              <div className="dpx-calls__sort" role="group" aria-label="Order">
-                {SORTS.map((s) => (
-                  <button key={s.sort} type="button" className="dpx-chip" aria-pressed={sort === s.sort} onClick={() => onSort(s.sort)}>
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-              <button type="button" className="dpx-chip" aria-pressed={onlyFailed} onClick={() => onOnlyFailed(!onlyFailed)}>
-                Failed only
-              </button>
+              <p className="dpx-note">From stored traces, so this is a sample. Select a call to open its trace.</p>
+              {mixesOperations(d, rows ?? []) ? <p className="dpx-note">This dependency has no operation name, so other operations may be listed.</p> : null}
+              <CallList project={project} calls={calls} failed={failed} onlyFailed={onlyFailed} onRetry={onRetry} />
             </>
           )}
-        </div>
-        {isGrouped(d) ? (
-          <p className="dpx-note">These are many small dependencies counted together, so there are no example calls.</p>
-        ) : (
-          <>
-            <p className="dpx-note">From stored traces, so this is a sample. Select a call to open its trace.</p>
-            {mixesOperations(d, rows ?? []) ? <p className="dpx-note">This dependency has no operation name, so other operations may be listed.</p> : null}
-            <CallList project={project} calls={calls} failed={failed} onlyFailed={onlyFailed} onRetry={onRetry} />
-          </>
-        )}
-      </section>
-    </div>
+        </section>
+      </div>
+    </DrawerSheet>
   );
 }
 

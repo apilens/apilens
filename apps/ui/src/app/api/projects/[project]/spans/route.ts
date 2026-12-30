@@ -1,6 +1,5 @@
-// GET /api/projects/{slug}/traces/histogram?<Traces page state>: the stored traces per duration
-// bucket, from `GET /traces/histogram` as the signed-in user. The duration filter is left out, so a
-// selected bar is drawn among the others. Answers `{ok: true, histogram}` or `{ok: false, code}`
+// GET /api/projects/{slug}/spans?<Traces page state>&cursor=: one page of the Spans view's stored
+// spans, from `GET /spans` as the signed-in user. Answers `{ok: true, ...page}` or `{ok: false, code}`
 // (`session_expired` with 401).
 import { type NextRequest, NextResponse } from "next/server";
 import { isProjectSlug } from "@/lib/api-keys";
@@ -8,8 +7,9 @@ import { InputError, ROUTE_ERROR_CODES, checkRequest, fromError } from "@/lib/au
 import { paramsRecord } from "@/lib/explore-query";
 import { identity } from "@/lib/identity";
 import { isSessionExpired, withSession } from "@/lib/server-session";
-import { histogramParams, parseTracesQuery } from "@/lib/traces";
-import { type HistogramAnswer, logReadFailure } from "@/lib/traces-read";
+import { spanListParams } from "@/lib/spans";
+import { parseTracesQuery } from "@/lib/traces";
+import { type SpanListAnswer, logReadFailure } from "@/lib/traces-read";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ project: string }> }) {
   const { project } = await params;
@@ -17,12 +17,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ proj
     try {
       checkRequest(req);
       if (!isProjectSlug(project)) throw new InputError(422, ROUTE_ERROR_CODES.validation, "invalid project");
-      const q = parseTracesQuery(paramsRecord(req.nextUrl.searchParams), "");
-      const histogram = await session.call((o) => identity().traceHistogram(project, histogramParams(q), o));
-      return NextResponse.json({ ok: true, histogram } satisfies HistogramAnswer, { headers: { "Cache-Control": "no-store" } });
+      const sp = req.nextUrl.searchParams;
+      const cursor = (sp.get("cursor") ?? "").slice(0, 512);
+      const q = parseTracesQuery(paramsRecord(sp), "", "spans");
+      const page = await session.call((o) => identity().spanList(project, spanListParams(q, cursor), o));
+      return NextResponse.json({ ok: true, ...page, spans: page.spans ?? [] } satisfies SpanListAnswer, { headers: { "Cache-Control": "no-store" } });
     } catch (err) {
       if (isSessionExpired(err)) throw err;
-      logReadFailure("traces/histogram", err);
+      logReadFailure("spans", err);
       return fromError(err);
     }
   });

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { percentileBuckets } from "./duration-chart";
-import { serviceColour, timeSplit } from "./trace-table";
+import { SERVICE_COLOURS, serviceColour, timeSplit } from "./trace-table";
 
 describe("timeSplit", () => {
   it("splits a trace's time into database, HTTP and its own code", () => {
@@ -15,19 +14,10 @@ describe("timeSplit", () => {
   });
 });
 
-describe("percentileBuckets", () => {
-  it("names the bucket each share of the traces falls in", () => {
-    const b = [{ traces: 10 }, { traces: 40 }, { traces: 45 }, { traces: 5 }];
-    expect(percentileBuckets(b, [0.5, 0.95])).toEqual([1, 2]);
-  });
-  it("is -1 with no traces", () => {
-    expect(percentileBuckets([{ traces: 0 }], [0.5])).toEqual([-1]);
-  });
-});
-
 describe("serviceColour", () => {
   it("gives a service the same colour every time", () => {
     expect(serviceColour("shop-orders")).toBe(serviceColour("shop-orders"));
-    expect(serviceColour("shop-orders")).toMatch(/^var\(--env-/);
+    expect(SERVICE_COLOURS).toContain(serviceColour("shop-orders"));
+    expect(serviceColour("shop-orders")).not.toMatch(/warn|error/);
   });
 });

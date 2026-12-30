@@ -5,6 +5,7 @@ import { type MouseEvent, useId, useRef, useState } from "react";
 import { compactCount } from "@/lib/explore-query";
 import type { NamedApp } from "@/lib/identity";
 import { type TrafficState, appName, trafficHref } from "@/lib/traffic";
+import { PageFilterButton } from "../explore/page-filters";
 import { Icon, type IconName } from "../icons";
 import { PopMenu } from "../pop-menu";
 
@@ -71,19 +72,7 @@ export function ScopePick({
   };
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className={`exr-scope${picked ? " is-set" : ""}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={`${words.name}: ${shown}`}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {icon ? <Icon name={icon} /> : null}
-        <span className="exr-scope__text">{shown}</span>
-        <Icon name="chevronDown" />
-      </button>
+      <PageFilterButton ref={trigger} icon={(icon ?? ICONS[field]) as "box" | "layers"} name={words.name} text={shown} picked={Boolean(picked)} open={open} onClick={() => setOpen((o) => !o)} />
       <PopMenu open={open} onClose={() => setOpen(false)} triggerRef={trigger} label={words.title} role="dialog" width={260} className="exv exs" id={`${id}-pop`}>
         {list0.length > SEARCH_FROM ? (
           <label className="ah-search exv-find">

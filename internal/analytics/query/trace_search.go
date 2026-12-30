@@ -21,25 +21,28 @@ import (
 // TraceFilterInput narrows the traces of a window. It is exported because Huma
 // reads the query parameters of an embedded struct only when it is.
 type TraceFilterInput struct {
-	App           string  `query:"app" format:"uuid" doc:"Only traces with a span of this app; empty means every app of the project. An app of another project matches nothing."`
-	Method        string  `query:"method" maxLength:"16" pattern:"^[A-Za-z]*$" doc:"Only traces of requests with this HTTP method; matched upper case."`
-	Path          string  `query:"path" maxLength:"1024" doc:"Only traces of requests to this route template."`
-	Consumer      string  `query:"consumer" maxLength:"256" doc:"Only traces of requests for this consumer id."`
-	Status        string  `query:"status" enum:"ok,error," doc:"Only traces without a failed span (ok) or with one (error); empty means both."`
-	MinDurationMs float64 `query:"min_duration_ms" minimum:"0" doc:"Only traces at least this long, in milliseconds."`
-	MaxDurationMs float64 `query:"max_duration_ms" minimum:"0" doc:"Only traces shorter than this, in milliseconds; 0 means no upper bound. With min_duration_ms it selects one bucket of GET /api/v1/traces/histogram."`
-	SpanKind      string  `query:"span_kind" maxLength:"32" doc:"Only traces with a stored span of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any."`
-	DepKind       string  `query:"dep_kind" enum:"db,http,cache,queue,other," doc:"Only traces with a stored call to a dependency of this kind; empty means any."`
-	DepSystem     string  `query:"dep_system" maxLength:"64" doc:"Only traces with a stored call to this system (postgresql, redis, http, ...), as GET /api/v1/dependencies names it."`
-	DepTarget     string  `query:"dep_target" maxLength:"255" doc:"Only traces with a stored call to this target: the database name or the remote host."`
-	Kind          string  `query:"kind" enum:"request,job,unattributed," doc:"Only traces of this kind: request (attributed to an API request), job (started by a background job) or unattributed (neither); empty means all."`
+	App           string   `query:"app" format:"uuid" doc:"Only traces with a span of this app; empty means every app of the project. An app of another project matches nothing."`
+	Method        string   `query:"method" maxLength:"16" pattern:"^[A-Za-z]*$" doc:"Only traces of requests with this HTTP method; matched upper case."`
+	Path          string   `query:"path" maxLength:"1024" doc:"Only traces of requests to this route template."`
+	Consumer      string   `query:"consumer" maxLength:"256" doc:"Only traces of requests for this consumer id."`
+	Status        string   `query:"status" enum:"ok,error," doc:"Only traces without a failed span (ok) or with one (error); empty means both."`
+	MinDurationMs float64  `query:"min_duration_ms" minimum:"0" doc:"Only traces at least this long, in milliseconds."`
+	MaxDurationMs float64  `query:"max_duration_ms" minimum:"0" doc:"Only traces shorter than this, in milliseconds; 0 means no upper bound. With min_duration_ms it selects one bucket of GET /api/v1/traces/histogram."`
+	SpanKind      string   `query:"span_kind" maxLength:"32" doc:"Only traces with a stored span of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any."`
+	DepKind       string   `query:"dep_kind" enum:"db,http,cache,queue,other," doc:"Only traces with a stored call to a dependency of this kind; empty means any."`
+	DepSystem     string   `query:"dep_system" maxLength:"64" doc:"Only traces with a stored call to this system (postgresql, redis, http, ...), as GET /api/v1/dependencies names it."`
+	DepTarget     string   `query:"dep_target" maxLength:"255" doc:"Only traces with a stored call to this target: the database name or the remote host."`
+	Kind          string   `query:"kind" enum:"request,job,unattributed," doc:"Only traces of this kind: request (attributed to an API request), job (started by a background job) or unattributed (neither); empty means all."`
+	SpanName      string   `query:"span_name" maxLength:"256" doc:"Only traces with a stored span whose name contains this text, any letter case."`
+	SpanService   string   `query:"span_service" maxLength:"256" doc:"Only traces with a stored span this service recorded."`
+	Attr          []string `query:"attr,explode" maxItems:"10" doc:"Repeatable key:op:value conditions on a span's attributes (op eq, neq, contains or exists): only traces with one stored span that meets all of them, together with span_kind, dep_* , span_name and span_service."`
 }
 
 // containsSpan reports whether the filter asks for a span the trace must
 // contain. span_kind, dep_kind, dep_system and dep_target together describe
 // one span: a trace matches when a single stored span satisfies all of them.
 func (f *TraceFilterInput) containsSpan() bool {
-	return f.SpanKind != "" || f.DepKind != "" || f.DepSystem != "" || f.DepTarget != ""
+	return f.SpanKind != "" || f.DepKind != "" || f.DepSystem != "" || f.DepTarget != "" || strings.TrimSpace(f.SpanName) != "" || f.SpanService != "" || len(f.Attr) > 0
 }
 
 // foldedTraces is the subquery that folds the hourly rows of the trace index
@@ -60,13 +63,24 @@ func foldedTraces(project uuid.UUID, env string, w window, f *TraceFilterInput, 
 		sub := "project_id = ? AND timestamp >= ? AND timestamp < ? AND toStartOfHour(timestamp) >= ? AND toStartOfHour(timestamp) < ?"
 		args = append(args, project, lo, hi.Add(time.Hour), lo, hi)
 		for _, c := range []struct{ col, val string }{
-			{"kind", f.SpanKind}, {"dep_kind", f.DepKind}, {"dep_system", f.DepSystem}, {"dep_target", f.DepTarget},
+			{"kind", f.SpanKind}, {"dep_kind", f.DepKind}, {"dep_system", f.DepSystem}, {"dep_target", f.DepTarget}, {"service_name", f.SpanService},
 		} {
 			if c.val != "" {
 				sub += " AND " + c.col + " = ?"
 				args = append(args, c.val)
 			}
 		}
+		if n := strings.TrimSpace(f.SpanName); n != "" {
+			sub += " AND positionCaseInsensitiveUTF8(name, ?) > 0"
+			args = append(args, n)
+		}
+		conds, err := parseSpanAttrs(f.Attr)
+		if err != nil {
+			return "", nil, err
+		}
+		attrSQL, attrArgs := spanAttrSQL(conds)
+		sub += attrSQL
+		args = append(args, attrArgs...)
 		where += " AND trace_id IN (SELECT trace_id FROM api_spans WHERE " + sub + ")"
 	}
 

@@ -357,8 +357,22 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
     return defaultViewName(location.pathname);
   }
 
+  /** When the document's navigation began (ms since epoch); now when the browser cannot say. */
+  function navigationStart(): number {
+    try {
+      const origin = performance.timeOrigin;
+      if (Number.isFinite(origin) && origin > 0 && origin <= Date.now()) return Math.round(origin);
+    } catch {
+      // no Performance API
+    }
+    return Date.now();
+  }
+
   function sendView(type: NavigationType): void {
     let referrer: string | undefined;
+    // A document load starts at navigation start (performance.timeOrigin), which web vitals count
+    // from; a route change starts now.
+    const at = firstView ? navigationStart() : Date.now();
     if (firstView) {
       firstView = false;
       try {
@@ -369,7 +383,7 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
       }
     }
     pendingView = undefined;
-    emit(view, "view", view.id, Date.now(), { navigation_type: type, referrer_host: referrer });
+    emit(view, "view", view.id, at, { navigation_type: type, referrer_host: referrer });
   }
 
   /** `keepName`: the same page seen again (restore, new session), so a name given by hand stays. */

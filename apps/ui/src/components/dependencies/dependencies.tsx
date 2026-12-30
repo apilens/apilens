@@ -22,13 +22,15 @@ import {
   viewKey,
 } from "@/lib/dependencies";
 import type { CallsAnswer, DependenciesAnswer, DependenciesPage } from "@/lib/dependencies-read";
-import { paramsRecord } from "@/lib/explore-query";
+import { asExploreQuery, paramsRecord, pickedScope } from "@/lib/explore-query";
 import type { NamedApp } from "@/lib/identity";
 import { sdkSetupPath } from "@/lib/landing";
 import { envParam, envToRestore, hasEnv, hrefWithEnv, rememberEnv, rememberedEnv } from "@/lib/scope-defaults";
 import { askRoute } from "@/lib/traces";
-import { appName } from "@/lib/traffic";
+import { TRAFFIC_RANGES, appName } from "@/lib/traffic";
 import { FilterIcon } from "../explore/filter-icons";
+import { PageFilters } from "../explore/page-filters";
+import { TimeRangeFilter } from "../explore/time-range";
 import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
@@ -72,8 +74,8 @@ const loading = (key: string) => ({ key, state: "loading" }) as const;
 /** The server's answers this tab has had. Back from a trace mounts the page anew with the answer it first had. */
 const shown = new Set<string>();
 
-/** At this width or less the drawer can also lie over the scopes and Clear, whose names may be long. */
-const DRAWER_OVER_LEFT = "(max-width: 1200px)";
+/** At this width or less the drawer can also lie over the page filters, whose names may be long. */
+const DRAWER_OVER_LEFT = "(max-width: 1240px)";
 
 function useDrawerOverLeft(): boolean {
   const [over, setOver] = useState(false);
@@ -310,9 +312,11 @@ export function DependenciesView({
     focusOn.current = dependencyKey(id);
     go({ ...q, open: id });
   };
+  /** The state a filter changes: without the drawer, which a click on the filters closes too. */
+  const closed = closeDrawer(q);
   const close = () => {
     (root.current?.querySelector<HTMLElement>('tr[aria-current="true"] .trx-link') ?? title.current)?.focus();
-    go(closeDrawer(q));
+    go(closed);
   };
 
   return (
@@ -322,39 +326,8 @@ export function DependenciesView({
         <h1 ref={title} className="exr-title" tabIndex={-1}>
           Dependencies
         </h1>
-        <Tip label={ABOUT}>
-          <span className="trx-about" role="img" aria-label={ABOUT}>
-            <Icon name="help" />
-          </span>
-        </Tip>
-        <div className="exr-scopes trx-scopes" role="group" aria-label="Scope" inert={overLeft}>
-          {/* Shown while the apps are read or when they could not be, so the row never shifts. */}
-          <ScopePick
-            field="app"
-            picked={q.app}
-            values={apps ? apps.map((a) => ({ value: a.id })) : null}
-            label={(v) => (apps === undefined ? "App" : appName(apps, v))}
-            href={(app) => dependenciesHref(project, { ...q, app })}
-            icon="box"
-            unread={apps === undefined ? "Loading apps…" : "Couldn’t load the apps."}
-            onPick={(app) => go({ ...q, app })}
-          />
-          <ScopePick
-            field="env"
-            picked={q.env}
-            values={environments.map((value) => ({ value }))}
-            label={(v) => v}
-            href={(env) => dependenciesHref(project, { ...q, env })}
-            icon="layers"
-            unread=""
-            onPick={(env) => {
-              rememberEnv(project, envParam(env));
-              go({ ...q, env });
-            }}
-          />
-        </div>
         {/* Under the drawer while it is open, so out of reach. */}
-        <div className="exr-head__end" inert={q.open !== null}>
+        <div className="exr-head__end" role="toolbar" aria-label="Dependencies actions" inert={q.open !== null}>
           <Tip label="Refresh dependencies">
             <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon" aria-label="Refresh dependencies" aria-busy={refreshing || undefined} onClick={refresh}>
               {refreshing ? (
@@ -366,8 +339,56 @@ export function DependenciesView({
               )}
             </button>
           </Tip>
+          <Tip label={ABOUT}>
+            <button type="button" className="exr-keys" aria-label={`About dependencies: ${ABOUT}`}>
+              ?
+            </button>
+          </Tip>
         </div>
       </header>
+      <DependencyFilters
+        project={project}
+        query={q}
+        kinds={time.state === "ok" ? time.data.kinds : []}
+        covered={q.open !== null}
+        leftCovered={overLeft}
+        href={(next) => dependenciesHref(project, next)}
+        onChange={go}
+      >
+        <PageFilters>
+          {/* Shown while the apps are read or when they could not be, so the row never shifts. */}
+          <ScopePick
+            field="app"
+            picked={q.app}
+            values={apps ? apps.map((a) => ({ value: a.id })) : null}
+            label={(v) => (apps === undefined ? "App" : appName(apps, v))}
+            href={(app) => dependenciesHref(project, { ...closed, app })}
+            icon="box"
+            unread={apps === undefined ? "Loading apps…" : "Couldn’t load the apps."}
+            onPick={(app) => go({ ...closed, app })}
+          />
+          <ScopePick
+            field="env"
+            picked={q.env}
+            values={environments.map((value) => ({ value }))}
+            label={(v) => v}
+            href={(env) => dependenciesHref(project, { ...closed, env })}
+            icon="layers"
+            unread=""
+            onPick={(env) => {
+              rememberEnv(project, envParam(env));
+              go({ ...closed, env });
+            }}
+          />
+          <TimeRangeFilter
+            query={asExploreQuery(q)}
+            onRange={(r) => {
+              const s = pickedScope(r, TRAFFIC_RANGES);
+              go("range" in s ? { ...closed, range: s.range as DependenciesQuery["range"], from: "", to: "" } : { ...closed, ...s });
+            }}
+          />
+        </PageFilters>
+      </DependencyFilters>
       {nothingYet ? (
         <StateBox
           icon={<Icon name="now" />}
@@ -381,13 +402,12 @@ export function DependenciesView({
         />
       ) : (
         <>
-          <DependencyFilters project={project} query={q} kinds={time.state === "ok" ? time.data.kinds : []} covered={q.open !== null} clearCovered={overLeft} onChange={go} />
           {empty ? (
             <StateBox
               icon={<Icon name="explore" />}
               {...noMatch(q)}
               action={
-                <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => go(filtered ? clearFilters(q) : { ...closeDrawer(q), range: "7d", from: "", to: "", env: "" })}>
+                <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => go(filtered ? clearFilters(q) : { ...closed, range: "7d", from: "", to: "", env: "" })}>
                   {filtered ? "Clear filters" : "Show the last 7 days"}
                 </button>
               }
@@ -452,6 +472,7 @@ export function DependenciesView({
             readCalls();
           }}
           onClose={close}
+          onDismiss={() => go(closed)}
         />
       ) : null}
     </div>

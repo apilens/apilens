@@ -1,4 +1,4 @@
-// The access, audit and key types of identity.ts (#804) against api/openapi/apilens.v1.json: each
+// The access, audit and key types of identity.ts (#804), and those of one trace (ADR 0028), against api/openapi/apilens.v1.json: each
 // fixture below is typed with every field set, so TypeScript rejects a field the type lacks and
 // this test rejects a field the spec lacks or the spec requires that the type leaves out.
 import { readFileSync } from "node:fs";
@@ -17,8 +17,14 @@ import type {
   Invitation,
   InvitationProjectGrant,
   KeyCreator,
+  LightLog,
+  LightSpan,
+  LightTrace,
   ProjectAccess,
   RotatedApiKey,
+  TraceMatches,
+  TraceSpanRead,
+  TraceSummary,
 } from "./identity";
 
 vi.mock("server-only", () => ({}));
@@ -100,6 +106,55 @@ const invitation: Required<Invitation> = {
   project_grants: [grant],
 };
 
+const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
+const SPAN = "00f067aa0ba902b7";
+const lightSpan: Required<LightSpan> = {
+  span_id: SPAN,
+  parent_span_id: "",
+  name: "POST /v1/charges",
+  kind: "server",
+  service_name: "payments-api",
+  start: T,
+  duration_ms: 2410,
+  status: "error",
+  status_code: 500,
+  dep_kind: "",
+  has_exception: true,
+};
+const lightLog: Required<LightLog> = { id: "bG9n", span_id: SPAN, timestamp: T, level: "ERROR", message: "card_declined", message_truncated: false, exception: true };
+const lightTrace: Required<LightTrace> = { trace_id: TRACE, spans: [lightSpan], logs: [lightLog], spans_truncated: false, logs_truncated: false, range_limited: false };
+const summary: Required<TraceSummary> = {
+  trace_id: TRACE,
+  start: T,
+  duration_ms: 2410,
+  status: "error",
+  spans: 1,
+  errors: 1,
+  logs: 1,
+  issues: 1,
+  release: "2026.12.30",
+  client: "curl/8.14.1",
+  browser: { view_path: "/checkout", browser_name: "Firefox", browser_version: "139", os_name: "macOS", vitals: [{ name: "LCP", value: 2100 }] },
+  has_root: true,
+  root_name: "POST /v1/charges",
+  root_status_code: 500,
+  environment: "production",
+  services: ["payments-api"],
+  db_calls: 0,
+  db_ms: 0,
+  http_calls: 0,
+  http_ms: 0,
+  requests: [],
+  attribution: { kind: "request", reason: "", job_name: "", method: "POST", path: "/v1/charges", consumer_id: "", detail_sampled_out: false },
+  performance_issues: [],
+  range_limited: false,
+};
+const spanRead: Required<TraceSpanRead> = {
+  trace_id: TRACE,
+  span: { span_id: SPAN, parent_span_id: "", name: "", kind: "", service_name: "", start: T, duration_ms: 0, status: "ok", status_code: 0, status_message: "", attributes: {}, events: [], links: [] },
+};
+const found: Required<TraceMatches> = { trace_id: TRACE, span_ids: [SPAN], total: 1, range_limited: false };
+
 const cases: [string, object][] = [
   ["AccessSource", source],
   ["AccessMember", member],
@@ -115,9 +170,15 @@ const cases: [string, object][] = [
   ["RotatedAPIKey", rotated],
   ["InvitationProjectGrant", grant],
   ["Invitation", invitation],
+  ["TraceSummaryOutputBody", summary],
+  ["LightSpan", lightSpan],
+  ["LightLog", lightLog],
+  ["LightTraceOutputBody", lightTrace],
+  ["TraceSpanOutputBody", spanRead],
+  ["TraceFindOutputBody", found],
 ];
 
-describe("access, audit and key types match the committed OpenAPI spec", () => {
+describe("access, audit, key and trace types match the committed OpenAPI spec", () => {
   it.each(cases)("%s", (name, fixture) => {
     const schema = spec.components.schemas[name];
     expect(schema, `${name} is not in the spec`).toBeDefined();

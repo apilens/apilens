@@ -84,8 +84,15 @@ const times = (page: Page) => summary(page).locator("> div").evaluateAll((all) =
 const kind = (page: Page, name: string) => page.getByRole("group", { name: "Kind" }).getByRole("button", { name, exact: true });
 const refresh = (page: Page) => page.getByRole("button", { name: "Refresh dependencies" });
 const box = (page: Page) => page.locator(".ps-box");
-const byEndpoint = (page: Page) => page.getByRole("button", { name: "Filter by endpoint…" });
-const panel = (page: Page) => page.getByRole("dialog", { name: "Filter by endpoint" });
+const bar = (page: Page) => page.getByRole("combobox", { name: "Filter dependencies" });
+const typing = (page: Page) => page.getByRole("combobox", { name: "Value for Endpoint" });
+const endpoints = (page: Page) => page.getByRole("listbox", { name: "Endpoint values" });
+const byEndpoint = async (page: Page) => {
+  await bar(page).click();
+  await page.getByRole("listbox", { name: "Fields" }).getByRole("option", { name: "Endpoint" }).click();
+};
+const chip = (page: Page, endpoint: string) => page.getByRole("button", { name: new RegExp(`^Change filter: Endpoint\\s*=\\s*${endpoint}$`) });
+const timeRange = (page: Page, name = "") => page.getByRole("button", { name: `Time range: ${name}` });
 const drawer = (page: Page, name: string | RegExp = /./) => page.locator(".dpx-drawer").and(page.getByRole("dialog", { name }));
 const facts = (page: Page) => drawer(page).locator(".dpx-facts dd");
 const calls = (page: Page) => drawer(page).locator(".dpx-call__title");
@@ -95,7 +102,7 @@ const expectParams = (page: Page, want: Record<string, string>) => expect.poll((
 const STRIPE = { sel_kind: "http", sel_system: "http", sel_target: "api.stripe.com", sel_op: "POST" };
 
 const pickRange = async (page: Page, name: string) => {
-  await page.getByRole("button", { name: /^Edit time range/ }).click();
+  await timeRange(page).click();
   await page.getByRole("radio", { name }).click();
 };
 
@@ -118,11 +125,16 @@ test.afterEach(async () => {
 test("1. the sidebar opens the page, with the numbers of every request by total time", async ({ page }) => {
   await signIn(page, "/project/shop/traffic?env=production");
   const nav = page.getByRole("navigation", { name: "Pages" });
-  await nav.getByRole("button", { name: "Traces" }).click();
-  await nav.getByRole("link", { name: "Dependencies" }).click();
+  const link = nav.getByRole("link", { name: "Dependencies" });
+  // The area opens only once the page reacts to clicks.
+  await expect(async () => {
+    if (!(await link.isVisible())) await nav.getByRole("button", { name: "Traces" }).click();
+    await expect(link).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await link.click();
   await expect(page.getByRole("heading", { level: 1, name: "Dependencies" })).toBeVisible();
   await expectParams(page, { env: "production" });
-  await expect(page.getByRole("img", { name: "What your requests call and wait for. Counted on every request, not sampled." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "About dependencies: What your requests call and wait for. Counted on every request, not sampled." })).toBeVisible();
 
   await expect(table(page).getByRole("columnheader")).toHaveText(["Dependency", "Operation", "Calls", "Failed", "Per request", "Average", "Slowest", "Of request time", "Total time"]);
   await expect(table(page).getByRole("columnheader", { name: "Total time" })).toHaveAttribute("aria-sort", "descending");
@@ -180,7 +192,7 @@ test("3. the time range, app and environment change the URL, the controls and th
   await expect(names(page)).toHaveText(NAMES);
   await pickRange(page, "Last 7 days");
   await expectParams(page, { range: "7d", env: "all" });
-  await expect(page.getByRole("button", { name: "Edit time range: Last 7 days" })).toBeVisible();
+  await expect(timeRange(page, "Last 7 days")).toBeVisible();
   await expect(footer(page)).toHaveText("5 dependencies");
 
   await page.getByRole("button", { name: "App: All apps" }).click();
@@ -273,58 +285,57 @@ test("4. a kind changes the table and leaves the summary", async ({ page }) => {
 test("5. an endpoint is picked from the busiest first, searched, changed and removed", async ({ page }) => {
   await signIn(page);
   await expect(names(page)).toHaveText(NAMES);
-  await byEndpoint(page).click();
-  const options = panel(page).getByRole("option");
+  await byEndpoint(page);
+  const options = endpoints(page).getByRole("option");
   await expect(options).toHaveText(["POST /v1/charges", "POST /v1/refunds"]);
-  await panel(page).getByRole("combobox").fill("nothing");
-  await expect(panel(page).getByText("No matches.")).toBeVisible();
-  await panel(page).getByRole("combobox").fill("REFU");
+  await typing(page).fill("nothing");
+  await expect(endpoints(page).getByText("Nothing matches “nothing”.")).toBeVisible();
+  await typing(page).fill("REFU");
   await expect(options).toHaveText(["POST /v1/refunds"]);
   await options.first().click();
   await expectParams(page, { env: "all", method: "POST", path: "/v1/refunds" });
   await expect(names(page)).toHaveText(["postgresql · payments", "postgresql · ledger"]);
   await expect(cells(page, 0).nth(2)).toHaveText("14,806");
   await expect(summary(page)).toContainText("8,218 requests");
-  await expect(byEndpoint(page)).toHaveCount(0);
   expect((await reads()).all.at(-1)).toEqual({ range: "24h", method: "POST", path: "/v1/refunds" });
 
-  const chip = page.getByRole("button", { name: "Change filter: Endpoint = POST /v1/refunds" });
-  await expect(chip).toBeFocused();
-  await chip.click();
+  await expect(bar(page)).toBeFocused();
+  await chip(page, "POST /v1/refunds").click();
   await options.filter({ hasText: "charges" }).click();
   await expectParams(page, { env: "all", method: "POST", path: "/v1/charges" });
   await expect(names(page)).toHaveText(NAMES.slice(0, 2));
   await expect(summary(page)).toContainText("40,000 requests");
-  await page.getByRole("button", { name: "Remove filter: Endpoint = POST /v1/charges" }).click();
+  await page.getByRole("button", { name: "Remove filter: Endpoint is POST /v1/charges" }).click();
   await expectParams(page, { env: "all" });
   await expect(names(page)).toHaveText(NAMES);
-  await expect(byEndpoint(page)).toBeFocused();
+  // The bar closes its menu a moment after it loses the focus.
+  await page.waitForTimeout(200);
 
-  // A list the API cut short says so, and one it cannot give is an error in the panel only.
+  // A list the API cut short says so, and one it cannot give is an error in the menu only.
   const busy = Array.from({ length: 500 }, (_, i) => ({ method: "GET", path: `/busy/${i}`, requests: 1000 - i, client_errors: 0, server_errors: 0, error_rate: 0, p50_ms: 1, p95_ms: 1, app_id: SHOP }));
   await post("/__fake/traffic", { project: "shop", envs: { "": { summary: {}, points: [], endpoints: busy } } });
-  await byEndpoint(page).click();
-  await expect(panel(page).getByText("Only the 500 busiest endpoints are listed.")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await byEndpoint(page);
+  await expect(endpoints(page).getByText("Only the 500 busiest endpoints are listed.")).toBeVisible();
+  // Back to the fields, then the menu closes, then the bar lets the focus go.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+  await expect(page.locator(".exp-menu")).toHaveCount(0);
   await post("/__fake/query-down", { project: "shop", down: true });
-  await byEndpoint(page).click();
-  await expect(panel(page).getByRole("alert")).toHaveText("Couldn’t load endpoints.");
+  await byEndpoint(page);
+  await expect(endpoints(page).getByText("Couldn’t load endpoints.")).toBeVisible();
   await expect(names(page)).toHaveText(NAMES);
 });
 
-test("5b. Clear drops the endpoint, the kind and the app, and keeps the time and environment", async ({ page }) => {
+test("5b. Clear drops the endpoint, and keeps the page filters and the kind", async ({ page }) => {
   const clear = page.getByRole("button", { name: "Clear", exact: true });
-  await signIn(page, `${PAGE}?range=7d&env=all`);
-  await expect(names(page)).toHaveText(NAMES);
+  await signIn(page, `${PAGE}?range=7d&env=all&dep=http`);
+  await expect(names(page)).toHaveText([NAMES[1]]);
   await expect(clear).toHaveCount(0);
-  await open(page, `range=7d&env=all&app=${SHOP}&method=POST&path=%2Fv1%2Fcharges&dep=http&${OPEN_STRIPE}`);
-  await expect(calls(page)).toHaveCount(2);
+  await open(page, `range=7d&env=all&app=${SHOP}&method=POST&path=%2Fv1%2Fcharges&dep=http`);
+  await expect(summary(page)).toContainText("40,000 requests");
   await clear.click();
-  await expectParams(page, { range: "7d", env: "all" });
-  await expect(names(page)).toHaveText(NAMES);
-  await expect(drawer(page)).toHaveCount(0);
+  await expectParams(page, { range: "7d", env: "all", app: SHOP, dep: "http" });
+  await expect(summary(page)).toContainText("48,218 requests");
   await expect(clear).toHaveCount(0);
-  await expect(byEndpoint(page)).toBeFocused();
 });
 
 test("6. a row opens its drawer, another row changes it, and a modifier key opens the link", async ({ page, context }) => {
@@ -427,41 +438,42 @@ test("9. Refresh brings new numbers, and an open drawer covers the controls unde
     await page.keyboard.press("Tab");
     reached.add(await page.evaluate(() => (document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "").trim()));
   }
-  expect([...reached]).toContain("Edit time range: Last 24 hours");
-  expect([...reached]).toContain("Change filter: Endpoint = POST /v1/charges");
-  for (const name of ["App: All apps", "Environment: All environments"]) expect([...reached]).toContain(name);
+  for (const name of ["App: All apps", "Environment: All environments", "Time range: Last 24 hours", "Filter dependencies"]) expect([...reached]).toContain(name);
   for (const name of ["Refresh dependencies", "All", "Databases", "HTTP"]) expect([...reached]).not.toContain(name);
 
-  // Narrower, the drawer can lie over the scopes and Clear as well.
-  const scopes = page.locator(".trx-scopes");
-  await expect(scopes).not.toHaveAttribute("inert", /.*/);
+  // Narrower, the drawer can lie over the page filters as well.
+  const left = page.locator(".dpx .exr-filter");
+  await expect(left).not.toHaveAttribute("inert", /.*/);
   await page.setViewportSize({ width: 1000, height: 720 });
-  await expect(scopes).toHaveAttribute("inert", /.*/);
-  await expect(page.locator(".trx-clear")).toHaveAttribute("inert", /.*/);
+  await expect(left).toHaveAttribute("inert", /.*/);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await expect(scopes).not.toHaveAttribute("inert", /.*/);
+  await expect(left).not.toHaveAttribute("inert", /.*/);
 
-  // An app picked beside the open drawer keeps it, and its calls are read for that app.
+  // A click elsewhere on the page closes the drawer, and still does what it is for.
   await page.getByRole("button", { name: "App: All apps" }).click();
-  await page.getByRole("link", { name: "Shop", exact: true }).click();
-  await expectParams(page, { env: "all", app: SHOP, method: "POST", path: "/v1/charges", dep: "http", ...STRIPE });
-  await expect.poll(async () => (await reads()).calls.at(-1)?.app).toBe(SHOP);
-  await expect(calls(page)).toHaveCount(2);
-  await page.goBack();
-  await expect(page.getByRole("button", { name: "App: All apps" })).toBeVisible();
-  await expect.poll(async () => (await reads()).calls.at(-1)?.app ?? "").toBe("");
-  await expect(calls(page)).toHaveCount(2);
-
-  await seed(more);
-  await pickRange(page, "Last 7 days");
-  await expectParams(page, { range: "7d", env: "all", method: "POST", path: "/v1/charges", dep: "http", ...STRIPE });
-  await expect.poll(async () => (await reads()).calls.map((c) => c.range)).toEqual(["7d"]);
-  await expect(calls(page)).toHaveCount(2);
-  await choice(page, "Close").click();
   await expect(drawer(page)).toHaveCount(0);
+  await page.getByRole("link", { name: "Shop", exact: true }).click();
+  await expectParams(page, { env: "all", app: SHOP, method: "POST", path: "/v1/charges", dep: "http" });
+  await page.setViewportSize({ width: 1440, height: 720 });
   await names(page).first().click();
   await expect(calls(page)).toHaveCount(2);
-  expect((await reads()).calls).toHaveLength(2);
+  await page.getByRole("button", { name: "Remove filter: Endpoint is POST /v1/charges" }).click();
+  await expectParams(page, { env: "all", app: SHOP, dep: "http" });
+  await expect(drawer(page)).toHaveCount(0);
+
+  // Set from the keyboard, a filter closes it too, and the calls are read again for the next drawer.
+  await names(page).first().click();
+  await expect(calls(page)).toHaveCount(3);
+  await seed(more);
+  await timeRange(page).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("radio", { name: "Last 7 days" }).focus();
+  await page.keyboard.press("Enter");
+  await expectParams(page, { range: "7d", env: "all", app: SHOP, dep: "http" });
+  await expect(drawer(page)).toHaveCount(0);
+  await names(page).first().click();
+  await expect(calls(page)).toHaveCount(3);
+  expect((await reads()).calls.map((c) => c.range)).toEqual(["7d"]);
 });
 
 test("10. nothing counted, nothing matching and nothing lately each say so", async ({ page }) => {
@@ -469,7 +481,7 @@ test("10. nothing counted, nothing matching and nothing lately each say so", asy
   await signIn(page);
   await expect(box(page).getByRole("heading")).toHaveText("No dependencies yet");
   await expect(box(page).locator("p")).toHaveText("Database, HTTP, cache and queue calls appear here once the SDK counts them.");
-  for (const gone of [page.locator(".trx-tools"), summary(page), table(page), footer(page)]) await expect(gone).toHaveCount(0);
+  for (const gone of [summary(page), table(page), footer(page)]) await expect(gone).toHaveCount(0);
   await expect(page.getByRole("button", { name: "App: All apps" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Environment: All environments" })).toBeVisible();
   await expect(refresh(page)).toBeVisible();
@@ -486,7 +498,7 @@ test("10. nothing counted, nothing matching and nothing lately each say so", asy
     await open(page, `env=staging&${query}`);
     await expect(box(page).getByRole("heading")).toHaveText(title);
     await expect(box(page).locator("p")).toHaveText(text);
-    await expect(page.locator(".trx-tools")).toBeVisible();
+    await expect(page.locator(".dpx .exr-tools")).toBeVisible();
     for (const gone of [summary(page), table(page), footer(page)]) await expect(gone).toHaveCount(0);
     expect((await reads()).check).toEqual([]);
     await box(page).getByRole("button", { name: "Clear filters" }).click();
@@ -504,7 +516,7 @@ test("10. nothing counted, nothing matching and nothing lately each say so", asy
   await seed({ requests: REQUESTS, groups: [{ ...GROUPS[0], start: minutesAgo(THREE_DAYS) }] });
   await open(page, "env=staging");
   await expect(box(page).getByRole("heading")).toHaveText("No dependency calls");
-  await expect(page.locator(".trx-tools")).toBeVisible();
+  await expect(page.locator(".dpx .exr-tools")).toBeVisible();
   await box(page).getByRole("button", { name: "Show the last 7 days" }).click();
   await expectParams(page, { range: "7d", env: "all" });
   await expect(names(page)).toHaveText(["postgresql · payments"]);
@@ -572,8 +584,8 @@ test("12. a link, a reload and Back show the same view", async ({ page }) => {
     await expect(names(page)).toHaveText(["api.stripe.com"]);
     await expect(summary(page)).toContainText("40,000 requests");
     await expect(kind(page, "HTTP")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("button", { name: "Edit time range: Last 7 days" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Change filter: Endpoint = POST /v1/charges" })).toBeVisible();
+    await expect(timeRange(page, "Last 7 days")).toBeVisible();
+    await expect(chip(page, "POST /v1/charges")).toBeVisible();
     await expect(calls(page)).toHaveText([STRIPE_CALLS[2], STRIPE_CALLS[0]]);
     await expect(choice(page, "Latest")).toHaveAttribute("aria-pressed", "true");
     await expect(choice(page, "Failed only")).toHaveAttribute("aria-pressed", "true");
@@ -602,22 +614,18 @@ test("12. a link, a reload and Back show the same view", async ({ page }) => {
 test("13. the keyboard picks an endpoint and a kind, and opens and closes a row", async ({ page }) => {
   await signIn(page);
   await expect(names(page)).toHaveText(NAMES);
-  await byEndpoint(page).focus();
+  await bar(page).focus();
   await page.keyboard.press("Enter");
-  await expect(panel(page).getByRole("combobox")).toBeFocused();
-  await expect(panel(page).getByRole("option")).toHaveCount(2);
-  await page.keyboard.press("Escape");
-  await expect(panel(page)).toHaveCount(0);
-  await expect(byEndpoint(page)).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(panel(page).getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+  await expect(typing(page)).toBeFocused();
+  await expect(endpoints(page).getByRole("option")).toHaveCount(2);
+  await expect(endpoints(page).getByRole("option").first()).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowDown");
-  await expect(panel(page).getByRole("option").nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(endpoints(page).getByRole("option").nth(1)).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   await expectParams(page, { env: "all", method: "POST", path: "/v1/charges" });
-  const chip = page.getByRole("button", { name: "Change filter: Endpoint = POST /v1/charges" });
-  await expect(chip).toBeFocused();
+  await expect(chip(page, "POST /v1/charges")).toBeVisible();
+  await expect(bar(page)).toBeFocused();
   await kind(page, "HTTP").focus();
   await page.keyboard.press("Enter");
   await expect(names(page)).toHaveText(["api.stripe.com"]);
@@ -638,13 +646,12 @@ test("13. the keyboard picks an endpoint and a kind, and opens and closes a row"
   await expect(drawer(page)).toHaveCount(0);
   await expect(row).toBeFocused();
 
-  // A menu that is open closes first: this page's own four, and one of the shell.
+  // A menu that is open closes first: this page's own, and one of the shell.
   await page.keyboard.press("Enter");
   await expect(drawer(page)).toBeVisible();
   const account = page.getByRole("banner").getByRole("button").last();
   for (const [trigger, menu] of [
-    [chip, panel(page)],
-    [page.getByRole("button", { name: /^Edit time range/ }), page.getByRole("dialog", { name: "Time range" })],
+    [timeRange(page), page.getByRole("dialog", { name: "Time range" })],
     [page.getByRole("button", { name: /^App:/ }), page.locator(".exs")],
     [page.getByRole("button", { name: /^Environment:/ }), page.locator(".exs")],
     [account, page.locator(".org-pop")],
@@ -656,6 +663,11 @@ test("13. the keyboard picks an endpoint and a kind, and opens and closes a row"
     await expect(menu).toHaveCount(0);
     await expect(drawer(page)).toBeVisible();
   }
+  await bar(page).focus();
+  await expect(page.locator(".exp-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".exp-menu")).toHaveCount(0);
+  await expect(drawer(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(drawer(page)).toHaveCount(0);
   await expect(row).toBeFocused();
@@ -770,17 +782,16 @@ test("17. the 200 largest of 245 dependencies", async ({ page }) => {
   await expect(names(page)).toHaveCount(200);
   await expect(names(page).last()).toHaveText("host-199.example.com");
   // Between a desktop and a phone, a long endpoint gives way and the time stays whole.
-  for (const width of [1110, 960, 870]) {
+  for (const width of [1330, 1280, 1110, 960, 870]) {
     await page.setViewportSize({ width, height: 800 });
     await open(page, `env=all&method=GET&path=${encodeURIComponent("/v1/organizations/{organization_id}/projects/{project_id}/invoices")}&dep=http`);
-    const row = await page.locator(".trx-tools").boundingBox();
-    const chips = await Promise.all([page.locator(".exp-pill--time"), page.locator(".trx-add .exp-pill"), page.locator(".dpx-kinds")].map((l) => l.boundingBox()));
-    if (!row || chips.some((c) => !c)) throw new Error("the filter row has a part without a box");
-    const [time, endpoint, kinds] = chips as { x: number; y: number; width: number; height: number }[];
-    expect(await page.locator(".exp-pill--time .exp-pill__value").evaluate((e) => e.scrollWidth <= e.clientWidth), `${width}`).toBe(true);
-    expect(time.x + time.width, `${width}`).toBeLessThan(endpoint.x);
-    const remove = await page.locator(".trx-add .exp-pill__x").boundingBox();
-    expect((remove?.x ?? 0) + (remove?.width ?? 0), `${width}`).toBeLessThanOrEqual(endpoint.x + endpoint.width);
+    const row = await page.locator(".dpx .exr-tools").boundingBox();
+    const parts = await Promise.all([timeRange(page), page.locator(".dpx .exp-pill"), page.locator(".dpx .exp-pill__x"), page.locator(".dpx-kinds")].map((l) => l.boundingBox()));
+    if (!row || parts.some((c) => !c)) throw new Error("the filter row has a part without a box");
+    const [time, endpoint, remove, kinds] = parts as { x: number; y: number; width: number; height: number }[];
+    expect(await timeRange(page).locator(".exr-scope__text").evaluate((e) => e.scrollWidth <= e.clientWidth), `${width}`).toBe(true);
+    expect(time.x + time.width <= endpoint.x || time.y + time.height <= endpoint.y, `${width}`).toBe(true);
+    expect(remove.x + remove.width, `${width}`).toBeLessThanOrEqual(endpoint.x + endpoint.width);
     expect(endpoint.x + endpoint.width <= kinds.x || endpoint.y + endpoint.height <= kinds.y, `${width}`).toBe(true);
     for (const c of [endpoint, kinds]) expect(c.x + c.width, `${width}`).toBeLessThanOrEqual(row.x + row.width);
   }
@@ -830,7 +841,7 @@ test("19. names with HTML in them are text", async ({ page }) => {
   await seed({ requests: REQUESTS, groups: [{ ...group, calls: 1, total_ms: 5 }], calls: [{ ...group, trace_id: id(1), span_id: id(1, 16), name: html, duration_ms: 5 }] });
   await signIn(page, `${PAGE}?env=all&method=GET&path=${encodeURIComponent(`/${html}`)}`);
   await expect(names(page)).toHaveText([`postgresql · ${html}`]);
-  await expect(page.getByRole("button", { name: `Change filter: Endpoint = GET /${html}` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Remove filter: Endpoint is GET /${html}` })).toBeVisible();
   await names(page).first().click();
   await expect(calls(page)).toHaveText([html]);
   await expect(drawer(page)).toContainText(`Called by GET /${html}`);
@@ -856,7 +867,7 @@ test("20. no serious accessibility problem on the page, its panel, drawer and st
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await check(`${theme} page`, names(page).first());
     await page.getByRole("button", { name: /^Change filter/ }).click();
-    await check(`${theme} endpoints`, panel(page).getByRole("option").first());
+    await check(`${theme} endpoints`, endpoints(page).getByRole("option").first());
     await open(page, `env=all&${OPEN_STRIPE}&failed=1`);
     await check(`${theme} drawer`, calls(page).first());
     await open(page, "env=all&sel_kind=db&sel_system=postgresql&sel_target=ledger");
