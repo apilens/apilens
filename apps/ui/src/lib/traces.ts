@@ -226,7 +226,7 @@ export function tracesHref(project: string, q: TracesQuery): string {
 }
 
 /** A route handler of the page (`part` as in `traces/<part>`) for the same state, `cursor` for a next page. */
-export function tracesApi(project: string, q: TracesQuery, part: "" | "histogram" | "timeline" | "spans" | "endpoints" = "", cursor = ""): string {
+export function tracesApi(project: string, q: TracesQuery, part: "" | "timeline" | "shapes" | "spans" | "endpoints" = "", cursor = ""): string {
   const more = cursor ? `&${new URLSearchParams({ cursor })}` : "";
   return `/api/projects/${encodeURIComponent(project)}/traces${part ? `/${part}` : ""}${tracesSearch(q)}${more}`;
 }

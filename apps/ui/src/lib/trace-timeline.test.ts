@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TraceRow, TraceTimeline } from "./identity";
+import { shapeSegments } from "./trace-shape";
 import { traceStateQuery, traceViewQuery, traceViewState } from "./trace-views";
 import { asRequestTimeline, parseTracesQuery, timelineParams, timelineSummary, tracesCsv, tracesJson } from "./traces";
 
@@ -84,5 +85,30 @@ describe("saved views of Traces", () => {
     const kept = traceStateQuery(q);
     expect(traceViewQuery(`${kept}&view=x&nonsense=1`)).toBe(kept);
     expect(traceViewState({ filter: { query: kept } })).toMatchObject({ range: "7d", app: "0b9f3c2e-1d4a-4c5b-8e6f-7a8b9c0d1e2f", outcome: "error", env: "production" });
+  });
+});
+
+describe("the timeline cell", () => {
+  const span = (id: string, parent: string, service: string, start: number, dur: number) => ({ span_id: id, parent_id: parent, service, app_id: "", kind: "internal", dep_kind: "", name: id, start_ms: start, duration_ms: dur, error: false });
+
+  it("colours each moment by the deepest span running, and leaves gaps empty", () => {
+    const segs = shapeSegments([span("root", "", "orders", 0, 100), span("db", "root", "orders-db", 10, 20), span("call", "root", "inventory", 50, 30)], 120);
+    expect(segs.map((s) => [s.from, s.to, s.span?.span_id ?? null])).toEqual([
+      [0, 10 / 120, "root"],
+      [10 / 120, 30 / 120, "db"],
+      [30 / 120, 50 / 120, "root"],
+      [50 / 120, 80 / 120, "call"],
+      [80 / 120, 100 / 120, "root"],
+      [100 / 120, 1, null],
+    ]);
+  });
+
+  it("treats a span whose parent is not stored as a root", () => {
+    const segs = shapeSegments([span("a", "missing", "x", 0, 10), span("b", "a", "y", 2, 2)], 10);
+    expect(segs.map((s) => s.span?.span_id)).toEqual(["a", "b", "a"]);
+  });
+
+  it("is empty without spans", () => {
+    expect(shapeSegments([], 10)).toEqual([]);
   });
 });

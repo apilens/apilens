@@ -167,7 +167,7 @@ describe("the API's parameters", () => {
 
   it("asks the page's route handlers with the page's own parameters", () => {
     expect(tracesApi("shop", NONE)).toBe("/api/projects/shop/traces?env=all");
-    expect(tracesApi("shop", { ...NONE, minMs: 500 }, "histogram")).toBe("/api/projects/shop/traces/histogram?env=all&min=500");
+    expect(tracesApi("shop", { ...NONE, minMs: 500 }, "timeline")).toBe("/api/projects/shop/traces/timeline?env=all&min=500");
     expect(tracesApi("shop", NONE, "", "a_b-c")).toBe("/api/projects/shop/traces?env=all&cursor=a_b-c");
     const url = new URL(consumersApi("shop", { ...FULL, from: "", to: "" }, "ac"), "http://x");
     expect([url.pathname, url.searchParams.get("field"), url.searchParams.get("search"), url.searchParams.get("range")]).toEqual(["/api/projects/shop/requests/facets", "consumer", "ac", "7d"]);

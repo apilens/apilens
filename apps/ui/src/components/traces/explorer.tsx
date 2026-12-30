@@ -6,14 +6,14 @@ import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRe
 import { asExploreQuery, paramsRecord, rangeText } from "@/lib/explore-query";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { withView } from "@/lib/explore-views";
-import type { NamedApp, SavedView, TraceTimeline } from "@/lib/identity";
+import type { NamedApp, SavedView, TraceShape, TraceTimeline } from "@/lib/identity";
 import { sdkSetupPath } from "@/lib/landing";
 import { envParam, envToRestore, hasEnv, hrefWithEnv, rememberEnv, rememberedEnv } from "@/lib/scope-defaults";
 import { PAGE_SIZE, type TracesQuery, asRequestTimeline, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, rowHref, searchFooter, spanRowHref, timelineSummary, tracesApi, tracesHref } from "@/lib/traces";
 import { openViewOf } from "@/lib/trace-views";
 import type { TraceLinkState } from "@/lib/trace";
 import { type OpenTrace, isPlainClick, listSearch, neighborTrace, openTraceOf, parseOpenTrace, withOpenTrace } from "@/lib/trace-drawer";
-import type { SpanSearchAnswer, TimelineAnswer, TraceListAnswer, TraceListPage } from "@/lib/traces-read";
+import type { ShapesAnswer, SpanSearchAnswer, TimelineAnswer, TraceListAnswer, TraceListPage } from "@/lib/traces-read";
 import { appName } from "@/lib/traffic";
 import { useNarrow } from "../explore/explore-app";
 import { FilterIcon } from "../explore/filter-icons";
@@ -27,7 +27,7 @@ import { TRACES_REFRESH_EVENT } from "./facets";
 import { TraceFilters } from "./filters";
 import { SpanTable } from "./span-table";
 import { TraceDrawer } from "./trace-drawer";
-import { TRACE_COLUMNS, type TraceColumn, TraceTable } from "./trace-table";
+import { DEFAULT_HIDDEN, TRACE_COLUMNS, type TraceColumn, TraceTable } from "./trace-table";
 import { TraceColumnsMenu, TraceExportMenu } from "./toolbar";
 import { TracesSaveView, TracesViewTitle } from "./views";
 import "../explore/explore.css";
@@ -329,7 +329,7 @@ export function TracesExplorer({
     return () => window.clearInterval(t);
   }, [liveOn, drawerOpen]);
 
-  const [hidden, setHidden] = useStored<TraceColumn[]>("apilens.traces.columns.hidden.v1", [], isColumns);
+  const [hidden, setHidden] = useStored<TraceColumn[]>("apilens.traces.columns.hidden.v2", [...DEFAULT_HIDDEN], isColumns);
   const [saveOpen, setSaveOpen] = useState(false);
   // The sidebar toggle, Explore's: folds the shell's menu (the facets) on wide screens, opens its drawer on phones.
   const narrow = useNarrow();
@@ -349,6 +349,43 @@ export function TracesExplorer({
 
   const at = <T,>(p: Part<T>): Part<T> => (p.key === key ? p : { key, state: "loading" });
   const rows = at(list);
+  // The Timeline cells' spans, read for the rows on screen in pages of 100 (null when a read failed).
+  const [shapes, setShapes] = useState<ReadonlyMap<string, TraceShape | null>>(() => new Map());
+  const shapesStop = useRef(new AbortController());
+  useEffect(() => {
+    shapesStop.current = new AbortController();
+    return () => shapesStop.current.abort();
+  }, []);
+  const asked = useRef(new Set<string>());
+  const shownIds = rows.state === "ok" ? rows.data.traces.map((r) => r.trace_id) : [];
+  const missing = shownIds.filter((id) => !asked.current.has(id));
+  const missingKey = missing.join(",");
+  useEffect(() => {
+    if (!missingKey || hidden.includes("timeline")) return;
+    const ids = missingKey.split(",");
+    for (const id of ids) asked.current.add(id);
+    // Not aborted when the ids change: marking them asked changes them at once. Only leaving the page stops it.
+    const stop = shapesStop.current;
+    (async () => {
+      for (let i = 0; i < ids.length; i += 100) {
+        const page = ids.slice(i, i + 100);
+        const url = `${tracesApi(project, q, "shapes")}&${page.map((id) => `trace_id=${id}`).join("&")}`;
+        const a = await askRoute<ShapesAnswer>(url, stop.signal);
+        if (a === undefined) {
+          for (const id of page) asked.current.delete(id);
+          return;
+        }
+        setShapes((m) => {
+          const next = new Map(m);
+          const got = new Map((a?.traces ?? []).map((t) => [t.trace_id, t]));
+          for (const id of page) next.set(id, a ? (got.get(id) ?? null) : null);
+          return next;
+        });
+      }
+    })();
+    // q only scopes the read's window; the ids decide what is read.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: as above.
+  }, [missingKey, hidden, project]);
   const extendedRef = useRef(false);
   extendedRef.current = rows.state === "ok" && rows.data.traces.length > PAGE_SIZE;
   const bars = at(chart);
@@ -576,7 +613,7 @@ export function TracesExplorer({
               />
             ) : (
               <>
-                <TraceTable project={project} hide={hidden} rows={rows.state === "ok" ? rows.data.traces : null} sort={q.sort} onSort={(sort) => go({ ...q, sort })} onEnd={more === "idle" ? loadMore : undefined} openId={openId} onOpen={onRowOpen} />
+                <TraceTable project={project} hide={hidden} shapes={shapes} rows={rows.state === "ok" ? rows.data.traces : null} sort={q.sort} onSort={(sort) => go({ ...q, sort })} onEnd={more === "idle" ? loadMore : undefined} openId={openId} onOpen={onRowOpen} />
                 {/* Explore's footer: the count on the left; the next page loads as the last rows come into view. */}
                 <footer className="exl-foot trx-foot">
                   <p role="status">{rows.state !== "ok" ? "Loading traces…" : listFooter(rows.data.traces.length, rows.data.total)}</p>

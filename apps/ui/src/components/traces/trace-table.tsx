@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
 import { statusClass } from "@/lib/explore";
-import type { TraceRow } from "@/lib/identity";
+import type { TraceRow, TraceShape } from "@/lib/identity";
 import { zoneLabel } from "@/lib/time-zone";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { type TraceSort, rowHref, rowStatus, rowTitle } from "@/lib/traces";
 import { formatLatency } from "@/lib/traffic";
 import { TimeHover } from "../explore/time-hover";
-import { Meter, MeterKey, type MeterTone } from "./meter";
+import { Meter, type MeterTone } from "./meter";
+import { TraceShapeBar } from "./trace-shape";
 
 /** Rows drawn while a list is read. */
 const BONES = 14;
@@ -201,12 +202,13 @@ function Services({ names }: { names: readonly string[] }) {
  */
 /** The columns the Columns menu can hide, with their place in the row (traces.css). Time and Trace always show. */
 export const TRACE_COLUMNS = [
-  { id: "status", label: "Status" },
   { id: "services", label: "Services" },
-  { id: "split", label: "Time spent" },
+  { id: "timeline", label: "Timeline" },
   { id: "spans", label: "Spans" },
   { id: "duration", label: "Duration" },
 ] as const;
+/** Hidden until the Columns menu shows them: the timeline's colours already name the services. */
+export const DEFAULT_HIDDEN: readonly TraceColumn[] = ["services"];
 export type TraceColumn = (typeof TRACE_COLUMNS)[number]["id"];
 
 export function TraceTable({
@@ -218,6 +220,7 @@ export function TraceTable({
   openId,
   onOpen,
   hide,
+  shapes,
 }: {
   project: string;
   rows: readonly TraceRow[] | null;
@@ -229,6 +232,8 @@ export function TraceTable({
   onOpen?: (href: string, e: MouseEvent<HTMLAnchorElement>) => void;
   /** Columns hidden from the Columns menu (TRACE_COLUMNS ids). */
   hide?: readonly TraceColumn[];
+  /** Each trace's spans for the Timeline, by id: undefined while read, null when they could not be. */
+  shapes?: ReadonlyMap<string, TraceShape | null>;
 }) {
   const tz = useTimeZone();
   const slowest = Math.max(1, ...(rows ?? []).map((r) => r.duration_ms));
@@ -238,24 +243,14 @@ export function TraceTable({
       kind="traces"
       onEnd={onEnd}
       hide={hide}
-      columns={8}
+      columns={7}
       head={
         <>
           <Column name="Status class" dot />
           <Column name={`Time (${zoneLabel(tz)})`} sorted={sort === "latest"} onSort={() => onSort("latest")} />
-          <Column name="Status" />
           <Column name="Trace" />
           <Column name="Services" />
-          <Column
-            name="Time spent"
-            legend={
-              <>
-                <MeterKey tone={SPLIT_TONES.code} /> code
-                <MeterKey tone={SPLIT_TONES.db} /> db
-                <MeterKey tone={SPLIT_TONES.http} /> http
-              </>
-            }
-          />
+          <Column name="Timeline" />
           <Column name="Spans" num />
           <Column name="Duration" num sorted={sort === "slowest"} onSort={() => onSort("slowest")} />
         </>
@@ -274,23 +269,21 @@ export function TraceTable({
               </td>
               <td className="trx-time">{Number.isNaN(at) ? <span className="trx-none">–</span> : <TimeHover at={at} tz={tz} iso={r.start} />}</td>
               <td>
-                {status.tone === "none" ? (
-                  <span className="trx-none">{status.text}</span>
-                ) : (
-                  <span className={`ah-badge ah-badge--mono exl-status${status.tone === "neutral" ? "" : ` ah-badge--${status.tone === "error" ? "5xx" : "4xx"}`}`}>{status.text}</span>
-                )}
-              </td>
-              <td>
-                <RowLink href={href} mono onOpen={onOpen && ((e) => onOpen(href, e))}>
-                  {request ? `${r.method.toUpperCase()} ${r.path}` : rowTitle(r)}
-                </RowLink>
+                {/* Only a request has a status code, so it rides along with the request's name; a
+                    job or loose trace shows just its name (failure shows in the row's dot). */}
+                <span className="trx-trace">
+                  <RowLink href={href} mono onOpen={onOpen && ((e) => onOpen(href, e))}>
+                    {request ? `${r.method.toUpperCase()} ${r.path}` : rowTitle(r)}
+                  </RowLink>
+                  {request && r.root_status_code > 0 ? (
+                    <span className={`ah-badge ah-badge--mono exl-status trx-code${status.tone === "error" ? " ah-badge--5xx" : status.tone === "warn" ? " ah-badge--4xx" : ""}`}>{r.root_status_code}</span>
+                  ) : null}
+                </span>
               </td>
               <td className="trx-sans">
                 <Services names={r.services ?? []} />
               </td>
-              <td>
-                <Breakdown row={r} />
-              </td>
+              <td className="trx-shapecell">{shapes?.get(r.trace_id) === null ? <Breakdown row={r} /> : <TraceShapeBar shape={shapes?.get(r.trace_id)} durationMs={r.duration_ms} />}</td>
               <td className="trx-num">
                 {r.spans.toLocaleString("en-US")}
                 {r.errors > 0 ? <span className="trx-spanfail"> · {r.errors} failed</span> : null}
