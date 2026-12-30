@@ -2,7 +2,6 @@
    compares with its usual (faster in green, slower in amber, much slower in red). */
 
 /* The name's own actions: Show all, then Copy. */
-.spd-name-actions { display: flex; align-items: center; gap: var(--space-3); }
 .spd-copy { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 2px; border: 0; border-radius: var(--radius-mark); background: none; color: var(--ink-muted); font: 400 12px/16px var(--font-sans); cursor: pointer; text-decoration: none; }
 .spd-copy:hover { color: var(--ink); background: var(--surface-2); }
 .spd-copy:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
@@ -10,11 +9,6 @@
 .spd-copy.is-copied { color: var(--accent-ink); }
 
 /* Facts under the meta line: label above value, side by side, wrapping. */
-.spd-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin: var(--space-2) 0 0; }
-.spd-fact { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.spd-fact dt { color: var(--ink-muted); font: 400 12px/16px var(--font-sans); }
-.spd-fact dd { margin: 0; color: var(--ink); font: 400 12px/18px var(--font-mono); }
-.spd-id { display: flex; align-items: center; gap: 4px; }
 .spd-usual { font-family: var(--font-sans); }
 .spd-usual.is-good { color: var(--ok); }
 .spd-usual.is-warn { color: var(--warn); }
@@ -22,10 +16,6 @@
 .spd-usual__avg { color: var(--ink-muted); }
 
 /* Links out of the span. */
-.spd-links { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-2) 0 0; }
-.spd-link { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); text-decoration: none; }
-.spd-link:hover { text-decoration: underline; }
-.spd-link .cp-ic { width: 13px; height: 13px; }
 
 /* Attributes as a tree. */
 .spd-attrs { padding-bottom: var(--space-3); }
@@ -43,3 +33,11 @@
 .spd-attr__actions { position: absolute; top: 3px; right: 0; display: flex; gap: 2px; padding-left: var(--space-2); border-radius: var(--radius-control); background: var(--bg); opacity: 0; pointer-events: none; transition: opacity .12s; }
 .spd-attr:hover .spd-attr__actions, .spd-attr:focus-within .spd-attr__actions { opacity: 1; pointer-events: auto; }
 @media (hover: none) { .spd-attr__actions { position: static; grid-column: 1 / -1; opacity: 1; pointer-events: auto; } }
+
+/* The header's icon actions (copy name, open in Explore, close), one size, top right. */
+.trs-head__actions { flex: none; display: flex; align-items: center; gap: 2px; }
+.trs-icon { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-muted); cursor: pointer; }
+.trs-icon:hover { background: var(--surface-2); color: var(--ink); }
+.trs-icon:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.trs-icon .cp-ic { width: 15px; height: 15px; }
+.spd-attr--id { margin: 0 var(--space-5); }

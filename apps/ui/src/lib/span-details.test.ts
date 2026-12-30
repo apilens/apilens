@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attributeTree, filterAttributes, findableAttribute, selfTimeMs, usualComparison } from "./span-panel";
+import { attributeTree, filterAttributes, selfTimeMs, usualComparison } from "./span-panel";
 
 const at = (ms: number) => new Date(Date.UTC(2026, 11, 30, 10, 0, 0) + ms).toISOString();
 
@@ -56,16 +56,11 @@ describe("attributeTree", () => {
   });
 });
 
-describe("filterAttributes and findableAttribute", () => {
+describe("filterAttributes", () => {
   it("matches keys or values, any case", () => {
     const rows: [string, string][] = [["db.name", "Shop"], ["http.route", "/orders"]];
     expect(filterAttributes(rows, "shop")).toEqual([["db.name", "Shop"]]);
     expect(filterAttributes(rows, "ROUTE")).toEqual([["http.route", "/orders"]]);
     expect(filterAttributes(rows, " ")).toEqual(rows);
-  });
-  it("finds traces only for values that name spans", () => {
-    expect(findableAttribute("db.statement", "SELECT 1")).toBe(true);
-    expect(findableAttribute("db.name", "shop")).toBe(false);
-    expect(findableAttribute("http.route", "")).toBe(false);
   });
 });

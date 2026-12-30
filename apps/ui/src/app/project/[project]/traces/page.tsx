@@ -10,7 +10,7 @@ import { identity, isApiError } from "@/lib/identity";
 import { findProject } from "@/lib/scope";
 import { defaultEnv } from "@/lib/scope-defaults";
 import { isSessionExpired } from "@/lib/server-session";
-import { parseTracesQuery, timelineParams, searchParams as spanSearchParams, tracesHref } from "@/lib/traces";
+import { parseTracesQuery, timelineParams, tracesHref } from "@/lib/traces";
 import { logReadFailure, readTraces } from "@/lib/traces-read";
 
 export const metadata: Metadata = { title: "Traces" };
@@ -44,22 +44,14 @@ export default async function TracesPage({ params, searchParams }: { params: Pro
   if (!found) notFound();
   const names = found.project.environments ?? [];
   const fallback = defaultEnv(names);
-  const q = parseTracesQuery(await searchParams, fallback);
+  // Span-name search is gone from the page; an old link's `q` is not read.
+  const q = { ...parseTracesQuery(await searchParams, fallback), q: "" };
   const session = await getSession();
   const first: TracesFirst = {
     key: tracesHref(project, q),
     id: crypto.randomUUID(),
-    ...(q.q
-      ? {
-          search: read(async () => {
-            const { traces, more } = await session.call((o) => identity().spanSearch(project, spanSearchParams(q), o));
-            return { traces: traces ?? [], more };
-          }, "traces/spans"),
-        }
-      : {
-          list: read(() => readTraces(session, project, q), "traces"),
-          chart: read(() => session.call((o) => identity().traceTimeline(project, timelineParams(q), o)), "traces/timeline"),
-        }),
+    list: read(() => readTraces(session, project, q), "traces"),
+    chart: read(() => session.call((o) => identity().traceTimeline(project, timelineParams(q), o)), "traces/timeline"),
   };
   const apps = read(() => session.call((o) => identity().projectApps(project, o))).then((a) => (a ? (a.apps ?? []) : null));
   // Saved views of Traces (surface "traces"): the title's views select. A small read, awaited so the title has them.

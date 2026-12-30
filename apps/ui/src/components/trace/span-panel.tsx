@@ -13,7 +13,6 @@ import {
   attributeTree,
   eventOffsetMs,
   filterAttributes,
-  findableAttribute,
   otherEvents,
   selfTimeMs,
   spanException,
@@ -23,22 +22,17 @@ import {
 import { askTrace, traceApi, traceDuration } from "@/lib/trace";
 import type { TraceLogAnswer, TraceSpanAnswer } from "@/lib/trace-read";
 import { isFailed } from "@/lib/trace-tree";
-import { MAX_SEARCH, askRoute, parseTracesQuery, tracesHref } from "@/lib/traces";
+import { askRoute } from "@/lib/traces";
 import { CopyAction } from "../copy-action";
 import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
+import { RailIcon } from "../shell/rail-icons";
 import { serviceColour } from "../traces/trace-table";
 import { SpanIcon } from "./span-icon";
 import "./span-panel.css";
 
 /** Attribute search shows above this many attributes. */
 const SEARCH_FROM = 8;
-
-/** The Traces list searching span names for `text`, over the day either side of `at`. */
-function spanSearchHref(project: string, text: string, at: string): string {
-  const w = windowAround(at, 24 * 60);
-  return tracesHref(project, { ...parseTracesQuery({}, ""), q: text.slice(0, MAX_SEARCH), ...(w ? { from: w.from, to: w.to } : {}) });
-}
 
 /** How many lines of a long span name show before "Show all". */
 const NAME_LINES = 3;
@@ -61,14 +55,11 @@ function SpanName({ name }: { name: string }) {
       <h2 ref={box} className={`trs-title${all ? " is-all" : ""}`} style={{ WebkitLineClamp: all ? "unset" : NAME_LINES }}>
         {name}
       </h2>
-      <div className="spd-name-actions">
-        {long ? (
-          <button type="button" className="trs-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-            {all ? "Show less" : "Show all"}
-          </button>
-        ) : null}
-        <CopyAction className="spd-copy" textOnly={false} label="Copy" ariaLabel="Copy the span's name" text={() => name} />
-      </div>
+      {long ? (
+        <button type="button" className="trs-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+          {all ? "Show less" : "Show all"}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -150,6 +141,7 @@ export function SpanPanel({
       <header className="trs-head">
         <div className="trs-head__text">
           <SpanName name={span.name} />
+          {/* One line: what it is, how long, when, whose; self time and "usual" only when they say something. */}
           <p className="trs-meta">
             <span className="trs-meta__item">
               <SpanIcon span={span} />
@@ -163,51 +155,28 @@ export function SpanPanel({
                 {span.service_name}
               </span>
             ) : null}
+            {childSpans.length && self < span.duration_ms ? <span className="trs-meta__item">self {traceDuration(self)}</span> : null}
+            {compared && usual && compared.tone !== "plain" ? (
+              <Tip label={`Usual for this span: avg ${traceDuration(usual.avg_ms)}, median ${traceDuration(usual.p50_ms)}, p95 ${traceDuration(usual.p95_ms)}, from ${usual.samples.toLocaleString("en-US")} stored spans`}>
+                <span className={`trs-meta__item spd-usual is-${compared.tone}`}>{compared.text}</span>
+              </Tip>
+            ) : null}
             {failed ? <span className="ah-badge ah-badge--error">Failed</span> : null}
           </p>
-          <dl className="spd-facts">
-            {compared && usual ? (
-              <div className="spd-fact">
-                <dt>Compared with usual</dt>
-                <dd>
-                  <Tip label={`Usual for this span: avg ${traceDuration(usual.avg_ms)}, median ${traceDuration(usual.p50_ms)}, p95 ${traceDuration(usual.p95_ms)}, from ${usual.samples.toLocaleString("en-US")} stored spans`}>
-                    <span className={`spd-usual is-${compared.tone}`}>
-                      {compared.text} <span className="spd-usual__avg">avg {traceDuration(usual.avg_ms)}</span>
-                    </span>
-                  </Tip>
-                </dd>
-              </div>
-            ) : null}
-            {childSpans.length ? (
-              <div className="spd-fact">
-                <dt>Self time</dt>
-                <dd>{traceDuration(self)}</dd>
-              </div>
-            ) : null}
-            <div className="spd-fact">
-              <dt>Span ID</dt>
-              <dd className="spd-id">
-                <span>{span.span_id}</span>
-                <CopyAction className="spd-copy" iconOnly label="Copy" ariaLabel="Copy the span ID" text={() => span.span_id} />
-              </dd>
-            </div>
-          </dl>
-          <p className="spd-links">
-            <Link className="spd-link" href={spanSearchHref(project, span.name, span.start)} prefetch={false}>
-              <Icon name="search" />
-              More samples
-            </Link>
-            {explore ? (
-              <Link className="spd-link" href={explore} prefetch={false}>
-                <Icon name="explore" />
-                Open in Explore
-              </Link>
-            ) : null}
-          </p>
         </div>
-        <button type="button" className="trs-close" aria-label="Close span details" title="Close (Esc)" onClick={onClose}>
-          <Icon name="x" />
-        </button>
+        <div className="trs-head__actions">
+          <CopyAction className="trs-icon" iconOnly label="Copy name" ariaLabel="Copy the span's name" text={() => span.name} />
+          {explore ? (
+            <Tip label="Open request in Explore">
+              <Link className="trs-icon" href={explore} prefetch={false} aria-label="Open request in Explore">
+                <RailIcon name="api" className="cp-ic" />
+              </Link>
+            </Tip>
+          ) : null}
+          <button type="button" className="trs-icon" aria-label="Close span details" title="Close (Esc)" onClick={onClose}>
+            <Icon name="x" />
+          </button>
+        </div>
       </header>
       <div className="trs-body">
         {read.state === "loading" ? (
@@ -245,7 +214,7 @@ export function SpanPanel({
               </div>
             ) : null}
             {attrs.length ? (
-              <Attributes project={project} rows={attrs} at={span.start} />
+              <Attributes project={project} rows={attrs} at={span.start} spanId={span.span_id} />
             ) : (
               <p className="trs-note">No attributes were stored for this span.</p>
             )}
@@ -367,7 +336,7 @@ function SpanLog({ project, traceId, log, focused, traceStartMs }: { project: st
  * a search over keys and values above SEARCH_FROM of them. Hovering a row offers Copy, and Find
  * traces for a value that names spans (a statement, a route).
  */
-function Attributes({ project, rows, at }: { project: string; rows: [string, string][]; at: string }) {
+function Attributes({ rows, spanId }: { project: string; rows: [string, string][]; at: string; spanId: string }) {
   const [needle, setNeedle] = useState("");
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const shown = filterAttributes(rows, needle);
@@ -396,13 +365,6 @@ function Attributes({ project, rows, at }: { project: string; rows: [string, str
           <span className="spd-attr__value">{n.value === "" ? <span className="trs-empty">empty</span> : n.value}</span>
           <span className="spd-attr__actions">
             <CopyAction className="spd-copy" iconOnly label="Copy" ariaLabel={`Copy ${n.path}`} text={() => n.value} />
-            {findableAttribute(n.path, n.value) ? (
-              <Tip label="Find traces with this">
-                <Link className="spd-copy ex-tbtn--icon" href={spanSearchHref(project, n.value, at)} prefetch={false} aria-label={`Find traces with this ${n.path}`}>
-                  <Icon name="search" />
-                </Link>
-              </Tip>
-            ) : null}
           </span>
         </li>
       ),
@@ -410,6 +372,13 @@ function Attributes({ project, rows, at }: { project: string; rows: [string, str
   return (
     <section className="spd-attrs" aria-label="Attributes">
       <h3 className="trs-sub">Attributes</h3>
+      <div className="spd-attr spd-attr--id">
+        <span className="spd-attr__key">span id</span>
+        <span className="spd-attr__value">{spanId}</span>
+        <span className="spd-attr__actions">
+          <CopyAction className="spd-copy" iconOnly label="Copy" ariaLabel="Copy the span ID" text={() => spanId} />
+        </span>
+      </div>
       {rows.length > SEARCH_FROM ? (
         <label className="ah-search spd-search">
           <Icon name="search" />

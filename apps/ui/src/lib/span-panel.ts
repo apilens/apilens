@@ -130,8 +130,3 @@ export function filterAttributes(rows: readonly [string, string][], needle: stri
   return n ? rows.filter(([k, v]) => k.toLowerCase().includes(n) || v.toLowerCase().includes(n)) : [...rows];
 }
 
-/** Attributes whose value names spans (a statement, a route, a function), so "Find traces" can search span names for it. */
-const FINDABLE = new Set(["db.statement", "db.query.text", "http.route", "url.path", "http.target", "code.function", "code.function.name", "messaging.destination.name", "rpc.method"]);
-export function findableAttribute(key: string, value: string): boolean {
-  return FINDABLE.has(key) && value.trim().length > 0;
-}

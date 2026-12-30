@@ -9,11 +9,11 @@ import { withView } from "@/lib/explore-views";
 import type { NamedApp, SavedView, TraceShape, TraceTimeline } from "@/lib/identity";
 import { sdkSetupPath } from "@/lib/landing";
 import { envParam, envToRestore, hasEnv, hrefWithEnv, rememberEnv, rememberedEnv } from "@/lib/scope-defaults";
-import { PAGE_SIZE, type TracesQuery, asRequestTimeline, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, rowHref, searchFooter, spanRowHref, timelineSummary, tracesApi, tracesHref } from "@/lib/traces";
+import { PAGE_SIZE, type TracesQuery, asRequestTimeline, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, rowHref, timelineSummary, tracesApi, tracesHref } from "@/lib/traces";
 import { openViewOf } from "@/lib/trace-views";
 import type { TraceLinkState } from "@/lib/trace";
 import { type OpenTrace, isPlainClick, listSearch, neighborTrace, openTraceOf, parseOpenTrace, withOpenTrace } from "@/lib/trace-drawer";
-import type { ShapesAnswer, SpanSearchAnswer, TimelineAnswer, TraceListAnswer, TraceListPage } from "@/lib/traces-read";
+import type { ShapesAnswer, TimelineAnswer, TraceListAnswer, TraceListPage } from "@/lib/traces-read";
 import { appName } from "@/lib/traffic";
 import { useNarrow } from "../explore/explore-app";
 import { FilterIcon } from "../explore/filter-icons";
@@ -25,7 +25,6 @@ import { Tip } from "../explore/tip";
 import { ScopePick } from "../traffic/scope-select";
 import { TRACES_REFRESH_EVENT } from "./facets";
 import { TraceFilters } from "./filters";
-import { SpanTable } from "./span-table";
 import { TraceDrawer } from "./trace-drawer";
 import { DEFAULT_HIDDEN, TRACE_COLUMNS, type TraceColumn, TraceTable } from "./trace-table";
 import { TraceColumnsMenu, TraceExportMenu } from "./toolbar";
@@ -34,7 +33,6 @@ import "../explore/explore.css";
 import "../explore/explore-filter.css";
 import "./traces.css";
 
-type Search = Pick<SpanSearchAnswer, "traces" | "more">;
 
 /**
  * A read the server began and streams when it is done: null when it failed, undefined when the
@@ -50,12 +48,11 @@ export interface TracesFirst {
   id: string;
   list?: Streamed<TraceListPage>;
   chart?: Streamed<TraceTimeline>;
-  search?: Streamed<Search>;
 }
 
 /** One read of the page, for the view `key`. */
 type Part<T> = { key: string } & ({ state: "loading" | "failed" } | { state: "ok"; data: T });
-type Slot = "list" | "chart" | "search" | "more";
+type Slot = "list" | "chart" | "more";
 
 const part = <T,>(key: string, data: T | null): Part<T> => (data === null ? { key, state: "failed" } : { key, state: "ok", data });
 
@@ -130,14 +127,14 @@ export function TracesExplorer({
   const params = useSearchParams();
   // The list reads its own parameters only: opening a trace in the drawer leaves the view as it is.
   const ownSearch = useMemo(() => listSearch(params.toString()), [params]);
-  const q = useMemo(() => parseTracesQuery(paramsRecord(new URLSearchParams(ownSearch)), defaultEnvironment), [ownSearch, defaultEnvironment]);
+  // Span-name search is gone from the page; an old link's `q` is not read.
+  const q = useMemo(() => ({ ...parseTracesQuery(paramsRecord(new URLSearchParams(ownSearch)), defaultEnvironment), q: "" }), [ownSearch, defaultEnvironment]);
   const opened = useMemo(() => parseOpenTrace(paramsRecord(new URLSearchParams(params))), [params]);
   // Always names the environment, so two URLs for one view are one key.
   const key = tracesHref(project, q);
 
   const [list, setList] = useState<Part<TraceListPage>>({ key: first.key, state: "loading" });
   const [chart, setChart] = useState<Part<TraceTimeline>>({ key: first.key, state: "loading" });
-  const [search, setSearch] = useState<Part<Search>>({ key: first.key, state: "loading" });
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
   const [refreshing, setRefreshing] = useState(false);
 
@@ -169,11 +166,7 @@ export function TracesExplorer({
     const a = await ask<TimelineAnswer>("chart", tracesApi(project, q, "timeline"));
     if (a !== undefined) setChart(part(key, a && a.timeline));
   }, [ask, project, q, key]);
-  const readSearch = useCallback(async () => {
-    const a = await ask<SpanSearchAnswer>("search", tracesApi(project, q, "spans"));
-    if (a !== undefined) setSearch(part<Search>(key, a));
-  }, [ask, project, q, key]);
-  const readView = useCallback(() => Promise.all(q.q ? [readSearch()] : [readList(), readChart()]), [q.q, readSearch, readList, readChart]);
+  const readView = useCallback(() => Promise.all([readList(), readChart()]), [readList, readChart]);
 
   /** Shows a read of the server when it arrives, unless something newer took its place. */
   const take = useCallback(<T,>(slot: Slot, read: Streamed<T> | undefined, show: (p: Part<T>) => void, ownRead: () => void) => {
@@ -224,17 +217,15 @@ export function TracesExplorer({
       // A part may still hold this view from before; it is read again, so its old rows go.
       setList({ key, state: "loading" });
       setChart({ key, state: "loading" });
-      setSearch({ key, state: "loading" });
     }
     if (answered) {
       // Each part shows as soon as its own read is done.
       take("list", first.list, setList, readList);
       take("chart", first.chart, setChart, readChart);
-      take("search", first.search, setSearch, readSearch);
     } else {
       readView();
     }
-  }, [key, first, cancel, take, readList, readChart, readSearch, readView]);
+  }, [key, first, cancel, take, readList, readChart, readView]);
 
   useEffect(
     () => () => {
@@ -306,7 +297,6 @@ export function TracesExplorer({
     const again = <T,>(p: Part<T>): Part<T> => (p.state === "failed" ? { key, state: "loading" } : p);
     setList(again);
     setChart(again);
-    setSearch(again);
     const mine = ++refreshes.current;
     await readView();
     if (refreshes.current === mine) setRefreshing(false);
@@ -389,7 +379,6 @@ export function TracesExplorer({
   const extendedRef = useRef(false);
   extendedRef.current = rows.state === "ok" && rows.data.traces.length > PAGE_SIZE;
   const bars = at(chart);
-  const found = at(search);
 
   const loadMore = async () => {
     // A refresh is about to replace the list, and this page would not follow the new one.
@@ -408,9 +397,9 @@ export function TracesExplorer({
 
   // The traces the drawer walks with previous / next: the rows of the table on screen, as their links open them.
   const shownTraces = useMemo<OpenTrace[]>(() => {
-    const links = q.q ? (found.state === "ok" ? found.data.traces.map((r) => spanRowHref(project, r)) : []) : rows.state === "ok" ? rows.data.traces.map((r) => rowHref(project, r)) : [];
+    const links = rows.state === "ok" ? rows.data.traces.map((r) => rowHref(project, r)) : [];
     return links.flatMap((href) => openTraceOf(href) ?? []);
-  }, [q.q, found, rows, project]);
+  }, [rows, project]);
   const moveTrace = useCallback(
     (delta: number) => {
       const next = opened && neighborTrace(shownTraces, opened.traceId, delta);
@@ -446,7 +435,7 @@ export function TracesExplorer({
 
   const filtered = hasFilters(q);
   const dropped = useMemo(() => droppedParams(new URLSearchParams(params), q), [params, q]);
-  const empty = !q.q && rows.state === "ok" && rows.data.traces.length === 0;
+  const empty = rows.state === "ok" && rows.data.traces.length === 0;
   const noneLately = empty && !filtered && !rows.data.stored;
 
   const head = (
@@ -534,34 +523,7 @@ export function TracesExplorer({
             Left out of this link because it can’t be read: {dropped.join(", ")}. Add the filter again from Add filter.
           </p>
         ) : null}
-        {q.q ? (
-          <>
-            <p className="trx-note">
-              <Icon name="help" />
-              Endpoint, consumer, type and duration filters are paused while you search spans.
-            </p>
-            {found.state === "failed" ? (
-              <Failure
-                title="Couldn’t search spans"
-                onRetry={() => {
-                  setSearch({ key, state: "loading" });
-                  readSearch();
-                }}
-              />
-            ) : found.state === "ok" && found.data.traces.length === 0 ? (
-              <NoMatch title="No stored spans match" action="Clear search" onAction={() => go({ ...q, q: "" })} />
-            ) : (
-              <>
-                <SpanTable project={project} rows={found.state === "ok" ? found.data.traces : null} openId={openId} onOpen={onRowOpen} />
-                {found.state !== "ok" || found.data.more ? (
-                  <footer className="trx-foot">
-                    <p role="status">{found.state === "ok" ? searchFooter(found.data.traces.length, found.data.more) : "Searching spans…"}</p>
-                  </footer>
-                ) : null}
-              </>
-            )}
-          </>
-        ) : empty ? (
+        {empty ? (
           noneLately ? (
             // Older traces may still be kept, so this does not say that none was ever sent.
             <StateBox
