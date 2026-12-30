@@ -22,6 +22,8 @@ export interface StackFrame {
   inApp: boolean;
   /** A line of the block that is not a frame (e.g. `... 5 more`, a cut line). */
   note?: string;
+  /** The frame's local variables as `name`, `value` (Python's opt-in capture_locals); absent without them. */
+  locals?: [string, string][];
 }
 
 export interface ExceptionBlock {
@@ -139,12 +141,19 @@ function pythonBlock(lines: string[]): ExceptionBlock {
       // Every indented line under the frame is its source: Python 3.13 prints a statement that
       // spans lines in full (`...<3 lines>...` for the middle). The `^^^^` / `~~~^^` lines Python
       // 3.11+ prints under the code are dropped.
+      // The SDK's capture_locals adds `    Locals:` and `      name = value` lines after the source.
       const src: string[] = [];
+      const locals: [string, string][] = [];
+      let inLocals = false;
       while (lines[i + 1] !== undefined && /^\s{4,}\S/.test(lines[i + 1]) && !PY_FRAME.test(lines[i + 1])) {
         i++;
-        if (!/^\s+[~^]+\s*$/.test(lines[i])) src.push(lines[i]);
+        if (lines[i].trim() === "Locals:") inLocals = true;
+        else if (inLocals) {
+          const m = lines[i].match(/^\s{6,}(\S+?) = (.*)$/);
+          if (m) locals.push([m[1], m[2]]);
+        } else if (!/^\s+[~^]+\s*$/.test(lines[i])) src.push(lines[i]);
       }
-      frames.push({ fn: f[3] ?? "", file: f[1], line: Number(f[2]), code: dedent(src), inApp: pyInApp(f[1]) });
+      frames.push({ fn: f[3] ?? "", file: f[1], line: Number(f[2]), code: src.length ? dedent(src) : "", inApp: pyInApp(f[1]), ...(locals.length ? { locals } : {}) });
     } else if (/^\s/.test(line)) {
       frames.push({ fn: "", file: "", line: null, code: "", inApp: false, note: trimmed });
     } else {
@@ -325,4 +334,15 @@ export function frameLocation(f: StackFrame): string {
  */
 export function newestFirst(frames: readonly StackFrame[], format: StackFormat): StackFrame[] {
   return format === "python" ? [...frames].reverse() : [...frames];
+}
+
+/** The tags an SDK sent with the exception, only those it did: how it was caught, and whether it was handled. */
+export function exceptionTags(attributes: Record<string, string> | null | undefined): { key: string; value: string; bad: boolean }[] {
+  const a = attributes ?? {};
+  const out: { key: string; value: string; bad: boolean }[] = [];
+  if (a["exception.mechanism"]) out.push({ key: "mechanism", value: a["exception.mechanism"], bad: false });
+  // `handled` as sent; else OpenTelemetry's `escaped` (the exception left the span: not handled).
+  const handled = a["exception.handled"] ?? (a["exception.escaped"] === undefined ? undefined : a["exception.escaped"] === "true" ? "false" : "true");
+  if (handled !== undefined) out.push({ key: "handled", value: handled, bad: handled === "false" });
+  return out;
 }

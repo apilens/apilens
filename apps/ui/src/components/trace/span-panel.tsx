@@ -11,15 +11,12 @@ import {
   type SpanUsualAnswer,
   attributeRows,
   attributeTree,
-  errorParts,
   eventOffsetMs,
   filterAttributes,
   otherEvents,
-  otherLogAttributes,
   preciseMs,
   spanException,
   spanKindWords,
-  stackTail,
   usualComparison,
 } from "@/lib/span-panel";
 import { askTrace, traceApi, traceDuration } from "@/lib/trace";
@@ -28,6 +25,7 @@ import { isFailed } from "@/lib/trace-tree";
 import { spanTitle } from "@/lib/span-title";
 import { isBrowserCall } from "@/lib/trace-vitals";
 import { askRoute } from "@/lib/traces";
+import { ExceptionView } from "../explore/exception-view";
 import { CopyAction } from "../copy-action";
 import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
@@ -256,7 +254,6 @@ function SpanLog({ project, traceId, log, focused, traceStartMs }: { project: st
   const error = log.exception || /^(error|critical|fatal)/i.test(log.level);
   // An error reads in full at once (its type and stack are the point); another log only on Show all.
   const [open, setOpen] = useState(error || (focused && log.message_truncated));
-  const [whole, setWhole] = useState(false);
   const [detail, setDetail] = useState<{ state: "loading" | "failed" } | { state: "ok"; log: LogDetail } | null>(null);
   const item = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -287,40 +284,13 @@ function SpanLog({ project, traceId, log, focused, traceStartMs }: { project: st
   const message = full ? full.log.message : log.message;
 
   if (error) {
-    // One card: the exception's type and message, then where it broke (the stack's last lines).
-    const parts = errorParts(message, full?.attributes);
-    const stack = full?.payload?.trim() || full?.attributes?.["exception.stacktrace"]?.trim() || "";
-    const tail = stack ? stackTail(stack) : null;
-    const rest = otherLogAttributes(full?.attributes);
+    // The shared exception view: type and message, tags, the app's own frames with their code.
+    const stack = full?.payload?.trim() || full?.attributes?.["exception.stacktrace"]?.trim() || message;
     return (
       <li ref={item} className={`trs-errcard${focused ? " is-focused" : ""}`}>
-        <div className="trs-errcard__head">
-          <p className="trs-errcard__type">{parts.type || log.level.toUpperCase()}</p>
-          {when}
-        </div>
-        {parts.message ? <p className="trs-errcard__msg">{parts.message}</p> : null}
+        <ExceptionView payload={stack} attributes={full?.attributes} aside={when} />
         {detail?.state === "loading" ? <p className="trs-note">Loading the stack trace…</p> : null}
         {detail?.state === "failed" ? <p className="trs-note is-error">Couldn’t load the stack trace.</p> : null}
-        {tail ? (
-          <>
-            {tail.folded > 0 ? (
-              <button type="button" className="trs-more" aria-expanded={whole} onClick={() => setWhole((v) => !v)}>
-                {whole ? "Show where it broke only" : `Show full trace (${tail.folded} more lines)`}
-              </button>
-            ) : null}
-            <pre className="trs-errcard__stack">{whole ? stack : tail.shown}</pre>
-          </>
-        ) : null}
-        {rest.length ? (
-          <dl className="trs-rows trs-errcard__rows">
-            {rest.map(([k, v]) => (
-              <div key={k} className="trs-row">
-                <dt>{k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
       </li>
     );
   }

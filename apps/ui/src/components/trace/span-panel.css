@@ -47,17 +47,11 @@
 .trs-short .cp-ic { flex: none; width: 15px; height: 15px; color: var(--ink-muted); }
 .trs-short__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* An error log as one card: the exception's type in red, its message, then where it broke. The
-   stack shows whole (its last lines at first), no box of its own to scroll. */
-.trs-errcard { display: flex; flex-direction: column; gap: 6px; padding: var(--space-3); border: 1px solid color-mix(in srgb, var(--error) 30%, var(--border)); border-radius: var(--radius-control); background: var(--error-tint); }
-.trs-errcard + .trs-errcard, .trs-log + .trs-errcard, .trs-errcard + .trs-log { margin-top: var(--space-2); }
-.trs-errcard.is-focused { outline: 2px solid color-mix(in srgb, var(--error) 50%, transparent); outline-offset: 1px; }
-.trs-errcard__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
-.trs-errcard__type { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--error); font: 600 13px/20px var(--font-mono); }
-.trs-errcard__msg { margin: 0; color: var(--ink); font: 400 13px/20px var(--font-sans); overflow-wrap: anywhere; }
-.trs-errcard__stack { margin: 0; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--error) 20%, var(--border)); color: var(--ink-soft); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.trs-errcard__rows .trs-row { padding-inline: 0; }
-.trs-errcard .trs-more { align-self: flex-start; }
+/* An error log: the shared exception view (exception-view.css), no frame of its own; a picked
+   one is ringed. */
+.trs-errcard { display: flex; flex-direction: column; gap: var(--space-2); }
+.trs-errcard + .trs-errcard, .trs-log + .trs-errcard, .trs-errcard + .trs-log { margin-top: var(--space-4); }
+.trs-errcard.is-focused { outline: 2px solid color-mix(in srgb, var(--error) 40%, transparent); outline-offset: 4px; border-radius: var(--radius-control); }
 .trs-log__at { flex: none; color: var(--ink-muted); font: 400 12px/16px var(--font-sans); }
 /* Opening a span's details fades them in, no sudden swap. */
 @media (prefers-reduced-motion: no-preference) {

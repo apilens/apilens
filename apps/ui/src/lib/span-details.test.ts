@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attributeTree, errorParts, filterAttributes, otherLogAttributes, preciseMs, selfTimeMs, stackTail, usualComparison } from "./span-panel";
+import { attributeTree, filterAttributes, preciseMs, selfTimeMs, usualComparison } from "./span-panel";
 
 const at = (ms: number) => new Date(Date.UTC(2026, 11, 30, 10, 0, 0) + ms).toISOString();
 
@@ -62,24 +62,6 @@ describe("filterAttributes", () => {
     expect(filterAttributes(rows, "shop")).toEqual([["db.name", "Shop"]]);
     expect(filterAttributes(rows, "ROUTE")).toEqual([["http.route", "/orders"]]);
     expect(filterAttributes(rows, " ")).toEqual(rows);
-  });
-});
-
-describe("an error log as one card", () => {
-  it("takes the type and message from the exception attributes", () => {
-    expect(errorParts("whatever", { "exception.type": "main.PaymentGatewayError", "exception.message": "timed out" })).toEqual({ type: "main.PaymentGatewayError", message: "timed out" });
-  });
-  it("reads `Type: message` when there are no attributes", () => {
-    expect(errorParts("main.PaymentGatewayError: payment gateway timed out", null)).toEqual({ type: "main.PaymentGatewayError", message: "payment gateway timed out" });
-    expect(errorParts("connection refused", null)).toEqual({ type: "", message: "connection refused" });
-  });
-  it("shows a stack's last lines and folds the rest", () => {
-    const stack = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n");
-    expect(stackTail(stack, 8)).toEqual({ shown: Array.from({ length: 8 }, (_, i) => `line ${i + 5}`).join("\n"), folded: 4 });
-    expect(stackTail("a\nb", 8)).toEqual({ shown: "a\nb", folded: 0 });
-  });
-  it("drops the exception's own attributes from the rest", () => {
-    expect(otherLogAttributes({ "exception.type": "X", "exception.message": "m", "code.function": "pay" })).toEqual([["code.function", "pay"]]);
   });
 });
 
