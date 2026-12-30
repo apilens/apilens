@@ -82,7 +82,7 @@ const summary = (page: Page) => page.locator(".dpx-time");
 /** The summary as `label value note`, a column each. */
 const times = (page: Page) => summary(page).locator("> div").evaluateAll((all) => all.map((d) => [...d.children].map((c) => c.textContent).join(" ")));
 const kind = (page: Page, name: string) => page.getByRole("group", { name: "Kind" }).getByRole("button", { name, exact: true });
-const refresh = (page: Page) => page.getByRole("button", { name: "Refresh" });
+const refresh = (page: Page) => page.getByRole("button", { name: "Refresh dependencies" });
 const box = (page: Page) => page.locator(".ps-box");
 const byEndpoint = (page: Page) => page.getByRole("button", { name: "Filter by endpoint…" });
 const panel = (page: Page) => page.getByRole("dialog", { name: "Filter by endpoint" });
@@ -122,15 +122,15 @@ test("1. the sidebar opens the page, with the numbers of every request by total 
   await nav.getByRole("link", { name: "Dependencies" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Dependencies" })).toBeVisible();
   await expectParams(page, { env: "production" });
-  await expect(page.getByText("What your requests call and wait for. Counted on every request, not sampled.")).toBeVisible();
+  await expect(page.getByRole("img", { name: "What your requests call and wait for. Counted on every request, not sampled." })).toBeVisible();
 
   await expect(table(page).getByRole("columnheader")).toHaveText(["Dependency", "Operation", "Calls", "Failed", "Per request", "Average", "Slowest", "Of request time", "Total time"]);
   await expect(table(page).getByRole("columnheader", { name: "Total time" })).toHaveAttribute("aria-sort", "descending");
   await expect(table(page).getByRole("columnheader").getByRole("button")).toHaveCount(0);
   await expect(names(page)).toHaveText(NAMES.slice(0, 3));
-  await expect(cells(page, 0)).toHaveText(["postgresql · payments", "SELECT", "214,806", "0", "4.6", "14 ms", "412 ms", "16.1%", "50m 7s"]);
+  await expect(cells(page, 0)).toHaveText(["postgresql · payments", "SELECT", "214,806", "–", "4.6", "14 ms", "412 ms", "16.1%", "50m 7s"]);
   await expect(cells(page, 1)).toHaveText(["api.stripe.com", "POST", "9,412", "212", "1.1", "238 ms", "4.21 s", "12.0%", "37m 20s"]);
-  await expect(cells(page, 2)).toHaveText(["postgresql · ledger", "INSERT", "8,870", "0", "1.0", "0.9 ms", "9.4 ms", "<0.1%", "7.98 s"]);
+  await expect(cells(page, 2)).toHaveText(["postgresql · ledger", "INSERT", "8,870", "–", "1.0", "0.9 ms", "9.4 ms", "<0.1%", "7.98 s"]);
   await expect(footer(page)).toHaveText("3 dependencies");
   expect(await times(page)).toEqual([
     "Request time 5h 12m 48,218 requests",
@@ -312,6 +312,20 @@ test("5. an endpoint is picked from the busiest first, searched, changed and rem
   await expect(names(page)).toHaveText(NAMES);
 });
 
+test("5b. Clear drops the endpoint, the kind and the app, and keeps the time and environment", async ({ page }) => {
+  const clear = page.getByRole("button", { name: "Clear", exact: true });
+  await signIn(page, `${PAGE}?range=7d&env=all`);
+  await expect(names(page)).toHaveText(NAMES);
+  await expect(clear).toHaveCount(0);
+  await open(page, `range=7d&env=all&app=${SHOP}&method=POST&path=%2Fv1%2Fcharges&dep=http&${OPEN_STRIPE}`);
+  await expect(calls(page)).toHaveCount(2);
+  await clear.click();
+  await expectParams(page, { range: "7d", env: "all" });
+  await expect(names(page)).toHaveText(NAMES);
+  await expect(drawer(page)).toHaveCount(0);
+  await expect(clear).toHaveCount(0);
+});
+
 test("6. a row opens its drawer, another row changes it, and a modifier key opens the link", async ({ page, context }) => {
   await signIn(page);
   await expect(names(page)).toHaveText(NAMES);
@@ -414,7 +428,8 @@ test("9. Refresh brings new numbers, and an open drawer covers the controls unde
   }
   expect([...reached]).toContain("Edit time range: Last 24 hours");
   expect([...reached]).toContain("Change filter: Endpoint = POST /v1/charges");
-  for (const name of ["App: All apps", "Environment: All environments", "Refresh", "All", "Databases", "HTTP"]) expect([...reached]).not.toContain(name);
+  for (const name of ["App: All apps", "Environment: All environments"]) expect([...reached]).toContain(name);
+  for (const name of ["Refresh dependencies", "All", "Databases", "HTTP"]) expect([...reached]).not.toContain(name);
 
   await seed(more);
   await pickRange(page, "Last 7 days");
@@ -517,17 +532,17 @@ test("11. only the part that failed says so, and Try again repairs it", async ({
   await expect(calls(page)).toHaveText(STRIPE_CALLS);
   expect((await reads()).all).toEqual([]);
 
-  // Without the project's apps, an app in the URL is still shown and can be let go.
+  // Without the project's apps the select stays, and an app in the URL can be let go.
   await post("/__fake/traces", { apps_down: true });
   await open(page, "env=all");
   await expect(names(page)).toHaveText(NAMES);
-  await expect(page.getByRole("button", { name: /^App:/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "App: All apps" })).toBeVisible();
   await open(page, `env=all&app=${BILLING}`);
   await expect(names(page)).toHaveText(["sqlite"]);
   await page.getByRole("button", { name: "App: Unknown app" }).click();
   await page.getByRole("link", { name: "Show all apps" }).click();
   await expect(names(page)).toHaveText(NAMES);
-  await expect(page.getByRole("button", { name: /^App:/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "App: All apps" })).toBeVisible();
 });
 
 test("12. a link, a reload and Back show the same view", async ({ page }) => {

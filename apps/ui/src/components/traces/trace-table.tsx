@@ -1,11 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
+import { statusClass } from "@/lib/explore";
 import type { TraceRow } from "@/lib/identity";
+import { zoneLabel } from "@/lib/time-zone";
 import { useTimeZone } from "@/lib/time-zone-context";
-import { type TraceSort, rowHref, rowStatus, rowTitle, traceStamp } from "@/lib/traces";
+import { type TraceSort, rowHref, rowStatus, rowTitle } from "@/lib/traces";
 import { formatLatency } from "@/lib/traffic";
+import { TimeHover } from "../explore/time-hover";
+import { Meter, MeterKey, type MeterTone } from "./meter";
 
 /** Rows drawn while a list is read. */
 const BONES = 14;
@@ -18,7 +22,13 @@ const Arrow = () => (
 );
 
 /** A column header; the one the rows are ordered by has the arrow, and `onSort` makes it a button. */
-export function Column({ name, num = false, sorted, onSort }: { name: string; num?: boolean; sorted?: boolean; onSort?: () => void }) {
+export function Column({ name, num = false, sorted, onSort, dot = false, legend }: { name: string; num?: boolean; sorted?: boolean; onSort?: () => void; dot?: boolean; legend?: ReactNode }) {
+  if (dot)
+    return (
+      <th scope="col" className="trx-dotcell">
+        <span className="ex-sr">{name}</span>
+      </th>
+    );
   const text = (
     <>
       {name}
@@ -27,7 +37,13 @@ export function Column({ name, num = false, sorted, onSort }: { name: string; nu
   );
   return (
     <th scope="col" className={num ? "trx-num" : undefined} aria-sort={sorted ? "descending" : undefined}>
-      {onSort ? (
+      {legend ? (
+        <span className="trx-legend">
+          {text}
+          {legend}
+        </span>
+      ) : null}
+      {legend ? null : onSort ? (
         <button type="button" className={`trx-sort${sorted ? " is-on" : ""}`} onClick={onSort}>
           {text}
         </button>
@@ -41,9 +57,9 @@ export function Column({ name, num = false, sorted, onSort }: { name: string; nu
 }
 
 /** The row's own link; it covers the whole row. */
-export function RowLink({ href, children }: { href: string; children: string }) {
+export function RowLink({ href, children, mono = false }: { href: string; children: string; mono?: boolean }) {
   return (
-    <Link className="trx-link" href={href} prefetch={false} title={children}>
+    <Link className={`trx-link${mono ? " is-mono" : ""}`} href={href} prefetch={false} title={children}>
       {children}
     </Link>
   );
@@ -59,14 +75,26 @@ export function RowText({ href, text, mono = false }: { href: string; text: stri
   );
 }
 
-export const Failed = ({ n }: { n: number }) => <td className={`trx-num${n > 0 ? " is-failed" : ""}`}>{n.toLocaleString("en-US")}</td>;
+/** Failed spans: red when any failed, a quiet zero otherwise, as Explore colours only what is wrong. */
+export const Failed = ({ n }: { n: number }) => <td className={`trx-num ${n > 0 ? "is-failed" : "is-quiet"}`}>{n > 0 ? n.toLocaleString("en-US") : "–"}</td>;
 
 type TableKind = "traces" | "spans" | "dependencies";
 
 /** The table of the list and of the search: only its rows scroll. `rows` null draws loading ones. */
-export function TableFrame({ label, kind, columns, head, rows }: { label: string; /** Its column widths, in traces.css or dependencies.css. */ kind: TableKind; columns: number; head: ReactNode; rows: ReactNode[] | null }) {
+export function TableFrame({ label, kind, columns, head, rows, onEnd }: { label: string; /** Its column widths, in traces.css or dependencies.css. */ kind: TableKind; columns: number; head: ReactNode; rows: ReactNode[] | null; /** Called when the last rows scroll into view, as Explore loads its next page. */ onEnd?: () => void }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const call = useRef(onEnd);
+  call.current = onEnd;
+  useEffect(() => {
+    const el = end.current;
+    if (!el || !scroller.current || !rows) return;
+    const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && call.current?.(), { root: scroller.current, rootMargin: "0px 0px 320px 0px" });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [rows]);
   return (
-    <div className="trx-scroll" tabIndex={-1}>
+    <div ref={scroller} className="trx-scroll" tabIndex={-1}>
       <table className={`trx-table trx-table--${kind}`} aria-label={label} aria-busy={rows === null || undefined}>
         <thead>
           <tr>{head}</tr>
@@ -84,28 +112,102 @@ export function TableFrame({ label, kind, columns, head, rows }: { label: string
             ))}
         </tbody>
       </table>
+      <div ref={end} aria-hidden="true" />
     </div>
   );
 }
 
-/** The stored traces, latest or slowest first. */
-export function TraceTable({ project, rows, sort, onSort }: { project: string; rows: readonly TraceRow[] | null; sort: TraceSort; onSort: (sort: TraceSort) => void }) {
+/** Explore's level dot: the HTTP class when there is a code, else red when a span failed. */
+const dotClass = (r: Pick<TraceRow, "root_status_code" | "errors">): string => {
+  const cls = r.root_status_code > 0 ? statusClass(r.root_status_code) : r.errors > 0 ? "5xx" : "2xx";
+  return cls === "4xx" || cls === "5xx" ? ` exl-dot--${cls}` : "";
+};
+
+/** A service keeps one colour everywhere on the page (the environment palette, by name). */
+const SERVICE_COLOURS = ["blue", "teal", "purple", "orange", "green", "yellow", "red", "gray"] as const;
+export function serviceColour(name: string): string {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return `var(--env-${SERVICE_COLOURS[h % SERVICE_COLOURS.length]})`;
+}
+
+/** Where a trace's time went: database calls, outbound HTTP calls, and the rest (its own code). */
+export function timeSplit(r: Pick<TraceRow, "duration_ms" | "db_ms" | "db_calls" | "http_ms" | "http_calls">): { db: number; http: number; code: number } {
+  const total = Math.max(r.duration_ms, 0);
+  if (total === 0) return { db: 0, http: 0, code: 0 };
+  // Calls can overlap (concurrent queries), so their sum may pass the trace's own duration.
+  const db = Math.min(r.db_calls ? r.db_ms : 0, total);
+  const http = Math.min(r.http_calls ? r.http_ms : 0, total - db);
+  return { db: db / total, http: http / total, code: (total - db - http) / total };
+}
+
+const pct = (f: number) => `${Math.round(f * 100)}%`;
+
+/** The split's tones: the trace's own code stays quiet, its calls take the chart's two series colours. */
+const SPLIT_TONES = { code: "muted", db: "accent", http: "neutral" } as const satisfies Record<"code" | "db" | "http", MeterTone>;
+
+function Breakdown({ row: r }: { row: TraceRow }) {
+  const t = timeSplit(r);
+  if (r.duration_ms <= 0) return <span className="trx-none">–</span>;
+  const tip = [r.db_calls ? `Database ${formatLatency(r.db_ms)} (${r.db_calls} ${r.db_calls === 1 ? "call" : "calls"})` : "", r.http_calls ? `HTTP ${formatLatency(r.http_ms)} (${r.http_calls} ${r.http_calls === 1 ? "call" : "calls"})` : "", `Code ${pct(t.code)}`].filter(Boolean).join(" · ");
+  return (
+    <Meter
+      label={tip}
+      parts={[
+        { key: "code", value: t.code, tone: SPLIT_TONES.code },
+        { key: "db", value: t.db, tone: SPLIT_TONES.db },
+        { key: "http", value: t.http, tone: SPLIT_TONES.http },
+      ]}
+    />
+  );
+}
+
+function Services({ names }: { names: readonly string[] }) {
+  if (!names.length) return <span className="trx-none">–</span>;
+  return (
+    <span className="trx-svcs" title={names.join(", ")}>
+      {names.map((n) => (
+        <span key={n} className="trx-svc">
+          <span className="trx-svc__dot" style={{ background: serviceColour(n) }} />
+          {n}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * The stored traces, latest or slowest first. Built around the trace, not the request: what it was,
+ * which services it crossed, where its time went, how many spans and failures, and how long it took
+ * next to the slowest on the page.
+ */
+export function TraceTable({ project, rows, sort, onSort, onEnd }: { project: string; rows: readonly TraceRow[] | null; sort: TraceSort; onSort: (sort: TraceSort) => void; onEnd?: () => void }) {
   const tz = useTimeZone();
+  const slowest = Math.max(1, ...(rows ?? []).map((r) => r.duration_ms));
   return (
     <TableFrame
       label="Stored traces"
       kind="traces"
-      columns={9}
+      onEnd={onEnd}
+      columns={8}
       head={
         <>
-          <Column name="Started" sorted={sort === "latest"} onSort={() => onSort("latest")} />
+          <Column name="Status class" dot />
+          <Column name={`Time (${zoneLabel(tz)})`} sorted={sort === "latest"} onSort={() => onSort("latest")} />
           <Column name="Status" />
           <Column name="Trace" />
           <Column name="Services" />
-          <Column name="Database" num />
-          <Column name="HTTP" num />
+          <Column
+            name="Time spent"
+            legend={
+              <>
+                <MeterKey tone={SPLIT_TONES.code} /> code
+                <MeterKey tone={SPLIT_TONES.db} /> db
+                <MeterKey tone={SPLIT_TONES.http} /> http
+              </>
+            }
+          />
           <Column name="Spans" num />
-          <Column name="Failed" num />
           <Column name="Duration" num sorted={sort === "slowest"} onSort={() => onSort("slowest")} />
         </>
       }
@@ -113,23 +215,43 @@ export function TraceTable({ project, rows, sort, onSort }: { project: string; r
         rows?.map((r) => {
           const href = rowHref(project, r);
           const status = rowStatus(r);
+          const at = Date.parse(r.start);
+          // A request names its method and route; a job or loose span has only its name.
+          const request = Boolean(r.path) && !(r.kind === "job" && r.job_name);
           return (
             <tr key={r.trace_id}>
-              <td>{traceStamp(r.start, tz)}</td>
+              <td className="trx-dotcell">
+                <span className={`exl-dot${dotClass(r)}`} />
+              </td>
+              <td className="trx-time">{Number.isNaN(at) ? <span className="trx-none">–</span> : <TimeHover at={at} tz={tz} iso={r.start} />}</td>
               <td>
-                <span className={`ah-badge ah-badge--mono${status.tone === "neutral" ? "" : ` ah-badge--${status.tone}`}`}>{status.text}</span>
+                {status.tone === "none" ? (
+                  <span className="trx-none">{status.text}</span>
+                ) : (
+                  <span className={`ah-badge ah-badge--mono exl-status${status.tone === "neutral" ? "" : ` ah-badge--${status.tone === "error" ? "5xx" : "4xx"}`}`}>{status.text}</span>
+                )}
               </td>
               <td>
-                <RowLink href={href}>{rowTitle(r)}</RowLink>
+                <RowLink href={href} mono>
+                  {request ? `${r.method.toUpperCase()} ${r.path}` : rowTitle(r)}
+                </RowLink>
+              </td>
+              <td className="trx-sans">
+                <Services names={r.services ?? []} />
               </td>
               <td>
-                <RowText href={href} text={(r.services ?? []).join(", ")} />
+                <Breakdown row={r} />
               </td>
-              <td className="trx-num">{r.db_calls ? formatLatency(r.db_ms) : "–"}</td>
-              <td className="trx-num">{r.http_calls ? formatLatency(r.http_ms) : "–"}</td>
-              <td className="trx-num">{r.spans.toLocaleString("en-US")}</td>
-              <Failed n={r.errors} />
-              <td className="trx-num is-strong">{formatLatency(r.duration_ms)}</td>
+              <td className="trx-num">
+                {r.spans.toLocaleString("en-US")}
+                {r.errors > 0 ? <span className="trx-spanfail"> · {r.errors} failed</span> : null}
+              </td>
+              <td>
+                <span className="trx-dur">
+                  <Meter label={`${pct(r.duration_ms / slowest)} of the slowest trace on this page`} fill={Math.max(0.02, r.duration_ms / slowest)} parts={[{ key: "duration", value: 1, tone: "accent" }]} />
+                  <span className="trx-dur__n">{formatLatency(r.duration_ms)}</span>
+                </span>
+              </td>
             </tr>
           );
         }) ?? null

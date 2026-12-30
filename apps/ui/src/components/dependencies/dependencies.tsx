@@ -29,6 +29,7 @@ import { envParam, envToRestore, hasEnv, hrefWithEnv, rememberEnv, rememberedEnv
 import { askRoute } from "@/lib/traces";
 import { appName } from "@/lib/traffic";
 import { FilterIcon } from "../explore/filter-icons";
+import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
 import { ScopePick } from "../traffic/scope-select";
@@ -40,6 +41,8 @@ import "../explore/explore.css";
 import "../explore/explore-filter.css";
 import "../traces/traces.css";
 import "./dependencies.css";
+
+const ABOUT = "What your requests call and wait for. Counted on every request, not sampled.";
 
 /**
  * A read the server began and streams when it is done: null when it failed, undefined when the
@@ -298,52 +301,64 @@ export function DependenciesView({
 
   return (
     <div ref={root} className="trx dpx">
-      <header className="trx-head">
-        <h1 ref={title} tabIndex={-1}>
+      {/* The Traces explorer's title row, which is Explore's. */}
+      <header className="exr-head trx-head">
+        <h1 ref={title} className="exr-title" tabIndex={-1}>
           Dependencies
         </h1>
-        <p>What your requests call and wait for. Counted on every request, not sampled.</p>
-        {/* Under the drawer while it is open, so out of reach. */}
-        <div className="trx-head__end" inert={q.open !== null}>
-          {apps !== null || q.app ? (
-            <ScopePick
-              field="app"
-              picked={q.app}
-              values={apps ? apps.map((a) => ({ value: a.id })) : null}
-              label={(v) => (apps === undefined ? "App" : appName(apps, v))}
-              href={(app) => dependenciesHref(project, { ...q, app })}
-              unread={apps === undefined ? "Loading apps…" : "Couldn’t load the apps."}
-              onPick={(app) => go({ ...q, app })}
-            />
-          ) : null}
+        <Tip label={ABOUT}>
+          <span className="trx-about" role="img" aria-label={ABOUT}>
+            <Icon name="help" />
+          </span>
+        </Tip>
+        <div className="exr-scopes trx-scopes" role="group" aria-label="Scope">
+          {/* Shown while the apps are read or when they could not be, so the row never shifts. */}
+          <ScopePick
+            field="app"
+            picked={q.app}
+            values={apps ? apps.map((a) => ({ value: a.id })) : null}
+            label={(v) => (apps === undefined ? "App" : appName(apps, v))}
+            href={(app) => dependenciesHref(project, { ...q, app })}
+            icon="box"
+            unread={apps === undefined ? "Loading apps…" : "Couldn’t load the apps."}
+            onPick={(app) => go({ ...q, app })}
+          />
           <ScopePick
             field="env"
             picked={q.env}
             values={environments.map((value) => ({ value }))}
             label={(v) => v}
             href={(env) => dependenciesHref(project, { ...q, env })}
+            icon="layers"
             unread=""
             onPick={(env) => {
               rememberEnv(project, envParam(env));
               go({ ...q, env });
             }}
           />
-          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" aria-busy={refreshing || undefined} onClick={refresh}>
-            <span className={refreshing ? "ex-tbtn__spin" : "trx-ic"}>
-              <Icon name={refreshing ? "loader" : "refresh"} />
-            </span>
-            Refresh
-          </button>
+        </div>
+        {/* Under the drawer while it is open, so out of reach. */}
+        <div className="exr-head__end" inert={q.open !== null}>
+          <Tip label="Refresh dependencies">
+            <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon" aria-label="Refresh dependencies" aria-busy={refreshing || undefined} onClick={refresh}>
+              {refreshing ? (
+                <span className="ex-tbtn__spin">
+                  <Icon name="loader" />
+                </span>
+              ) : (
+                <Icon name="refresh" />
+              )}
+            </button>
+          </Tip>
         </div>
       </header>
       {nothingYet ? (
         <StateBox
-          marks
           icon={<Icon name="now" />}
           title="No dependencies yet"
           text="Database, HTTP, cache and queue calls appear here once the SDK counts them."
           action={
-            <Link className="ah-btn ah-btn--primary" href={sdkSetupPath(project)}>
+            <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={sdkSetupPath(project)}>
               Set up tracing
             </Link>
           }
@@ -356,7 +371,7 @@ export function DependenciesView({
               icon={<Icon name="explore" />}
               {...noMatch(q)}
               action={
-                <button type="button" className="ah-btn ah-btn--secondary" onClick={() => go(filtered ? clearFilters(q) : { ...closeDrawer(q), range: "7d", from: "", to: "", env: "" })}>
+                <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => go(filtered ? clearFilters(q) : { ...closeDrawer(q), range: "7d", from: "", to: "", env: "" })}>
                   {filtered ? "Clear filters" : "Show the last 7 days"}
                 </button>
               }
@@ -387,7 +402,7 @@ export function DependenciesView({
                   title="Couldn’t load dependencies"
                   text="Your filters are kept. Try again, or choose a shorter time range."
                   action={
-                    <button type="button" className="ah-btn ah-btn--secondary" onClick={() => readAgain(time.state === "failed")}>
+                    <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => readAgain(time.state === "failed")}>
                       Try again
                     </button>
                   }
@@ -395,7 +410,7 @@ export function DependenciesView({
               ) : (
                 <>
                   <DependencyTable rows={rows} open={q.open} href={(id) => dependenciesHref(project, { ...q, open: id })} onOpen={open} />
-                  <footer className="trx-foot">
+                  <footer className="exl-foot trx-foot">
                     <p role="status">{table.state === "ok" ? footerText(table.data.dependencies.length, table.data.more) : "Loading dependencies…"}</p>
                   </footer>
                 </>

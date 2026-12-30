@@ -17,7 +17,7 @@ export function SpanTable({ project, rows }: { project: string; rows: readonly S
           <Column name="Matching span" />
           <Column name="Dependency" />
           <Column name="Service" />
-          <Column name="Trace" />
+          <Column name="Endpoint" />
           <Column name="Matches" num />
           <Column name="Failed" num />
           <Column name="Total time" num />
@@ -30,7 +30,9 @@ export function SpanTable({ project, rows }: { project: string; rows: readonly S
           return (
             <tr key={r.trace_id}>
               <td>
-                <RowLink href={href}>{r.name || "Unnamed span"}</RowLink>
+                <RowLink href={href} mono>
+                  {r.name || "Unnamed span"}
+                </RowLink>
               </td>
               <td>
                 <RowText href={href} text={spanDependency(r)} />

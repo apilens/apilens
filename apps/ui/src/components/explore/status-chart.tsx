@@ -1,22 +1,17 @@
 "use client";
 
-import { Fragment, type KeyboardEvent, type PointerEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { formatCount, niceMax } from "@/lib/consumers";
 import { spanLabel } from "@/lib/explore";
 import { compactCount } from "@/lib/explore-query";
 import { type ChartPeriod, bucketAt, bucketSpan, chartPeriod, chartTick, chartTickIndices, formatInstant, isoSecond, moveBucket, type SummaryPart, selectionWindow, timelineTotals, windowText } from "@/lib/explore-timeline";
 import type { RequestTimeline } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
+import { CHAR_PX, ChartAxis, ChartCursor, ChartFocus, ChartSelection, ChartTip, FALLBACK_W, PLOT_H, barSlots, useMeasuredWidth } from "./chart-parts";
 
 // Geometry from the Figma (5.1 Final · Explore, Status timeline 219:7511): a legend row, then a
-// 60px plot of stacked bars 2px apart with square corners, then the time axis in its own row.
-const PLOT_H = 60;
-/** The space between two bars, in px. */
-const BAR_GAP = 2;
-/** Before the plot is measured (server render). */
-const FALLBACK_W = 960;
-/** Rough width of one 12px mono-ish character, to thin ticks as recharts measures them. */
-const CHAR_PX = 7;
+// 60px plot of stacked bars 2px apart with square corners, then the time axis in its own row
+// (chart-parts.tsx).
 
 /** Bottom up, as the Figma stacks them: success, warning, then error on top. */
 const LAYERS = [
@@ -29,22 +24,6 @@ const LAYERS = [
 export type LegendLevel = { count: number | null; state: "on" | "partial" | "off" };
 
 type Layer = (typeof LAYERS)[number]["cls"];
-
-function useMeasuredWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  const [width, setWidth] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const read = () => setWidth(Math.max(1, Math.round(el.getBoundingClientRect().width)));
-    read();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return [ref, width] as const;
-}
 
 /**
  * Explore's status timeline (Figma 219:7511): a legend of the levels with their totals and the
@@ -115,8 +94,7 @@ export function StatusChart({
   const buckets = timeline.buckets ?? [];
   const count = buckets.length;
   const layers = LAYERS.filter((l) => shown.has(l.cls));
-  const slot = count ? (w + BAR_GAP) / count : w;
-  const barW = Math.max(1, slot - BAR_GAP);
+  const { slot, barW } = barSlots(count, w);
   const sums = timelineTotals(timeline);
   const top = niceMax(Math.max(0, ...buckets.map((b) => layers.reduce((n, l) => n + Math.max(0, b[l.key]), 0))));
   const first = count ? Date.parse(buckets[0].ts) : 0;
@@ -263,7 +241,7 @@ export function StatusChart({
         }}
       >
         <svg width={w} height={PLOT_H} viewBox={`0 0 ${w} ${PLOT_H}`} aria-hidden="true" focusable="false">
-          {tipIndex !== null && tipIndex < count ? <rect className="exc-cursor" x={tipIndex * slot} y={0} width={slot} height={PLOT_H} /> : null}
+          {tipIndex !== null && tipIndex < count ? <ChartCursor index={tipIndex} slot={slot} /> : null}
           {buckets.map((b, i) => {
             let y = PLOT_H;
             return (
@@ -278,8 +256,8 @@ export function StatusChart({
               </g>
             );
           })}
-          {sel ? <rect className="exc-sel" x={lo * slot} y={0} width={(hi - lo + 1) * slot} height={PLOT_H} /> : null}
-          {focus !== null && focus < count ? <rect className="exc-focus" x={focus * slot + 1} y={1} width={Math.max(1, slot - 2)} height={PLOT_H - 2} /> : null}
+          {sel ? <ChartSelection lo={lo} hi={hi} slot={slot} /> : null}
+          {focus !== null && focus < count ? <ChartFocus index={focus} slot={slot} /> : null}
         </svg>
         {tipIndex !== null && tipAt && buckets[tipIndex] ? <Tip timeline={timeline} index={tipIndex} at={tipAt} width={w} layers={layers.map((l) => l.cls)} /> : null}
         {selWindow && sel ? (
@@ -309,13 +287,7 @@ export function StatusChart({
           </div>
         ) : null}
       </div>
-      <div className="exc-axis" aria-hidden="true">
-        {ticks.map((i) => (
-          <span key={i} className="exc-tick" style={{ left: (i + 0.5) * slot - BAR_GAP / 2 }}>
-            {chartTick(Date.parse(buckets[i].ts), period, tz)}
-          </span>
-        ))}
-      </div>
+      <ChartAxis ticks={ticks.map((i) => ({ index: i, label: chartTick(Date.parse(buckets[i].ts), period, tz) }))} slot={slot} />
       <p id={`${id}-hint`} className="ex-sr">
         Drag across bars, or click one, to select a time range, then Filter requests to selected range. With the keyboard, arrow keys pick a bar, Shift with the
         arrows selects several, Enter opens the menu, and Escape cancels.
@@ -335,22 +307,15 @@ function bucketWords(t: RequestTimeline, i: number, tz: string): string {
 
 /**
  * The bar's tooltip (Figma "Timeline hover"): the bucket's span, its requests, then one row per
- * level (8px dot, name, count) in the legend's order. It follows the
- * pointer 10px right and below, flipping to stay inside the plot.
+ * level (8px dot, name, count) in the legend's order.
  */
 function Tip({ timeline, index, at, width, layers }: { timeline: RequestTimeline; index: number; at: { x: number; y: number }; width: number; layers: Layer[] }) {
   const tz = useTimeZone();
-  const ref = useRef<HTMLDivElement>(null);
-  const [left, setLeft] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const tw = ref.current?.offsetWidth ?? 0;
-    setLeft(at.x + 10 + tw > width ? Math.max(0, at.x - 10 - tw) : at.x + 10);
-  }, [at.x, width]);
   const b = (timeline.buckets ?? [])[index];
   if (!b) return null;
   const span = bucketSpan(timeline, b);
   return (
-    <div ref={ref} className="ah-pop ah-pop--tip exc-tip" aria-hidden="true" style={{ left: left ?? 0, top: at.y + 10, visibility: left === null ? "hidden" : undefined }}>
+    <ChartTip at={at} width={width}>
       <p className="exc-tip__when">{spanLabel(span.start, span.end, tz)}</p>
       <p className="exc-tip__row">
         <span className="exc-tip__lv">Requests</span>
@@ -363,6 +328,6 @@ function Tip({ timeline, index, at, width, layers }: { timeline: RequestTimeline
           <span className="exc-tip__n">{b[l.key].toLocaleString("en-US")}</span>
         </p>
       ))}
-    </div>
+    </ChartTip>
   );
 }

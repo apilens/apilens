@@ -49,7 +49,7 @@ export function DependencyTable({
           return (
             <tr key={key} aria-current={key === current ? "true" : undefined}>
               <td>
-                <OpenLink {...link} className="trx-link" title={dependencyName(id)}>
+                <OpenLink {...link} className="trx-link is-mono" title={dependencyName(id)}>
                   {dependencyName(id)}
                 </OpenLink>
               </td>
@@ -60,7 +60,7 @@ export function DependencyTable({
                     {d.operation}
                   </OpenLink>
                 ) : (
-                  "–"
+                  <span className="trx-none">–</span>
                 )}
               </td>
               <td className="trx-num">{count(d.calls)}</td>
@@ -69,7 +69,7 @@ export function DependencyTable({
               <td className="trx-num">{callDuration(d.avg_ms)}</td>
               <td className="trx-num">{callDuration(d.max_ms)}</td>
               <td className="trx-num">{shareText(d.share_of_request_ms)}</td>
-              <td className="trx-num is-strong">{timeSpent(d.total_ms)}</td>
+              <td className="trx-num">{timeSpent(d.total_ms)}</td>
             </tr>
           );
         }) ?? null

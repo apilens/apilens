@@ -1,7 +1,7 @@
 "use client";
 
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { type DependenciesQuery, explorerQuery, shownKinds } from "@/lib/dependencies";
+import { type DependenciesQuery, clearFilters, explorerQuery, hasFilters, shownKinds } from "@/lib/dependencies";
 import { asExploreQuery, pickedScope } from "@/lib/explore-query";
 import type { DependencyKindTotal } from "@/lib/identity";
 import { type EndpointOption, askRoute, tracesApi } from "@/lib/traces";
@@ -42,6 +42,11 @@ export function DependencyFilters({
           />
         </ul>
         <EndpointFilter project={project} query={q} onChange={onChange} />
+        {hasFilters(q) ? (
+          <button type="button" className="exp-clear trx-clear" onClick={() => onChange(clearFilters(q))}>
+            Clear
+          </button>
+        ) : null}
       </div>
       <div className="dpx-kinds" role="group" aria-label="Kind" inert={covered}>
         {[{ kind: "" as const, label: "All" }, ...shownKinds(kinds, q.dep)].map(({ kind, label }) => (
