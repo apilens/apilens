@@ -63,7 +63,7 @@ export default async function TracesPage({ params, searchParams }: { params: Pro
   const apps = read(() => session.call((o) => identity().projectApps(project, o))).then((a) => (a ? (a.apps ?? []) : null));
   const environments = read(() => session.call((o) => identity().listEnvironments(project, o))).then((e) => (e ? visibleEnvironments(e.environments ?? []).map((v) => v.name) : null));
   return (
-    <AppShell context={context} project={project} view="traces" menu={<TracesMenu />}>
+    <AppShell context={context} project={project} view="traces" menu={<TracesMenu project={project} defaultEnvironment={fallback} apps={apps} />}>
       <TracesExplorer project={project} first={first} defaultEnvironment={fallback} knownEnvironments={names} environments={environments} apps={apps} />
     </AppShell>
   );
