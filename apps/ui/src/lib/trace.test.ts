@@ -65,16 +65,18 @@ describe("the header", () => {
   it("16. lists the facts, and never a missing total as 0", () => {
     const facts = (s: TraceSummary) => Object.fromEntries(traceFacts(s, "UTC").map((f) => [f.label, f.value]));
     expect(traceFacts(summary(), "UTC").map((f) => [f.label, f.value])).toEqual([
-      ["Duration", "2.41 s"], ["Spans", "38"], ["Failed spans", "3"], ["Database", "1.08 s, 26 calls"], ["HTTP", "895 ms, 2 calls"], ["Services", "ledger, payments-api"], ["Consumer", "acme-mobile"], ["Environment", "production"], ["Started", "27 Dec 14:58:13"], ["Trace ID", "4bf92f35…0e4736"],
+      ["Duration", "2.41 s"], ["Spans", "38"], ["Failed spans", "3"], ["Logs", "2"], ["Database", "1.08 s, 26 calls"], ["HTTP", "895 ms, 2 calls"], ["Services", "ledger, payments-api"], ["Consumer", "acme-mobile"], ["Environment", "production"], ["Started", "27 Dec 14:58:13"], ["Trace ID", "4bf92f35…0e4736"],
     ]);
     expect(traceFacts(summary(), "UTC").find((f) => f.label === "Trace ID")?.title).toBe(ID);
     expect(facts(summary({ has_root: false, db_calls: 0, db_ms: 0 }))).toMatchObject({ Duration: "≥ 2.41 s", Database: "–" });
     expect(facts(SAMPLED)).toEqual({ Duration: "184 ms", Database: "61 ms, 4 calls", HTTP: "96 ms, 1 call", Consumer: "acme-mobile", Environment: "production", Started: "27 Dec 14:58:13", "Trace ID": "4bf92f35…0e4736" });
-    expect(facts({ ...SAMPLED, logs: 2 })).toEqual(facts(SAMPLED));
+    expect(facts({ ...SAMPLED, logs: 2 })).toEqual({ ...facts(SAMPLED), Logs: "2" });
+    expect(traceFacts(summary({ issues: 2 }), "UTC").find((f) => f.label === "Issues")).toEqual({ label: "Issues", value: "2", tone: "error" });
+    expect(facts(summary({ issues: 0 }))).not.toHaveProperty("Issues");
     expect(facts({ ...SAMPLED, requests: [request({ deps: deps({ groups: [] }) })] })).toMatchObject({ Database: "–", HTTP: "–" });
     expect(facts({ ...SAMPLED, requests: [request(), request({ deps: deps({ estimated: true }) })] })).toMatchObject({ Database: "≥ 122 ms, 8 calls", HTTP: "≥ 192 ms, 2 calls" });
     expect(facts({ ...SAMPLED, requests: [request(), request({ deps: null })] })).toMatchObject({ Database: "Not known", HTTP: "Not known" });
-    expect(facts(LOGS_ONLY)).toEqual({ Environment: "production", Started: "27 Dec 14:58:13", "Trace ID": "4bf92f35…0e4736" });
+    expect(facts(LOGS_ONLY)).toEqual({ Logs: "4", Environment: "production", Started: "27 Dec 14:58:13", "Trace ID": "4bf92f35…0e4736" });
     expect([2410, 65_000, 30 * 3_600_000, 0.4].map(traceDuration)).toEqual(["2.41 s", "1 min 5 s", "30 h 0 min", "<1 ms"]);
   });
 

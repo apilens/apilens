@@ -1,0 +1,36 @@
+/* The trace header's chips (when, release, who called, the browser page and its vitals) and the
+   Waterfall / Logs tabs. Plain text; colour only for a vital that is not good. */
+.trh-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-4); padding: 0 var(--space-5) var(--space-3); color: var(--ink-soft); font: 400 12px/16px var(--font-sans); }
+.trh-chip { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 320px; }
+.trh-chip__label { color: var(--ink-muted); }
+.trh-chip__value { overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.trh-vitals { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.trh-vital { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-label); font: 400 12px/16px var(--font-mono); color: var(--ink); }
+.trh-vital__name { color: var(--ink-muted); font-family: var(--font-sans); }
+.trh-vital.is-fair { border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); }
+.trh-vital.is-fair .trh-vital__value { color: var(--warn); }
+.trh-vital.is-poor { border-color: color-mix(in srgb, var(--error) 50%, var(--border)); }
+.trh-vital.is-poor .trh-vital__value { color: var(--error); }
+
+.trh-tabs { flex: none; display: flex; gap: var(--space-4); padding: 0 var(--space-5); border-bottom: 1px solid var(--border); }
+.trh-tab { position: relative; height: 36px; padding: 0; border: 0; background: none; color: var(--ink-soft); font: 400 13px/20px var(--font-sans); cursor: pointer; }
+.trh-tab:hover { color: var(--ink); }
+.trh-tab[aria-selected="true"] { color: var(--ink); }
+.trh-tab[aria-selected="true"]::after { content: ""; position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: var(--accent); }
+.trh-tab:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; border-radius: var(--radius-mark); }
+.trh-tab__n { margin-left: 6px; color: var(--ink-muted); font: 400 12px/16px var(--font-mono); }
+
+/* The Logs tab: every log of the trace, oldest first. A row opens its span in the waterfall. */
+.trh-logs { flex: 1; min-height: 0; overflow: auto; }
+.trh-logs__list { margin: 0; padding: 0; list-style: none; }
+.trh-log { display: grid; grid-template-columns: 72px 64px minmax(120px, 22%) 1fr; gap: var(--space-3); align-items: baseline; width: 100%; padding: 8px var(--space-5); border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.trh-log:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.trh-log:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.trh-log:disabled { cursor: default; }
+.trh-log__at { color: var(--ink-muted); font: 400 12px/18px var(--font-mono); }
+.trh-log__level { font: 500 11px/18px var(--font-mono); color: var(--ink-soft); }
+.trh-log__level.is-error { color: var(--error); }
+.trh-log__level.is-warn { color: var(--warn); }
+.trh-log__span { overflow: hidden; color: var(--ink-soft); font: 400 12px/18px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
+.trh-log__msg { min-width: 0; font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.trh-logs__note { margin: 0; padding: var(--space-3) var(--space-5); color: var(--ink-muted); font: 400 12px/16px var(--font-sans); }

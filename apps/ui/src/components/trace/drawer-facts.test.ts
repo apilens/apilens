@@ -12,8 +12,8 @@ const summary: TraceSummary = {
 describe("the trace drawer's facts column", () => {
   it("lists the trace's facts in order, numbers and ids in mono", () => {
     const facts = drawerFacts(summary, "UTC", "copy");
-    expect(facts.map((f) => f.label)).toEqual(["Duration", "Spans", "Failed spans", "Database", "HTTP", "Services", "Consumer", "Environment", "Started", "Trace ID"]);
-    expect(facts.filter((f) => f.mono).map((f) => f.label)).toEqual(["Duration", "Spans", "Failed spans", "Database", "HTTP", "Started", "Trace ID"]);
+    expect(facts.map((f) => f.label)).toEqual(["Duration", "Spans", "Failed spans", "Logs", "Database", "HTTP", "Services", "Consumer", "Environment", "Started", "Trace ID"]);
+    expect(facts.filter((f) => f.mono).map((f) => f.label)).toEqual(["Duration", "Spans", "Failed spans", "Logs", "Database", "HTTP", "Started", "Trace ID"]);
   });
 
   it("marks failed spans, wraps the trace id and puts its copy button after it", () => {

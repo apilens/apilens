@@ -24141,6 +24141,42 @@
         ],
         "type": "object"
       },
+      "TraceBrowser": {
+        "additionalProperties": false,
+        "properties": {
+          "browser_name": {
+            "description": "Browser, e.g. Chrome.",
+            "type": "string"
+          },
+          "browser_version": {
+            "description": "Browser version.",
+            "type": "string"
+          },
+          "os_name": {
+            "description": "Operating system.",
+            "type": "string"
+          },
+          "view_path": {
+            "description": "Path of the page the call was made from.",
+            "type": "string"
+          },
+          "vitals": {
+            "description": "The view's web vitals, the latest value of each (LCP, INP, CLS, FCP, TTFB).",
+            "items": {
+              "$ref": "#/components/schemas/TraceVital"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "view_path",
+          "browser_name",
+          "browser_version",
+          "os_name",
+          "vitals"
+        ],
+        "type": "object"
+      },
       "TraceFacetOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -24874,6 +24910,14 @@
             "$ref": "#/components/schemas/TraceAttribution",
             "description": "What the trace is: the trace of an API request, of a background job, or of neither, with the reason when the stored data gives one."
           },
+          "browser": {
+            "$ref": "#/components/schemas/TraceBrowser",
+            "description": "The page view of the browser that made the trace's request, when real user monitoring linked one (a fetch or XHR call carried the trace id); null otherwise."
+          },
+          "client": {
+            "description": "User agent of the trace's first API request (the browser, SDK or tool that called); empty without requests.",
+            "type": "string"
+          },
           "db_calls": {
             "description": "Database calls among the stored spans.",
             "format": "int64",
@@ -24915,6 +24959,12 @@
             "format": "double",
             "type": "number"
           },
+          "issues": {
+            "description": "Distinct error groups among the trace's error logs (ERROR and above, by fingerprint), as the Errors page groups them.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "logs": {
             "description": "Logs stored for the trace; not cut at the limit of the light trace.",
             "format": "int64",
@@ -24931,6 +24981,10 @@
           "range_limited": {
             "description": "True when only rows within a day of start were read, so the trace may have more than is answered here; read it without start for all of it. False without start, and when nothing was found near start and every stored day was read.",
             "type": "boolean"
+          },
+          "release": {
+            "description": "Release the spans were recorded with (the latest stored), else the first request's; empty when none was sent.",
+            "type": "string"
           },
           "requests": {
             "description": "API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace.",
@@ -24988,6 +25042,10 @@
           "spans",
           "errors",
           "logs",
+          "issues",
+          "release",
+          "client",
+          "browser",
           "has_root",
           "root_name",
           "root_status_code",
@@ -25110,6 +25168,32 @@
           "failed",
           "p50_ms",
           "p95_ms"
+        ],
+        "type": "object"
+      },
+      "TraceVital": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Which web vital.",
+            "enum": [
+              "LCP",
+              "INP",
+              "CLS",
+              "FCP",
+              "TTFB"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "Milliseconds, or the layout shift score for CLS.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "value"
         ],
         "type": "object"
       },
