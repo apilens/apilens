@@ -137,6 +137,12 @@ th[aria-sort="descending"] .tr-sort::after { content: "↓" / ""; }
 .tr-ep__link code { font: 400 13px/20px var(--font-mono); }
 .tr-row:hover .tr-ep__link code { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 .tr-empty { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.tr-sec--table .tr-empty { padding: var(--space-4); }
+.tr-empty--box { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.tr-empty__title { margin: 0; color: var(--ink-soft); }
+.tr-empty__why { margin: 0; }
+.tr-empty__link { margin-top: 4px; color: var(--ink-soft); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.tr-empty__link:hover { color: var(--ink); text-decoration-color: currentColor; }
 /* A paged table card: the shared Pagination sits under the rows, on the card's hairline. */
 .tr-card--table > .pg, .tr-card--table > nav.pg { border-top: 1px solid var(--border); }
 .tr-cap { margin: 0; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
