@@ -2,7 +2,7 @@
 // list with its "is anything stored?" check, and the log line of a failed read. Client components
 // import only the answer types, with `import type`.
 import "server-only";
-import { type IdentityClient, type SpanSearchRow, type TraceRow, type SpanList, type SpanTimeline, type TraceShape, type TraceTimeline, identity, isApiError } from "./identity";
+import { type IdentityClient, type SpanAttributes, type SpanSearchRow, type TraceRow, type SpanList, type SpanTimeline, type TraceShape, type TraceTimeline, identity, isApiError } from "./identity";
 import { type ServerSession, isSessionExpired } from "./server-session";
 import { type EndpointOption, type TracesQuery, hasFilters, listParams } from "./traces";
 
@@ -18,6 +18,7 @@ export interface TraceListPage {
 // Answers of the route handlers; a failure is `{ ok: false, code, next? }`.
 export type TraceListAnswer = { ok: true } & TraceListPage;
 export type TimelineAnswer = { ok: true; timeline: TraceTimeline };
+export type SpanAttributesAnswer = { ok: true; attributes: SpanAttributes };
 export type ShapesAnswer = { ok: true; traces: TraceShape[] };
 export type SpanListAnswer = { ok: true } & SpanList;
 export type SpanTimelineAnswer = { ok: true; timeline: SpanTimeline };

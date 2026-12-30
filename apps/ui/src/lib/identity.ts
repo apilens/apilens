@@ -1599,6 +1599,12 @@ export interface TraceFilterParams {
   dep_target?: string;
   /** Only request, job or unattributed traces. */
   kind?: TraceKind;
+  /** Only traces with a stored span whose name holds this text; one span meets it with the other span conditions. */
+  span_name?: string;
+  /** Only traces with a stored span this service recorded. */
+  span_service?: string;
+  /** Span attribute conditions `key:op:value`: traces with one stored span that meets them all. */
+  attr?: string[];
 }
 
 /** One duration bucket of `GET /traces/histogram`: `[min_ms, max_ms)`, the last one open ended. */
@@ -1619,6 +1625,18 @@ export interface TraceFacet {
 }
 
 /** The filters `GET /spans` and `GET /spans/timeline` take. */
+/** `GET /spans/attributes`: keys (or one key's values) of the newest matching stored spans, with counts. */
+export interface SpanAttributes {
+  range: string;
+  from: string;
+  to: string;
+  /** The key whose values these are; "" for keys. */
+  key: string;
+  values: { value: string; spans: number }[];
+  /** More spans matched than were read: counts are of the newest. */
+  sampled: boolean;
+}
+
 export interface SpanFilterParams {
   range?: QueryRange;
   from?: string;
@@ -1634,6 +1652,8 @@ export interface SpanFilterParams {
   path?: string;
   min_duration_ms?: number;
   max_duration_ms?: number;
+  /** Span attribute conditions `key:op:value`, all met. */
+  attr?: string[];
 }
 
 /** One stored span of `GET /spans`, with the endpoint of its trace. */
@@ -5185,6 +5205,9 @@ export function createClient(config: ClientConfig) {
     spanList: (projectSlug: string, q: SpanFilterParams & { sort?: "latest" | "slowest"; limit?: number; cursor?: string }, o: Authed) =>
       request<SpanList>("GET", "/spans", { ...o, query: { project: projectSlug, ...q } }),
     spanTimeline: (projectSlug: string, q: SpanFilterParams, o: Authed) => request<SpanTimeline>("GET", "/spans/timeline", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /spans/attributes`: the attribute keys of the matching stored spans, or with `key` its values, the most spans first. */
+    spanAttributes: (projectSlug: string, q: SpanFilterParams & { key?: string; q?: string; limit?: number }, o: Authed) =>
+      request<SpanAttributes>("GET", "/spans/attributes", { ...o, query: { project: projectSlug, ...q } }),
     traceTimeline: (projectSlug: string, q: TraceFilterParams, o: Authed) => request<TraceTimeline>("GET", "/traces/timeline", { ...o, query: { project: projectSlug, ...q } }),
     traceFacet: (projectSlug: string, q: TraceFilterParams & { field: TraceFacetField; q?: string; limit?: number }, o: Authed) =>
       request<TraceFacet>("GET", "/traces/facets", { ...o, query: { project: projectSlug, ...q } }),

@@ -36,6 +36,23 @@ export interface FilterField {
   searched?: boolean;
   /** A line under the values: still loading, could not load, or only some are listed. */
   note?: { text: string; error?: boolean };
+  /**
+   * A condition built from what is typed, in steps (a key, an operator, a value): its rows for the
+   * text so far. A row with `href` applies it; one with `fill` puts that text in the input for the
+   * next step.
+   */
+  compose?: (text: string) => ComposeRow[];
+}
+
+/** One row of a composed field: applies a link, or fills the input for the next step. */
+export interface ComposeRow {
+  key: string;
+  text: string;
+  detail?: string;
+  count?: number;
+  mono?: boolean;
+  href?: string;
+  fill?: string;
 }
 
 /** A condition in force; `without` is the page without it. */
@@ -46,6 +63,10 @@ export interface FilterPill {
   value: string;
   mono?: boolean;
   without: string;
+  /** What clicking the pill opens: a field and its input's text (a composed condition); its own key by default. */
+  edit?: { field: string; text: string };
+  /** The pill's tooltip, when it says more than its words. */
+  tip?: string;
 }
 
 /** The value stage's hint for a metric field. */
@@ -147,9 +168,24 @@ export function FilterBar({
   const t = text.trim().toLowerCase();
   const typed = fieldDef?.typed;
   const rows: Row[] = fieldDef
-    ? fieldDef.metric
-      ? metricRows(fieldDef, fieldDef.metric)
-      : typed
+    ? fieldDef.compose
+      ? fieldDef.compose(text).map((r) => ({
+          key: r.key,
+          text: r.text,
+          detail: r.detail,
+          count: r.count,
+          mono: r.mono,
+          icon: fieldDef.icon,
+          run: () => {
+            if (r.href) return go(r.href);
+            setText(r.fill ?? "");
+            setActive(0);
+            input.current?.focus();
+          },
+        }))
+      : fieldDef.metric
+        ? metricRows(fieldDef, fieldDef.metric)
+        : typed
         ? text.trim()
           ? [{ key: "typed", text: typed.row(text.trim()), detail: "add", icon: fieldDef.icon, mono: fieldDef.mono, run: () => go(typed.href(text.trim())) }]
           : []
@@ -166,9 +202,9 @@ export function FilterBar({
         });
   const at = Math.min(active, Math.max(0, rows.length - 1));
 
-  function pick(f: string) {
+  function pick(f: string, prefill = "") {
     setField(f);
-    setText("");
+    setText(prefill);
     setActive(0);
     setMenu(true);
     setHl(null);
@@ -185,7 +221,7 @@ export function FilterBar({
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      if (!field && empty && hl !== null) return pick(pills[hl].key);
+      if (!field && empty && hl !== null) return pick(pills[hl].edit?.field ?? pills[hl].key, pills[hl].edit?.text);
       rows[at]?.run();
       return;
     }
@@ -223,8 +259,8 @@ export function FilterBar({
             const words = `${f.label} ${f.op === "=" ? "is" : f.op} ${f.value}`;
             return (
               <li key={f.key} className={`exp-pill${hl === n ? " is-hl" : ""}`}>
-                <Tip label={`Change: ${words}`}>
-                  <button type="button" className="exp-pill__body" onClick={() => pick(f.key)}>
+                <Tip label={f.tip ?? `Change: ${words}`}>
+                  <button type="button" className="exp-pill__body" onClick={() => pick(f.edit?.field ?? f.key, f.edit?.text)}>
                     <span className="ex-sr">Change filter: </span>
                     <span className="exp-pill__field">{f.label}</span>
                     <span className="exp-pill__op">{f.op}</span>
@@ -244,7 +280,7 @@ export function FilterBar({
           {fieldDef ? (
             <li className="exp-pill is-draft">
               <span className="exp-pill__seg exp-pill__field">{fieldDef.label}</span>
-              {fieldDef.metric ? null : <span className="exp-pill__seg exp-pill__op">=</span>}
+              {fieldDef.metric || fieldDef.compose ? null : <span className="exp-pill__seg exp-pill__op">=</span>}
             </li>
           ) : null}
         </ul>
@@ -252,7 +288,7 @@ export function FilterBar({
         <ul className="exp-pills" aria-label="Filter being added">
           <li className="exp-pill is-draft">
             <span className="exp-pill__seg exp-pill__field">{fieldDef.label}</span>
-            {fieldDef.metric ? null : <span className="exp-pill__seg exp-pill__op">=</span>}
+            {fieldDef.metric || fieldDef.compose ? null : <span className="exp-pill__seg exp-pill__op">=</span>}
           </li>
         </ul>
       ) : null}
