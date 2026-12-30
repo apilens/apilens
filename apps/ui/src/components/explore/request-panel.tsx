@@ -38,13 +38,14 @@ import {
   requestDetailPath,
   sizeLabel,
 } from "@/lib/request-detail";
-import { type StackFormat, type StackFrame, exceptionLog, exceptionLogs, frameLocation, newestFirst, parseException } from "@/lib/stack-trace";
+import { exceptionLog, exceptionLogs } from "@/lib/stack-trace";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { isEventStream, parseEventStream } from "@/lib/event-stream";
 import { Icon } from "../icons";
 import { ObIcon } from "../onboarding/ob";
 import { capturePath } from "@/lib/capture-policy";
+import { ExceptionList } from "./exception-view";
 import { useAppName, useAppSlug } from "./app-names";
 import { CopyAction } from "../copy-action";
 import { SseEvents } from "./sse-view";
@@ -1205,93 +1206,11 @@ function ValidationTable({ errors }: { errors: { loc: string; msg: string; type:
   );
 }
 
-/**
- * The Exception tab: every exception the request raised, one card each, kept plain. The type and
- * message head the card (Copy copies the full traceback), then only the app's own code, the latest
- * call first: where it is and the line that ran. Library frames are left out; with no app frame,
- * the frame that raised it stands in. Causes follow as one line each.
- */
+/** The Exception tab: every exception the request raised, one shared exception view each. */
 function ExceptionTab({ excs }: { excs: TraceLog[] }) {
   return (
     <div className="rd-blocks rd-xtab">
-      {excs.map((l, i) => (
-        <ExceptionCard
-          key={`${l.timestamp}-${i}`}
-          index={excs.length > 1 ? `${i + 1}/${excs.length}` : null}
-          payload={l.payload || l.message}
-          type={l.attributes?.["exception.type"]}
-          message={l.attributes?.["exception.message"]}
-        />
-      ))}
+      <ExceptionList items={excs.map((l) => ({ payload: l.payload || l.message, attributes: l.attributes }))} />
     </div>
-  );
-}
-
-function ExceptionCard({ index, payload, type, message }: { index: string | null; payload: string; type?: string; message?: string }) {
-  const parsed = useMemo(() => parseException(payload), [payload]);
-  const [raised, ...causes] = parsed.blocks;
-  const shownType = type || raised?.type || "";
-  const shownMessage = message ?? raised?.message ?? "";
-  const frames = raised ? ownFrames(raised.frames, parsed.format) : [];
-  return (
-    <article className="rd-xcard" aria-label={`Exception${index ? ` ${index}` : ""}: ${shownType}`}>
-      <header className="rd-xcard__h">
-        {index ? <span className="rd-xcard__n">{index}</span> : null}
-        <div className="rd-xcard__what">
-          {shownType ? <code className="rd-xcard__type">{shownType}</code> : null}
-          {shownMessage ? <p className="rd-xcard__msg">{shownMessage}</p> : null}
-        </div>
-        <SectionCopy text={() => payload} what="the full exception" disabled={!payload} />
-      </header>
-      {parsed.format === "raw" || !raised ? (
-        payload ? <pre className="rd-xcard__raw">{payload}</pre> : null
-      ) : (
-        <>
-          {frames.length ? (
-            <ol className="rd-own">
-              {frames.map((f, i) => (
-                <OwnFrame key={i} frame={f} />
-              ))}
-            </ol>
-          ) : null}
-          {causes.map((b, i) => (
-            <p key={i} className="rd-own__cause">
-              <span>{b.label}</span> <code className="rd-xcard__type">{b.type}</code>
-              {b.message ? `: ${b.message}` : ""}
-            </p>
-          ))}
-        </>
-      )}
-    </article>
-  );
-}
-
-/** The app's own frames, latest call first; with none, the frame that raised the exception. */
-function ownFrames(frames: StackFrame[], format: StackFormat): StackFrame[] {
-  const latest = newestFirst(frames, format).filter((f) => !f.note);
-  const own = latest.filter((f) => f.inApp);
-  return own.length ? own : latest.slice(0, 1);
-}
-
-/** One frame: `main.py:144 in flaky_checkout`, then its code (first line numbered). */
-function OwnFrame({ frame: f }: { frame: StackFrame }) {
-  const file = f.file.split("/").pop() ?? f.file;
-  return (
-    <li className="rd-own__f">
-      <p className="rd-own__at" title={frameLocation(f)}>
-        <span className="rd-own__file">{f.line !== null ? `${file}:${f.line}` : file}</span>
-        {f.fn ? <span className="rd-own__fn"> in {f.fn}</span> : null}
-      </p>
-      {f.code ? (
-        <pre className="rd-own__code">
-          {f.code.split("\n").map((text, i) => (
-            <span key={i} className="rd-own__row">
-              <span className="rd-own__ln">{i === 0 ? (f.line ?? "") : ""}</span>
-              <code>{text}</code>
-            </span>
-          ))}
-        </pre>
-      ) : null}
-    </li>
   );
 }

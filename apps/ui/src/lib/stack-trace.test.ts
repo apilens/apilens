@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectFormat, exceptionLog, exceptionLogs, frameLocation, newestFirst, parseException, parseJava, parseNode, parsePython, splitHeader } from "./stack-trace";
+import { detectFormat, exceptionLog, exceptionLogs, exceptionTags, frameLocation, newestFirst, parseException, parseJava, parseNode, parsePython, splitHeader } from "./stack-trace";
 
 const PY_CHAIN = `Traceback (most recent call last):
   File "/app/shop/payments.py", line 6, in pay
@@ -230,5 +230,42 @@ main.PaymentGatewayError: payment gateway timed out after 3 retries
     expect(b.frames[2].code).toBe("return await future");
     expect(b.frames[3]).toMatchObject({ fn: "flaky_checkout", line: 144, inApp: true });
     expect(b.type).toBe("main.PaymentGatewayError");
+  });
+});
+
+describe("Python frame locals", () => {
+  it("reads the SDK's Locals section under a frame", () => {
+    const text = [
+      "Traceback (most recent call last):",
+      '  File "/app/main.py", line 144, in flaky_checkout',
+      '    raise PaymentGatewayError("payment gateway timed out")',
+      "    Locals:",
+      "      attempts = 3",
+      "      order_id = 'ord_42'",
+      "main.PaymentGatewayError: payment gateway timed out",
+    ].join("\n");
+    const [block] = parsePython(text);
+    expect(block.frames[0].code).toBe('raise PaymentGatewayError("payment gateway timed out")');
+    expect(block.frames[0].locals).toEqual([
+      ["attempts", "3"],
+      ["order_id", "'ord_42'"],
+    ]);
+  });
+
+  it("leaves locals out when there are none", () => {
+    const [block] = parsePython(['Traceback (most recent call last):', '  File "/app/main.py", line 1, in f', "    x()", "ValueError: no"].join("\n"));
+    expect(block.frames[0].locals).toBeUndefined();
+  });
+});
+
+describe("exceptionTags", () => {
+  it("shows only what the SDK sent", () => {
+    expect(exceptionTags(null)).toEqual([]);
+    expect(exceptionTags({ "exception.mechanism": "flask" })).toEqual([{ key: "mechanism", value: "flask", bad: false }]);
+  });
+  it("marks an unhandled exception, from handled or from escaped", () => {
+    expect(exceptionTags({ "exception.handled": "false" })).toEqual([{ key: "handled", value: "false", bad: true }]);
+    expect(exceptionTags({ "exception.escaped": "true" })).toEqual([{ key: "handled", value: "false", bad: true }]);
+    expect(exceptionTags({ "exception.escaped": "false" })).toEqual([{ key: "handled", value: "true", bad: false }]);
   });
 });
