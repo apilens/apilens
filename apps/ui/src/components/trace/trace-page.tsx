@@ -12,7 +12,7 @@ import { buildTree } from "@/lib/trace-tree";
 import { FilterIcon } from "../explore/filter-icons";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
-import { TraceHeader } from "./header";
+import { TraceFactsColumn, TraceHeader } from "./header";
 import { FindingsNotice, MissingNotice } from "./notices";
 import { Waterfall, WaterfallLoading } from "./waterfall";
 import "./trace.css";
@@ -178,18 +178,10 @@ export function TracePage({
     : facts && noLight ? "no-light"
     : null;
 
-  return (
-    <div className={drawer ? "trp trp--drawer" : "trp"}>
-      <TraceHeader
-        project={project}
-        traceId={traceId}
-        link={link}
-        summary={facts}
-        facts={box === "not-stored" || box === "failed" ? "none" : facts ? "shown" : summary.state === "failed" ? "failed" : "loading"}
-        openRequest={box !== "only-request"}
-        onRetry={() => readSummary(start)}
-        actions={drawer?.actions}
-      />
+  const factsState = box === "not-stored" || box === "failed" ? "none" : facts ? "shown" : summary.state === "failed" ? "failed" : "loading";
+  // In the drawer, the box or the waterfall sits beside the facts column, as Explore's request drawer.
+  const body = (
+    <>
       {box === "not-stored" ? (
         <StateBox
           icon={<Icon name="explore" />}
@@ -228,7 +220,7 @@ export function TracePage({
           }
         />
       ) : box === "no-light" ? (
-        <Failure title="Couldn’t load the spans" text="The summary above is still correct. Try again in a moment." onRetry={() => readLight(start)} />
+        <Failure title="Couldn’t load the spans" text="The trace’s summary is still correct. Try again in a moment." onRetry={() => readLight(start)} />
       ) : trace && tree ? (
         <>
           <MissingNotice summary={facts} trace={trace} start={start} onLoadWhole={loadWhole} />
@@ -241,6 +233,29 @@ export function TracePage({
         <div className="trp-main">
           <WaterfallLoading />
         </div>
+      )}
+    </>
+  );
+
+  return (
+    <div className={drawer ? "trp trp--drawer" : "trp"}>
+      <TraceHeader
+        project={project}
+        traceId={traceId}
+        link={link}
+        summary={facts}
+        facts={factsState}
+        openRequest={box !== "only-request"}
+        onRetry={() => readSummary(start)}
+        actions={drawer?.actions}
+      />
+      {drawer ? (
+        <div className="exd-split trd-split">
+          <TraceFactsColumn traceId={traceId} summary={facts} facts={factsState} onRetry={() => readSummary(start)} />
+          <div className="trd-main">{body}</div>
+        </div>
+      ) : (
+        body
       )}
     </div>
   );

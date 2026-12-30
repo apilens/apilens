@@ -7,6 +7,7 @@ import { projectHref, traceHref } from "@/lib/routes";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { FACT_LABELS, type TraceLinkState, requestHref, traceBadge, traceFacts, traceTitle } from "@/lib/trace";
 import { CopyAction } from "../copy-action";
+import { type DrawerFact, DrawerFacts } from "../explore/drawer-facts";
 
 /**
  * The trace's title and facts (Figma 641:597): the way back to the list, what the trace is called
@@ -33,7 +34,7 @@ export function TraceHeader({
   /** Whether the header has the button to the request; a box may have it instead. */
   openRequest: boolean;
   onRetry: () => void;
-  /** In the Traces list's drawer: its own actions after Copy link, and no breadcrumb (the list is beside it). */
+  /** In the Traces list's drawer: its own actions after Copy link, and no breadcrumb (the list is beside it). The facts are then TraceFactsColumn's. */
   actions?: ReactNode;
 }) {
   const tz = useTimeZone();
@@ -69,7 +70,7 @@ export function TraceHeader({
           {actions}
         </div>
       </div>
-      {facts === "none" ? null : facts === "failed" ? (
+      {facts === "none" || actions ? null : facts === "failed" ? (
         <p className="trp-head__error" role="alert">
           Couldn’t load the summary.{" "}
           <button type="button" className="trp-link" onClick={onRetry}>
@@ -99,5 +100,47 @@ export function TraceHeader({
         </dl>
       )}
     </header>
+  );
+}
+
+/** The facts that read in mono in the drawer's column, as Explore's (numbers, times, ids). */
+const MONO_FACTS: ReadonlySet<string> = new Set(["Duration", "Spans", "Failed spans", "Database", "HTTP", "Started", "Trace ID"]);
+
+/** The trace's facts as the drawer's facts column lists them: Explore's, with Trace ID wrapping and its copy button. */
+export function drawerFacts(summary: TraceSummary, tz: string, copy: ReactNode): DrawerFact[] {
+  return traceFacts(summary, tz).map((f) => ({
+    label: f.label,
+    // The whole id, wrapping, as Explore's column shows a request's.
+    value: f.label === "Trace ID" ? (f.title ?? f.value) : f.value,
+    title: f.title,
+    mono: MONO_FACTS.has(f.label),
+    wrap: f.label === "Trace ID",
+    tone: f.tone,
+    after: f.label === "Trace ID" ? copy : undefined,
+  }));
+}
+
+/**
+ * The trace's facts in the Traces list's drawer: the left section, Explore's request facts column
+ * (DrawerFacts), beside the waterfall. Grey blocks while they load; an error with its own retry.
+ */
+export function TraceFactsColumn({ traceId, summary, facts, onRetry }: { traceId: string; summary: TraceSummary | null; facts: "shown" | "loading" | "failed" | "none"; onRetry: () => void }) {
+  const tz = useTimeZone();
+  if (facts === "none") return null;
+  return (
+    <aside className="exd-side trd-side" aria-label="Trace facts">
+      {facts === "failed" ? (
+        <p className="trd-side__error" role="alert">
+          Couldn’t load the summary.{" "}
+          <button type="button" className="trp-link" onClick={onRetry}>
+            Try again
+          </button>
+        </p>
+      ) : summary && facts === "shown" ? (
+        <DrawerFacts label="Trace facts" facts={drawerFacts(summary, tz, <CopyAction iconOnly className="trp-copy" ariaLabel="Copy the trace ID" text={() => traceId} />)} />
+      ) : (
+        <DrawerFacts busy label="Trace facts" facts={FACT_LABELS.map((label) => ({ label, value: <span className="trp-bone" aria-hidden="true" /> }))} />
+      )}
+    </aside>
   );
 }
