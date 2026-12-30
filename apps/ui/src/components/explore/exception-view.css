@@ -23,9 +23,11 @@
 /* Frames: compact rows in one hairline box, newest first. A row opens to its code and locals. */
 .xv-frames { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-card); }
 .xv-frame + .xv-frame, .xv-frame + .xv-lib, .xv-lib + .xv-frame, .xv-lib + .xv-lib, .xv-lib .xv-frame + .xv-frame { border-top: 1px solid var(--border); }
-.xv-frame__head { display: flex; align-items: center; gap: var(--space-2); min-height: 34px; padding: 3px 6px 3px 12px; }
+.xv-frame__head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-height: 34px; padding: 3px 6px 3px 12px; }
 .xv-frame.is-open .xv-frame__head { background: var(--surface-2); }
-.xv-frame__toggle { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: none; color: var(--ink); font: 400 12px/18px var(--font-mono); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+/* The frame's place on one line, cut with an ellipsis (the whole path on hover); in a narrow panel
+   "Show N more frames" drops to its own line instead of squeezing it. */
+.xv-frame__toggle { flex: 1 1 200px; min-width: 0; overflow: hidden; padding: 4px 0; border: 0; background: none; color: var(--ink); font: 400 12px/18px var(--font-mono); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .xv-frame__toggle:disabled { cursor: default; }
 .xv-frame__toggle:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
 .xv-frame:not(.is-app) .xv-frame__toggle { color: var(--ink-soft); }
