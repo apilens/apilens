@@ -1,27 +1,65 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
-import { createPortal } from "react-dom";
-import { asExploreQuery, compactCount } from "@/lib/explore-query";
+import { useSearchParams } from "next/navigation";
+import { Suspense, use, useEffect, useId, useMemo, useState } from "react";
+import { asExploreQuery, compactCount, paramsRecord } from "@/lib/explore-query";
 import type { NamedApp, TraceFacetField } from "@/lib/identity";
-import { type TracesQuery, askRoute, tracesSearch } from "@/lib/traces";
+import { type TracesQuery, askRoute, parseTracesQuery, tracesHref, tracesSearch } from "@/lib/traces";
 import { appName } from "@/lib/traffic";
 import type { FacetAnswer } from "@/app/api/projects/[project]/traces/facets/route";
 import { Icon } from "../icons";
 import { SidePanel } from "../shell/side-panel";
-import { FACETS_ACTIONS_ID, FACETS_SLOT_ID } from "../explore/slots";
 import { ExploreTimeRange } from "../explore/time-range";
 import { Tip } from "../explore/tip";
 import { isOpenMap, useStored } from "../explore/use-stored";
 
+/** Explorer's Refresh asks the panel to count again with this window event. */
+export const TRACES_REFRESH_EVENT = "apilens:traces-refresh";
+
 /**
- * The Traces page's secondary sidebar: Explore's (ExploreMenu), titled "Traces". The page portals
- * its facets and their Reset into the same slots, so both pages share one panel and one look.
+ * The Traces page's secondary sidebar: Explore's side panel (the shell's SidePanel, titled like the
+ * page) with the trace facets in it. It reads the page's filters from the URL and changes them with
+ * `pushState`, as the list does, so the two always show one state.
  */
-export function TracesMenu() {
+export function TracesMenu({ project, defaultEnvironment, apps }: { project: string; defaultEnvironment: string; apps: Promise<NamedApp[] | null> }) {
   return (
-    <SidePanel title="Traces" actions={<span id={FACETS_ACTIONS_ID} className="exf-actions" />}>
-      <div id={FACETS_SLOT_ID} className="exf-slot" />
+    <Suspense fallback={<SidePanel title="Traces">{null}</SidePanel>}>
+      <TracesMenuBody project={project} defaultEnvironment={defaultEnvironment} apps={apps} />
+    </Suspense>
+  );
+}
+
+function TracesMenuBody({ project, defaultEnvironment, apps: appsRead }: { project: string; defaultEnvironment: string; apps: Promise<NamedApp[] | null> }) {
+  const apps = use(appsRead);
+  const params = useSearchParams();
+  const q = useMemo(() => parseTracesQuery(paramsRecord(new URLSearchParams(params)), defaultEnvironment), [params, defaultEnvironment]);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const again = () => setRefresh((n) => n + 1);
+    window.addEventListener(TRACES_REFRESH_EVENT, again);
+    return () => window.removeEventListener(TRACES_REFRESH_EVENT, again);
+  }, []);
+  const go = (next: TracesQuery) => {
+    const href = tracesHref(project, next);
+    // As the list's go(): without `window.history.state`, so `useSearchParams` follows.
+    if (href !== `${window.location.pathname}${window.location.search}`) window.history.pushState(null, "", href);
+  };
+  return (
+    <SidePanel
+      title="Traces"
+      actions={
+        facetsSet(q) ? (
+          <span className="exf-actions">
+            <button type="button" className="exf-clear" onClick={() => go(clearFacets(q))}>
+              Reset
+            </button>
+          </span>
+        ) : undefined
+      }
+    >
+      <div className="exf-slot">
+        <TraceFacetPanel project={project} query={q} apps={apps} onChange={go} refresh={refresh} />
+      </div>
     </SidePanel>
   );
 }
@@ -67,12 +105,9 @@ const facetsSet = (q: TracesQuery) => ORDER.filter((f) => picked(q, f) !== "").l
  * replaces the field's other one; its own count list stays whole, as in Explore.
  */
 export function TraceFacetPanel({ project, query: q, apps, onChange, refresh }: { project: string; query: TracesQuery; apps: NamedApp[] | null | undefined; onChange: (next: TracesQuery) => void; refresh: number }) {
-  const [slot, setSlot] = useState<{ body: Element | null; actions: Element | null }>({ body: null, actions: null });
-  useEffect(() => setSlot({ body: document.getElementById(FACETS_SLOT_ID), actions: document.getElementById(FACETS_ACTIONS_ID) }), []);
   const [open, setOpen] = useStored<Record<string, boolean>>("apilens.traces.facets.open.v1", {}, isOpenMap);
   const isOpen = (f: TraceFacetField) => open[f] ?? true;
-  const set = facetsSet(q);
-  const panel = (
+  return (
     <div className="exf exf--x" role="region" aria-label="Filters">
       <div className="exf-scroll">
         <ExploreTimeRange
@@ -84,19 +119,6 @@ export function TraceFacetPanel({ project, query: q, apps, onChange, refresh }: 
         ))}
       </div>
     </div>
-  );
-  return (
-    <>
-      {slot.body ? createPortal(panel, slot.body) : null}
-      {slot.actions && set
-        ? createPortal(
-            <button type="button" className="exf-clear" onClick={() => onChange(clearFacets(q))}>
-              Reset
-            </button>,
-            slot.actions,
-          )
-        : null}
-    </>
   );
 }
 
