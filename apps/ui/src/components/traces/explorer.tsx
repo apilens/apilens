@@ -3,30 +3,26 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { asExploreQuery, paramsRecord, pickedScope, rangeText } from "@/lib/explore-query";
+import { asExploreQuery, paramsRecord, rangeText } from "@/lib/explore-query";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { withView } from "@/lib/explore-views";
 import type { NamedApp, SavedView, TraceShape, TraceTimeline } from "@/lib/identity";
 import { sdkSetupPath } from "@/lib/landing";
-import { envParam, envToRestore, hasEnv, hrefWithEnv, rememberEnv, rememberedEnv } from "@/lib/scope-defaults";
 import { PAGE_SIZE, type TraceRows, type TracesQuery, asRequestTimeline, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, rowHref, timelineSummary, tracesApi, tracesHref } from "@/lib/traces";
 import { openViewOf } from "@/lib/trace-views";
 import type { TraceLinkState } from "@/lib/trace";
 import { type OpenTrace, isPlainClick, listSearch, neighborTrace, openTraceOf, parseOpenTrace, withOpenTrace } from "@/lib/trace-drawer";
 import type { ShapesAnswer, TimelineAnswer, TraceListAnswer, TraceListPage } from "@/lib/traces-read";
-import { TRAFFIC_RANGES, appName } from "@/lib/traffic";
 import { useNarrow } from "../explore/explore-app";
 import { FilterIcon } from "../explore/filter-icons";
-import { PageFilters } from "../explore/page-filters";
 import { StatusChart } from "../explore/status-chart";
-import { TimeRangeFilter } from "../explore/time-range";
 import { useStored } from "../explore/use-stored";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
 import { Tip } from "../explore/tip";
-import { ScopePick } from "../traffic/scope-select";
 import { TRACES_REFRESH_EVENT } from "./facets";
 import { TraceFilterBar } from "./filter-bar";
+import { type Part, ScopeFilters, type Streamed, part, useEnvInUrl, useStreamed } from "./page-parts";
 import { TraceDrawer } from "./trace-drawer";
 import { DEFAULT_HIDDEN, TRACE_COLUMNS, type TraceColumn, TraceTable } from "./trace-table";
 import { SpansView } from "./spans-view";
@@ -36,12 +32,6 @@ import "../explore/explore.css";
 import "../explore/explore-filter.css";
 import "./traces.css";
 
-
-/**
- * A read the server began and streams when it is done: null when it failed, undefined when the
- * session could not make it, so the browser reads it instead.
- */
-type Streamed<T> = Promise<T | null | undefined>;
 
 /** What the server reads for one view; a read the view does not need is left out. */
 export interface TracesFirst {
@@ -53,11 +43,7 @@ export interface TracesFirst {
   chart?: Streamed<TraceTimeline>;
 }
 
-/** One read of the page, for the view `key`. */
-type Part<T> = { key: string } & ({ state: "loading" | "failed" } | { state: "ok"; data: T });
 type Slot = "list" | "chart" | "more";
-
-const part = <T,>(key: string, data: T | null): Part<T> => (data === null ? { key, state: "failed" } : { key, state: "ok", data });
 
 /** The server's answers this tab has had. Back from a trace mounts the page anew with the answer it first had. */
 const shown = new Set<string>();
@@ -74,22 +60,6 @@ const isColumns = (v: unknown): v is TraceColumn[] => Array.isArray(v) && v.ever
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
-
-/** What a streamed read of the page's own names gave: undefined until it arrives, null when it failed. */
-function useStreamed<T>(read: Promise<T | null>): T | null | undefined {
-  const [value, setValue] = useState<T | null>();
-  useEffect(() => {
-    let live = true;
-    read.then(
-      (v) => live && setValue(v),
-      () => live && setValue(null),
-    );
-    return () => {
-      live = false;
-    };
-  }, [read]);
-  return value;
-}
 
 /**
  * The trace explorer: stored traces by filter, duration or span name. The URL is the state, changed
@@ -195,17 +165,7 @@ export function TracesExplorer({
     );
   }, [key]);
 
-  // A URL without an environment gets one: the last this person picked here, else the default. It
-  // replaces the entry, so Back never lands on a URL that reads another environment. Nothing is
-  // remembered, because nobody picked it. (EnvMemory cannot do this: it misses `pushState`.)
-  useEffect(() => {
-    if (hasEnv(paramsRecord(new URLSearchParams(params)))) return;
-    const env = envToRestore(rememberedEnv(project), defaultEnvironment, knownEnvironments) ?? envParam(defaultEnvironment);
-    // After this commit's effects: on a full load the router starts to follow the history in one of
-    // them, and Back would skip an entry replaced before that.
-    const timer = window.setTimeout(() => window.history.replaceState(null, "", hrefWithEnv(`${window.location.pathname}${window.location.search}`, env)), 0);
-    return () => window.clearTimeout(timer);
-  }, [params, project, defaultEnvironment, knownEnvironments]);
+  useEnvInUrl(params, project, defaultEnvironment, knownEnvironments);
 
   useEffect(() => {
     // An answer counts only when it arrives, used or not: later it would be an old one. (React's
@@ -517,40 +477,7 @@ export function TracesExplorer({
           </div>
           <span className="exr-divider" aria-hidden="true" />
           <div className="exr-filter">
-            {/* App, Environment and Time range: the page filters, joined, as Explore's (PageFilters). */}
-            <PageFilters>
-          {/* Shown while the apps are read or when they could not be, so the row never shifts. */}
-          <ScopePick
-            field="app"
-            picked={q.app}
-            values={apps ? apps.map((a) => ({ value: a.id })) : null}
-            label={(v) => (apps === undefined ? "App" : appName(apps, v))}
-            href={(app) => tracesHref(project, { ...q, app })}
-            icon="box"
-            unread={apps === undefined ? "Loading apps…" : "Couldn’t load the apps."}
-            onPick={(app) => go({ ...q, app })}
-          />
-          <ScopePick
-            field="env"
-            picked={q.env}
-            values={environments.map((value) => ({ value }))}
-            label={(v) => v}
-            href={(env) => tracesHref(project, { ...q, env })}
-            icon="layers"
-            unread=""
-            onPick={(env) => {
-              rememberEnv(project, envParam(env));
-              go({ ...q, env });
-            }}
-          />
-                      <TimeRangeFilter
-                query={asExploreQuery(q)}
-                onRange={(r) => {
-                  const s = pickedScope(r, TRAFFIC_RANGES);
-                  go("range" in s ? { ...q, range: s.range as TracesQuery["range"], from: "", to: "" } : { ...q, ...s });
-                }}
-              />
-            </PageFilters>
+            <ScopeFilters project={project} scope={q} apps={apps} environments={environments} href={(change) => tracesHref(project, { ...q, ...change })} onChange={(change) => go({ ...q, ...change })} />
             <TraceFilterBar
               project={project}
               query={q}

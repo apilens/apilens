@@ -41,14 +41,13 @@ describe("readDependencies", () => {
     expect(await read(url, rows)).toEqual({ ...EMPTY, kinds: [KIND], dependencies: [ROW], counted: true });
     expect(rows.params()).toEqual([{ ...params, kind: "db" }]);
 
-    for (const dependencies of [[ROW], []]) {
-      const c = client(answer(dependencies));
-      expect(await readSummary(session, "shop", query(url), c as never)).toMatchObject({ dependencies, counted: true });
-      expect(c.params()).toEqual([params]);
-    }
+    // Only the totals: the rows stay on the server.
+    const c = client(answer([ROW]));
+    expect(await readSummary(session, "shop", query(url), c as never)).toEqual({ requests: 5, request_ms: 100, kinds: [KIND] });
+    expect(c.params()).toEqual([params]);
     // Nothing narrows this one, and it still does not check.
     const plain = client(answer([]));
-    expect((await readSummary(session, "shop", query({}), plain as never)).counted).toBe(true);
+    await readSummary(session, "shop", query({}), plain as never);
     expect(plain.dependencies).toHaveBeenCalledTimes(1);
   });
 

@@ -292,12 +292,24 @@ export const callHref = (project: string, c: Pick<ExampleCall, "trace_id" | "spa
 
 const RANGE_WORDS: Record<QueryRange, string> = { "1h": "in the last hour", "6h": "in the last 6 hours", "24h": "in the last 24 hours", "7d": "in the last 7 days" };
 
-/** What the no-match box says. */
-export function noMatch(q: DependenciesQuery): { title: string; text: string } {
+/**
+ * What the no-match box says, naming everything the page is narrowed to. `requests` are the ones
+ * counted there: without any, nothing is said about what they called. `app` is the app's name, ""
+ * when it is not known.
+ */
+export function noMatch(q: DependenciesQuery, requests: number, app: string): { title: string; text: string } {
   const kind = words(q.dep);
-  const who = q.path ? `Your requests to ${q.method} ${q.path}` : "Your requests";
+  const where = [q.path && ` to ${q.method} ${q.path}`, q.app && ` in ${app ? `the ${app} app` : "this app"}`, q.env && ` in ${q.env}`].filter(Boolean).join("");
   const when = q.from && q.to ? "in this time range" : RANGE_WORDS[q.range];
-  return { title: kind?.none ?? "No dependency calls", text: `${who} didn’t call ${kind?.one ?? "a dependency"} ${when}.` };
+  if (requests === 0) return { title: "No requests counted", text: `No requests${where} were counted ${when}.` };
+  return { title: kind?.none ?? "No dependency calls", text: `Your requests${where} didn’t call ${kind?.one ?? "a dependency"} ${when}.` };
+}
+
+/** Where a page without filters finds what the last 7 days hold, and what its button says it changes. */
+export function wider(q: DependenciesQuery): { label: string; query: DependenciesQuery } {
+  const query: DependenciesQuery = { ...closeDrawer(q), range: "7d", from: "", to: "", env: "" };
+  if (!q.env) return { label: "Show the last 7 days", query };
+  return { label: q.range === "7d" && !q.from ? "Show all environments" : "Show 7 days in all environments", query };
 }
 
 /** The table's footer; `more` are the dependencies past the ones it lists. */

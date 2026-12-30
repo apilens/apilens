@@ -8,13 +8,17 @@ import { type ServerSession, isSessionExpired } from "./server-session";
 import { scopeParams } from "./traces";
 import { STORED_CHECK_MS, logReadFailure } from "./traces-read";
 
-export interface DependenciesPage extends Pick<Dependencies, "requests" | "request_ms" | "kinds" | "dependencies" | "more"> {
+/** What the time summary shows. */
+export type DependenciesSummary = Pick<Dependencies, "requests" | "request_ms" | "kinds">;
+
+export interface DependenciesPage extends DependenciesSummary, Pick<Dependencies, "dependencies" | "more"> {
   /** False only when a read showed no dependency in the last 7 days of every environment. */
   counted: boolean;
 }
 
 // Answers of the route handlers; a failure is `{ ok: false, code, next? }`.
 export type DependenciesAnswer = { ok: true } & DependenciesPage;
+export type SummaryAnswer = { ok: true } & DependenciesSummary;
 export type CallsAnswer = { ok: true; calls: ExampleCall[] };
 
 /** How many example calls the drawer lists. */
@@ -26,10 +30,10 @@ type Client = Pick<IdentityClient, "dependencies" | "dependencySpans">;
 /** The time, environment, app and endpoint, which every read takes. */
 const scoped = (q: DependenciesQuery) => ({ ...scopeParams(explorerQuery(q)), ...(q.path ? { method: q.method, path: q.path } : {}) });
 
+const summaryOf = (d: Dependencies): DependenciesSummary => ({ requests: d.requests, request_ms: d.request_ms, kinds: d.kinds ?? [] });
+
 const pageOf = (d: Dependencies): DependenciesPage => ({
-  requests: d.requests,
-  request_ms: d.request_ms,
-  kinds: d.kinds ?? [],
+  ...summaryOf(d),
   dependencies: d.dependencies ?? [],
   more: d.more,
   counted: true,
@@ -56,9 +60,9 @@ export async function readDependencies(session: Session, project: string, q: Dep
   }
 }
 
-/** The summary while a kind is set: the same read without the kind, and without the check. */
-export async function readSummary(session: Session, project: string, q: DependenciesQuery, client: Client = identity()): Promise<DependenciesPage> {
-  return pageOf(await session.call((o) => client.dependencies(project, scoped(q), o)));
+/** The summary while a kind is set: the totals of the same read without the kind. Its rows, up to 200, are not sent on. */
+export async function readSummary(session: Session, project: string, q: DependenciesQuery, client: Client = identity()): Promise<DependenciesSummary> {
+  return summaryOf(await session.call((o) => client.dependencies(project, scoped(q), o)));
 }
 
 /**

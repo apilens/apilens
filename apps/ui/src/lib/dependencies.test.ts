@@ -29,6 +29,7 @@ import {
   shownKinds,
   timeSpent,
   viewKey,
+  wider,
 } from "./dependencies";
 import type { DependencyKind } from "./identity";
 import { traceHref } from "./routes";
@@ -231,9 +232,10 @@ describe("labels", () => {
     expect(callHref("shop", c)).toBe(traceHref("shop", c.trace_id, { start: c.start, span: c.span_id }));
   });
 
-  it("15. says what did not match", () => {
-    expect(noMatch({ ...BASE, dep: "queue" })).toEqual({ title: "No queue calls", text: "Your requests didn’t call a queue in the last 24 hours." });
-    expect((["", ...KINDS] as const).map((dep) => noMatch({ ...BASE, dep }))).toEqual(
+  it("15. says what did not match, naming all the page is narrowed to", () => {
+    const all = { ...BASE, env: "" };
+    const says = (q: Partial<DependenciesQuery>, requests = 5, app = "") => noMatch({ ...all, ...q }, requests, app);
+    expect((["", ...KINDS] as const).map((dep) => says({ dep }))).toEqual(
       [
         ["No dependency calls", "a dependency"],
         ["No database calls", "a database"],
@@ -243,9 +245,20 @@ describe("labels", () => {
         ["No other calls", "any other dependency"],
       ].map(([title, one]) => ({ title, text: `Your requests didn’t call ${one} in the last 24 hours.` })),
     );
-    expect(noMatch({ ...BASE, method: "POST", path: "/v1/charges", dep: "queue" }).text).toBe("Your requests to POST /v1/charges didn’t call a queue in the last 24 hours.");
-    expect((["1h", "6h", "7d"] as const).map((range) => noMatch({ ...BASE, range }).text.replace("Your requests didn’t call a dependency ", ""))).toEqual(["in the last hour.", "in the last 6 hours.", "in the last 7 days."]);
-    expect(noMatch({ ...BASE, from: "2026-12-26T10:00:00Z", to: "2026-12-26T11:00:00Z" }).text).toBe("Your requests didn’t call a dependency in this time range.");
+    expect(says({ method: "POST", path: "/v1/charges", dep: "queue", app: APP, env: "staging" }, 5, "Billing").text).toBe("Your requests to POST /v1/charges in the Billing app in staging didn’t call a queue in the last 24 hours.");
+    expect(says({ app: APP }).text).toBe("Your requests in this app didn’t call a dependency in the last 24 hours.");
+    expect((["1h", "6h", "7d"] as const).map((range) => says({ range }).text.replace("Your requests didn’t call a dependency ", ""))).toEqual(["in the last hour.", "in the last 6 hours.", "in the last 7 days."]);
+    const window = { from: "2026-12-26T10:00:00Z", to: "2026-12-26T11:00:00Z" };
+    expect(says(window).text).toBe("Your requests didn’t call a dependency in this time range.");
+    // Without requests it says nothing about what they called.
+    expect(says({ ...window, dep: "db" }, 0)).toEqual({ title: "No requests counted", text: "No requests were counted in this time range." });
+    expect(says({ env: "staging" }, 0).text).toBe("No requests in staging were counted in the last 24 hours.");
+  });
+
+  it("15b. says what the wider page changes", () => {
+    const to = (q: Partial<DependenciesQuery>) => wider({ ...BASE, ...q });
+    expect([to({ env: "" }), to({ env: "staging" }), to({ env: "staging", range: "7d" })].map((w) => w.label)).toEqual(["Show the last 7 days", "Show 7 days in all environments", "Show all environments"]);
+    expect(to({ env: "staging", range: "7d", from: "2026-12-26T10:00:00Z", to: "2026-12-26T11:00:00Z" })).toEqual({ label: "Show 7 days in all environments", query: { ...BASE, env: "", range: "7d", from: "", to: "" } });
   });
 
   it("16. counts the dependencies in the footer", () => {

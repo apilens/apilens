@@ -1,12 +1,12 @@
 import { type DependenciesQuery, counted, ownCodeMs, ownCodeShare, shareText, shownKinds, timeSpent } from "@/lib/dependencies";
-import type { DependenciesPage } from "@/lib/dependencies-read";
+import type { DependenciesSummary } from "@/lib/dependencies-read";
 
 /**
  * Where the request time went (Figma 645:1451): all of it, the app's own code, then each kind of
  * dependency, whatever the kind filter is. `data` null draws loading blocks. A kind without counts
  * says so: an SDK that does not count its calls sends the same as an app that makes none.
  */
-export function TimeSummary({ data, picked }: { data: DependenciesPage | null; picked: DependenciesQuery["dep"] }) {
+export function TimeSummary({ data, picked }: { data: DependenciesSummary | null; picked: DependenciesQuery["dep"] }) {
   const parts = [
     { label: "Request time", value: data && timeSpent(data.request_ms), note: data && counted(data.requests, "request") },
     { label: "Own code", value: data && timeSpent(ownCodeMs(data)), note: data && shareText(ownCodeShare(data), 0) },

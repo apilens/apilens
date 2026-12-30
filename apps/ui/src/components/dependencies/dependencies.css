@@ -19,8 +19,9 @@
 .dpx-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
 .dpx-chip:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 
-/* The time summary (645:1451): 91px with its hairline, the columns 40px apart. */
-.dpx-time { flex: none; display: flex; gap: 40px; box-sizing: border-box; min-height: 91px; margin: 0; padding: var(--space-4); border-bottom: 1px solid var(--border); overflow-x: auto; }
+/* The time summary (645:1451): 91px with its hairline, the columns 40px apart; they wrap when there
+   is no room, so none is out of reach. */
+.dpx-time { flex: none; display: flex; flex-wrap: wrap; gap: var(--space-3) 40px; box-sizing: border-box; min-height: 91px; margin: 0; padding: var(--space-4); border-bottom: 1px solid var(--border); }
 .dpx-time > div { flex: none; display: flex; flex-direction: column; gap: 2px; }
 .dpx-time.is-loading > div { width: 90px; }
 .dpx-time dt, .dpx-time dd { margin: 0; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); white-space: nowrap; }

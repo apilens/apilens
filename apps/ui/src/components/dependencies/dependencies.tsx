@@ -20,21 +20,18 @@ import {
   parseDependenciesQuery,
   scopeKey,
   viewKey,
+  wider,
 } from "@/lib/dependencies";
-import type { CallsAnswer, DependenciesAnswer, DependenciesPage } from "@/lib/dependencies-read";
-import { asExploreQuery, paramsRecord, pickedScope } from "@/lib/explore-query";
+import type { CallsAnswer, DependenciesAnswer, DependenciesPage, DependenciesSummary, SummaryAnswer } from "@/lib/dependencies-read";
+import { paramsRecord } from "@/lib/explore-query";
 import type { NamedApp } from "@/lib/identity";
 import { sdkSetupPath } from "@/lib/landing";
-import { envParam, envToRestore, hasEnv, hrefWithEnv, rememberEnv, rememberedEnv } from "@/lib/scope-defaults";
 import { askRoute } from "@/lib/traces";
-import { TRAFFIC_RANGES, appName } from "@/lib/traffic";
 import { FilterIcon } from "../explore/filter-icons";
-import { PageFilters } from "../explore/page-filters";
-import { TimeRangeFilter } from "../explore/time-range";
 import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
-import { ScopePick } from "../traffic/scope-select";
+import { type Part, ScopeFilters, type Streamed, part, useEnvInUrl, useStreamed } from "../traces/page-parts";
 import { DependencyTable } from "./dependency-table";
 import { ExampleCalls } from "./example-calls";
 import { DependencyFilters } from "./filters";
@@ -46,12 +43,6 @@ import "./dependencies.css";
 
 const ABOUT = "What your requests call and wait for. Counted on every request, not sampled.";
 
-/**
- * A read the server began and streams when it is done: null when it failed, undefined when the
- * session could not make it, so the browser reads it instead.
- */
-type Streamed<T> = Promise<T | null | undefined>;
-
 /** What the server reads for one state; a read it does not need is left out. */
 export interface DependenciesFirst {
   /** The state, as `dependenciesHref` names it. */
@@ -60,35 +51,16 @@ export interface DependenciesFirst {
   id: string;
   /** Without a kind it is the summary too. */
   table: Streamed<DependenciesPage>;
-  summary?: Streamed<DependenciesPage>;
+  summary?: Streamed<DependenciesSummary>;
   calls?: Streamed<ExampleCall[]>;
 }
 
-/** One part of the page, for the state its `key` names. */
-type Part<T> = { key: string } & ({ state: "loading" | "failed" } | { state: "ok"; data: T });
 type Slot = "table" | "summary" | "calls";
 
-const part = <T,>(key: string, data: T | null): Part<T> => (data === null ? { key, state: "failed" } : { key, state: "ok", data });
 const loading = (key: string) => ({ key, state: "loading" }) as const;
 
 /** The server's answers this tab has had. Back from a trace mounts the page anew with the answer it first had. */
 const shown = new Set<string>();
-
-/** What a streamed read of the page's own names gave: undefined until it arrives, null when it failed. */
-function useStreamed<T>(read: Promise<T | null>): T | null | undefined {
-  const [value, setValue] = useState<T | null>();
-  useEffect(() => {
-    let live = true;
-    read.then(
-      (v) => live && setValue(v),
-      () => live && setValue(null),
-    );
-    return () => {
-      live = false;
-    };
-  }, [read]);
-  return value;
-}
 
 /**
  * Where the request time goes, by dependency, with stored example calls of one in a drawer. As in
@@ -126,7 +98,7 @@ export function DependenciesView({
   const view = viewKey(project, q);
   const calls = q.open && !isGrouped(q.open) ? callsKey(project, q) : "";
 
-  const [summaryPart, setSummaryPart] = useState<Part<DependenciesPage>>(loading(scope));
+  const [summaryPart, setSummaryPart] = useState<Part<DependenciesSummary>>(loading(scope));
   const [tablePart, setTablePart] = useState<Part<DependenciesPage>>(loading(view));
   const [callsPart, setCallsPart] = useState<Part<ExampleCall[]>>(loading(calls));
   const [refreshing, setRefreshing] = useState(false);
@@ -145,7 +117,7 @@ export function DependenciesView({
   const summary = useRef(summaryPart);
   const taken = useRef<DependenciesFirst | null>(null);
 
-  const showSummary = useCallback((p: Part<DependenciesPage>) => {
+  const showSummary = useCallback((p: Part<DependenciesSummary>) => {
     summary.current = p;
     setSummaryPart(p);
   }, []);
@@ -179,8 +151,8 @@ export function DependenciesView({
   );
 
   const readSummary = useCallback(
-    (streamed?: Streamed<DependenciesPage>) =>
-      read("summary", streamed, (signal) => askRoute<DependenciesAnswer>(dependenciesApi(project, q, "summary"), signal), (page) => showSummary(part(scope, page))),
+    (streamed?: Streamed<DependenciesSummary>) =>
+      read("summary", streamed, (signal) => askRoute<SummaryAnswer>(dependenciesApi(project, q, "summary"), signal), (page) => showSummary(part(scope, page))),
     [read, showSummary, project, q, scope],
   );
   const readTable = useCallback(
@@ -202,17 +174,7 @@ export function DependenciesView({
     [read, project, q, calls],
   );
 
-  // A URL without an environment gets one: the last this person picked here, else the default. It
-  // replaces the entry, so Back never lands on a URL that reads another environment. Nothing is
-  // remembered, because nobody picked it. (EnvMemory cannot do this: it misses `pushState`.)
-  useEffect(() => {
-    if (hasEnv(paramsRecord(new URLSearchParams(params)))) return;
-    const env = envToRestore(rememberedEnv(project), defaultEnvironment, knownEnvironments) ?? envParam(defaultEnvironment);
-    // After this commit's effects: on a full load the router starts to follow the history in one of
-    // them, and Back would skip an entry replaced before that.
-    const timer = window.setTimeout(() => window.history.replaceState(null, "", hrefWithEnv(`${window.location.pathname}${window.location.search}`, env)), 0);
-    return () => window.clearTimeout(timer);
-  }, [params, project, defaultEnvironment, knownEnvironments]);
+  useEnvInUrl(params, project, defaultEnvironment, knownEnvironments);
 
   useEffect(() => {
     // An answer counts only when it arrives, used or not: later it would be an old one. (React's
@@ -266,6 +228,15 @@ export function DependenciesView({
     if (to !== href) window.history.pushState(null, "", to);
   };
 
+  /** The state the URL holds now, which the last render may not have seen yet. */
+  const inUrl = () => parseDependenciesQuery(paramsRecord(new URLSearchParams(window.location.search)), defaultEnvironment);
+  /** Whether the entry with the drawer is one this page added. */
+  const pushedOpen = useRef(false);
+  const drawerOpen = q.open !== null;
+  useEffect(() => {
+    if (!drawerOpen) pushedOpen.current = false;
+  }, [drawerOpen]);
+
   /** Reads the table again, and the summary too when that is on its own or failed as well. */
   const readAgain = (withSummary: boolean) => {
     if (held.current) held.current.table.own = true;
@@ -288,24 +259,42 @@ export function DependenciesView({
 
   const filtered = hasFilters(q);
   const empty = table.state === "ok" && table.data.dependencies.length === 0;
+  const wide = wider(q);
   const nothingYet = empty && !filtered && !table.data.counted;
 
+  /**
+   * The drawer's URL, as the Traces drawer's: opening it is a new entry, so Back closes it; another
+   * row or choice replaces that entry.
+   */
+  const goInDrawer = (next: DependenciesQuery) => {
+    const to = dependenciesHref(project, next);
+    if (to === `${window.location.pathname}${window.location.search}`) return;
+    if (inUrl().open) window.history.replaceState(null, "", to);
+    else {
+      window.history.pushState(null, "", to);
+      pushedOpen.current = true;
+    }
+  };
   const open = (id: DependencyId) => {
     // Already open: nothing changes that would move the focus.
     if (q.open && dependencyKey(q.open) === dependencyKey(id)) return root.current?.querySelector<HTMLElement>(".dpx-drawer h2")?.focus();
     focusOn.current = dependencyKey(id);
-    go({ ...q, open: id });
+    goInDrawer({ ...q, open: id });
   };
   /** The state a filter changes: without the drawer, which using the filters closes. */
   const closed = closeDrawer(q);
   /** Another part of the page is used: the drawer goes, without an entry for Back to open it again. */
   const dismiss = () => {
-    const now = parseDependenciesQuery(paramsRecord(new URLSearchParams(window.location.search)), defaultEnvironment);
+    const now = inUrl();
     if (now.open) window.history.replaceState(null, "", dependenciesHref(project, closeDrawer(now)));
   };
   const close = () => {
     (root.current?.querySelector<HTMLElement>('tr[aria-current="true"] .trx-link') ?? title.current)?.focus();
-    go(closed);
+    // Back over the entry this page added; without one, such as after a link, the entry is replaced.
+    if (pushedOpen.current && inUrl().open) {
+      pushedOpen.current = false;
+      window.history.back();
+    } else dismiss();
   };
 
   return (
@@ -343,39 +332,7 @@ export function DependenciesView({
         href={(next) => dependenciesHref(project, next)}
         onChange={go}
       >
-        <PageFilters>
-          {/* Shown while the apps are read or when they could not be, so the row never shifts. */}
-          <ScopePick
-            field="app"
-            picked={q.app}
-            values={apps ? apps.map((a) => ({ value: a.id })) : null}
-            label={(v) => (apps === undefined ? "App" : appName(apps, v))}
-            href={(app) => dependenciesHref(project, { ...closed, app })}
-            icon="box"
-            unread={apps === undefined ? "Loading apps…" : "Couldn’t load the apps."}
-            onPick={(app) => go({ ...closed, app })}
-          />
-          <ScopePick
-            field="env"
-            picked={q.env}
-            values={environments.map((value) => ({ value }))}
-            label={(v) => v}
-            href={(env) => dependenciesHref(project, { ...closed, env })}
-            icon="layers"
-            unread=""
-            onPick={(env) => {
-              rememberEnv(project, envParam(env));
-              go({ ...closed, env });
-            }}
-          />
-          <TimeRangeFilter
-            query={asExploreQuery(q)}
-            onRange={(r) => {
-              const s = pickedScope(r, TRAFFIC_RANGES);
-              go("range" in s ? { ...closed, range: s.range as DependenciesQuery["range"], from: "", to: "" } : { ...closed, ...s });
-            }}
-          />
-        </PageFilters>
+        <ScopeFilters project={project} scope={q} apps={apps} environments={environments} href={(change) => dependenciesHref(project, { ...closed, ...change })} onChange={(change) => go({ ...closed, ...change })} />
       </DependencyFilters>
       {nothingYet ? (
         <StateBox
@@ -393,10 +350,10 @@ export function DependenciesView({
           {empty ? (
             <StateBox
               icon={<Icon name="explore" />}
-              {...noMatch(q)}
+              {...noMatch(q, table.data.requests, apps?.find((a) => a.id === q.app)?.name ?? "")}
               action={
-                <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => go(filtered ? clearFilters(q) : { ...closed, range: "7d", from: "", to: "", env: "" })}>
-                  {filtered ? "Clear filters" : "Show the last 7 days"}
+                <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => go(filtered ? clearFilters(q) : wide.query)}>
+                  {filtered ? "Clear filters" : wide.label}
                 </button>
               }
             />
@@ -453,8 +410,8 @@ export function DependenciesView({
           sort={q.sort}
           onlyFailed={q.failed}
           focusOn={focusOn}
-          onSort={(sort) => go({ ...q, sort })}
-          onOnlyFailed={(failed) => go({ ...q, failed })}
+          onSort={(sort) => goInDrawer({ ...q, sort })}
+          onOnlyFailed={(failed) => goInDrawer({ ...q, failed })}
           onRetry={() => {
             setCallsPart(loading(calls));
             readCalls();

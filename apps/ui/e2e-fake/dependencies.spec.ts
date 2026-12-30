@@ -511,11 +511,11 @@ test("10. nothing counted, nothing matching and nothing lately each say so", asy
   await page.waitForURL((url) => url.pathname === "/project/shop/settings/sdk");
 
   for (const [query, title, text] of [
-    ["dep=queue", "No queue calls", "Your requests didn’t call a queue in the last 24 hours."],
-    ["method=POST&path=%2Fv1%2Fcharges", "No dependency calls", "Your requests to POST /v1/charges didn’t call a dependency in the last 24 hours."],
-    [`app=${SHOP}`, "No dependency calls", "Your requests didn’t call a dependency in the last 24 hours."],
+    ["dep=queue", "No queue calls", "Your requests in staging didn’t call a queue in the last 24 hours."],
+    ["method=POST&path=%2Fv1%2Fcharges", "No dependency calls", "Your requests to POST /v1/charges in staging didn’t call a dependency in the last 24 hours."],
+    [`app=${SHOP}`, "No dependency calls", "Your requests in the Shop app in staging didn’t call a dependency in the last 24 hours."],
   ]) {
-    await seed({});
+    await seed({ requests: [{ ...CHARGES, environment: "staging", requests: 3, request_ms: 30 }] });
     await open(page, `env=staging&${query}`);
     await expect(box(page).getByRole("heading")).toHaveText(title);
     await expect(box(page).locator("p")).toHaveText(text);
@@ -530,7 +530,7 @@ test("10. nothing counted, nothing matching and nothing lately each say so", asy
   // A path longer than the box stays inside it.
   const long = `/v1/${"organizations/{organization_id}/".repeat(8)}invoices`;
   await open(page, `env=staging&method=GET&path=${encodeURIComponent(long)}`);
-  await expect(box(page).locator("p")).toHaveText(`Your requests to GET ${long} didn’t call a dependency in the last 24 hours.`);
+  await expect(box(page).locator("p")).toHaveText(`No requests to GET ${long} in staging were counted in the last 24 hours.`);
   expect(await box(page).evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
 
   // Something was counted, but not in the last 24 hours.
@@ -538,9 +538,26 @@ test("10. nothing counted, nothing matching and nothing lately each say so", asy
   await open(page, "env=staging");
   await expect(box(page).getByRole("heading")).toHaveText("No dependency calls");
   await expect(page.locator(".dpx .exr-tools")).toBeVisible();
-  await box(page).getByRole("button", { name: "Show the last 7 days" }).click();
+  await expect(box(page).locator("p")).toHaveText("Your requests in staging didn’t call a dependency in the last 24 hours.");
+  await box(page).getByRole("button", { name: "Show 7 days in all environments" }).click();
   await expectParams(page, { range: "7d", env: "all" });
   await expect(names(page)).toHaveText(["postgresql · payments"]);
+  await open(page, "range=7d&env=staging");
+  await box(page).getByRole("button", { name: "Show all environments" }).click();
+  await expectParams(page, { range: "7d", env: "all" });
+  await expect(names(page)).toHaveText(["postgresql · payments"]);
+  await open(page, "env=all");
+  await box(page).getByRole("button", { name: "Show the last 7 days" }).click();
+  await expectParams(page, { range: "7d", env: "all" });
+
+  // An app the project no longer lists has no name to show.
+  await open(page, "env=all&app=00000000-0000-4000-8000-000000000000");
+  await expect(box(page).locator("p")).toHaveText("No requests in this app were counted in the last 24 hours.");
+
+  // Without requests it says nothing about what they called.
+  await open(page, "env=nowhere");
+  await expect(box(page).getByRole("heading")).toHaveText("No requests counted");
+  await expect(box(page).locator("p")).toHaveText("No requests in nowhere were counted in the last 24 hours.");
 });
 
 test("11. only the part that failed says so, and Try again repairs it", async ({ page }) => {
@@ -620,16 +637,34 @@ test("12. a link, a reload and Back show the same view", async ({ page }) => {
   await ready(page);
   await same();
 
-  await choice(page, "Failed only").click();
-  await expect.poll(() => param(page, "failed")).toBeNull();
+  // Close takes the drawer off the link; there is no page to go back to.
   await choice(page, "Close").click();
   await expect(drawer(page)).toHaveCount(0);
   await expectParams(page, { range: "7d", env: "production", method: "POST", path: "/v1/charges", dep: "http" });
+
+  // The drawer is one entry, however many rows and choices were tried in it: Back closes it, and
+  // does not open it again once it was closed.
+  await open(page, "env=all");
+  await expect(names(page)).toHaveText(NAMES);
+  await kind(page, "Databases").click();
+  await expectParams(page, { env: "all", dep: "db" });
+  await expect(names(page)).toHaveCount(3);
+  for (const leave of ["Back", "Close"]) {
+    await names(page).nth(1).click();
+    await expect(drawer(page, "INSERT postgresql · ledger")).toBeVisible();
+    await names(page).first().click();
+    await expect(drawer(page, "SELECT postgresql · payments")).toBeVisible();
+    await choice(page, "Latest").click();
+    await expect.poll(() => param(page, "calls")).toBe("latest");
+    if (leave === "Back") await page.goBack();
+    else await choice(page, "Close").click();
+    await expect(drawer(page)).toHaveCount(0);
+    await expectParams(page, { env: "all", dep: "db" });
+  }
   await page.goBack();
-  await expect(choice(page, "Failed only")).toHaveAttribute("aria-pressed", "false");
-  await expect(calls(page)).toHaveCount(2);
-  await page.goBack();
-  await same();
+  await expectParams(page, { env: "all" });
+  await expect(names(page)).toHaveText(NAMES);
+  await expect(drawer(page)).toHaveCount(0);
 });
 
 test("13. the keyboard picks an endpoint and a kind, and opens and closes a row", async ({ page }) => {
@@ -789,6 +824,9 @@ test("17. the 200 largest of 245 dependencies", async ({ page }) => {
   await expect(footer(page)).toHaveText("Showing the top 200 of 245 dependencies by total time");
   await expect(names(page)).toHaveCount(200);
   await expect(names(page).last()).toHaveText("host-199.example.com");
+  // On a phone the summary wraps, so every kind is in view.
+  await page.setViewportSize({ width: 390, height: 812 });
+  expect(await summary(page).evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
   // Between a desktop and a phone, a long endpoint gives way and the time stays whole.
   for (const width of [1330, 1280, 1110, 960, 870]) {
     await page.setViewportSize({ width, height: 800 });

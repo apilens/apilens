@@ -5,30 +5,13 @@ import { type TracesFirst, TracesExplorer } from "@/components/traces/explorer";
 import { getProjectContext, getSession } from "@/lib/auth/server";
 import { can } from "@/lib/capabilities";
 import { visibleEnvironments } from "@/lib/environments";
-import { identity, isApiError } from "@/lib/identity";
+import { identity } from "@/lib/identity";
 import { findProject } from "@/lib/scope";
 import { defaultEnv } from "@/lib/scope-defaults";
-import { isSessionExpired } from "@/lib/server-session";
 import { type TraceRows, parseTracesQuery, timelineParams, tracesHref } from "@/lib/traces";
-import { logReadFailure, readTraces } from "@/lib/traces-read";
+import { readTraces, streamedRead } from "@/lib/traces-read";
 
 type SearchParams = Record<string, string | string[] | undefined>;
-
-/**
- * A read's answer: null when the API could not give it, undefined when the session ended since the
- * page's own check. Nothing can redirect once the page is streaming; the browser then asks a route
- * handler, which renews the session or leads to sign-in.
- */
-async function read<T>(fn: () => Promise<T>, traceRead?: string): Promise<T | null | undefined> {
-  try {
-    return await fn();
-  } catch (err) {
-    if (isSessionExpired(err)) return undefined;
-    if (!isApiError(err)) throw err;
-    if (traceRead) logReadFailure(traceRead, err);
-    return null;
-  }
-}
 
 // The trace explorer: stored traces by filter, duration or span name, all of it in the URL. The
 // page is sent at once with loading rows. Its reads begin here and are not awaited: each streams to
@@ -52,15 +35,15 @@ export async function tracesPage({ project }: { project: string }, search: Searc
     id: crypto.randomUUID(),
     ...(rows === "traces"
       ? {
-          list: read(() => readTraces(session, project, q), "traces"),
-          chart: read(() => session.call((o) => identity().traceTimeline(project, timelineParams(q), o)), "traces/timeline"),
+          list: streamedRead(() => readTraces(session, project, q), "traces"),
+          chart: streamedRead(() => session.call((o) => identity().traceTimeline(project, timelineParams(q), o)), "traces/timeline"),
         }
       : {}),
   };
-  const apps = read(() => session.call((o) => identity().projectApps(project, o))).then((a) => (a ? (a.apps ?? []) : null));
+  const apps = streamedRead(() => session.call((o) => identity().projectApps(project, o))).then((a) => (a ? (a.apps ?? []) : null));
   // Saved views of Traces (surface "traces"): the title's views select. A small read, awaited so the title has them.
-  const saved = await read(() => session.call((o) => identity().listSavedViews(project, "traces", o)));
-  const environments = read(() => session.call((o) => identity().listEnvironments(project, o))).then((e) => (e ? visibleEnvironments(e.environments ?? []).map((v) => v.name) : null));
+  const saved = await streamedRead(() => session.call((o) => identity().listSavedViews(project, "traces", o)));
+  const environments = streamedRead(() => session.call((o) => identity().listEnvironments(project, o))).then((e) => (e ? visibleEnvironments(e.environments ?? []).map((v) => v.name) : null));
   return (
     <AppShell context={context} project={project} view="traces" menu={<TracesMenu project={project} defaultEnvironment={fallback} apps={apps} rows={rows} />}>
       <TracesExplorer project={project} first={first} defaultEnvironment={fallback} knownEnvironments={names} environments={environments}
