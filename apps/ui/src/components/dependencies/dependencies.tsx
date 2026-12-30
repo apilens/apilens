@@ -72,6 +72,21 @@ const loading = (key: string) => ({ key, state: "loading" }) as const;
 /** The server's answers this tab has had. Back from a trace mounts the page anew with the answer it first had. */
 const shown = new Set<string>();
 
+/** At this width or less the drawer can also lie over the scopes and Clear, whose names may be long. */
+const DRAWER_OVER_LEFT = "(max-width: 1200px)";
+
+function useDrawerOverLeft(): boolean {
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    const m = window.matchMedia(DRAWER_OVER_LEFT);
+    const read = () => setOver(m.matches);
+    read();
+    m.addEventListener("change", read);
+    return () => m.removeEventListener("change", read);
+  }, []);
+  return over;
+}
+
 /** What a streamed read of the page's own names gave: undefined until it arrives, null when it failed. */
 function useStreamed<T>(read: Promise<T | null>): T | null | undefined {
   const [value, setValue] = useState<T | null>();
@@ -128,6 +143,7 @@ export function DependenciesView({
   const [tablePart, setTablePart] = useState<Part<DependenciesPage>>(loading(view));
   const [callsPart, setCallsPart] = useState<Part<ExampleCall[]>>(loading(calls));
   const [refreshing, setRefreshing] = useState(false);
+  const overLeft = useDrawerOverLeft() && q.open !== null;
 
   const root = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -311,7 +327,7 @@ export function DependenciesView({
             <Icon name="help" />
           </span>
         </Tip>
-        <div className="exr-scopes trx-scopes" role="group" aria-label="Scope">
+        <div className="exr-scopes trx-scopes" role="group" aria-label="Scope" inert={overLeft}>
           {/* Shown while the apps are read or when they could not be, so the row never shifts. */}
           <ScopePick
             field="app"
@@ -365,7 +381,7 @@ export function DependenciesView({
         />
       ) : (
         <>
-          <DependencyFilters project={project} query={q} kinds={time.state === "ok" ? time.data.kinds : []} covered={q.open !== null} onChange={go} />
+          <DependencyFilters project={project} query={q} kinds={time.state === "ok" ? time.data.kinds : []} covered={q.open !== null} clearCovered={overLeft} onChange={go} />
           {empty ? (
             <StateBox
               icon={<Icon name="explore" />}

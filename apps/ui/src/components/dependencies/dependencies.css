@@ -87,7 +87,7 @@
   .dpx .trx-exp { flex-basis: 100%; height: auto; }
   .dpx-kinds { flex-wrap: wrap; margin-left: 0; }
 }
-/* A phone keeps the name, the operation and the total time, as the explorer's keeps few; the drawer has the rest. */
+/* A phone keeps the name, the operation and the total time, as the explorer's keeps few; the drawer has most of the rest. */
 @media (max-width: 640px) {
   .dpx .exr-scope { max-width: 98px; }
   .trx-table.trx-table--dependencies { min-width: 0; }

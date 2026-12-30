@@ -324,6 +324,7 @@ test("5b. Clear drops the endpoint, the kind and the app, and keeps the time and
   await expect(names(page)).toHaveText(NAMES);
   await expect(drawer(page)).toHaveCount(0);
   await expect(clear).toHaveCount(0);
+  await expect(byEndpoint(page)).toBeFocused();
 });
 
 test("6. a row opens its drawer, another row changes it, and a modifier key opens the link", async ({ page, context }) => {
@@ -430,6 +431,26 @@ test("9. Refresh brings new numbers, and an open drawer covers the controls unde
   expect([...reached]).toContain("Change filter: Endpoint = POST /v1/charges");
   for (const name of ["App: All apps", "Environment: All environments"]) expect([...reached]).toContain(name);
   for (const name of ["Refresh dependencies", "All", "Databases", "HTTP"]) expect([...reached]).not.toContain(name);
+
+  // Narrower, the drawer can lie over the scopes and Clear as well.
+  const scopes = page.locator(".trx-scopes");
+  await expect(scopes).not.toHaveAttribute("inert", /.*/);
+  await page.setViewportSize({ width: 1000, height: 720 });
+  await expect(scopes).toHaveAttribute("inert", /.*/);
+  await expect(page.locator(".trx-clear")).toHaveAttribute("inert", /.*/);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(scopes).not.toHaveAttribute("inert", /.*/);
+
+  // An app picked beside the open drawer keeps it, and its calls are read for that app.
+  await page.getByRole("button", { name: "App: All apps" }).click();
+  await page.getByRole("link", { name: "Shop", exact: true }).click();
+  await expectParams(page, { env: "all", app: SHOP, method: "POST", path: "/v1/charges", dep: "http", ...STRIPE });
+  await expect.poll(async () => (await reads()).calls.at(-1)?.app).toBe(SHOP);
+  await expect(calls(page)).toHaveCount(2);
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "App: All apps" })).toBeVisible();
+  await expect.poll(async () => (await reads()).calls.at(-1)?.app ?? "").toBe("");
+  await expect(calls(page)).toHaveCount(2);
 
   await seed(more);
   await pickRange(page, "Last 7 days");
@@ -617,13 +638,15 @@ test("13. the keyboard picks an endpoint and a kind, and opens and closes a row"
   await expect(drawer(page)).toHaveCount(0);
   await expect(row).toBeFocused();
 
-  // A menu that is open closes first: this page's own two, and one of the shell.
+  // A menu that is open closes first: this page's own four, and one of the shell.
   await page.keyboard.press("Enter");
   await expect(drawer(page)).toBeVisible();
   const account = page.getByRole("banner").getByRole("button").last();
   for (const [trigger, menu] of [
     [chip, panel(page)],
     [page.getByRole("button", { name: /^Edit time range/ }), page.getByRole("dialog", { name: "Time range" })],
+    [page.getByRole("button", { name: /^App:/ }), page.locator(".exs")],
+    [page.getByRole("button", { name: /^Environment:/ }), page.locator(".exs")],
     [account, page.locator(".org-pop")],
   ] as const) {
     await trigger.focus();

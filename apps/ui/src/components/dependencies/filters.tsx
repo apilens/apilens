@@ -13,12 +13,13 @@ import { Tip } from "../explore/tip";
 
 type Change = (next: DependenciesQuery) => void;
 
-/** The filter row (Figma 645:1032): the time range and the endpoint on the left, the kinds on the right. */
+/** The filter row (Figma 645:1032): the time range, the endpoint and Clear on the left, the kinds on the right. */
 export function DependencyFilters({
   project,
   query: q,
   kinds,
   covered,
+  clearCovered,
   onChange,
 }: {
   project: string;
@@ -27,10 +28,21 @@ export function DependencyFilters({
   kinds: readonly DependencyKindTotal[];
   /** The drawer lies over the kinds, so nothing may reach them. */
   covered: boolean;
+  /** On a narrower window it can lie over Clear too. */
+  clearCovered: boolean;
   onChange: Change;
 }) {
+  const row = useRef<HTMLDivElement>(null);
+  const filtered = hasFilters(q);
+  /** Clear was pressed: it goes away with the filters, so the endpoint button takes the focus. */
+  const cleared = useRef(false);
+  useEffect(() => {
+    if (filtered || !cleared.current) return;
+    cleared.current = false;
+    row.current?.querySelector<HTMLElement>(".trx-add__btn")?.focus();
+  }, [filtered]);
   return (
-    <div className="trx-tools" role="group" aria-label="Filters">
+    <div ref={row} className="trx-tools" role="group" aria-label="Filters">
       <div className="exp trx-exp">
         <ul className="exp-pills" aria-label="Time range">
           <TimeRangePill
@@ -42,8 +54,16 @@ export function DependencyFilters({
           />
         </ul>
         <EndpointFilter project={project} query={q} onChange={onChange} />
-        {hasFilters(q) ? (
-          <button type="button" className="exp-clear trx-clear" onClick={() => onChange(clearFilters(q))}>
+        {filtered ? (
+          <button
+            type="button"
+            className="exp-clear trx-clear"
+            inert={clearCovered}
+            onClick={() => {
+              cleared.current = true;
+              onChange(clearFilters(q));
+            }}
+          >
             Clear
           </button>
         ) : null}
