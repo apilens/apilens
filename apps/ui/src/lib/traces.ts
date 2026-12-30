@@ -424,8 +424,12 @@ export function bucketLabel(b: Bucket): string {
 
 /** A bar's name for assistive tech: `500 ms to 1 s, 148 traces`. */
 export function bucketName(b: TraceHistogramBucket): string {
-  const span = b.max_ms === null ? `${durationLabel(b.min_ms)} or longer` : b.min_ms === 0 ? `Shorter than ${durationLabel(b.max_ms)}` : durationSpan(b.min_ms, b.max_ms);
-  return `${span}, ${traces(b.traces)}`;
+  return `${bucketRange(b)}, ${traces(b.traces)}`;
+}
+
+/** A bar's range in words, as its tooltip heads it: `500 ms to 1 s`, `Shorter than 1 ms`, `1 min or longer`. */
+export function bucketRange(b: Bucket): string {
+  return b.max_ms === null ? `${durationLabel(b.min_ms)} or longer` : b.min_ms === 0 ? `Shorter than ${durationLabel(b.max_ms)}` : durationSpan(b.min_ms, b.max_ms);
 }
 
 /** For each bucket, whether the duration filter overlaps it; all false without one. */

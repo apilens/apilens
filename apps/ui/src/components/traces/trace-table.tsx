@@ -9,6 +9,7 @@ import { useTimeZone } from "@/lib/time-zone-context";
 import { type TraceSort, rowHref, rowStatus, rowTitle } from "@/lib/traces";
 import { formatLatency } from "@/lib/traffic";
 import { TimeHover } from "../explore/time-hover";
+import { Meter, MeterKey, type MeterTone } from "./meter";
 
 /** Rows drawn while a list is read. */
 const BONES = 14;
@@ -140,16 +141,22 @@ export function timeSplit(r: Pick<TraceRow, "duration_ms" | "db_ms" | "db_calls"
 
 const pct = (f: number) => `${Math.round(f * 100)}%`;
 
+/** The split's tones: the trace's own code stays quiet, its calls take the chart's two series colours. */
+const SPLIT_TONES = { code: "muted", db: "accent", http: "neutral" } as const satisfies Record<"code" | "db" | "http", MeterTone>;
+
 function Breakdown({ row: r }: { row: TraceRow }) {
   const t = timeSplit(r);
   if (r.duration_ms <= 0) return <span className="trx-none">–</span>;
   const tip = [r.db_calls ? `Database ${formatLatency(r.db_ms)} (${r.db_calls} ${r.db_calls === 1 ? "call" : "calls"})` : "", r.http_calls ? `HTTP ${formatLatency(r.http_ms)} (${r.http_calls} ${r.http_calls === 1 ? "call" : "calls"})` : "", `Code ${pct(t.code)}`].filter(Boolean).join(" · ");
   return (
-    <span className="trx-split" title={tip} role="img" aria-label={tip}>
-      {t.code > 0 ? <span className="trx-split__code" style={{ flexGrow: t.code }} /> : null}
-      {t.db > 0 ? <span className="trx-split__db" style={{ flexGrow: t.db }} /> : null}
-      {t.http > 0 ? <span className="trx-split__http" style={{ flexGrow: t.http }} /> : null}
-    </span>
+    <Meter
+      label={tip}
+      parts={[
+        { key: "code", value: t.code, tone: SPLIT_TONES.code },
+        { key: "db", value: t.db, tone: SPLIT_TONES.db },
+        { key: "http", value: t.http, tone: SPLIT_TONES.http },
+      ]}
+    />
   );
 }
 
@@ -192,9 +199,9 @@ export function TraceTable({ project, rows, sort, onSort, onEnd }: { project: st
             name="Time spent"
             legend={
               <>
-                <i className="trx-key trx-split__code" /> code
-                <i className="trx-key trx-split__db" /> db
-                <i className="trx-key trx-split__http" /> http
+                <MeterKey tone={SPLIT_TONES.code} /> code
+                <MeterKey tone={SPLIT_TONES.db} /> db
+                <MeterKey tone={SPLIT_TONES.http} /> http
               </>
             }
           />
@@ -239,9 +246,7 @@ export function TraceTable({ project, rows, sort, onSort, onEnd }: { project: st
               </td>
               <td>
                 <span className="trx-dur">
-                  <span className="trx-dur__track">
-                    <span className="trx-dur__bar" style={{ width: `${Math.max(2, (r.duration_ms / slowest) * 100)}%` }} />
-                  </span>
+                  <Meter label={`${pct(r.duration_ms / slowest)} of the slowest trace on this page`} fill={Math.max(0.02, r.duration_ms / slowest)} parts={[{ key: "duration", value: 1, tone: "accent" }]} />
                   <span className="trx-dur__n">{formatLatency(r.duration_ms)}</span>
                 </span>
               </td>
