@@ -36,7 +36,11 @@ export function DurationChart({
   onChange: (next: TracesQuery) => void;
   onRetry: () => void;
 }) {
-  const buckets = histogram?.buckets ?? [];
+  const all = histogram?.buckets ?? [];
+  // Empty buckets past the slowest trace only stretch the chart: keep one after it, and at least 8.
+  const last = all.reduce((at, b, i) => (b.traces > 0 ? i : at), -1);
+  const buckets = all.slice(0, Math.min(all.length, Math.max(last + 2, 8)));
+  const marks = percentileBuckets(all, [0.5, 0.95]);
   const top = Math.max(1, ...buckets.map((b) => b.traces));
   const on = selectedBuckets(q, buckets);
   // Picking a bar reads the chart again, which takes the bar away: the focus returns to it after.
@@ -62,7 +66,13 @@ export function DurationChart({
             </button>
           ) : null}
         </div>
-        {histogram ? <p className="exc-legend__sum">{durationCaption(q, matching, histogram.total)}</p> : null}
+        {histogram ? (
+          <p className="exc-legend__sum">
+            {durationCaption(q, matching, histogram.total)}
+            {marks[0] >= 0 ? <span className="trx-pct"> · p50 {bucketLabel(all[marks[0]])}</span> : null}
+            {marks[1] >= 0 ? <span className="trx-pct"> · p95 {bucketLabel(all[marks[1]])}</span> : null}
+          </p>
+        ) : null}
       </div>
       {failed ? (
         <div className="trx-chart__error" role="alert">
@@ -76,6 +86,7 @@ export function DurationChart({
           {buckets.map((b, i) => (
             // The button is the bar, stretched over its column; its name says the range and the count.
             <div key={b.min_ms} className="trx-bar">
+              {marks[1] === i ? <span className="trx-mark trx-mark--p95">p95</span> : marks[0] === i ? <span className="trx-mark">p50</span> : null}
               <button
                 type="button"
                 className="trx-bar__fill"
@@ -107,4 +118,18 @@ export function DurationChart({
       )}
     </section>
   );
+}
+
+/** The bucket each share of the traces falls in (-1 when there are none): `[0.5, 0.95]` → p50, p95. */
+export function percentileBuckets(buckets: readonly { traces: number }[], shares: readonly number[]): number[] {
+  const total = buckets.reduce((n, b) => n + b.traces, 0);
+  return shares.map((share) => {
+    if (total === 0) return -1;
+    let seen = 0;
+    for (let i = 0; i < buckets.length; i++) {
+      seen += buckets[i].traces;
+      if (seen >= share * total) return i;
+    }
+    return buckets.length - 1;
+  });
 }

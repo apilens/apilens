@@ -59,7 +59,7 @@
 .trx-chart__head { min-height: 16px; }
 .trx-chart__head h2 { margin: 0; }
 .trx-swatch { width: 8px; height: 8px; border-radius: var(--radius-mark); background: var(--chart-accent); }
-.trx-bars { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 4px; height: 80px; }
+.trx-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; height: 92px; }
 .trx-bar { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--space-1); min-width: 0; }
 .trx-bar__label { font: 400 12px/16px var(--font-mono); color: var(--ink-muted); white-space: nowrap; }
 .trx-bar__fill { flex: none; width: 100%; height: var(--h); padding: 0; border: 0; border-radius: var(--radius-mark) var(--radius-mark) 0 0; background: var(--chart-accent); opacity: .85; cursor: pointer; }
@@ -98,13 +98,10 @@
 .trx-table--traces th:nth-child(1) { width: 24px; }
 .trx-table--traces th:nth-child(2) { width: 168px; }
 .trx-table--traces th:nth-child(3) { width: 64px; }
-.trx-table--traces th:nth-child(4) { width: 64px; }
+.trx-table--traces th:nth-child(5) { width: 240px; }
 .trx-table--traces th:nth-child(6) { width: 200px; }
-.trx-table--traces th:nth-child(7) { width: 88px; }
-.trx-table--traces th:nth-child(8) { width: 80px; }
-.trx-table--traces th:nth-child(9) { width: 64px; }
-.trx-table--traces th:nth-child(10) { width: 64px; }
-.trx-table--traces th:nth-child(11) { width: 96px; }
+.trx-table--traces th:nth-child(7) { width: 120px; }
+.trx-table--traces th:nth-child(8) { width: 200px; }
 .trx-table--spans th:nth-child(2) { width: 192px; }
 .trx-table--spans th:nth-child(3) { width: 132px; }
 .trx-table--spans th:nth-child(4) { width: 212px; }
@@ -146,7 +143,7 @@ button.trx-sort:hover { color: var(--ink); }
 @media (max-width: 1180px) {
   .trx-bar:nth-child(even) .trx-bar__label { visibility: hidden; }
   .trx-table--traces { min-width: 0; }
-  .trx-table--traces :is(th, td):nth-child(n+6):nth-child(-n+8) { display: none; }
+  .trx-table--traces :is(th, td):nth-child(5) { display: none; }
 }
 
 /* No narrow layout is designed: the rows wrap and the tables scroll sideways, so it stays readable. */
@@ -165,7 +162,7 @@ button.trx-sort:hover { color: var(--ink); }
   .exr-scope { max-width: 120px; }
   /* A phone keeps when, status, name and duration; the rest is on the trace's page. */
   .trx-table { min-width: 0; }
-  .trx-table--traces :is(th, td):nth-child(n+6):nth-child(-n+10) { display: none; }
+  .trx-table--traces :is(th, td):nth-child(n+5):nth-child(-n+7) { display: none; }
         .trx-bar .trx-bar__label { visibility: hidden; }
   .trx-bar:nth-child(4n+2) .trx-bar__label { visibility: visible; }
   .trx-table--spans :is(th, td):nth-child(n+2):nth-child(-n+7) { display: none; }
@@ -173,3 +170,25 @@ button.trx-sort:hover { color: var(--ink); }
 }
 @media (prefers-reduced-motion: reduce) { .trx-bone, .trx-bar__fill.is-bone { animation: none; } }
 .trx-id { font: 400 12px/16px var(--font-mono); color: var(--ink-soft); word-break: break-all; }
+
+/* Trace-first cells: services as coloured names, where the time went, spans with failures, and the
+   duration against the slowest on the page. */
+.trx-svcs { display: flex; gap: 10px; min-width: 0; overflow: hidden; }
+.trx-svc { display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
+.trx-svc__dot { width: 8px; height: 8px; border-radius: var(--radius-mark); }
+.trx-split { display: flex; gap: 1px; width: 100%; height: 8px; border-radius: var(--radius-mark); overflow: hidden; vertical-align: middle; }
+.trx-split > span { flex-basis: 0; min-width: 2px; }
+.trx-split__code { background: var(--chart-muted); }
+.trx-split__db { background: var(--env-blue); }
+.trx-split__http { background: var(--env-orange); }
+.trx-spanfail { color: var(--error); }
+.trx-dur { display: flex; align-items: center; gap: 8px; }
+.trx-dur__track { flex: 1; min-width: 0; height: 4px; }
+.trx-dur__bar { display: block; height: 4px; border-radius: var(--radius-mark); background: color-mix(in srgb, var(--chart-accent) 55%, transparent); }
+.trx-dur__n { flex: none; width: 60px; text-align: right; font-variant-numeric: tabular-nums; }
+.trx-mark { position: absolute; top: 0; left: 50%; transform: translateX(-50%); padding: 0 4px; border-radius: var(--radius-label); font: 500 11px/16px var(--font-mono); color: var(--ink-soft); background: var(--surface-2); }
+.trx-mark--p95 { color: var(--ink); }
+.trx-pct { color: var(--ink-soft); }
+.trx-legend { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.trx-legend > :first-child, .trx-legend { margin-right: 2px; }
+.trx-key { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: var(--radius-mark); }
