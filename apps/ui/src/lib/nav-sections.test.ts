@@ -57,13 +57,18 @@ describe("navTree", () => {
     { slug: "logs", label: "Logs" }, { slug: "traces", label: "Traces" }, { slug: "spans", label: "Spans" }, { slug: "rum", label: "Real users" }, { slug: "access", label: "Access" },
   ];
   const data = { rum: true, logs: true };
-  it("shows only what this build has: API and Traces with their pages, then Access and Project settings", () => {
+  it("shows only what this build has: API with its pages and Traces, then Access and Project settings", () => {
     const t = navTree({ rum: false }, "traffic");
     expect(t.main).toEqual([
       { kind: "area", id: "api", label: "API", icon: "api", pages: [{ slug: "explore", label: "Explore" }, { slug: "traffic", label: "Traffic" }] },
-      { kind: "area", id: "traces", label: "Traces", icon: "traces", pages: [{ slug: "traces", label: "Traces" }, { slug: "dependencies", label: "Dependencies" }] },
+      // Dependencies is only a title so far, so Traces has one page and is a plain row.
+      { kind: "item", slug: "traces", label: "Traces", icon: "traces" },
     ]);
     expect(t.foot.map((f) => f.label)).toEqual(["Access", "Project settings"]);
+  });
+  it("lists Dependencies while it is the page shown, under Traces' Explorer", () => {
+    const t = navTree({ rum: false }, "dependencies");
+    expect(t.main[1]).toEqual({ kind: "area", id: "traces", label: "Traces", icon: "traces", pages: [{ slug: "traces", label: "Explorer" }, { slug: "dependencies", label: "Dependencies" }] });
   });
   it("orders plain rows, areas and Real users as the design does", () => {
     const t = navTree(data, "traffic", all);

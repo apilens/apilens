@@ -118,20 +118,14 @@ test.afterEach(async () => {
   await post("/__fake/facets-down", { project: "shop", down: false });
 });
 
-test("1. the sidebar has the Traces area with both pages", async ({ page }) => {
+test("1. the sidebar has Traces as one row while Dependencies is only a title", async ({ page }) => {
   await signIn(page, "/project/shop/traffic?env=all");
   const nav = page.getByRole("navigation", { name: "Pages" });
-  await nav.getByRole("button", { name: "Traces" }).click();
   await nav.getByRole("link", { name: "Traces", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Traces" })).toBeVisible();
-  // The folded sidebar shows an area's pages while the pointer is over it.
-  await page.mouse.move(600, 400);
-  await nav.hover();
   await expect(nav.getByRole("link", { name: "Traces", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(names(page)).toHaveText(ALL_NAMES);
-  await nav.getByRole("link", { name: "Dependencies" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Dependencies" })).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/project/shop/dependencies");
+  await expect(nav.getByRole("link", { name: "Dependencies" })).toHaveCount(0);
 });
 
 test("2. a slow first load shows the frame with loading rows, then the traces", async ({ page }) => {
@@ -145,12 +139,13 @@ test("2. a slow first load shows the frame with loading rows, then the traces", 
   await expect(names(page)).toHaveText(["POST /v1/charges", "GET /v1/customers/{id}", "POST /v1/refunds"]);
   await expect(page.locator(".trx-bone")).toHaveCount(0);
   await expect(page.getByText("Stored traces only. Failed and slow requests are normally kept; the rest are a sample.")).toBeVisible();
-  await expect(table(page).getByRole("columnheader")).toHaveText(["Started", "Status", "Trace", "Services", "Database", "HTTP", "Spans", "Failed", "Duration"]);
+  await expect(table(page).getByRole("columnheader")).toHaveText(["Started", "Status", "Name", "Services", "Database", "HTTP", "Spans", "Failed", "Duration"]);
   const first = table(page).locator("tbody tr").first().getByRole("cell");
   await expect(first.nth(0)).toHaveText(/^\d\d [A-Z][a-z]{2} \d\d:\d\d:\d\d$/);
   await expect(first).toHaveText([/./, "500", "POST /v1/charges", "payments-api, ledger", "1.08 s", "895 ms", "4", "1", "2.41 s"]);
   await expect(table(page).locator("tbody tr").nth(1).getByRole("cell").nth(5)).toHaveText("–");
-  await expect(footer(page)).toHaveText("Showing 3 of 3 stored traces");
+  // Every trace is listed: the chart already says how many, so there is no footer.
+  await expect(footer(page)).toHaveCount(0);
 });
 
 test("2b. on arrival a slow part holds up no other", async ({ page }) => {
@@ -332,7 +327,7 @@ test("8. Load more adds each row once, survives a failure, and ends on the last 
   await footer(page).getByRole("button", { name: "Try again" }).click();
   await expect(footer(page)).toContainText("Showing 99 of 120 stored traces");
   await page.getByRole("button", { name: "Load more" }).click();
-  await expect(footer(page)).toContainText("Showing 120 of 120 stored traces");
+  await expect(footer(page)).toHaveCount(0);
   await expect(footer(page).getByRole("button")).toHaveCount(0);
   expect(new Set(await names(page).allTextContents()).size).toBe(120);
 });
@@ -345,8 +340,9 @@ test("9. a span search pauses the filters it cannot use, and clearing it brings 
   await expect(matches(page)).toHaveText(["SELECT payment_methods"]);
   const cells = page.getByRole("table", { name: "Traces with a matching span" }).locator("tbody tr").getByRole("cell");
   await expect(cells).toHaveText(["SELECT payment_methods", "postgresql · payments", "payments-api", "POST /v1/charges", "2", "0", "432 ms", "412 ms"]);
-  await expect(footer(page)).toHaveText("1 trace with a matching stored span");
-  await expect(page.getByText("Endpoint, consumer, type and trace duration filters don’t apply while you search spans.")).toBeVisible();
+  // All the matches are listed, so the search has no footer.
+  await expect(footer(page)).toHaveCount(0);
+  await expect(page.getByText("Endpoint, consumer, type and duration filters are paused while you search spans.")).toBeVisible();
   await expect(page.locator(".trx-chart")).toHaveCount(0);
   await expect(page.locator(".exp-pill.is-paused")).toHaveCount(2);
   await expect(page.getByRole("button", { name: "Change filter: Duration ≥ 500 ms, paused" })).toBeDisabled();
@@ -393,7 +389,7 @@ test("10. Refresh brings new traces and keeps the filters", async ({ page }) => 
   await expect(names(page).first()).toHaveText("newest");
   expect(await reads("more")).toEqual([]);
   await page.getByRole("button", { name: "Load more" }).click();
-  await expect(footer(page)).toContainText("Showing 61 of 61 stored traces");
+  await expect(footer(page)).toHaveCount(0);
 
   // The list fails and is tried again while the refreshed chart is still on its way.
   await seed({ rows, fail: ["list"], delay_ms: { histogram: 1500 } });
@@ -410,7 +406,7 @@ test("11. nothing stored, nothing matching, and no matching span each say so", a
   const box = page.getByRole("status").filter({ has: page.getByRole("heading", { level: 2 }) });
   await seed({});
   await signIn(page);
-  await expect(box).toContainText("No traces in the last 7 days");
+  await expect(box).toContainText("No traces stored yet");
   // Older traces may still be kept, so the time range and filters stay.
   await expect(page.locator(".trx-tools")).toBeVisible();
   await box.getByRole("link", { name: "Set up tracing" }).click();
@@ -480,7 +476,9 @@ test("12. a failed read shows its own error, and Try again repairs it", async ({
   await page.getByRole("button", { name: "App: Unknown app" }).click();
   await page.getByRole("link", { name: "Show all apps" }).click();
   await expect(names(page)).toHaveText(ALL_NAMES);
-  await expect(page.getByRole("button", { name: /^App:/ })).toHaveCount(0);
+  // The select stays, so the row keeps its shape; its menu says the apps couldn't be read.
+  await page.getByRole("button", { name: "App: All apps" }).click();
+  await expect(page.getByText("Couldn’t load the apps.")).toBeVisible();
 });
 
 test("13. a trace row and a search row open the trace, and a malformed id is not found", async ({ page }) => {
@@ -655,7 +653,7 @@ test("18. no serious accessibility problem in the list, menu, search and states,
     await check(`${theme} chart failed`, page.getByText("Couldn’t load trace durations."));
     await seed({});
     await open(page, `env=all`);
-    await check(`${theme} nothing yet`, page.getByText("No traces in the last 7 days"));
+    await check(`${theme} nothing yet`, page.getByText("No traces stored yet"));
     await seed({ rows: ROWS });
     await open(page, `env=all`);
     await expect(names(page).first()).toBeVisible();

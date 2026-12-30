@@ -7,13 +7,13 @@ import { paramsRecord } from "@/lib/explore-query";
 import type { NamedApp, TraceHistogram } from "@/lib/identity";
 import { sdkSetupPath } from "@/lib/landing";
 import { envParam, envToRestore, hasEnv, hrefWithEnv, rememberEnv, rememberedEnv } from "@/lib/scope-defaults";
-import { MAX_SEARCH, type TracesQuery, askRoute, clearFilters, hasFilters, listFooter, parseTracesQuery, searchFooter, tracesApi, tracesHref } from "@/lib/traces";
+import { MAX_SEARCH, type TracesQuery, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, searchFooter, tracesApi, tracesHref } from "@/lib/traces";
 import type { HistogramAnswer, SpanSearchAnswer, TraceListAnswer, TraceListPage } from "@/lib/traces-read";
 import { appName } from "@/lib/traffic";
 import { FilterIcon } from "../explore/filter-icons";
 import { Icon } from "../icons";
-import { Notice } from "../notice";
 import { StateBox } from "../states";
+import { Tip } from "../explore/tip";
 import { ScopePick } from "../traffic/scope-select";
 import { DurationChart } from "./duration-chart";
 import { TraceFilters } from "./filters";
@@ -52,6 +52,7 @@ const part = <T,>(key: string, data: T | null): Part<T> => (data === null ? { ke
 const shown = new Set<string>();
 
 const NOT_STORED = "Fast, successful requests are only sampled, so theirs may not be stored.";
+const ABOUT = "Stored traces only. Failed and slow requests are normally kept; the rest are a sample.";
 const TRY_SHORTER = "Your filters are kept. Try again, or choose a shorter time range.";
 
 /** What a streamed read of the page's own names gave: undefined until it arrives, null when it failed. */
@@ -252,40 +253,52 @@ export function TracesExplorer({
   };
 
   const filtered = hasFilters(q);
+  const dropped = useMemo(() => droppedParams(new URLSearchParams(params), q), [params, q]);
   const empty = !q.q && rows.state === "ok" && rows.data.traces.length === 0;
   const noneLately = empty && !filtered && !rows.data.stored;
 
   const head = (
-    <TracesHead>
-      {apps !== null || q.app ? (
-        <ScopePick
-          field="app"
-          picked={q.app}
-          values={apps ? apps.map((a) => ({ value: a.id })) : null}
-          label={(v) => (apps === undefined ? "App" : appName(apps, v))}
-          href={(app) => tracesHref(project, { ...q, app })}
-          unread={apps === undefined ? "Loading apps…" : "Couldn’t load the apps."}
-          onPick={(app) => go({ ...q, app })}
-        />
-      ) : null}
-      <ScopePick
-        field="env"
-        picked={q.env}
-        values={environments.map((value) => ({ value }))}
-        label={(v) => v}
-        href={(env) => tracesHref(project, { ...q, env })}
-        unread=""
-        onPick={(env) => {
-          rememberEnv(project, envParam(env));
-          go({ ...q, env });
-        }}
-      />
-      <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" aria-busy={refreshing || undefined} onClick={refresh}>
-        <span className={refreshing ? "ex-tbtn__spin" : "trx-ic"}>
-          <Icon name={refreshing ? "loader" : "refresh"} />
-        </span>
-        Refresh
-      </button>
+    <TracesHead
+      scopes={
+        <>
+          {/* Shown while the apps are read or when they could not be, so the row never shifts. */}
+          <ScopePick
+            field="app"
+            picked={q.app}
+            values={apps ? apps.map((a) => ({ value: a.id })) : null}
+            label={(v) => (apps === undefined ? "App" : appName(apps, v))}
+            href={(app) => tracesHref(project, { ...q, app })}
+            icon="box"
+            unread={apps === undefined ? "Loading apps…" : "Couldn’t load the apps."}
+            onPick={(app) => go({ ...q, app })}
+          />
+          <ScopePick
+            field="env"
+            picked={q.env}
+            values={environments.map((value) => ({ value }))}
+            label={(v) => v}
+            href={(env) => tracesHref(project, { ...q, env })}
+            icon="layers"
+            unread=""
+            onPick={(env) => {
+              rememberEnv(project, envParam(env));
+              go({ ...q, env });
+            }}
+          />
+        </>
+      }
+    >
+      <Tip label="Refresh traces">
+        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon" aria-label="Refresh traces" aria-busy={refreshing || undefined} onClick={refresh}>
+          {refreshing ? (
+            <span className="ex-tbtn__spin">
+              <Icon name="loader" />
+            </span>
+          ) : (
+            <Icon name="refresh" />
+          )}
+        </button>
+      </Tip>
     </TracesHead>
   );
 
@@ -296,11 +309,18 @@ export function TracesExplorer({
         <TraceFilters project={project} query={q} onChange={go} />
         <SpanSearchField value={q.q} onSearch={(text) => go({ ...q, q: text })} />
       </div>
+      {dropped.length ? (
+        <p className="trx-note is-warn" role="status">
+          <FilterIcon name="triangleAlert" />
+          Left out of this link because it can’t be read: {dropped.join(", ")}. Add the filter again from Add filter.
+        </p>
+      ) : null}
       {q.q ? (
         <>
-          <Notice className="trx-notice">
-            <p>Endpoint, consumer, type and trace duration filters don’t apply while you search spans. They come back when you clear the search.</p>
-          </Notice>
+          <p className="trx-note">
+            <Icon name="help" />
+            Endpoint, consumer, type and duration filters are paused while you search spans.
+          </p>
           {found.state === "failed" ? (
             <Failure
               title="Couldn’t search spans"
@@ -314,9 +334,11 @@ export function TracesExplorer({
           ) : (
             <>
               <SpanTable project={project} rows={found.state === "ok" ? found.data.traces : null} />
-              <footer className="trx-foot">
-                <p role="status">{found.state === "ok" ? searchFooter(found.data.traces.length, found.data.more) : "Searching spans…"}</p>
-              </footer>
+              {found.state !== "ok" || found.data.more ? (
+                <footer className="trx-foot">
+                  <p role="status">{found.state === "ok" ? searchFooter(found.data.traces.length, found.data.more) : "Searching spans…"}</p>
+                </footer>
+              ) : null}
             </>
           )}
         </>
@@ -324,12 +346,11 @@ export function TracesExplorer({
         noneLately ? (
           // Older traces may still be kept, so this does not say that none was ever sent.
           <StateBox
-            marks
             icon={<Icon name="now" />}
-            title="No traces in the last 7 days"
-            text="Traces appear once your app sends spans. If you expected some, check your SDK setup."
+            title="No traces stored yet"
+            text="Nothing was stored in the last 7 days. Traces appear once your app sends spans; if you expected some, check your SDK setup."
             action={
-              <Link className="ah-btn ah-btn--primary" href={sdkSetupPath(project)}>
+              <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={sdkSetupPath(project)}>
                 Set up tracing
               </Link>
             }
@@ -370,6 +391,8 @@ export function TracesExplorer({
           ) : (
             <>
               <TraceTable project={project} rows={rows.state === "ok" ? rows.data.traces : null} sort={q.sort} onSort={(sort) => go({ ...q, sort })} />
+              {/* Only while there is more to say than the chart's count: loading, or more to load. */}
+              {rows.state !== "ok" || rows.data.next_cursor || more === "failed" ? (
               <footer className="trx-foot">
                 <p role="status">{rows.state !== "ok" ? "Loading traces…" : more === "failed" ? "Couldn’t load more." : listFooter(rows.data.traces.length, rows.data.total)}</p>
                 {rows.state === "ok" && rows.data.next_cursor ? (
@@ -378,6 +401,7 @@ export function TracesExplorer({
                   </button>
                 ) : null}
               </footer>
+              ) : null}
             </>
           )}
         </>
@@ -386,13 +410,20 @@ export function TracesExplorer({
   );
 }
 
-/** The title row: the page's name, what its traces are, and the page's controls. */
-function TracesHead({ children }: { children: ReactNode }) {
+/** The title row, Explore's: the page's name with what its traces are, its scopes, then its actions. */
+function TracesHead({ scopes, children }: { scopes: ReactNode; children: ReactNode }) {
   return (
-    <header className="trx-head">
-      <h1>Traces</h1>
-      <p>Stored traces only. Failed and slow requests are normally kept; the rest are a sample.</p>
-      <div className="trx-head__end">{children}</div>
+    <header className="exr-head trx-head">
+      <h1 className="exr-title">Traces</h1>
+      <Tip label={ABOUT}>
+        <span className="trx-about" role="img" aria-label={ABOUT}>
+          <Icon name="help" />
+        </span>
+      </Tip>
+      <div className="exr-scopes trx-scopes" role="group" aria-label="Scope">
+        {scopes}
+      </div>
+      <div className="exr-head__end">{children}</div>
     </header>
   );
 }
@@ -435,7 +466,7 @@ function NoMatch({ title, action, onAction }: { title: string; action: string; o
       title={title}
       text={NOT_STORED}
       action={
-        <button type="button" className="ah-btn ah-btn--secondary" onClick={onAction}>
+        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onAction}>
           {action}
         </button>
       }
@@ -451,7 +482,7 @@ function Failure({ title, onRetry }: { title: string; onRetry: () => void }) {
       title={title}
       text={TRY_SHORTER}
       action={
-        <button type="button" className="ah-btn ah-btn--secondary" onClick={onRetry}>
+        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onRetry}>
           Try again
         </button>
       }

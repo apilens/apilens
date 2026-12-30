@@ -25,6 +25,8 @@ export function viewOffered(slug: string, data: ViewData, current: string): bool
   if (slug === current) return true;
   if (slug === "rum") return data.rum;
   if (slug === "logs") return data.logs === true;
+  // Only a title so far: listed again when its content ships (task 04-trace-dependencies).
+  if (slug === "dependencies") return false;
   return true;
 }
 
@@ -82,7 +84,8 @@ const MAIN: readonly Entry[] = [
 ];
 const FOOT = ["access", PROJECT_SETTINGS.slug] as const;
 /** A page's label inside its area when it differs from its view label (Logs › Explorer). */
-const PAGE_LABEL: Record<string, string> = { logs: "Explorer" };
+/** An area's first page under a name of its own, so it never repeats the area's ("Traces / Traces"). */
+const PAGE_LABEL: Record<string, string> = { logs: "Explorer", traces: "Explorer" };
 
 /**
  * The sidebar for the views this build has (`views`, VIEWS by default) and the data gate

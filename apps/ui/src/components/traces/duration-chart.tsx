@@ -52,7 +52,13 @@ export function DurationChart({
       <div className="trx-chart__head">
         <h2 id="trx-chart-title">Trace duration</h2>
         {histogram ? <p>{durationCaption(q, matching, histogram.total)}</p> : null}
-        <p className="trx-chart__hint">Select a bar to filter by duration</p>
+        {q.minMs || q.maxMs ? (
+          <button type="button" className="exp-clear trx-chart__hint" onClick={() => onChange({ ...q, minMs: 0, maxMs: 0 })}>
+            Clear duration
+          </button>
+        ) : (
+          <p className="trx-chart__hint">Select a bar to filter by duration</p>
+        )}
       </div>
       {failed ? (
         <div className="trx-chart__error" role="alert">
@@ -62,7 +68,7 @@ export function DurationChart({
           </button>
         </div>
       ) : histogram ? (
-        <div ref={bars} className="trx-bars" role="group" aria-label="Trace duration">
+        <div ref={bars} className={`trx-bars${on.some(Boolean) ? " has-pick" : ""}`} role="group" aria-label="Trace duration">
           {buckets.map((b, i) => (
             // The button is the bar, stretched over its column; its name says the range and the count.
             <div key={b.min_ms} className="trx-bar">

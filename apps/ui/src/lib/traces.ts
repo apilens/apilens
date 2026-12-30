@@ -202,6 +202,22 @@ export function tracesSearch(q: TracesQuery): string {
   return `?${p}`;
 }
 
+/** The filter params the URL names. */
+const FILTER_PARAMS = ["range", "from", "to", "app", "method", "path", "consumer", "status", "min", "max", "kind", "dep", "span_kind", "sort"] as const;
+
+/**
+ * The filters of a link that `q` left out because they could not be read, as `key=value`: a
+ * method without a path, an outcome that does not exist. Defaults left out on purpose are not.
+ */
+export function droppedParams(raw: URLSearchParams, q: TracesQuery): string[] {
+  const kept = new URLSearchParams(tracesSearch(q));
+  const defaults: Record<string, string> = { range: DEFAULT_RANGE, sort: "latest" };
+  return FILTER_PARAMS.flatMap((key) => {
+    const v = (raw.get(key) ?? "").trim();
+    return v && !kept.has(key) && defaults[key] !== v ? [`${key}=${v}`] : [];
+  });
+}
+
 /** The page's URL for `q`. */
 export function tracesHref(project: string, q: TracesQuery): string {
   return `${projectHref(project, "traces")}${tracesSearch(q)}`;
@@ -377,7 +393,7 @@ export function traceChips(q: TracesQuery): TraceChip[] {
     const chip = { field, label, paused: paused.includes(field) };
     if (field === "duration") {
       if (!q.minMs && !q.maxMs) return [];
-      if (q.minMs && q.maxMs) return [{ ...chip, op: "", value: durationSpan(q.minMs, q.maxMs) }];
+      if (q.minMs && q.maxMs) return [{ ...chip, op: "=", value: durationSpan(q.minMs, q.maxMs) }];
       return [q.minMs ? { ...chip, op: "≥", value: durationLabel(q.minMs) } : { ...chip, op: "<", value: durationLabel(q.maxMs) }];
     }
     const value = filterValue(q, field);
@@ -445,11 +461,12 @@ export function rowTitle(r: Pick<TraceRow, "kind" | "method" | "path" | "job_nam
   return r.root_name || "Unnamed trace";
 }
 
-/** The status badge: the HTTP code when there is one, else whether a span failed. */
-export function rowStatus(r: Pick<TraceRow, "root_status_code" | "errors">): { text: string; tone: "error" | "warn" | "neutral" } {
+/** The status badge: the HTTP code when there is one, else "Error" when a span failed, else none. */
+export function rowStatus(r: Pick<TraceRow, "root_status_code" | "errors">): { text: string; tone: "error" | "warn" | "neutral" | "none" } {
   const code = r.root_status_code;
   if (code > 0) return { text: String(code), tone: code >= 500 ? "error" : code >= 400 ? "warn" : "neutral" };
-  return r.errors > 0 ? { text: "Failed", tone: "error" } : { text: "OK", tone: "neutral" };
+  // Not a request: no code to show, so only a failure is named, as in the Failed column.
+  return r.errors > 0 ? { text: "Error", tone: "error" } : { text: "–", tone: "none" };
 }
 
 /**
@@ -468,8 +485,8 @@ export function spanRowHref(project: string, r: Pick<SpanSearchRow, "trace_id" |
   return traceHref(project, r.trace_id, { start: r.first, span: r.span_id });
 }
 
-/** What a matching span called: `postgresql · payments`; "" when it is not a dependency call. */
-export const spanDependency = (r: Pick<SpanSearchRow, "dep_system" | "dep_target">): string => [r.dep_system, r.dep_target].filter(Boolean).join(" · ");
+/** What a matching span called: `postgresql / payments`; "" when it is not a dependency call. */
+export const spanDependency = (r: Pick<SpanSearchRow, "dep_system" | "dep_target">): string => [r.dep_system, r.dep_target].filter(Boolean).join(" / ");
 
 /** When a trace started, in `tz`: `27 Dec 14:58:13`. The list reaches back 7 days, so the year is left out. */
 export function traceStamp(iso: string, tz: string): string {

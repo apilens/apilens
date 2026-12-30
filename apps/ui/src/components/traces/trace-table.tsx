@@ -41,9 +41,9 @@ export function Column({ name, num = false, sorted, onSort }: { name: string; nu
 }
 
 /** The row's own link; it covers the whole row. */
-export function RowLink({ href, children }: { href: string; children: string }) {
+export function RowLink({ href, children, mono = false }: { href: string; children: string; mono?: boolean }) {
   return (
-    <Link className="trx-link" href={href} prefetch={false} title={children}>
+    <Link className={`trx-link${mono ? " is-mono" : ""}`} href={href} prefetch={false} title={children}>
       {children}
     </Link>
   );
@@ -59,7 +59,8 @@ export function RowText({ href, text, mono = false }: { href: string; text: stri
   );
 }
 
-export const Failed = ({ n }: { n: number }) => <td className={`trx-num${n > 0 ? " is-failed" : ""}`}>{n.toLocaleString("en-US")}</td>;
+/** Failed spans: red when any failed, a quiet zero otherwise, as Explore colours only what is wrong. */
+export const Failed = ({ n }: { n: number }) => <td className={`trx-num ${n > 0 ? "is-failed" : "is-quiet"}`}>{n.toLocaleString("en-US")}</td>;
 
 /** The table of the list and of the search: only its rows scroll. `rows` null draws loading ones. */
 export function TableFrame({ label, kind, columns, head, rows }: { label: string; /** Its column widths in traces.css. */ kind: "traces" | "spans"; columns: number; head: ReactNode; rows: ReactNode[] | null }) {
@@ -98,7 +99,7 @@ export function TraceTable({ project, rows, sort, onSort }: { project: string; r
         <>
           <Column name="Started" sorted={sort === "latest"} onSort={() => onSort("latest")} />
           <Column name="Status" />
-          <Column name="Trace" />
+          <Column name="Name" />
           <Column name="Services" />
           <Column name="Database" num />
           <Column name="HTTP" num />
@@ -113,12 +114,18 @@ export function TraceTable({ project, rows, sort, onSort }: { project: string; r
           const status = rowStatus(r);
           return (
             <tr key={r.trace_id}>
-              <td>{traceStamp(r.start, tz)}</td>
+              <td className="trx-mono">{traceStamp(r.start, tz)}</td>
               <td>
-                <span className={`ah-badge ah-badge--mono${status.tone === "neutral" ? "" : ` ah-badge--${status.tone}`}`}>{status.text}</span>
+                {status.tone === "none" ? (
+                  <span className="trx-none">{status.text}</span>
+                ) : (
+                  <span className={`ah-badge ah-badge--mono${status.tone === "neutral" ? "" : ` ah-badge--${status.tone}`}`}>{status.text}</span>
+                )}
               </td>
               <td>
-                <RowLink href={href}>{rowTitle(r)}</RowLink>
+                <RowLink href={href} mono={Boolean(r.path) && !(r.kind === "job" && r.job_name)}>
+                  {rowTitle(r)}
+                </RowLink>
               </td>
               <td>
                 <RowText href={href} text={(r.services ?? []).join(", ")} />
