@@ -24,7 +24,7 @@
 .trp--drawer .ob-notice.trp-notice { margin: 10px 16px; }
 .trp--drawer .trw-tools { padding: 0 16px; }
 .trp--drawer .trw-line { padding: var(--space-2) 16px; }
-.trp--drawer :is(.trw, .trw-wrap) { --names: 260px; }
+.trp--drawer :is(.trw, .trw-wrap) { --names: clamp(280px, 36%, 400px); }
 .trp--drawer .trw-head__name { padding-left: 16px; }
 
 /* The open trace's row, as Explore marks the open request. */

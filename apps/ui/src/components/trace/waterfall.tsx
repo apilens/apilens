@@ -3,6 +3,7 @@
 import { type CSSProperties, type KeyboardEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { moveFocus, visibleWindow } from "@/lib/explore";
 import type { TracePerformanceFinding } from "@/lib/identity";
+import { spanTitle } from "@/lib/span-title";
 import { levelTone } from "@/lib/request-detail";
 import { findingBadge, traceDuration } from "@/lib/trace";
 import { BAR_ROOM, type GapReason, type TraceTree, type TreeNode, type TreeRow, allOpen, initialOpen, isFailed, placeOf, spanKey, ticks, visibleRows, wayTo, wayToFailures } from "@/lib/trace-tree";
@@ -431,6 +432,7 @@ const Row = memo(function Row({
     const service = s.service_name !== tree.spans.get(s.parent_span_id)?.span.service_name ? s.service_name : "";
     const width = Math.max(3, (place?.width ?? 0) * scale);
     const takes = traceDuration(s.duration_ms);
+    const short = spanTitle(s.name);
     tone = failed ? " is-failed" : "";
     opens = r.parent;
     label = [s.name, s.service_name, `starts at ${traceDuration(r.offsetMs)}`, `takes ${takes}`, failed && "failed", exception && "has an exception", ...(badges ?? [])].filter(Boolean).join(", ");
@@ -438,7 +440,7 @@ const Row = memo(function Row({
       <>
         <SpanIcon span={s} />
         <span className="trw-text" title={s.name}>
-          {s.name}
+          {short.title}
         </span>
         {failed ? <span className="ah-badge ah-badge--error">Failed</span> : null}
         {exception ? <span className="ah-badge ah-badge--error">Exception</span> : null}
@@ -447,9 +449,9 @@ const Row = memo(function Row({
             {b}
           </span>
         ))}
-        {service ? (
-          <span className="trw-service" title={service}>
-            {service}
+        {service || short.detail ? (
+          <span className="trw-service" title={service || short.detail}>
+            {service || short.detail}
           </span>
         ) : null}
       </>

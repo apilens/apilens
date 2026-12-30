@@ -4,6 +4,7 @@ import { type MouseEvent, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatLatency } from "@/lib/traffic";
 import type { TraceShape } from "@/lib/identity";
+import { spanTitle } from "@/lib/span-title";
 import { type ShapeSegment, shapeSegments } from "@/lib/trace-shape";
 import { serviceColour } from "./trace-table";
 
@@ -74,7 +75,7 @@ function ShapeCard({ seg, x, y }: { seg: ShapeSegment; x: number; y: number }) {
         {what ? <span className="trx-shape__what"> ({what})</span> : null}
       </p>
       <p className="trx-shape__name" title={s.name}>
-        {s.name}
+        {spanTitle(s.name).title}
       </p>
       <p className="trx-shape__dur">
         {formatLatency(s.duration_ms)}
