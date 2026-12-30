@@ -18,11 +18,13 @@ import {
   parseAppParam,
   parseEndpointSearch,
   parseTrafficQuery,
+  readWindow,
   plotWidth,
   scopeText,
   searchEndpoints,
   statusRows,
   trafficHref,
+  trafficRangeOf,
 } from "./traffic";
 
 const SHOP = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
@@ -40,6 +42,25 @@ describe("parseTrafficQuery", () => {
 
   it("falls back on an unknown range or an environment name the API would refuse", () => {
     expect(parseTrafficQuery({ range: "30d", env: "x".repeat(65) })).toEqual({ range: "24h", env: "", app: "", method: "", path: "", from: "", to: "", consumer: "", metrics: [], status: "" });
+  });
+
+  it("keeps a relative range the API lacks as `last`, read through the range that holds it", () => {
+    expect(trafficRangeOf("10m")).toEqual({ range: "1h", last: "10m" });
+    expect(trafficRangeOf("3h")).toEqual({ range: "6h", last: "3h" });
+    expect(trafficRangeOf("6h")).toEqual({ range: "6h" });
+    expect(trafficRangeOf("60m")).toEqual({ range: "1h" });
+    expect(trafficRangeOf("30d")).toEqual({ range: "24h" });
+    expect(trafficRangeOf("nope")).toEqual({ range: "24h" });
+    const q = parseTrafficQuery({ range: "10m", env: "production" });
+    expect(trafficHref("shop", q)).toContain("range=10m");
+    expect(scopeText(q)).toBe("the last 10 minutes in production");
+  });
+
+  it("reads a relative range as a window ending now, and leaves the API's ranges alone", () => {
+    const now = Date.parse("2026-12-30T12:00:00Z");
+    expect(readWindow({ last: "10m" }, now)).toEqual({ from: "2026-12-30T11:50:00Z", to: "2026-12-30T12:00:00Z" });
+    expect(readWindow({}, now)).toEqual({});
+    expect(readWindow({ last: "10m", from: "2026-12-30T10:00:00Z", to: "2026-12-30T11:00:00Z" }, now)).toEqual({ from: "2026-12-30T10:00:00Z", to: "2026-12-30T11:00:00Z" });
   });
 
   it("reads the filter bar's method (upper case) and route template, refusing what the API would", () => {

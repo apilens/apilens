@@ -2,7 +2,7 @@ import { formatCount, formatPerMinute } from "@/lib/consumers";
 import { bucketHrefs, exploreHrefFor } from "@/lib/explore";
 import { formatPercent, formatSpan, ratio } from "@/lib/format";
 import type { ReactNode } from "react";
-import type { EndpointTraffic, NamedApp, SavedView, TrafficPoint, TrafficSummary } from "@/lib/identity";
+import type { EndpointTraffic, NamedApp, QueryRange, SavedView, TrafficPoint, TrafficSummary } from "@/lib/identity";
 import {
   ENDPOINTS_LIMIT,
   ENDPOINTS_LOAD_FAILED,
@@ -122,7 +122,7 @@ export function TrafficView({
   // with the window's ends to fill in, keeping every other filter.
   const select = {
     page: trafficHref(project, { ...q, from: "__FROM__", to: "__TO__" }),
-    explore: exploreHrefFor(project, { range: q.range, env: q.env, app: q.app, method: q.method, path: q.path, from: "__FROM__", to: "__TO__" }),
+    explore: exploreHrefFor(project, { range: (q.last ?? q.range) as QueryRange, env: q.env, app: q.app, method: q.method, path: q.path, from: "__FROM__", to: "__TO__" }),
   };
   return (
     <div className="page tr" data-hide={TRAFFIC_HIDDEN_COLUMNS.join(" ")}>
@@ -261,7 +261,7 @@ function EndpointsTable({
           // The row's requests in Explore (#977): this endpoint of the row's app, in the page's scope.
           const method = ep.method.toUpperCase();
           const drill = (s: { status?: string; latency_min?: number }) =>
-            exploreHrefFor(project, { range: q.range, env: q.env, app: ep.app_id || q.app, method: ep.method, path: ep.path, ...s });
+            exploreHrefFor(project, { range: (q.last ?? q.range) as QueryRange, env: q.env, app: ep.app_id || q.app, method: ep.method, path: ep.path, ...s });
           return (
             <tr key={`${ep.app_id} ${ep.method} ${ep.path}`} className="tr-row">
               <td className="tr-method has-menu" data-label="Method">

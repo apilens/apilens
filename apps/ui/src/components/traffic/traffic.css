@@ -254,7 +254,7 @@ a.tr-kpi__link:focus-visible { outline: 2px solid var(--accent-ink); outline-off
    Neutral shades from ink, except status, whose colours mean something. */
 
 /* The filter bar takes the filter row's room after the sidebar toggle. */
-.tr-tools__scope { height: 100%; overflow: visible; }
+.tr-tools__scope { overflow: visible; }
 
 @media (max-width: 1279px) {
 }
@@ -416,7 +416,7 @@ a.exf-reset { display: inline-flex; align-items: center; text-decoration: none; 
 
 /* The header (toolbar.tsx): Explore's two 48px rows, edge to edge at the top of the page. */
 .tr-head { margin: calc(-1 * var(--page-gutter)) calc(-1 * var(--page-gutter)) 0; }
-.tr-head .tr-tools__scope { height: 100%; overflow: visible; }
+.tr-head .tr-tools__scope { overflow: visible; }
 /* The bar chart is Explore's, edge to edge right under the header, with Explore's own padding
    (explore.css .exc), so switching pages doesn't move it. */
 .tr-over .exc { margin: 0 calc(-1 * var(--page-gutter)); }
