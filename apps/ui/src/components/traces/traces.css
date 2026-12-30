@@ -98,10 +98,10 @@
 .trx-table--traces th:nth-child(1) { width: 24px; }
 .trx-table--traces th:nth-child(2) { width: 168px; }
 .trx-table--traces th:nth-child(3) { width: 64px; }
-.trx-table--traces th:nth-child(5) { width: 240px; }
+.trx-table--traces th:nth-child(5) { width: 220px; }
 .trx-table--traces th:nth-child(6) { width: 200px; }
-.trx-table--traces th:nth-child(7) { width: 120px; }
-.trx-table--traces th:nth-child(8) { width: 200px; }
+.trx-table--traces th:nth-child(7) { width: 96px; }
+.trx-table--traces th:nth-child(8) { width: 180px; }
 .trx-table--spans th:nth-child(2) { width: 192px; }
 .trx-table--spans th:nth-child(3) { width: 132px; }
 .trx-table--spans th:nth-child(4) { width: 212px; }
