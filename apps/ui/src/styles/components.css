@@ -45,6 +45,8 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .ah-dialog, .ah-drawer, .ah-pop { box-sizing: border-box; border: 1px solid var(--border); background: var(--surface-1); color: var(--ink); box-shadow: var(--shadow-frame); }
 .ah-dialog, .ah-pop { border-radius: var(--radius-card); }
 .ah-dialog::backdrop, .ah-drawer::backdrop { background: color-mix(in srgb, #000 45%, transparent); }
+/* A dialog opened over a busy view (e.g. an exception over a trace) dims what is behind it further. */
+.ah-dialog.is-deep::backdrop { background: color-mix(in srgb, #000 72%, transparent); }
 .scrim { background: color-mix(in srgb, #000 45%, transparent); }
 
 /* Close button of a dialog or drawer. */

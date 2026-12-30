@@ -87,8 +87,6 @@
 .xv-dialog .xv-code__text { white-space: pre; overflow-wrap: normal; }
 .xv-dialog .xv-code { overflow-x: auto; }
 .xv-dialog .xv-code__row { min-width: max-content; }
-/* The dialog's backdrop dims the page properly, so nothing behind it competes. */
-.ah-dialog.xv-dialog::backdrop { background: color-mix(in srgb, #000 72%, transparent); }
 .xv-dialog__body { padding-top: var(--space-3); }
 
 /* Compact (a narrow panel): the frame that raised it, its line on one line, and the way to the rest. */

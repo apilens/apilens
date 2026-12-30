@@ -88,7 +88,7 @@ export function ExceptionView({ payload, attributes, index = null, aside, expand
           ))}
       {large ? (
         // The same exception with room to read it: centred, wide, scrolling inside; Esc or a click outside closes it.
-        <Dialog onClose={() => setLarge(false)} dismissable className="xv-dialog">
+        <Dialog onClose={() => setLarge(false)} dismissable className="xv-dialog is-deep">
           <div className="xv-dialog__in">
             <div className="xv-dialog__bar">
               <span className="xv-dialog__title">Exception</span>
