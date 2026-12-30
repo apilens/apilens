@@ -227,9 +227,9 @@ export function StatTile({ label, value, sub, tone }: { label: string; value: Re
   );
 }
 
-/** A row of StatTiles, equal widths. */
-export function StatTiles({ children }: { children: ReactNode }) {
-  return <div className="st-tiles">{children}</div>;
+/** A row of StatTiles, equal widths. `joined` inside a card, over the chart that explains them: split by lines instead of boxes. */
+export function StatTiles({ joined, children }: { joined?: boolean; children: ReactNode }) {
+  return <div className={`st-tiles${joined ? " st-tiles--joined" : ""}`}>{children}</div>;
 }
 
 /**

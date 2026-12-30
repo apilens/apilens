@@ -80,7 +80,10 @@ export function metricText(c: MetricCond): string {
   return `${metricLabel(c.field)} ${OP_SYMBOL[c.op]} ${metricValueText(c)}`;
 }
 
-function actual(ep: EndpointTraffic, c: MetricCond): number {
+/** The numbers a condition reads: an endpoint's or an app's. */
+type Measured = Pick<EndpointTraffic, "requests" | "client_errors" | "server_errors" | "p50_ms" | "p95_ms">;
+
+function actual(ep: Measured, c: MetricCond): number {
   if (c.field === "p50") return ep.p50_ms;
   if (c.field === "p95") return ep.p95_ms;
   if (c.field === "requests") return ep.requests;
@@ -89,10 +92,10 @@ function actual(ep: EndpointTraffic, c: MetricCond): number {
 }
 
 /**
- * Whether an endpoint meets every condition. `=` on a share or a latency allows half a unit either
+ * Whether an endpoint (or an app) meets every condition. `=` on a share or a latency allows half a unit either
  * way (shares and times are rounded where they're shown), on a count it is exact.
  */
-export function meetsMetrics(ep: EndpointTraffic, conds: readonly MetricCond[]): boolean {
+export function meetsMetrics(ep: Measured, conds: readonly MetricCond[]): boolean {
   return conds.every((c) => {
     const a = actual(ep, c);
     if (c.op === "gt") return a > c.value;

@@ -64,6 +64,9 @@ const (
 	// PreferenceTimeZone is the IANA time zone the dashboard shows times
 	// in. Empty clears it, and the dashboard falls back to UTC.
 	PreferenceTimeZone = "timezone"
+	// PreferenceAppsLayout is how the Apps page lays out a project's apps, one
+	// of AppsLayouts; absent means cards.
+	PreferenceAppsLayout = "apps_layout"
 )
 
 // lastProjectRE is the project slug rule (projects.slug), or empty.
@@ -308,6 +311,9 @@ func (s *Service) Restore(ctx context.Context, email string) (db.User, error) {
 	return user, nil
 }
 
+// AppsLayouts are the allowed values of PreferenceAppsLayout.
+var AppsLayouts = []string{"cards", "list"}
+
 // ValidatePreferences checks the known preference keys of a patch: `home`
 // must be one of Homes, `last_project_slug` a project slug or empty,
 // `security_emails` and `team_emails` booleans and `timezone` an IANA zone name or empty.
@@ -336,6 +342,12 @@ func ValidatePreferences(p map[string]any) error {
 		h, isString := v.(string)
 		if !isString || !slices.Contains(Homes, h) {
 			return fmt.Errorf("%w: home must be one of %v", ErrInvalidPreference, Homes)
+		}
+	}
+	if v, ok := p[PreferenceAppsLayout]; ok {
+		l, isString := v.(string)
+		if !isString || !slices.Contains(AppsLayouts, l) {
+			return fmt.Errorf("%w: apps_layout must be one of %v", ErrInvalidPreference, AppsLayouts)
 		}
 	}
 	return nil

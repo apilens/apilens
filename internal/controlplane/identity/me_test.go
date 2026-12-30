@@ -114,6 +114,23 @@ func TestNewMeSecurityEmails(t *testing.T) {
 	}
 }
 
+func TestNewMeAppsLayout(t *testing.T) {
+	for stored, want := range map[string]string{
+		`{}`:                      "",
+		`{"apps_layout":"list"}`:  "list",
+		`{"apps_layout":"table"}`: "",
+	} {
+		if got := NewMe(db.User{Preferences: []byte(stored)}, nil).Preferences.AppsLayout; got != want {
+			t.Errorf("%s: apps_layout = %q, want %q", stored, got, want)
+		}
+	}
+	for v, ok := range map[any]bool{"cards": true, "list": true, "": false, "table": false, 3: false} {
+		if err := account.ValidatePreferences(map[string]any{"apps_layout": v}); (err == nil) != ok {
+			t.Errorf("apps_layout %v: err = %v", v, err)
+		}
+	}
+}
+
 func TestNewMeTimeZone(t *testing.T) {
 	for stored, want := range map[string]string{
 		`{}`:                          "",

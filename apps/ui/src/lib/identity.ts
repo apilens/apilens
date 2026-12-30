@@ -417,6 +417,8 @@ export interface User {
     team_emails?: boolean;
     /** IANA zone the dashboard shows times in; absent means UTC (#1046). */
     timezone?: string;
+    /** How the Apps page lays out a project's apps; absent means cards. */
+    apps_layout?: "cards" | "list";
   } & Record<string, unknown>;
   onboarding: OnboardingState;
   created_at: string;

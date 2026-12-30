@@ -1,0 +1,54 @@
+/* Apps: placement only. The card, table, tiles, notice, pickers and chart are the shared ones. */
+/* The two header rows run edge to edge, as Explore's and Traffic's. */
+.page.ap { --page-gutter: 16px; }
+.ap-head { margin: calc(-1 * var(--page-gutter)) calc(-1 * var(--page-gutter)) var(--card-gap); }
+.ap-head .st-seg { height: 26px; }
+.ap-head .st-seg button { font: 400 12px/16px var(--font-sans); }
+.ap-sum { margin: 0 0 0 auto; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+
+.ap-link { color: inherit; font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
+/* The name's link covers its row or card, so all of it opens the app. */
+.ap-hit { position: relative; }
+.ap-hit .ap-link::after { content: ""; position: absolute; inset: 0; }
+.ap-hit:hover { background: var(--surface-2); }
+.ap-hit:has(.ap-link:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.ap-link:focus-visible { outline: none; }
+.ap-over { position: relative; z-index: 1; }
+.ap-muted { color: var(--ink-muted); }
+.ap-table .tbl-num { width: 140px; text-align: center; }
+
+.ap-state { display: flex; align-items: baseline; gap: var(--space-2); margin-top: 2px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.ap-facet { margin: 0; align-items: center; color: var(--ink); }
+.ap-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-muted); }
+.ap-dot--block { display: block; }
+.ap-state--ok .ap-dot { background: var(--ok); }
+.ap-state--warn .ap-dot { background: var(--warn); }
+.ap-state--error .ap-dot { background: var(--error); }
+
+.ap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--card-gap); margin: 0; padding: 0; list-style: none; }
+.ap-card { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--card-pad); }
+.ap-card__top { display: flex; align-items: center; gap: var(--space-2); }
+.ap-card h2 { flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.ap-card .ap-link { font-weight: inherit; overflow-wrap: normal; }
+.ap-card dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); margin: 0; }
+.ap-card dt { font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.ap-card dd { margin: 0; font: 500 13px/20px var(--font-sans); color: var(--ink); font-variant-numeric: tabular-nums; }
+.ap-card .ap-state { flex: 0 1 auto; align-items: center; max-width: 60%; min-width: 0; margin: 0; }
+.ap-card .ap-state__t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-card .ap-num--error { color: var(--error); }
+.ap-card .ap-num--warn { color: var(--warn); }
+.ap-chart { overflow: visible; }
+
+/* Phones: the name over its numbers, each with its label. */
+@media (max-width: 760px) {
+  .ap-head .exr-head { flex-wrap: wrap; height: auto; min-height: 48px; padding-block: 10px; }
+  .ap-head .exr-scopes { display: flex; }
+  .ap-head .exr-head__end { flex-wrap: wrap; margin-left: 0; }
+  .ap-head .exr-tools { padding-block: 10px; }
+  .ap .ap-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ap .ap-table tbody { display: block; }
+  .ap .ap-table tbody tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: var(--space-2); padding: var(--space-3) var(--card-pad); border-top: 1px solid var(--border); }
+  .ap .ap-table tbody th { grid-column: 1 / -1; }
+  .ap .ap-table tbody tr :is(th, td) { display: block; width: auto; padding: 0; border: 0; text-align: left; }
+  .ap .ap-table td::before { content: attr(data-label); display: block; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+}

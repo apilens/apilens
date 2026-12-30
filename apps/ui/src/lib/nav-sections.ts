@@ -70,12 +70,12 @@ export interface NavTree {
 
 type Entry = { item: string } | { area: { id: string; label: string; icon: string; pages: string[] } };
 
-/** The order of the main list, top to bottom (Figma: Incidents, Releases, Apps, API, Logs, Traces, Real users). */
+/** The order of the main list, top to bottom (Incidents, Releases, API, Apps, Logs, Traces, Real users). */
 const MAIN: readonly Entry[] = [
   { item: "incidents" },
   { item: "releases" },
-  { item: "apps" },
   { area: { id: "api", label: "API", icon: "api", pages: ["explore", "traffic", "performance", "errors", "consumers"] } },
+  { item: "apps" },
   { area: { id: "logs", label: "Logs", icon: "logs", pages: ["logs", "log-patterns", "log-alerts"] } },
   { area: { id: "traces", label: "Traces", icon: "traces", pages: ["traces", "spans", "dependencies"] } },
   { item: "rum" },

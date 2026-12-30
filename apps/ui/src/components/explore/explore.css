@@ -258,6 +258,8 @@
    60px plot (bars 2px apart; success in the accent at 85%, warning, error on top) and the mono
    axis, 4px apart, under a hairline. */
 .exc { flex: none; position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px 16px 6px 36px; border-bottom: 1px solid var(--border); background: var(--bg); }
+/* Inside a card, the card is its surface and edge. */
+.st-card > .exc { padding: var(--card-pad); border: 0; background: none; }
 .exc--error { margin: 0; padding: 12px 16px 12px 36px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exc-plot { position: relative; height: 60px; cursor: crosshair; touch-action: none; user-select: none; }
 .exc-plot:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-control); }
@@ -290,6 +292,19 @@ button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); ou
 .exc-dot--4xx { background: var(--chart-warn); }
 .exc-dot--5xx { background: var(--chart-error); }
 .exc-axis { position: relative; height: 16px; }
+/* Requests and latency: a 120px plot between two scales, p95 as an ink line edged in the surface so it reads over the bars. */
+.exc--latency .exc-plot { height: 120px; margin: 16px 60px 8px; }
+.exc--latency .exc-plot svg { height: 120px; }
+.exc--latency .exc-axis { margin: 0 60px; }
+.exc--latency .exc-legend__levels { flex-wrap: wrap; row-gap: 4px; }
+.exc-grid { stroke: var(--border); shape-rendering: crispEdges; }
+.exc-line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.exc-line--edge { stroke: var(--surface-1); stroke-width: 5; }
+.exc-key { flex: none; width: 14px; height: 2px; background: var(--ink); }
+.exc-scale { position: absolute; top: -8px; bottom: -8px; width: 60px; display: flex; flex-direction: column; justify-content: space-between; font: 400 12px/16px var(--font-mono); color: var(--ink-muted); pointer-events: none; }
+.exc-scale span { min-height: 16px; }
+.exc-scale--left { right: 100%; }
+.exc-scale--right { left: 100%; text-align: right; }
 .exc-tick { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; font: 400 12px/16px var(--font-mono); color: var(--ink-muted); }
 /* ChartTooltipContent (chart.tsx:166): `min-w-32 rounded-lg px-2.5 py-1.5 text-xs gap-1.5`; rows
    `gap-2` with a 10px `rounded-[2px]` square; the level label `w-20 font-mono` (TooltipLabel.tsx:11). */

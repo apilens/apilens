@@ -1102,6 +1102,15 @@ const appSdkStats = new Map<string, Record<string, unknown>>();
 /** The Apps overview (#591): each app's SDK status and its traffic ({summary, points}), by app id. */
 const appStatuses = new Map<string, Record<string, unknown>>();
 const appTraffic = new Map<string, { summary?: Record<string, unknown>; points?: unknown[]; endpoints?: unknown[] }>();
+/** The seeded apps' endpoints as weighted request rows: one per endpoint and status, `requests` each. */
+const appEndpointRows = (): Record<string, unknown>[] =>
+  [...appTraffic].flatMap(([app_id, t]) =>
+    ((t.endpoints ?? []) as { method: string; path: string; requests: number; client_errors: number; server_errors: number }[]).flatMap((e) =>
+      [[200, e.requests - e.client_errors - e.server_errors], [400, e.client_errors], [500, e.server_errors]]
+        .filter(([, n]) => n > 0)
+        .map(([status_code, requests]) => ({ app_id, environment: "production", method: e.method, path: e.path, status_code, requests })),
+    ),
+  );
 /** App id → the deploys `GET /deploys/changes?app=` answers (#995), seeded by `/__fake/apps` {deploys}. */
 const appDeploys = new Map<string, Record<string, unknown>[]>();
 /** Project usage (#819): the install's ingest quota, seeded by `/__fake/apps` {quota}; `usage: "error"` answers 500. */
@@ -2472,10 +2481,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (name !== undefined && (typeof name !== "string" || name.trim().length > 120)) return problem(res, 400, "invalid_request");
       if (preferences !== undefined) {
         const user = signedInUser(req);
-        const { home, ...rest } = (preferences ?? {}) as Record<string, unknown>;
+        const { home, apps_layout, ...rest } = (preferences ?? {}) as Record<string, unknown>;
         if (!user) return problem(res, 401, "unauthenticated");
-        if (Object.keys(rest).length > 0 || typeof home !== "string" || !HOME_SCREENS.has(home)) return problem(res, 400, "invalid_request");
-        preferencesByUser.set(user, { ...preferencesOf(user), home });
+        if (Object.keys(rest).length > 0 || (home === undefined && apps_layout === undefined)) return problem(res, 400, "invalid_request");
+        if (home !== undefined && (typeof home !== "string" || !HOME_SCREENS.has(home))) return problem(res, 400, "invalid_request");
+        if (apps_layout !== undefined && apps_layout !== "cards" && apps_layout !== "list") return problem(res, 400, "invalid_request");
+        preferencesByUser.set(user, { ...preferencesOf(user), ...(home !== undefined ? { home } : {}), ...(apps_layout !== undefined ? { apps_layout } : {}) });
       }
       if (typeof name === "string") profile.name = name.trim();
       return send(res, 200, me());
@@ -3365,15 +3376,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const limit = Math.min(50, Number(url.searchParams.get("limit") ?? 50) || 50);
     const conds = fakeConds(url, field);
     const counts = new Map<string, { label: string; count: number }>();
-    for (const r of requestsSeed.get(slug) ?? []) {
-      const t = Date.parse(String(r.timestamp));
+    // Without seeded requests, the apps' seeded endpoints stand in for them, so the counts agree with
+    // the apps' totals. ponytail: the whole seed whatever the range, as the apps' own totals are.
+    for (const r of requestsSeed.get(slug) ?? appEndpointRows()) {
+      const t = r.timestamp === undefined ? lo : Date.parse(String(r.timestamp));
       if (t < lo || t >= hi || !condsMatch(r, conds)) continue;
       const value = String(r[col] ?? "");
       if (!value && (field === "consumer" || field === "consumer_group")) continue;
       const label = field === "consumer" ? String(r.consumer_name ?? "") : "";
       if (search && !(`${value} ${label}`.toLowerCase().includes(search))) continue;
       const cur = counts.get(value) ?? { label, count: 0 };
-      counts.set(value, { label: cur.label || label, count: cur.count + 1 });
+      counts.set(value, { label: cur.label || label, count: cur.count + Number(r.requests ?? 1) });
     }
     const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
     const all = [...counts.entries()]

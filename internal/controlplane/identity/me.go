@@ -37,6 +37,7 @@ type Preferences struct {
 	SecurityEmails  bool   `json:"security_emails" doc:"Whether the user gets an email when a project they administer changes (API keys, default access, pause, restore). On unless turned off; deletion emails are always sent."`
 	TeamEmails      bool   `json:"team_emails" doc:"Whether the user gets an email when someone they invited joins an organization. On unless turned off."`
 	TimeZone        string `json:"timezone,omitempty" doc:"IANA time zone the dashboard shows times in, such as Asia/Kolkata. Absent means UTC."`
+	AppsLayout      string `json:"apps_layout,omitempty" enum:"cards,list" doc:"How the Apps page lays out a project's apps. Absent means cards."`
 }
 
 // storedPreferences is the stored form of Preferences; a missing
@@ -47,6 +48,7 @@ type storedPreferences struct {
 	SecurityEmails  *bool  `json:"security_emails"`
 	TeamEmails      *bool  `json:"team_emails"`
 	TimeZone        string `json:"timezone"`
+	AppsLayout      string `json:"apps_layout"`
 }
 
 // PreferencesPatch is merged into the stored preferences; omitted keys stay
@@ -57,6 +59,7 @@ type PreferencesPatch struct {
 	SecurityEmails  *bool   `json:"security_emails,omitempty" doc:"Turn the project change emails sent to project admins on or off. Deletion emails are always sent."`
 	TeamEmails      *bool   `json:"team_emails,omitempty" doc:"Turn the email sent when someone you invited joins an organization on or off."`
 	TimeZone        *string `json:"timezone,omitempty" maxLength:"64" doc:"IANA time zone to show times in, such as Asia/Kolkata, or empty to go back to UTC."`
+	AppsLayout      *string `json:"apps_layout,omitempty" enum:"cards,list" doc:"How the Apps page lays out a project's apps."`
 }
 
 // Me is the signed-in user as returned by /api/v1/users/me.
@@ -178,6 +181,9 @@ func (a *Account) update(ctx context.Context, in *MePatchInput) (*MeOutput, erro
 		if pp.TimeZone != nil {
 			patch.Preferences[account.PreferenceTimeZone] = *pp.TimeZone
 		}
+		if pp.AppsLayout != nil {
+			patch.Preferences[account.PreferenceAppsLayout] = *pp.AppsLayout
+		}
 	}
 	u, err := a.svc.Update(ctx, p.UserID, patch)
 	if err != nil {
@@ -244,6 +250,9 @@ func NewMe(u db.User, amr []string) Me {
 		}
 		if account.ValidTimeZone(stored.TimeZone) {
 			m.Preferences.TimeZone = stored.TimeZone
+		}
+		if slices.Contains(account.AppsLayouts, stored.AppsLayout) {
+			m.Preferences.AppsLayout = stored.AppsLayout
 		}
 	}
 	_ = json.Unmarshal(u.Onboarding, &m.Onboarding)

@@ -6,7 +6,7 @@ describe("navGroups", () => {
   it("puts every page under Monitor, Catalog or Configure, in that order", () => {
     expect(navGroups().map((g) => [g.section, g.views.map((v) => v.label)])).toEqual([
       ["Monitor", ["Explore", "Traffic"]],
-      ["Catalog", []],
+      ["Catalog", ["Apps"]],
       ["Configure", ["Access"]],
     ]);
   });
@@ -57,14 +57,17 @@ describe("navTree", () => {
     { slug: "logs", label: "Logs" }, { slug: "traces", label: "Traces" }, { slug: "spans", label: "Spans" }, { slug: "rum", label: "Real users" }, { slug: "access", label: "Access" },
   ];
   const data = { rum: true, logs: true };
-  it("shows only what this build has: API (Explore, Traffic), then Access and Project settings", () => {
+  it("shows only what this build has: API (Explore, Traffic), Apps, then Access and Project settings", () => {
     const t = navTree({ rum: false }, "traffic");
-    expect(t.main).toEqual([{ kind: "area", id: "api", label: "API", icon: "api", pages: [{ slug: "explore", label: "Explore" }, { slug: "traffic", label: "Traffic" }] }]);
+    expect(t.main).toEqual([
+      { kind: "area", id: "api", label: "API", icon: "api", pages: [{ slug: "explore", label: "Explore" }, { slug: "traffic", label: "Traffic" }] },
+      { kind: "item", slug: "apps", label: "Apps", icon: "apps" },
+    ]);
     expect(t.foot.map((f) => f.label)).toEqual(["Access", "Project settings"]);
   });
   it("orders plain rows, areas and Real users as the design does", () => {
     const t = navTree(data, "traffic", all);
-    expect(t.main.map((e) => e.label)).toEqual(["Incidents", "Releases", "Apps", "API", "Logs", "Traces", "Real users"]);
+    expect(t.main.map((e) => e.label)).toEqual(["Incidents", "Releases", "API", "Apps", "Logs", "Traces", "Real users"]);
   });
   it("turns an area with one page into a plain row named after the area", () => {
     const logs = navTree(data, "traffic", all).main.find((e) => e.label === "Logs");
