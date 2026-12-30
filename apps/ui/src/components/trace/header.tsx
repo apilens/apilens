@@ -1,0 +1,88 @@
+"use client";
+
+import Link from "next/link";
+import type { TraceSummary } from "@/lib/identity";
+import { projectHref, traceHref } from "@/lib/routes";
+import { useTimeZone } from "@/lib/time-zone-context";
+import { FACT_LABELS, type TraceLinkState, requestHref, traceBadge, traceFacts, traceTitle } from "@/lib/trace";
+import { CopyAction } from "../copy-action";
+
+/**
+ * The trace's title and facts (Figma 641:597): the way back to the list, what the trace is called
+ * and how it ended, then its numbers. `facts` is what stands in the numbers' place: grey blocks
+ * while they load, an error with its own retry, or nothing when the page has a box instead.
+ */
+export function TraceHeader({
+  project,
+  traceId,
+  link,
+  summary,
+  facts,
+  openRequest,
+  onRetry,
+}: {
+  project: string;
+  traceId: string;
+  /** The page's own link, for Copy link. */
+  link: TraceLinkState;
+  /** Null until it is known. */
+  summary: TraceSummary | null;
+  facts: "shown" | "loading" | "failed" | "none";
+  /** Whether the header has the button to the request; a box may have it instead. */
+  openRequest: boolean;
+  onRetry: () => void;
+}) {
+  const tz = useTimeZone();
+  const badge = summary && traceBadge(summary);
+  const request = summary?.requests[0];
+  const title = traceTitle(traceId, summary);
+  return (
+    <header className="trp-head">
+      <div className="trp-head__row">
+        <nav className="trp-crumb" aria-label="Breadcrumb">
+          <Link href={projectHref(project, "traces")}>Traces</Link>
+          <span aria-hidden="true">/</span>
+        </nav>
+        <h1 title={title}>{title}</h1>
+        {badge ? <span className={`ah-badge ah-badge--mono ah-badge--${badge.tone}`}>{badge.text}</span> : null}
+        <div className="trp-head__end">
+          {openRequest && request ? (
+            <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={requestHref(project, request)}>
+              Open request in Explore
+            </Link>
+          ) : null}
+          <CopyAction className="ah-btn ah-btn--secondary ah-btn--sm" label="Copy link" ariaLabel="Copy link to this trace" text={() => `${window.location.origin}${traceHref(project, traceId, link)}`} />
+        </div>
+      </div>
+      {facts === "none" ? null : facts === "failed" ? (
+        <p className="trp-head__error" role="alert">
+          Couldn’t load the summary.{" "}
+          <button type="button" className="trp-link" onClick={onRetry}>
+            Try again
+          </button>
+        </p>
+      ) : (
+        <dl className="trp-facts" aria-label="Trace facts" aria-busy={facts === "loading" || undefined}>
+          {summary && facts === "shown"
+            ? traceFacts(summary, tz).map((f) => (
+                <div key={f.label}>
+                  <dt>{f.label}</dt>
+                  <dd className={f.tone === "error" ? "is-error" : undefined} title={f.title}>
+                    <span>{f.value}</span>
+                    {f.label === "Trace ID" ? <CopyAction iconOnly className="trp-copy" ariaLabel="Copy the trace ID" text={() => traceId} /> : null}
+                  </dd>
+                </div>
+              ))
+            : FACT_LABELS.map((label) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <span className="trp-bone" aria-hidden="true" />
+                  </dd>
+                </div>
+              ))}
+        </dl>
+      )}
+    </header>
+  );
+}

@@ -1421,6 +1421,93 @@ export interface TraceAttribution {
   detail_sampled_out: boolean;
 }
 
+/** `GET /traces/{trace_id}/summary` (ADR 0028): what one trace is, in numbers. Real counts, not cut at the limits of the light trace. */
+export interface TraceSummary {
+  trace_id: string;
+  start: string;
+  /** Of the root span, else from the first stored span to the last; without spans, of the first request. */
+  duration_ms: number;
+  status: "ok" | "error";
+  spans: number;
+  errors: number;
+  logs: number;
+  has_root: boolean;
+  root_name: string;
+  root_status_code: number;
+  environment: string;
+  services: string[];
+  db_calls: number;
+  db_ms: number;
+  http_calls: number;
+  http_ms: number;
+  /** Oldest first, at most 20. */
+  requests: TraceRequest[];
+  attribution: TraceAttribution;
+  /** At most 50. */
+  performance_issues: TracePerformanceFinding[];
+  /** Only rows within a day of the start time asked for were read, so there may be more. */
+  range_limited: boolean;
+}
+
+/** A span as a waterfall draws it. */
+export interface LightSpan {
+  span_id: string;
+  parent_span_id: string;
+  name: string;
+  /** Open: OpenTelemetry's kinds, or `db` and `http` from API Lens SDKs. */
+  kind: string;
+  service_name: string;
+  start: string;
+  duration_ms: number;
+  /** ok, error or unset. */
+  status: string;
+  status_code: number;
+  dep_kind: DependencyKind | "";
+  has_exception: boolean;
+}
+
+/** A log as a waterfall draws it. */
+export interface LightLog {
+  /** For `GET /logs/{id}`. */
+  id: string;
+  span_id: string;
+  timestamp: string;
+  level: string;
+  /** The first 300 characters. */
+  message: string;
+  message_truncated: boolean;
+  exception: boolean;
+}
+
+/** `GET /traces/{trace_id}/spans` (ADR 0028): the spans and logs of one trace, without their details. */
+export interface LightTrace {
+  trace_id: string;
+  /** Oldest first, at most 10,000. */
+  spans: LightSpan[];
+  /** Oldest first, at most 2,000. */
+  logs: LightLog[];
+  spans_truncated: boolean;
+  logs_truncated: boolean;
+  /** As `TraceSummary.range_limited`. */
+  range_limited: boolean;
+}
+
+/** `GET /traces/{trace_id}/spans/{span_id}` (ADR 0028): one span with everything stored for it. */
+export interface TraceSpanRead {
+  trace_id: string;
+  span: TraceSpan;
+}
+
+/** `GET /traces/{trace_id}/search` (ADR 0028): the spans of one trace that match a text. */
+export interface TraceMatches {
+  trace_id: string;
+  /** In time order, at most 1,000. */
+  span_ids: string[];
+  /** How many match, listed or not. */
+  total: number;
+  range_limited: boolean;
+}
+
 /** One trace of `GET /traces` (ADR 0012): the trace index folded to one row. */
 export interface TraceRow {
   trace_id: string;
@@ -4936,6 +5023,11 @@ export function createClient(config: ClientConfig) {
     incidentAssignees: (projectSlug: string, o: Authed) =>
       request<{ members: { user_id: string; name: string }[] | null }>("GET", `/projects/${seg(projectSlug)}/incidents/assignees`, o),
     trace: (projectSlug: string, traceId: string, o: Authed) => request<TraceRead>("GET", `/traces/${seg(traceId)}`, { ...o, query: { project: projectSlug } }),
+    /** `start` is about when the trace started; without it every stored day is read. */
+    traceSummary: (projectSlug: string, traceId: string, start: string | undefined, o: Authed) =>
+      request<TraceSummary>("GET", `/traces/${seg(traceId)}/summary`, { ...o, query: { project: projectSlug, start: start || undefined } }),
+    lightTrace: (projectSlug: string, traceId: string, start: string | undefined, o: Authed) =>
+      request<LightTrace>("GET", `/traces/${seg(traceId)}/spans`, { ...o, query: { project: projectSlug, start: start || undefined } }),
     traces: (projectSlug: string, q: TraceFilterParams & { sort?: "latest" | "slowest"; limit?: number; offset?: number; cursor?: string }, o: Authed) =>
       request<Traces>("GET", "/traces", { ...o, query: { project: projectSlug, ...q } }),
     traceHistogram: (projectSlug: string, q: TraceFilterParams, o: Authed) => request<TraceHistogram>("GET", "/traces/histogram", { ...o, query: { project: projectSlug, ...q } }),
