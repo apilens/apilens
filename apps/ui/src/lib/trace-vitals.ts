@@ -93,10 +93,12 @@ export function withBrowserRoot<T extends { spans: LightSpan[] }>(trace: T, brow
 // The vitals' badges ---------------------------------------------------------------------------------
 
 /** What each line means, in plain words, for its badge's tooltip. */
-export const VITAL_MEANING: Record<"TTFB" | "FCP" | "LCP", string> = {
+export const VITAL_MEANING: Record<"TTFB" | "FCP" | "LCP" | "INP" | "CLS", string> = {
   TTFB: "time until the server's first byte arrived",
   FCP: "when anything first appeared on the page",
   LCP: "when the biggest thing on the page finished showing",
+  INP: "how long the page took to react to a click or key press",
+  CLS: "how much the page jumped around while it loaded (0 is steady)",
 };
 
 /** A badge's tooltip: "LCP · 45 ms · good — when the biggest thing on the page finished showing". */

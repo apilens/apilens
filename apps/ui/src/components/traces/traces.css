@@ -114,6 +114,7 @@
 .trx-shape__dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-mark); }
 .trx-shape__what { color: var(--ink-muted); }
 .trx-shape__dur { color: var(--ink); font-family: var(--font-mono); }
+.trx-shape__failed { color: var(--error); }
 .trx-table--spans th:nth-child(2) { width: 192px; }
 .trx-table--spans th:nth-child(3) { width: 132px; }
 .trx-table--spans th:nth-child(4) { width: 212px; }

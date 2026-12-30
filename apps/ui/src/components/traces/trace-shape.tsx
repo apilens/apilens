@@ -69,7 +69,7 @@ export function TraceShapeBar({ shape, durationMs }: { shape: TraceShape | null 
         <span
           key={`${s.service}-${s.start}-${i}`}
           className={`trx-shape__slice${lit && s.service !== lit ? " is-washed" : ""}${hover?.i === i ? " is-up" : ""}`}
-          style={{ left: s.start * STEP_PX, width: Math.max(MIN_PX, (s.end - s.start) * STEP_PX), background: serviceColour(s.service || "?") }}
+          style={{ left: s.start * STEP_PX, width: Math.max(MIN_PX, (s.end - s.start) * STEP_PX), background: s.error ? "var(--chart-error)" : serviceColour(s.service || "?") }}
           onMouseEnter={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             setHover({ i, x: r.left + r.width / 2, y: r.top });
@@ -87,10 +87,13 @@ function ShapeCard({ slice, x, y }: { slice: ShapeSlice; x: number; y: number })
   return createPortal(
     <div className="ah ah-pop trx-shape__card" role="tooltip" style={{ left: x, top: y }}>
       <p className="trx-shape__who">
-        <span className="trx-shape__dot" style={{ background: serviceColour(slice.service || "?") }} aria-hidden="true" />
+        <span className="trx-shape__dot" style={{ background: slice.error ? "var(--chart-error)" : serviceColour(slice.service || "?") }} aria-hidden="true" />
         <strong>{slice.service || "Unknown service"}</strong>
       </p>
-      <p className="trx-shape__dur">{formatLatency(slice.durationMs)}</p>
+      <p className="trx-shape__dur">
+        {formatLatency(slice.durationMs)}
+        {slice.error ? <span className="trx-shape__failed"> · failed</span> : null}
+      </p>
     </div>,
     document.body,
   );

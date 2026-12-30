@@ -15,17 +15,26 @@ export interface ShapeSlice {
   end: number;
   durationMs: number;
   root: boolean;
+  /** A span of this hop failed (its entry span or one inside it of the same service). */
+  error: boolean;
 }
 
-/** The spans a service's work begins with: the trace's roots and every hop into a service. */
-function entrySpans(spans: readonly TraceShapeSpan[]): (TraceShapeSpan & { root: boolean })[] {
+/** The spans a service's work begins with (the trace's roots and every hop into a service), each with whether a span of its hop failed. */
+function entrySpans(spans: readonly TraceShapeSpan[]): (TraceShapeSpan & { root: boolean; failed: boolean })[] {
   const byId = new Map(spans.map((s) => [s.span_id, s]));
-  return spans.flatMap((s) => {
+  const isEntry = (s: TraceShapeSpan) => {
     const parent = s.parent_id ? byId.get(s.parent_id) : undefined;
-    const root = !parent;
-    const entry = root || s.kind === "server" || s.kind === "consumer" || parent.service !== s.service;
-    return entry ? [{ ...s, root }] : [];
-  });
+    return !parent || s.kind === "server" || s.kind === "consumer" || parent.service !== s.service;
+  };
+  // Each failed span marks the hop it belongs to: its nearest entry span, itself included.
+  const failedHops = new Set<string>();
+  for (const s of spans) {
+    if (!s.error) continue;
+    let at: TraceShapeSpan | undefined = s;
+    for (let guard = 0; at && !isEntry(at) && guard < 1000; guard++) at = at.parent_id ? byId.get(at.parent_id) : undefined;
+    if (at) failedHops.add(at.span_id);
+  }
+  return spans.flatMap((s) => (isEntry(s) ? [{ ...s, root: !(s.parent_id && byId.get(s.parent_id)), failed: failedHops.has(s.span_id) }] : []));
 }
 
 /** The length of the union of `ranges` (ms). */
@@ -66,14 +75,15 @@ export function shapeSlices(spans: readonly TraceShapeSpan[], durationMs: number
       into.end = Math.max(into.end, r.end);
       into.to = Math.max(into.to, r.to);
       into.parts.push([r.from, r.to]);
+      into.error ||= r.s.failed;
       continue;
     }
-    const slice: Open = { service: r.s.service, start: r.start, end: r.end, durationMs: 0, root: r.s.root, to: r.to, parts: [[r.from, r.to]] };
+    const slice: Open = { service: r.s.service, start: r.start, end: r.end, durationMs: 0, root: r.s.root, error: r.s.failed, to: r.to, parts: [[r.from, r.to]] };
     out.push(slice);
     stack.push(slice);
   }
-  return out.map(({ service, start, end, root, parts }) => {
+  return out.map(({ service, start, end, root, error, parts }) => {
     const ms = covered(parts);
-    return { service, start, end, root, durationMs: ms > 0 ? ms : 0 };
+    return { service, start, end, root, error, durationMs: ms > 0 ? ms : 0 };
   });
 }

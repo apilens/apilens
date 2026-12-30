@@ -94,8 +94,8 @@ describe("the timeline cell", () => {
   it("is one slice per service hop on a 40-step grid, the root across the whole trace", () => {
     const slices = shapeSlices([span("root", "", "orders", 0, 100, "server"), span("db", "root", "orders", 10, 20, "client"), span("hop", "root", "inventory", 50, 30, "server")], 100);
     expect(slices).toEqual([
-      { service: "orders", start: 0, end: 40, durationMs: 100, root: true },
-      { service: "inventory", start: 20, end: 32, durationMs: 30, root: false },
+      { service: "orders", start: 0, end: 40, durationMs: 100, root: true, error: false },
+      { service: "inventory", start: 20, end: 32, durationMs: 30, root: false, error: false },
     ]);
   });
 
@@ -114,6 +114,15 @@ describe("the timeline cell", () => {
   it("gives a hop too short for the grid one step", () => {
     const [, tiny] = shapeSlices([span("root", "", "a", 0, 1000, "server"), span("t", "root", "b", 500, 1, "server")], 1000);
     expect(tiny.end - tiny.start).toBe(1);
+  });
+
+  it("marks the hop a failed span belongs to, even one inside it", () => {
+    const failedDb = { ...span("db", "hop", "inventory", 55, 5, "client"), error: true };
+    const slices = shapeSlices([span("root", "", "orders", 0, 100, "server"), span("hop", "root", "inventory", 50, 30, "server"), failedDb], 100);
+    expect(slices.map((s) => [s.service, s.error])).toEqual([
+      ["orders", false],
+      ["inventory", true],
+    ]);
   });
 
   it("is empty without spans", () => {

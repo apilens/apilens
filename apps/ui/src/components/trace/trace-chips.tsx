@@ -5,6 +5,8 @@ import type { TraceSummary } from "@/lib/identity";
 import { traceStamp } from "@/lib/traces";
 import { VITAL_ORDER, type VitalName, clientLabel, relativeTime, vitalRating, vitalValue } from "@/lib/trace-header";
 import { useTimeZone } from "@/lib/time-zone-context";
+import { VITAL_MEANING } from "@/lib/trace-vitals";
+import { Tip } from "../explore/tip";
 import "./header-tabs.css";
 
 /**
@@ -52,10 +54,12 @@ export function TraceChips({ summary }: { summary: TraceSummary }) {
           {vitals.map((v) => {
             const rating = vitalRating(v.name as VitalName, v.value);
             return (
-              <span key={v.name} className={`trh-vital is-${rating}`} title={`${v.name} ${vitalValue(v.name as VitalName, v.value)}: ${rating === "fair" ? "needs improvement" : rating}`}>
-                <span className="trh-vital__name">{v.name}</span>
-                <span className="trh-vital__value">{vitalValue(v.name as VitalName, v.value)}</span>
-              </span>
+              <Tip key={v.name} label={`${v.name} · ${vitalValue(v.name as VitalName, v.value)} · ${rating === "fair" ? "needs improvement" : rating} — ${VITAL_MEANING[v.name as keyof typeof VITAL_MEANING] ?? ""}`}>
+                <span className={`trh-vital is-${rating}`}>
+                  <span className="trh-vital__name">{v.name}</span>
+                  <span className="trh-vital__value">{vitalValue(v.name as VitalName, v.value)}</span>
+                </span>
+              </Tip>
             );
           })}
         </span>

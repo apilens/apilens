@@ -309,7 +309,6 @@ export function Waterfall({
             <div
               className="trw-head__line trw-zoomable"
               ref={timeline}
-              title={drag ? undefined : "Drag across the time axis to zoom"}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 const x = axisX(e.clientX);
