@@ -10,7 +10,7 @@ const span = (id: string, parent: string, start: number, extra: Partial<LightSpa
 const log = (id: string, span_id: string, ms: number, extra: Partial<LightLog> = {}): LightLog => ({ id, span_id, timestamp: at(ms), level: "INFO", message: id, message_truncated: false, exception: false, ...extra });
 const tree = (spans: LightSpan[], logs: LightLog[] = [], spans_truncated = false) => buildTree({ spans, logs, spans_truncated });
 const ALL: TreeView = { logs: true, failedOnly: false, open: new Set(), keep: new Set() };
-const name = (r: TreeRow) => (r.type === "span" ? r.span.span_id : r.type === "log" ? r.log.id : r.reason);
+const name = (r: TreeRow) => (r.type === "span" ? r.span.span_id : r.type === "log" ? r.log.id : r.type === "group" ? `${r.spans[0].span_id}×${r.spans.length}` : r.reason);
 /** Every row, indented by its level. */
 const drawn = (t: ReturnType<typeof tree>, view: Partial<TreeView> = {}) => visibleRows(t, { ...ALL, open: allOpen(t), ...view }).map((r) => `${"  ".repeat(r.depth)}${name(r)}`);
 const keys = (...ids: string[]) => new Set(ids.map(spanKey));

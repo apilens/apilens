@@ -45,6 +45,11 @@ interface TreeRowBase {
   /** Among its siblings, from 1. */
   position: number;
   siblings: number;
+  /**
+   * For each level above the row (the first MAX_TRAIL), whether that ancestor has siblings after it,
+   * so the tree's line down that level goes on past this row.
+   */
+  trail: readonly boolean[];
 }
 export interface TreeSpanRow extends TreeRowBase {
   type: "span";
@@ -53,6 +58,8 @@ export interface TreeSpanRow extends TreeRowBase {
   offsetMs: number;
   /** Has child spans to open. */
   parent: boolean;
+  /** How many child spans it holds, shown or not. */
+  childSpans: number;
   open: boolean;
 }
 export interface TreeLogRow extends TreeRowBase {
@@ -66,7 +73,20 @@ export interface TreeGapRow extends TreeRowBase {
   reason: GapReason;
   open: boolean;
 }
-export type TreeRow = TreeSpanRow | TreeLogRow | TreeGapRow;
+/** Repeated sibling spans (same name, service and kind, GROUP_MIN or more in a row) folded into one row. */
+export interface TreeGroupRow extends TreeRowBase {
+  type: "group";
+  /** The spans it folds, by time. */
+  spans: LightSpan[];
+  /** Where the first starts, from the start of the timeline. */
+  offsetMs: number;
+  /** From the first one's start to the last one's end. */
+  extentMs: number;
+  /** Their durations added up. */
+  sumMs: number;
+  open: boolean;
+}
+export type TreeRow = TreeSpanRow | TreeLogRow | TreeGapRow | TreeGroupRow;
 
 export interface TreeView {
   logs: boolean;
@@ -75,6 +95,10 @@ export interface TreeView {
   open: ReadonlySet<string>;
   /** Span ids that Failed only may not hide. */
   keep: ReadonlySet<string>;
+  /** Fold repeated sibling spans into one row (TreeGroupRow). */
+  group?: boolean;
+  /** Span ids whose group opens whatever `open` says (the linked span, search matches). */
+  reveal?: ReadonlySet<string>;
 }
 
 const INSTANT = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
@@ -199,7 +223,7 @@ const UNITS: readonly (readonly [number, string])[] = [
 ];
 
 /** `0`, `500 ms`, `1.5 s`, `80 s`, `2 min`: the largest unit that needs at most one decimal. */
-function tickLabel(ms: number): string {
+export function tickLabel(ms: number): string {
   if (ms === 0) return "0";
   const [size, unit] = UNITS.find(([size]) => ms >= size && Number.isInteger(Math.round((ms / size) * 1e6) / 1e5)) ?? [1, "ms"];
   return `${Number((ms / size).toPrecision(6))} ${unit}`;
@@ -290,6 +314,36 @@ function keptByFilter(n: TreeNode, view: Pick<TreeView, "logs" | "keep">): boole
   return n.type === "span" && (isFailed(n.span) || n.span.has_exception || view.keep.has(n.span.span_id));
 }
 
+/** The fewest repeated siblings that fold into one row. */
+export const GROUP_MIN = 3;
+/** The tree's lines are drawn for this many levels, as deep as rows are indented. */
+export const MAX_TRAIL = 12;
+
+/** The row key of a group: its first span's. */
+export const groupKey = (firstSpanId: string): string => `group:${firstSpanId}`;
+
+const groupable = (n: TreeNode): n is SpanNode => isSpan(n) && !isFailed(n.span) && !n.span.has_exception;
+const sameRun = (a: SpanNode, b: SpanNode) => a.span.name === b.span.name && a.span.service_name === b.span.service_name && a.span.kind === b.span.kind && a.span.dep_kind === b.span.dep_kind;
+
+type Item = { kind: "node"; n: TreeNode } | { kind: "group"; members: SpanNode[] };
+
+/**
+ * Siblings with each run of GROUP_MIN or more repeated spans (same name, service and kind, one after
+ * another) as one group. A failed span or one with an exception is never folded away.
+ */
+export function groupSiblings(nodes: readonly TreeNode[]): Item[] {
+  const out: Item[] = [];
+  for (let i = 0; i < nodes.length; ) {
+    const n = nodes[i];
+    let j = i + 1;
+    if (groupable(n)) while (j < nodes.length && groupable(nodes[j]) && sameRun(n, nodes[j] as SpanNode)) j++;
+    if (j - i >= GROUP_MIN) out.push({ kind: "group", members: nodes.slice(i, j) as SpanNode[] });
+    else for (let k = i; k < j; k++) out.push({ kind: "node", n: nodes[k] });
+    i = j;
+  }
+  return out;
+}
+
 /** The rows of `view`, top to bottom. */
 export function visibleRows(tree: TraceTree, view: TreeView): TreeRow[] {
   let kept: Set<TreeNode> | null = null;
@@ -301,15 +355,37 @@ export function visibleRows(tree: TraceTree, view: TreeView): TreeRow[] {
     kept = found;
   }
   const shown = (nodes: readonly TreeNode[]) => nodes.filter((n) => (view.logs || n.type !== "log") && (!kept || kept.has(n)));
+  const items = (nodes: readonly TreeNode[]): Item[] => (view.group ? groupSiblings(nodes) : nodes.map((n) => ({ kind: "node", n })));
 
   const out: TreeRow[] = [];
-  const stack: { n: TreeNode; depth: number; position: number; siblings: number }[] = [];
-  const push = (nodes: readonly TreeNode[], depth: number) => {
-    for (let i = nodes.length - 1; i >= 0; i--) stack.push({ n: nodes[i], depth, position: i + 1, siblings: nodes.length });
+  const stack: { item: Item; depth: number; position: number; siblings: number; trail: readonly boolean[] }[] = [];
+  const push = (list: readonly Item[], depth: number, trail: readonly boolean[]) => {
+    for (let i = list.length - 1; i >= 0; i--) stack.push({ item: list[i], depth, position: i + 1, siblings: list.length, trail });
   };
-  push(shown(tree.roots), 0);
+  const below = (place: { depth: number; position: number; siblings: number; trail: readonly boolean[] }) =>
+    place.depth < MAX_TRAIL ? [...place.trail, place.position < place.siblings] : place.trail;
+  push(items(shown(tree.roots)), 0, []);
   for (let at = stack.pop(); at; at = stack.pop()) {
-    const { n, ...place } = at;
+    const { item, ...place } = at;
+    if (item.kind === "group") {
+      const first = item.members[0];
+      const key = groupKey(first.span.span_id);
+      const ends = item.members.map((m) => m.at + countedMs(m.span));
+      const open = view.open.has(key) || item.members.some((m) => view.reveal?.has(m.span.span_id) || view.keep.has(m.span.span_id));
+      out.push({
+        type: "group",
+        key,
+        ...place,
+        spans: item.members.map((m) => m.span),
+        offsetMs: first.at - tree.startMs,
+        extentMs: Math.max(...ends) - first.at,
+        sumMs: item.members.reduce((t, m) => t + countedMs(m.span), 0),
+        open,
+      });
+      if (open) push(item.members.map((n) => ({ kind: "node", n })), place.depth + 1, below(place));
+      continue;
+    }
+    const n = item.n;
     const base = { key: n.key, ...place };
     if (n.type === "log") {
       out.push({ type: "log", ...base, log: n.log, offsetMs: n.at - tree.startMs });
@@ -319,9 +395,77 @@ export function visibleRows(tree: TraceTree, view: TreeView): TreeRow[] {
     const parent = children.some(isSpan);
     const open = parent && view.open.has(n.key);
     if (n.type === "gap") out.push({ type: "gap", ...base, reason: n.reason, open });
-    else out.push({ type: "span", ...base, span: n.span, offsetMs: n.at - tree.startMs, parent, open });
+    else out.push({ type: "span", ...base, span: n.span, offsetMs: n.at - tree.startMs, parent, childSpans: n.children.filter(isSpan).length, open });
     // A span without child spans has nothing to open, so its logs always show.
-    if (open || !parent) push(children, place.depth + 1);
+    if (open || !parent) push(items(children), place.depth + 1, below(place));
   }
   return out;
+}
+
+// Zoom ------------------------------------------------------------------------------------------
+
+/** The part of the timeline in view, in ms from its start. */
+export interface TimeWindow {
+  from: number;
+  to: number;
+}
+
+/** The narrowest window a drag can zoom to, as a share of the whole timeline. */
+const MIN_WINDOW_SHARE = 0.0005;
+
+/** Where something starting `offsetMs` in and lasting `ms` is drawn in `view`, in px of a `width`-px timeline. */
+export function placeIn(view: TimeWindow, width: number, offsetMs: number, ms: number): { left: number; width: number } {
+  const span = Math.max(view.to - view.from, Number.EPSILON);
+  return { left: ((offsetMs - view.from) / span) * width, width: (Math.max(0, ms) / span) * width };
+}
+
+/** The window a drag from `x0` to `x1` px selects in `view`, kept inside the timeline; null for a click. */
+export function zoomWindow(view: TimeWindow, width: number, x0: number, x1: number, totalMs: number): TimeWindow | null {
+  if (width <= 0 || Math.abs(x1 - x0) < 6) return null;
+  const at = (x: number) => view.from + (Math.min(Math.max(x, 0), width) / width) * (view.to - view.from);
+  let from = at(Math.min(x0, x1));
+  let to = at(Math.max(x0, x1));
+  const least = totalMs * MIN_WINDOW_SHARE;
+  if (to - from < least) {
+    const mid = (from + to) / 2;
+    from = Math.max(0, mid - least / 2);
+    to = Math.min(totalMs, from + least);
+  }
+  return { from, to };
+}
+
+/** The labels of a zoomed timeline: round steps inside `view`, each placed in px and named by its time from the trace's start. */
+export function windowTicks(view: TimeWindow, width: number): { ms: number; x: number; label: string }[] {
+  const span = view.to - view.from;
+  const base = ticks(span, width);
+  if (base.length < 2) return [{ ms: view.from, x: 0, label: tickLabel(view.from) }];
+  const step = base[1].ms;
+  const out: { ms: number; x: number; label: string }[] = [];
+  for (let ms = Math.ceil(view.from / step) * step; ms <= view.to + step * 1e-9; ms += step) out.push({ ms, x: ((ms - view.from) / span) * width, label: tickLabel(ms) });
+  return out;
+}
+
+// Search ----------------------------------------------------------------------------------------
+
+/** The spans whose name or service holds `text`, any case, by time: what the page matches at once. */
+export function matchSpans(tree: Pick<TraceTree, "spans">, text: string): string[] {
+  const needle = text.trim().toLowerCase();
+  if (!needle) return [];
+  return [...tree.spans.values()]
+    .filter((n) => n.span.name.toLowerCase().includes(needle) || n.span.service_name.toLowerCase().includes(needle))
+    .sort(byTime)
+    .map((n) => n.span.span_id);
+}
+
+/** Local and server matches as one list in time order, each span once; ids not in the tree are left out. */
+export function mergeMatches(tree: Pick<TraceTree, "spans">, local: readonly string[], found: readonly string[]): string[] {
+  const ids = new Set([...local, ...found].filter((id) => tree.spans.has(id)));
+  return [...ids].sort((a, b) => (tree.spans.get(a)?.at ?? 0) - (tree.spans.get(b)?.at ?? 0));
+}
+
+/** The match after (or before) `at` among `count`, going round; -1 when there are none. */
+export function stepMatch(at: number, count: number, dir: 1 | -1): number {
+  if (count <= 0) return -1;
+  if (at < 0) return dir === 1 ? 0 : count - 1;
+  return (at + dir + count) % count;
 }

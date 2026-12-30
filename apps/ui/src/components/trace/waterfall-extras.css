@@ -1,0 +1,37 @@
+/* The waterfall's search, zoom, folded repeats, child counts and tree lines (waterfall.tsx). */
+
+/* Search: one box above the tree, Reset zoom beside it only while zoomed. */
+.trw-find { flex: none; display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; min-height: 44px; padding: var(--space-2) var(--space-5); border-bottom: 1px solid var(--border); }
+.trw-find__box { flex: 1; min-width: 0; height: 28px; border-color: var(--control-border); background: var(--bg); }
+.trw-find__box:focus-within { border-color: var(--accent-ink); outline: 1px solid var(--accent-ink); }
+.trw-find__box input { min-width: 0; }
+.trw-find__box input::-webkit-search-cancel-button { display: none; }
+.trw-find__n { flex: none; color: var(--ink-muted); font: 400 12px/16px var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trw-find__step { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-soft); cursor: pointer; }
+.trw-find__step:hover:enabled { background: var(--surface-2); color: var(--ink); }
+.trw-find__step:disabled { opacity: .4; cursor: default; }
+.trw-find__step .cp-ic { width: 14px; height: 14px; }
+
+/* While searching, the rows that don't match step back; the current match is marked. */
+.trw-row.is-dim .trw-name, .trw-row.is-dim .trw-line-cell { opacity: .4; }
+.trw-row.is-match .trw-text { color: var(--ink); font-weight: 500; }
+.trw-row.is-current { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent-ink); }
+
+/* Zoom: drag across the time axis; the bars outside the window are cut at its edges. */
+.trw-zoomable { cursor: crosshair; user-select: none; touch-action: none; }
+.trw-line-cell { overflow: hidden; }
+.trw-zoomsel { position: absolute; top: 0; bottom: 0; z-index: 1; background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 1px 0 0 var(--accent-ink), inset -1px 0 0 var(--accent-ink); pointer-events: none; }
+
+/* A run of repeated spans folded into one row: the bar spans them all, lighter than one span's. */
+.trw-bar.is-group { opacity: .5; }
+.trw-row.is-group .trw-took { color: var(--ink-soft); }
+
+/* How many child spans a parent holds, and ×N on a folded run: a small muted pill after the name. */
+.trw-count { flex: none; min-width: 16px; padding: 0 5px; border-radius: var(--radius-label); background: var(--surface-2); color: var(--ink-muted); font: 400 11px/16px var(--font-mono); text-align: center; font-variant-numeric: tabular-nums; }
+.trw-count:not(.is-times) { cursor: pointer; }
+.trw-count:not(.is-times):hover { color: var(--ink); }
+
+/* The tree's lines replace the plain level stripes: a line down each level that goes on, an elbow into the row. */
+.trw-name::before { display: none; }
+.trw-guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border-strong); pointer-events: none; }
+.trw-elbow { position: absolute; top: 0; height: 50%; box-sizing: border-box; border-left: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); border-bottom-left-radius: var(--radius-mark); pointer-events: none; }
