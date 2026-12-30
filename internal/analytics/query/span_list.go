@@ -21,16 +21,17 @@ import (
 // SpanFilterInput narrows the stored spans of a window. Exported because Huma
 // reads the query parameters of an embedded struct only when it is.
 type SpanFilterInput struct {
-	App           string  `query:"app" format:"uuid" doc:"Only spans of this app; empty means every app of the project. An app of another project matches nothing."`
-	Service       string  `query:"service" maxLength:"256" doc:"Only spans this service recorded."`
-	Name          string  `query:"name" maxLength:"256" doc:"Only spans whose name contains this text, any letter case."`
-	SpanKind      string  `query:"span_kind" maxLength:"32" doc:"Only spans of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...)."`
-	DepKind       string  `query:"dep_kind" enum:"db,http,cache,queue,other," doc:"Only calls to a dependency of this kind; empty means any span."`
-	Status        string  `query:"status" enum:"ok,error," doc:"Only spans that did not fail (ok) or failed (error); empty means both."`
-	Method        string  `query:"method" maxLength:"16" pattern:"^[A-Za-z]*$" doc:"Only spans of traces of requests with this HTTP method; matched upper case."`
-	Path          string  `query:"path" maxLength:"1024" doc:"Only spans of traces of requests to this route template."`
-	MinDurationMs float64 `query:"min_duration_ms" minimum:"0" doc:"Only spans at least this long, in milliseconds."`
-	MaxDurationMs float64 `query:"max_duration_ms" minimum:"0" doc:"Only spans shorter than this, in milliseconds; 0 means no upper bound."`
+	App           string   `query:"app" format:"uuid" doc:"Only spans of this app; empty means every app of the project. An app of another project matches nothing."`
+	Service       string   `query:"service" maxLength:"256" doc:"Only spans this service recorded."`
+	Name          string   `query:"name" maxLength:"256" doc:"Only spans whose name contains this text, any letter case."`
+	SpanKind      string   `query:"span_kind" maxLength:"32" doc:"Only spans of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...)."`
+	DepKind       string   `query:"dep_kind" enum:"db,http,cache,queue,other," doc:"Only calls to a dependency of this kind; empty means any span."`
+	Status        string   `query:"status" enum:"ok,error," doc:"Only spans that did not fail (ok) or failed (error); empty means both."`
+	Method        string   `query:"method" maxLength:"16" pattern:"^[A-Za-z]*$" doc:"Only spans of traces of requests with this HTTP method; matched upper case."`
+	Path          string   `query:"path" maxLength:"1024" doc:"Only spans of traces of requests to this route template."`
+	MinDurationMs float64  `query:"min_duration_ms" minimum:"0" doc:"Only spans at least this long, in milliseconds."`
+	MaxDurationMs float64  `query:"max_duration_ms" minimum:"0" doc:"Only spans shorter than this, in milliseconds; 0 means no upper bound."`
+	Attr          []string `query:"attr,explode" maxItems:"10" doc:"Repeatable key:op:value conditions on the span's attributes, all met (op eq, neq, contains or exists; exists takes no value), e.g. db.statement:contains:orders or http.status_code:eq:500."`
 }
 
 // spanWhere is the WHERE over api_spans for a window and a filter; withStatus
@@ -64,6 +65,13 @@ func spanWhere(project uuid.UUID, env string, w window, f *SpanFilterInput, with
 			where += " AND status = 'error'"
 		}
 	}
+	conds, err := parseSpanAttrs(f.Attr)
+	if err != nil {
+		return "", nil, err
+	}
+	sql, sqlArgs := spanAttrSQL(conds)
+	where += sql
+	args = append(args, sqlArgs...)
 	if f.MaxDurationMs > 0 && f.MaxDurationMs <= f.MinDurationMs {
 		return "", nil, huma.Error422UnprocessableEntity("max_duration_ms must be above min_duration_ms")
 	}

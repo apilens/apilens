@@ -1,9 +1,10 @@
 "use client";
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { type Choice, type TraceFilterField, type TracesQuery, askRoute, consumersApi, tracesApi, viewFields, withFilter } from "@/lib/traces";
-import { isTyped, traceOptions, tracePills, withoutFilters } from "@/lib/trace-filter-bar";
-import type { EndpointsAnswer } from "@/lib/traces-read";
+import { readTyping } from "@/lib/span-attrs";
+import { type Choice, type TraceFilterField, type TracesQuery, askRoute, consumersApi, tracesApi, tracesSearch, viewFields, withFilter } from "@/lib/traces";
+import { ATTR_FIELD, attrRows, isTyped, spanFieldWords, traceOptions, tracePills, withoutFilters } from "@/lib/trace-filter-bar";
+import type { EndpointsAnswer, SpanAttributesAnswer } from "@/lib/traces-read";
 import { ENDPOINTS_LIMIT } from "@/lib/traffic";
 import { FilterBar, type FilterField } from "../explore/filter-bar";
 import { FilterIcon } from "../explore/filter-icons";
@@ -30,6 +31,39 @@ const HINTS: Partial<Record<TraceFilterField, string>> = {
 
 /** How long after the last key a consumer search is sent. */
 const SEARCH_WAIT_MS = 250;
+/** How long after the last key the span attribute suggestions are read. */
+const ATTR_WAIT_MS = 200;
+
+type Suggest = readonly { value: string; spans: number }[];
+
+/**
+ * The Span attribute field's suggestions for what is typed: the keys (narrowed by the text) while
+ * a key is typed, then that key's values. Null while a read is on its way.
+ */
+function useAttrSuggestions(project: string, q: TracesQuery, open: boolean, text: string): { keys: Suggest | null; values: Suggest | null } {
+  const r = readTyping(text);
+  const key = r.stage === "value" ? r.key : "";
+  const search = r.stage === "key" ? r.key : r.stage === "value" ? r.value : "";
+  const url = open
+    ? `/api/projects/${encodeURIComponent(project)}/spans/attributes${tracesSearch(q)}&${new URLSearchParams({ ...(key ? { key } : {}), ...(search ? { search } : {}) })}`
+    : "";
+  const [read, setRead] = useState<{ url: string; key: string; values: Suggest } | null>(null);
+  useEffect(() => {
+    if (!url || r.stage === "op") return;
+    const stop = new AbortController();
+    const t = window.setTimeout(async () => {
+      const a = await askRoute<SpanAttributesAnswer>(url, stop.signal);
+      if (a === undefined) return;
+      setRead({ url, key, values: a ? a.attributes.values : [] });
+    }, ATTR_WAIT_MS);
+    return () => {
+      window.clearTimeout(t);
+      stop.abort();
+    };
+  }, [url, key, r.stage]);
+  const fresh = read && read.url === url ? read : null;
+  return { keys: r.stage === "key" ? (fresh?.values ?? null) : null, values: r.stage === "value" ? (fresh && fresh.key === key ? fresh.values : null) : null };
+}
 
 type Read = { state: "loading" | "failed" } | { state: "ok"; values: readonly Choice[]; capped: boolean };
 
@@ -76,8 +110,10 @@ export function TraceFilterBar({ project, query: q, href, navigate }: { project:
   }, [url, search]);
 
   const current = read.url === url ? read : ({ state: "loading" } as Read);
+  const attrOpen = open.field === ATTR_FIELD;
+  const suggest = useAttrSuggestions(project, q, attrOpen, attrOpen ? open.text : "");
   const fields: FilterField[] = viewFields(q.rows ?? "traces").map(({ field, label }) => {
-    const base = { key: field, label, icon: ICONS[field], mono: field === "endpoint", hint: HINTS[field] };
+    const base = { key: field, label: spanFieldWords(field, q.rows).label ?? label, icon: ICONS[field], mono: field === "endpoint", hint: HINTS[field] };
     if (isTyped(field)) return { ...base, typed: { row: (t: string) => (field === "spanName" ? `Contains “${t}”` : t), href: (t: string) => href(withFilter(q, field, t)) } };
     const remote = field === "endpoint" || field === "consumer";
     const values = remote && open.field === field && current.state === "ok" ? current.values : [];
@@ -93,12 +129,23 @@ export function TraceFilterBar({ project, query: q, href, navigate }: { project:
         : undefined;
     return { ...base, options: traceOptions(field, q, href, values), searched: field === "consumer", note };
   });
+  // Any attribute a stored span carries: in the Traces view it keeps the traces that have such a span.
+  const loadingAttrs = attrOpen && (readTyping(open.text).stage === "key" ? suggest.keys === null : readTyping(open.text).stage === "value" && suggest.values === null);
+  fields.push({
+    key: ATTR_FIELD,
+    label: "Span attribute",
+    icon: <FilterIcon name="code" />,
+    mono: true,
+    hint: "db.statement contains orders, http.status_code = 500…",
+    compose: (text) => attrRows(text, q, href, suggest.keys, suggest.values),
+    note: loadingAttrs ? { text: "Loading attributes…" } : undefined,
+  });
 
   return (
     <FilterBar
       label="Filter traces"
       placeholder="Add filter…"
-      prompt={q.rows === "spans" ? "Filter by Endpoint, Outcome, Service, Span name…" : "Filter by Endpoint, Outcome, Duration, Consumer…"}
+      prompt={q.rows === "spans" ? "Filter by Endpoint, Outcome, Service, Span name, attribute…" : "Filter by Endpoint, Outcome, Duration, Consumer, a span’s attribute…"}
       rowsName={q.rows === "spans" ? "Spans" : "Traces"}
       fields={fields}
       pills={tracePills(q, href, names)}

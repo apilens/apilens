@@ -17,6 +17,7 @@ export function spanFilterParams(q: TracesQuery): SpanFilterParams {
     ...(q.method && q.path ? { method: q.method, path: q.path } : {}),
     ...(q.minMs ? { min_duration_ms: q.minMs } : {}),
     ...(q.maxMs ? { max_duration_ms: q.maxMs } : {}),
+    ...(q.attrs?.length ? { attr: q.attrs } : {}),
   };
 }
 

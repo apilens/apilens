@@ -37,7 +37,7 @@ import {
 
 const APP = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
 const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
-const NONE: TracesQuery = { range: "24h", from: "", to: "", env: "", app: "", method: "", path: "", consumer: "", outcome: "", minMs: 0, maxMs: 0, kind: "", dep: "", spanKind: "", sort: "latest", q: "", rows: "traces", service: "", spanName: "" };
+const NONE: TracesQuery = { range: "24h", from: "", to: "", env: "", app: "", method: "", path: "", consumer: "", outcome: "", minMs: 0, maxMs: 0, kind: "", dep: "", spanKind: "", sort: "latest", q: "", rows: "traces", service: "", spanName: "", attrs: [] };
 const FULL: TracesQuery = {
   range: "7d",
   from: "2026-12-20T10:00:00Z",
@@ -58,6 +58,7 @@ const FULL: TracesQuery = {
   rows: "traces",
   service: "",
   spanName: "",
+  attrs: [],
 };
 
 /** The state a link of the page opens with. */

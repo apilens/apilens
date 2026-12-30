@@ -22997,6 +22997,78 @@
         ],
         "type": "object"
       },
+      "SpanAttrCount": {
+        "additionalProperties": false,
+        "properties": {
+          "spans": {
+            "description": "Spans of the newest read that carry it.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "value": {
+            "description": "The key, or with key, the value (cut to 200 characters).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "spans"
+        ],
+        "type": "object"
+      },
+      "SpanAttrsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SpanAttrsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "key": {
+            "description": "The key whose values these are; empty when these are keys.",
+            "type": "string"
+          },
+          "range": {
+            "description": "Time range of the response.",
+            "type": "string"
+          },
+          "sampled": {
+            "description": "True when the window held more spans than were read, so counts cover the newest of them.",
+            "type": "boolean"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "values": {
+            "description": "Keys or values, the most spans first.",
+            "items": {
+              "$ref": "#/components/schemas/SpanAttrCount"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "key",
+          "values",
+          "sampled"
+        ],
+        "type": "object"
+      },
       "SpanEventOut": {
         "additionalProperties": false,
         "properties": {
@@ -53958,6 +54030,23 @@
             }
           },
           {
+            "description": "Repeatable key:op:value conditions on the span's attributes, all met (op eq, neq, contains or exists; exists takes no value), e.g. db.statement:contains:orders or http.status_code:eq:500.",
+            "explode": true,
+            "in": "query",
+            "name": "attr",
+            "schema": {
+              "description": "Repeatable key:op:value conditions on the span's attributes, all met (op eq, neq, contains or exists; exists takes no value), e.g. db.statement:contains:orders or http.status_code:eq:500.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 10,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Order of the list: latest first, or slowest first.",
             "explode": false,
             "in": "query",
@@ -54029,6 +54118,289 @@
           }
         ],
         "summary": "The project's stored spans",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/spans/attributes": {
+      "get": {
+        "description": "For the attr filter of the span and trace reads: the attribute keys of the stored spans that match the filters (or, with key, that key's values), the most spans first. Reads the newest 20,000 matching spans of the window; sampled says when there were more. A key's own attr condition is left out, so its other values stay listed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-span-attributes",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only spans of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans this service recorded.",
+            "explode": false,
+            "in": "query",
+            "name": "service",
+            "schema": {
+              "description": "Only spans this service recorded.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans whose name contains this text, any letter case.",
+            "explode": false,
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "description": "Only spans whose name contains this text, any letter case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...).",
+            "explode": false,
+            "in": "query",
+            "name": "span_kind",
+            "schema": {
+              "description": "Only spans of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...).",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls to a dependency of this kind; empty means any span.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_kind",
+            "schema": {
+              "description": "Only calls to a dependency of this kind; empty means any span.",
+              "enum": [
+                "db",
+                "http",
+                "cache",
+                "queue",
+                "other",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans that did not fail (ok) or failed (error); empty means both.",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Only spans that did not fail (ok) or failed (error); empty means both.",
+              "enum": [
+                "ok",
+                "error",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of traces of requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only spans of traces of requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of traces of requests to this route template.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only spans of traces of requests to this route template.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans at least this long, in milliseconds.",
+            "explode": false,
+            "in": "query",
+            "name": "min_duration_ms",
+            "schema": {
+              "description": "Only spans at least this long, in milliseconds.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only spans shorter than this, in milliseconds; 0 means no upper bound.",
+            "explode": false,
+            "in": "query",
+            "name": "max_duration_ms",
+            "schema": {
+              "description": "Only spans shorter than this, in milliseconds; 0 means no upper bound.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Repeatable key:op:value conditions on the span's attributes, all met (op eq, neq, contains or exists; exists takes no value), e.g. db.statement:contains:orders or http.status_code:eq:500.",
+            "explode": true,
+            "in": "query",
+            "name": "attr",
+            "schema": {
+              "description": "Repeatable key:op:value conditions on the span's attributes, all met (op eq, neq, contains or exists; exists takes no value), e.g. db.statement:contains:orders or http.status_code:eq:500.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 10,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "List the values of this attribute instead of the keys.",
+            "explode": false,
+            "in": "query",
+            "name": "key",
+            "schema": {
+              "description": "List the values of this attribute instead of the keys.",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only keys (or, with key, values) that contain this text, any letter case.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Only keys (or, with key, values) that contain this text, any letter case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most keys or values to return, the most spans first.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "description": "Most keys or values to return, the most spans first.",
+              "format": "int64",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpanAttrsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Span attribute keys or values, with counts",
         "tags": [
           "Dashboard"
         ]
@@ -54225,6 +54597,23 @@
               "format": "double",
               "minimum": 0,
               "type": "number"
+            }
+          },
+          {
+            "description": "Repeatable key:op:value conditions on the span's attributes, all met (op eq, neq, contains or exists; exists takes no value), e.g. db.statement:contains:orders or http.status_code:eq:500.",
+            "explode": true,
+            "in": "query",
+            "name": "attr",
+            "schema": {
+              "description": "Repeatable key:op:value conditions on the span's attributes, all met (op eq, neq, contains or exists; exists takes no value), e.g. db.statement:contains:orders or http.status_code:eq:500.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 10,
+              "type": [
+                "array",
+                "null"
+              ]
             }
           }
         ],
@@ -54482,6 +54871,45 @@
                 ""
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored span whose name contains this text, any letter case.",
+            "explode": false,
+            "in": "query",
+            "name": "span_name",
+            "schema": {
+              "description": "Only traces with a stored span whose name contains this text, any letter case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored span this service recorded.",
+            "explode": false,
+            "in": "query",
+            "name": "span_service",
+            "schema": {
+              "description": "Only traces with a stored span this service recorded.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable key:op:value conditions on a span's attributes (op eq, neq, contains or exists): only traces with one stored span that meets all of them, together with span_kind, dep_* , span_name and span_service.",
+            "explode": true,
+            "in": "query",
+            "name": "attr",
+            "schema": {
+              "description": "Repeatable key:op:value conditions on a span's attributes (op eq, neq, contains or exists): only traces with one stored span that meets all of them, together with span_kind, dep_* , span_name and span_service.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 10,
+              "type": [
+                "array",
+                "null"
+              ]
             }
           },
           {
@@ -54796,6 +55224,45 @@
             }
           },
           {
+            "description": "Only traces with a stored span whose name contains this text, any letter case.",
+            "explode": false,
+            "in": "query",
+            "name": "span_name",
+            "schema": {
+              "description": "Only traces with a stored span whose name contains this text, any letter case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored span this service recorded.",
+            "explode": false,
+            "in": "query",
+            "name": "span_service",
+            "schema": {
+              "description": "Only traces with a stored span this service recorded.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable key:op:value conditions on a span's attributes (op eq, neq, contains or exists): only traces with one stored span that meets all of them, together with span_kind, dep_* , span_name and span_service.",
+            "explode": true,
+            "in": "query",
+            "name": "attr",
+            "schema": {
+              "description": "Repeatable key:op:value conditions on a span's attributes (op eq, neq, contains or exists): only traces with one stored span that meets all of them, together with span_kind, dep_* , span_name and span_service.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 10,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "The facet: status (ok or error), kind (request, job, unattributed), app (an app id), or endpoint ('METHOD /route', which the method and path filters take together).",
             "explode": false,
             "in": "query",
@@ -55092,6 +55559,45 @@
                 ""
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored span whose name contains this text, any letter case.",
+            "explode": false,
+            "in": "query",
+            "name": "span_name",
+            "schema": {
+              "description": "Only traces with a stored span whose name contains this text, any letter case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored span this service recorded.",
+            "explode": false,
+            "in": "query",
+            "name": "span_service",
+            "schema": {
+              "description": "Only traces with a stored span this service recorded.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable key:op:value conditions on a span's attributes (op eq, neq, contains or exists): only traces with one stored span that meets all of them, together with span_kind, dep_* , span_name and span_service.",
+            "explode": true,
+            "in": "query",
+            "name": "attr",
+            "schema": {
+              "description": "Repeatable key:op:value conditions on a span's attributes (op eq, neq, contains or exists): only traces with one stored span that meets all of them, together with span_kind, dep_* , span_name and span_service.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 10,
+              "type": [
+                "array",
+                "null"
+              ]
             }
           }
         ],
@@ -55925,6 +56431,45 @@
                 ""
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored span whose name contains this text, any letter case.",
+            "explode": false,
+            "in": "query",
+            "name": "span_name",
+            "schema": {
+              "description": "Only traces with a stored span whose name contains this text, any letter case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored span this service recorded.",
+            "explode": false,
+            "in": "query",
+            "name": "span_service",
+            "schema": {
+              "description": "Only traces with a stored span this service recorded.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable key:op:value conditions on a span's attributes (op eq, neq, contains or exists): only traces with one stored span that meets all of them, together with span_kind, dep_* , span_name and span_service.",
+            "explode": true,
+            "in": "query",
+            "name": "attr",
+            "schema": {
+              "description": "Repeatable key:op:value conditions on a span's attributes (op eq, neq, contains or exists): only traces with one stored span that meets all of them, together with span_kind, dep_* , span_name and span_service.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 10,
+              "type": [
+                "array",
+                "null"
+              ]
             }
           }
         ],

@@ -3,6 +3,7 @@
 // route handler. No React and no server imports.
 //
 // Traces are stored for a sample of requests, so nothing here is a count of the traffic.
+import { parseAttrs } from "./span-attrs";
 import { stampText } from "./explore";
 import { type Cond, type ExploreRange, routeSearch } from "./explore-query";
 import { csvField } from "./explore-detail";
@@ -44,10 +45,12 @@ export interface TracesQuery {
   q: string;
   /** What the rows are: traces (the Traces page) or stored spans (the Spans page, its path). */
   rows: TraceRows;
-  /** Spans view: only spans this service recorded. */
+  /** Only spans this service recorded (Spans view); traces with such a span (Traces view). */
   service: string;
-  /** Spans view: only spans whose name holds this text. */
+  /** Only spans whose name holds this text (Spans view); traces with such a span (Traces view). */
   spanName: string;
+  /** Span attribute conditions, `key:op:value` (lib/span-attrs.ts): spans meeting them all, or traces with such a span. */
+  attrs: string[];
 }
 
 /** What the explorer lists: one row per trace, or one per stored span. */
@@ -137,7 +140,8 @@ export const TRACE_FIELDS: readonly { field: TraceFilterField; label: string }[]
 
 /** The filters each view takes: a trace has a type and a consumer; a span has a service and a name. */
 const VIEW_FIELDS: Record<TraceRows, readonly TraceFilterField[]> = {
-  traces: ["endpoint", "outcome", "duration", "kind", "consumer", "dep", "spanKind"],
+  // A trace view's span fields keep the traces that have such a span.
+  traces: ["endpoint", "outcome", "duration", "kind", "consumer", "dep", "spanKind", "service", "spanName"],
   spans: ["endpoint", "outcome", "duration", "dep", "spanKind", "service", "spanName"],
 };
 /** The filter fields of a view, in the menu's order. */
@@ -197,6 +201,7 @@ export function parseTracesQuery(params: SearchParams, defaultEnv: string, rows:
     rows,
     service: upTo(first(params.service), MAX_SEARCH),
     spanName: upTo(first(params.name), MAX_SEARCH),
+    attrs: parseAttrs(params.attr),
   };
 }
 
@@ -227,6 +232,7 @@ export function tracesSearch(q: TracesQuery): string {
   set("q", q.q);
   set("service", q.service);
   set("name", q.spanName);
+  for (const a of q.attrs ?? []) p.append("attr", a);
   return `?${p}`;
 }
 
@@ -302,11 +308,15 @@ export function scopeParams(q: TracesQuery): ScopeParams {
 }
 
 /** The filters that both the trace list and the span search take. */
-function spanParams(q: TracesQuery): Pick<TraceFilterParams, "status" | "dep_kind" | "span_kind"> {
+function spanParams(q: TracesQuery): Pick<TraceFilterParams, "status" | "dep_kind" | "span_kind" | "span_name" | "span_service" | "attr"> {
   return {
     ...(q.outcome ? { status: q.outcome } : {}),
     ...(q.dep ? { dep_kind: q.dep } : {}),
     ...(q.spanKind ? { span_kind: q.spanKind } : {}),
+    // One stored span must meet these together with span_kind and dep_kind.
+    ...(q.spanName ? { span_name: q.spanName } : {}),
+    ...(q.service ? { span_service: q.service } : {}),
+    ...(q.attrs?.length ? { attr: q.attrs } : {}),
   };
 }
 
@@ -438,12 +448,12 @@ export function withFilter(q: TracesQuery, field: TraceFilterField, value: strin
 
 /** Whether a filter chip or an app is set. The time and the environment are not filters here. */
 export function hasFilters(q: TracesQuery): boolean {
-  return q.app !== "" || traceChips(q).length > 0;
+  return q.app !== "" || traceChips(q).length > 0 || (q.attrs?.length ?? 0) > 0;
 }
 
 /** `q` without its filter chips and app; the time, environment, order and search stay. */
 export function clearFilters(q: TracesQuery): TracesQuery {
-  return TRACE_FIELDS.reduce((out, { field }) => withFilter(out, field, ""), { ...q, app: "" });
+  return TRACE_FIELDS.reduce<TracesQuery>((out, { field }) => withFilter(out, field, ""), { ...q, app: "", attrs: [] });
 }
 
 /** The active filters as chips, in the menu's order. */
