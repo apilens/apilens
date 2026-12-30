@@ -13,15 +13,14 @@ const ENDPOINT = "endpoint";
 
 /**
  * The filter row, Explore's: the page filters and the shared filter bar on the left, whose one field
- * is the endpoint, and the kinds (Figma 645:1032) on the right. As a click on the row does, a filter
- * set from the keyboard closes the drawer.
+ * is the endpoint, and the kinds (Figma 645:1032) on the right. The
+ * drawer can lie over any of it, so it closes once the focus comes here.
  */
 export function DependencyFilters({
   project,
   query,
   kinds,
-  covered,
-  leftCovered,
+  onUse,
   href,
   onChange,
   children,
@@ -30,10 +29,8 @@ export function DependencyFilters({
   query: DependenciesQuery;
   /** What the summary counted; "Other" is offered only when it has calls. */
   kinds: readonly DependencyKindTotal[];
-  /** The drawer lies over the kinds, so nothing may reach them. */
-  covered: boolean;
-  /** On a narrower window it can lie over the rest of the row too. */
-  leftCovered: boolean;
+  /** The focus came into the row. */
+  onUse: () => void;
   href: (next: DependenciesQuery) => string;
   onChange: (next: DependenciesQuery) => void;
   /** The page filters. */
@@ -41,12 +38,12 @@ export function DependencyFilters({
 }) {
   const q = closeDrawer(query);
   return (
-    <div className="exr-tools" role="toolbar" aria-label="Filters">
-      <div className="exr-filter" inert={leftCovered}>
+    <div className="exr-tools" role="toolbar" aria-label="Filters" onFocusCapture={onUse}>
+      <div className="exr-filter">
         {children}
         <EndpointFilter project={project} query={q} href={href} />
       </div>
-      <div className="dpx-kinds" role="group" aria-label="Kind" inert={covered}>
+      <div className="dpx-kinds" role="group" aria-label="Kind">
         {[{ kind: "" as const, label: "All" }, ...shownKinds(kinds, q.dep)].map(({ kind, label }) => (
           <button key={kind} type="button" className="dpx-chip" aria-pressed={q.dep === kind} onClick={() => onChange({ ...q, dep: kind })}>
             {label}

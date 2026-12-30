@@ -308,7 +308,10 @@ test("5. an endpoint is picked from the busiest first, searched, changed and rem
   await page.getByRole("button", { name: "Remove filter: Endpoint is POST /v1/charges" }).click();
   await expectParams(page, { env: "all" });
   await expect(names(page)).toHaveText(NAMES);
-  // The bar closes its menu a moment after it loses the focus.
+  await expect(bar(page)).toBeFocused();
+  await expect(page.locator(".exp-menu")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // The bar resets itself 150 ms after it loses the focus.
   await page.waitForTimeout(200);
 
   // A list the API cut short says so, and one it cannot give is an error in the menu only.
@@ -319,6 +322,7 @@ test("5. an endpoint is picked from the busiest first, searched, changed and rem
   // Back to the fields, then the menu closes, then the bar lets the focus go.
   for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
   await expect(page.locator(".exp-menu")).toHaveCount(0);
+  await page.waitForTimeout(200);
   await post("/__fake/query-down", { project: "shop", down: true });
   await byEndpoint(page);
   await expect(endpoints(page).getByText("Couldn’t load endpoints.")).toBeVisible();
@@ -336,6 +340,7 @@ test("5b. Clear drops the endpoint, and keeps the page filters and the kind", as
   await expectParams(page, { range: "7d", env: "all", app: SHOP, dep: "http" });
   await expect(summary(page)).toContainText("48,218 requests");
   await expect(clear).toHaveCount(0);
+  await expect(bar(page)).toBeFocused();
 });
 
 test("6. a row opens its drawer, another row changes it, and a modifier key opens the link", async ({ page, context }) => {
@@ -433,26 +438,42 @@ test("9. Refresh brings new numbers, and an open drawer covers the controls unde
 
   await names(page).first().click();
   await expect(calls(page)).toHaveText([STRIPE_CALLS[0], STRIPE_CALLS[2]]);
-  const reached = new Set<string>();
-  for (let i = 0; i < 40; i++) {
-    await page.keyboard.press("Tab");
-    reached.add(await page.evaluate(() => (document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "").trim()));
+  // The drawer lies over Refresh, which is then out of reach.
+  await expect(page.locator(".dpx .exr-head__end")).toHaveAttribute("inert", /.*/);
+
+  // The focus never stays under the drawer: in the filter row, it closes it.
+  await bar(page).focus();
+  await expect(drawer(page)).toHaveCount(0);
+  await expect(page.locator(".dpx .exr-head__end")).not.toHaveAttribute("inert", /.*/);
+  // One click on a control in view works at every width.
+  for (const width of [1100, 1230, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    await open(page, `env=all&${OPEN_STRIPE}`);
+    await expect(calls(page)).toHaveCount(3);
+    await page.getByRole("button", { name: "Environment: All environments" }).click();
+    await expect(page.getByRole("dialog", { name: "Environments" })).toBeVisible();
+    await expect(drawer(page)).toHaveCount(0);
   }
-  for (const name of ["App: All apps", "Environment: All environments", "Time range: Last 24 hours", "Filter dependencies"]) expect([...reached]).toContain(name);
-  for (const name of ["Refresh dependencies", "All", "Databases", "HTTP"]) expect([...reached]).not.toContain(name);
-
-  // Narrower, the drawer can lie over the page filters as well.
-  const left = page.locator(".dpx .exr-filter");
-  await expect(left).not.toHaveAttribute("inert", /.*/);
-  await page.setViewportSize({ width: 1000, height: 720 });
-  await expect(left).toHaveAttribute("inert", /.*/);
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await open(page, `env=all&${OPEN_STRIPE}`);
+  await expect(calls(page)).toHaveCount(3);
+  await kind(page, "Databases").click();
+  await expectParams(page, { env: "all", dep: "db" });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await expect(left).not.toHaveAttribute("inert", /.*/);
 
+  // Back does not open again what a click elsewhere closed.
+  await open(page, "env=all&method=POST&path=%2Fv1%2Fcharges&dep=http");
+  await names(page).first().click();
+  await expect(calls(page)).toHaveCount(2);
   // A click elsewhere on the page closes the drawer, and still does what it is for.
   await page.getByRole("button", { name: "App: All apps" }).click();
   await expect(drawer(page)).toHaveCount(0);
   await page.getByRole("link", { name: "Shop", exact: true }).click();
+  await expectParams(page, { env: "all", app: SHOP, method: "POST", path: "/v1/charges", dep: "http" });
+  await page.goBack();
+  await expectParams(page, { env: "all", method: "POST", path: "/v1/charges", dep: "http" });
+  await expect(drawer(page)).toHaveCount(0);
+  await page.goForward();
   await expectParams(page, { env: "all", app: SHOP, method: "POST", path: "/v1/charges", dep: "http" });
   await page.setViewportSize({ width: 1440, height: 720 });
   await names(page).first().click();
@@ -646,27 +667,14 @@ test("13. the keyboard picks an endpoint and a kind, and opens and closes a row"
   await expect(drawer(page)).toHaveCount(0);
   await expect(row).toBeFocused();
 
-  // A menu that is open closes first: this page's own, and one of the shell.
+  // A menu of the shell that is open closes first.
   await page.keyboard.press("Enter");
   await expect(drawer(page)).toBeVisible();
-  const account = page.getByRole("banner").getByRole("button").last();
-  for (const [trigger, menu] of [
-    [timeRange(page), page.getByRole("dialog", { name: "Time range" })],
-    [page.getByRole("button", { name: /^App:/ }), page.locator(".exs")],
-    [page.getByRole("button", { name: /^Environment:/ }), page.locator(".exs")],
-    [account, page.locator(".org-pop")],
-  ] as const) {
-    await trigger.focus();
-    await page.keyboard.press("Enter");
-    await expect(menu).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(menu).toHaveCount(0);
-    await expect(drawer(page)).toBeVisible();
-  }
-  await bar(page).focus();
-  await expect(page.locator(".exp-menu")).toBeVisible();
+  await page.getByRole("banner").getByRole("button").last().focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".org-pop")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.locator(".exp-menu")).toHaveCount(0);
+  await expect(page.locator(".org-pop")).toHaveCount(0);
   await expect(drawer(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(drawer(page)).toHaveCount(0);

@@ -74,21 +74,6 @@ const loading = (key: string) => ({ key, state: "loading" }) as const;
 /** The server's answers this tab has had. Back from a trace mounts the page anew with the answer it first had. */
 const shown = new Set<string>();
 
-/** At this width or less the drawer can also lie over the page filters, whose names may be long. */
-const DRAWER_OVER_LEFT = "(max-width: 1240px)";
-
-function useDrawerOverLeft(): boolean {
-  const [over, setOver] = useState(false);
-  useEffect(() => {
-    const m = window.matchMedia(DRAWER_OVER_LEFT);
-    const read = () => setOver(m.matches);
-    read();
-    m.addEventListener("change", read);
-    return () => m.removeEventListener("change", read);
-  }, []);
-  return over;
-}
-
 /** What a streamed read of the page's own names gave: undefined until it arrives, null when it failed. */
 function useStreamed<T>(read: Promise<T | null>): T | null | undefined {
   const [value, setValue] = useState<T | null>();
@@ -145,7 +130,6 @@ export function DependenciesView({
   const [tablePart, setTablePart] = useState<Part<DependenciesPage>>(loading(view));
   const [callsPart, setCallsPart] = useState<Part<ExampleCall[]>>(loading(calls));
   const [refreshing, setRefreshing] = useState(false);
-  const overLeft = useDrawerOverLeft() && q.open !== null;
 
   const root = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -312,8 +296,13 @@ export function DependenciesView({
     focusOn.current = dependencyKey(id);
     go({ ...q, open: id });
   };
-  /** The state a filter changes: without the drawer, which a click on the filters closes too. */
+  /** The state a filter changes: without the drawer, which using the filters closes. */
   const closed = closeDrawer(q);
+  /** Another part of the page is used: the drawer goes, without an entry for Back to open it again. */
+  const dismiss = () => {
+    const now = parseDependenciesQuery(paramsRecord(new URLSearchParams(window.location.search)), defaultEnvironment);
+    if (now.open) window.history.replaceState(null, "", dependenciesHref(project, closeDrawer(now)));
+  };
   const close = () => {
     (root.current?.querySelector<HTMLElement>('tr[aria-current="true"] .trx-link') ?? title.current)?.focus();
     go(closed);
@@ -350,8 +339,7 @@ export function DependenciesView({
         project={project}
         query={q}
         kinds={time.state === "ok" ? time.data.kinds : []}
-        covered={q.open !== null}
-        leftCovered={overLeft}
+        onUse={dismiss}
         href={(next) => dependenciesHref(project, next)}
         onChange={go}
       >
@@ -472,7 +460,7 @@ export function DependenciesView({
             readCalls();
           }}
           onClose={close}
-          onDismiss={() => go(closed)}
+          onDismiss={dismiss}
         />
       ) : null}
     </div>

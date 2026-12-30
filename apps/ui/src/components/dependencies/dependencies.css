@@ -76,13 +76,15 @@
 
 /* No narrow layout is designed: the kinds take their own line under the filters. Without a facet
    menu to fall back on, the page filters stay on a phone, with the filter bar under them. */
-@media (max-width: 1320px) {
-  .dpx .exr-tools:has(.exp-pill) { flex-wrap: wrap; }
-  .dpx .exr-tools:has(.exp-pill) .exr-filter { flex-basis: 100%; }
-  .dpx .exr-tools:has(.exp-pill) .dpx-kinds { margin-left: 0; }
-}
-@media (max-width: 1100px) {
+@media (max-width: 1220px) {
+  .dpx .exr-tools { flex-wrap: wrap; }
+  .dpx .exr-filter { flex-basis: 100%; }
   .dpx-kinds { flex-wrap: wrap; margin-left: 0; }
+}
+@media (max-width: 1320px) {
+  .dpx .exr-tools:has(.exp-pill:not(.is-draft)) { flex-wrap: wrap; }
+  .dpx .exr-tools:has(.exp-pill:not(.is-draft)) .exr-filter { flex-basis: 100%; }
+  .dpx .exr-tools:has(.exp-pill:not(.is-draft)) .dpx-kinds { margin-left: 0; }
 }
 @media (max-width: 860px) {
   .dpx .exr-filter { flex-wrap: wrap; gap: var(--space-2) 0; }

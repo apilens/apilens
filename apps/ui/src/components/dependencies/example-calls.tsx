@@ -29,7 +29,7 @@ const SORTS: readonly { sort: CallSort; label: string }[] = [
   { sort: "latest", label: "Latest" },
 ];
 /** A menu or dialog that is open, other than the drawer. It takes Escape first. */
-const OPEN_MENU = '[role="dialog"]:not(.dpx-drawer), [role="menu"], .exp-menu, dialog[open]';
+const OPEN_MENU = '[role="dialog"]:not(.dpx-drawer), [role="menu"], dialog[open]';
 
 /**
  * One dependency in Explore's drawer (Figma 645:2158): its numbers from the table's row, then stored
