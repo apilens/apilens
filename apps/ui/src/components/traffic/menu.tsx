@@ -66,7 +66,7 @@ export function TrafficMenu({
         <div className="exf-scroll">
           <TrafficTimeRange project={project} query={q} />
           {apps && apps.length > 0 ? (
-            <FacetSection title="App" field="app" values={appCounts?.map((a) => ({ ...a, label: appName(apps, a.value) })) ?? null} current={current.app} hrefFor={hrefFor} onlyFor={onlyFor} />
+            <FacetSection title="App" field="app" values={appCounts?.map((a) => ({ ...a, label: appName(apps, a.value) })) ?? null} current={current.app} currentLabel={appName(apps, current.app)} hrefFor={hrefFor} onlyFor={onlyFor} />
           ) : null}
           <FacetSection title="Method" field="method" mono values={methods?.map((m) => ({ ...m, value: m.value.toUpperCase(), label: m.value.toUpperCase() })) ?? null} current={current.method} hrefFor={hrefFor} onlyFor={onlyFor} />
           <Section title="Level">
@@ -117,7 +117,8 @@ export function TrafficMenu({
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** One folding section of a filter panel. */
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <details className="exf-facet tr-facet" open>
       <summary className="exf-facet__head">
@@ -138,6 +139,7 @@ function FacetSection({
   field,
   values,
   current,
+  currentLabel = current,
   hrefFor,
   onlyFor,
   mono = false,
@@ -146,12 +148,14 @@ function FacetSection({
   field: Field;
   values: FacetValue[] | null;
   current: string;
+  /** The current value as shown when the counts left it out: an app's name, not its id. */
+  currentLabel?: string;
   hrefFor: (f: Field, v: string) => string;
   onlyFor: (f: Field, v: string) => string;
   mono?: boolean;
 }) {
   // The current value stays listed even when the counts left it out.
-  const list = values && current && !values.some((v) => v.value === current) ? [{ value: current, label: current, count: 0 }, ...values] : values;
+  const list = values && current && !values.some((v) => v.value === current) ? [{ value: current, label: currentLabel, count: 0 }, ...values] : values;
   return (
     <Section title={title}>
       {list === null ? (

@@ -7,6 +7,7 @@
 
 .st { --st-x: var(--space-6); --st-y: var(--space-3); }
 .st-stack { display: flex; flex-direction: column; gap: var(--card-gap); }
+.st-stack > .ob-notice { margin: 0; }
 .st-stack > .pk-load-err { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--error); }
 .st .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
@@ -99,6 +100,9 @@
 .st-tile__s--ok { color: var(--ok); }
 .st-tile__s--warn { color: var(--warn); }
 .st-tile__s--err { color: var(--error); }
+.st-tiles--joined { gap: 0; border-bottom: 1px solid var(--border); }
+.st-tiles--joined .st-tile { border: 0; border-radius: 0; background: none; }
+.st-tiles--joined .st-tile + .st-tile { border-left: 1px solid var(--border); }
 
 /* Table: cells on the card's edge. */
 .st-table-wrap { overflow-x: auto; }
@@ -176,6 +180,7 @@
   .st-row__control { max-width: none; justify-content: flex-start; }
   .st-row__control .st-input, .st-row--top .st-row__control, .st-row__control .st-field { width: 100%; }
   .st-tiles { grid-auto-flow: row; grid-template-columns: 1fr; }
+  .st-tiles--joined .st-tile + .st-tile { border-left: 0; border-top: 1px solid var(--border); }
 }
 
 /* A CopyField's value box: 260px for a short value (a URL); `wide` keeps the row's 320px. */

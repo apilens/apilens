@@ -25,7 +25,7 @@ type Value = { value: string; label: string; count: number };
  * that value (a link: the scope stays in the URL), the picked one again lets it go, and "Show all"
  * clears it. They replace the sidebar's Environment section (Figma 5.10, 2026-12-27).
  */
-export function TrafficScopeSelect({ project, query: q, field, values, apps }: { project: string; query: TrafficState; field: "app" | "env"; values: Value[] | null; apps: NamedApp[] | null }) {
+export function TrafficScopeSelect({ project, query: q, field, values, apps, hrefFor }: { project: string; query: TrafficState; field: "app" | "env"; values: Value[] | null; apps: NamedApp[] | null; /** Another page's link for a picked value; Traffic's own by default. */ hrefFor?: (value: string) => string }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -39,7 +39,7 @@ export function TrafficScopeSelect({ project, query: q, field, values, apps }: {
   const list0 = picked ? [all.find((v) => v.value === picked) ?? { value: picked, label: "", count: 0 }, ...all.filter((v) => v.value !== picked)] : all;
   const needle = find.trim().toLowerCase();
   const list = needle ? list0.filter((v) => `${v.value} ${label(v.value)}`.toLowerCase().includes(needle)) : list0;
-  const href = (v: string) => trafficHref(project, { ...q, [field]: v });
+  const href = hrefFor ?? ((v: string) => trafficHref(project, { ...q, [field]: v }));
   return (
     <>
       <button

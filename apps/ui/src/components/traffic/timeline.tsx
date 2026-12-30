@@ -28,13 +28,14 @@ export function asTimeline(points: readonly TrafficPoint[]): RequestTimeline {
 /**
  * Explore's bar chart (StatusChart: 60px, full width, stacked by status class) over Traffic's
  * requests. Dragging across bars offers that window; picking it narrows this page (`page`, a link
- * template with `__FROM__` and `__TO__`).
+ * template with `__FROM__` and `__TO__`). `latency` draws the points' p95 over the bars, or says
+ * it could not be read ("failed").
  */
-export function TrafficTimeline({ points, page, summary }: { points: readonly TrafficPoint[]; page: string; /** The totals line over the bars (trafficTotals). */ summary?: SummaryPart[] | null }) {
+export function TrafficTimeline({ points, page, summary, latency }: { points: readonly TrafficPoint[]; page: string; /** The totals line over the bars (trafficTotals). */ summary?: SummaryPart[] | null; latency?: "p95" | "failed" }) {
   const router = useRouter();
   // No buckets (nothing reported in the window yet): an empty plot of the chart's size, so the
   // rows under it don't move and the chart never reads a window without ends.
   if (points.length === 0) return <section className="exc" aria-label="No requests over time" />;
   const onRange = (from: string, to: string) => router.push(page.replace("__FROM__", encodeURIComponent(from)).replace("__TO__", encodeURIComponent(to)));
-  return <StatusChart timeline={asTimeline(points)} shown={ALL} onRange={onRange} summary={summary} />;
+  return <StatusChart timeline={asTimeline(points)} shown={ALL} onRange={onRange} summary={summary} latency={latency && (latency === "failed" ? null : points.map((p) => (p.requests > 0 ? p.p95_ms : null)))} />;
 }

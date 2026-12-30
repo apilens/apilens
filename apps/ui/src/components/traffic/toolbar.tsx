@@ -7,16 +7,13 @@ import { LIVE_INTERVAL_MS, type TrafficState } from "@/lib/traffic";
 import { Icon } from "../icons";
 import { Tip } from "../explore/tip";
 import { Shortcuts } from "../explore/shortcuts";
+import { SideToggle } from "../explore/side-toggle";
 import { TrafficColumnsMenu } from "./columns";
 import { TrafficExport } from "./export";
 import { TrafficScopeSelect } from "./scope-select";
 import { TrafficSaveView, TrafficViewTitle } from "./views";
 import { TrafficFilterBar } from "./filter-bar";
 import "../explore/explore.css";
-
-const SIDE_KEY = "apilens.traffic.facets.hidden";
-/** At and under this width the shell's menu is a drawer (Explore's DRAWER_AT). */
-const NARROW = "(max-width: 860px)";
 
 /** Traffic's keys, in Explore's popover (Shortcuts). */
 const KEYS: [string, string[]][] = [
@@ -116,33 +113,6 @@ export function TrafficToolbar({
     return () => document.removeEventListener("keydown", onKey);
   }, [router]);
 
-  // The sidebar toggle, Explore's: folds the shell's menu (the filters) away on wide screens,
-  // remembered in this browser; where the menu is a drawer, it opens the drawer.
-  const [hidden, setHidden] = useState(false);
-  useEffect(() => {
-    try {
-      setHidden(window.localStorage.getItem(SIDE_KEY) === "1");
-    } catch {}
-  }, []);
-  useEffect(() => {
-    const menu = document.querySelector<HTMLElement>(".shell-menu");
-    if (!menu) return;
-    if (hidden) menu.setAttribute("data-ex-hidden", "");
-    else menu.removeAttribute("data-ex-hidden");
-    return () => menu.removeAttribute("data-ex-hidden");
-  }, [hidden]);
-  const toggleSide = () => {
-    if (window.matchMedia(NARROW).matches) {
-      document.querySelector<HTMLButtonElement>(".tb-menu")?.click();
-      return;
-    }
-    const next = !hidden;
-    setHidden(next);
-    try {
-      window.localStorage.setItem(SIDE_KEY, next ? "1" : "0");
-    } catch {}
-  };
-
   // While a refresh is in flight the data under the toolbar dims, as Explore's (.exr-data.is-stale).
   useEffect(() => {
     const page = document.querySelector<HTMLElement>(".page.tr");
@@ -197,13 +167,7 @@ export function TrafficToolbar({
         </div>
       </div>
       <div className="exr-tools" role="toolbar" aria-label="Traffic">
-        <div className="exr-side">
-          <Tip label={hidden ? "Show filters" : "Hide filters"}>
-            <button type="button" className="exr-sidebtn" aria-label={hidden ? "Show filters" : "Hide filters"} aria-expanded={!hidden} onClick={toggleSide}>
-              <Icon name={hidden ? "panelOpen" : "panelClose"} />
-            </button>
-          </Tip>
-        </div>
+        <SideToggle storageKey="apilens.traffic.facets.hidden" />
         <span className="exr-divider" aria-hidden="true" />
         <div className="exr-filter tr-tools__scope">
           <TrafficFilterBar project={project} query={q} environments={envs} apps={apps} methods={methods} paths={paths} consumers={consumers} statuses={statuses} />

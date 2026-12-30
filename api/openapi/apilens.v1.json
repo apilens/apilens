@@ -16272,6 +16272,14 @@
       "Preferences": {
         "additionalProperties": false,
         "properties": {
+          "apps_layout": {
+            "description": "How the Apps page lays out a project's apps. Absent means cards.",
+            "enum": [
+              "cards",
+              "list"
+            ],
+            "type": "string"
+          },
           "home": {
             "description": "Screen a project opens on, chosen during onboarding.",
             "enum": [
@@ -16307,6 +16315,14 @@
       "PreferencesPatch": {
         "additionalProperties": false,
         "properties": {
+          "apps_layout": {
+            "description": "How the Apps page lays out a project's apps.",
+            "enum": [
+              "cards",
+              "list"
+            ],
+            "type": "string"
+          },
           "home": {
             "description": "Screen a project opens on.",
             "enum": [
