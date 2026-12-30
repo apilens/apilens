@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { paramsRecord } from "@/lib/explore-query";
 import type { LightTrace, TraceSummary } from "@/lib/identity";
 import { projectHref, traceHref } from "@/lib/routes";
-import { type TraceAsk, askTrace, needsWholeTrace, onlyRequest, onlyRequestText, parseTraceLink, requestHref, traceApi } from "@/lib/trace";
+import { type TraceAsk, type TraceLinkState, askTrace, needsWholeTrace, onlyRequest, onlyRequestText, parseTraceLink, requestHref, traceApi } from "@/lib/trace";
 import type { LightTraceAnswer, TraceSummaryAnswer } from "@/lib/trace-read";
 import { buildTree } from "@/lib/trace-tree";
 import { FilterIcon } from "../explore/filter-icons";
@@ -40,6 +40,18 @@ export interface TraceFirst {
   summary: Promise<TraceAsk<TraceSummary>>;
 }
 
+/**
+ * The trace in the Traces list's drawer instead of on its own page: no breadcrumb, the drawer's own
+ * actions in the header, and links that keep the list.
+ */
+export interface TraceInDrawer {
+  /** Shows the trace at `link` (another span, or the whole trace), in place: Back closes the drawer. */
+  go: (link: TraceLinkState) => void;
+  /** Open full page and Close, at the end of the header. */
+  actions: ReactNode;
+  onClose: () => void;
+}
+
 /** The server's answers this tab has had. Back mounts the page anew with the answer it first had. */
 const shownBefore = new Set<string>();
 
@@ -52,10 +64,12 @@ export function TracePage({
   project,
   traceId,
   first,
+  drawer,
 }: {
   project: string;
   traceId: string;
   first: TraceFirst;
+  drawer?: TraceInDrawer;
 }) {
   const params = useSearchParams();
   const link = useMemo(() => parseTraceLink(paramsRecord(new URLSearchParams(params))), [params]);
@@ -142,11 +156,14 @@ export function TracePage({
   const tree = useMemo(() => trace && buildTree(trace), [trace]);
 
   const select = useCallback((span: string) => {
-    if (span !== link.span) window.history.pushState(null, "", traceHref(project, traceId, { start: link.start, span }));
-  }, [project, traceId, link]);
+    if (span === link.span) return;
+    if (drawer) drawer.go({ start: link.start, span });
+    else window.history.pushState(null, "", traceHref(project, traceId, { start: link.start, span }));
+  }, [project, traceId, link, drawer]);
 
   const loadWhole = () => {
-    window.history.replaceState(null, "", traceHref(project, traceId, { span: link.span }));
+    if (drawer) drawer.go({ start: "", span: link.span });
+    else window.history.replaceState(null, "", traceHref(project, traceId, { span: link.span }));
     setStart("");
     readSummary("");
     readLight("");
@@ -162,7 +179,7 @@ export function TracePage({
     : null;
 
   return (
-    <div className="trp">
+    <div className={drawer ? "trp trp--drawer" : "trp"}>
       <TraceHeader
         project={project}
         traceId={traceId}
@@ -171,6 +188,7 @@ export function TracePage({
         facts={box === "not-stored" || box === "failed" ? "none" : facts ? "shown" : summary.state === "failed" ? "failed" : "loading"}
         openRequest={box !== "only-request"}
         onRetry={() => readSummary(start)}
+        actions={drawer?.actions}
       />
       {box === "not-stored" ? (
         <StateBox
@@ -178,9 +196,15 @@ export function TracePage({
           title="This trace isn’t stored"
           text="It may be older than your project keeps traces, or the link may be wrong."
           action={
-            <Link className="ah-btn ah-btn--secondary" href={projectHref(project, "traces")}>
-              Back to traces
-            </Link>
+            drawer ? (
+              <button type="button" className="ah-btn ah-btn--secondary" onClick={drawer.onClose}>
+                Close
+              </button>
+            ) : (
+              <Link className="ah-btn ah-btn--secondary" href={projectHref(project, "traces")}>
+                Back to traces
+              </Link>
+            )
           }
         />
       ) : box === "failed" ? (

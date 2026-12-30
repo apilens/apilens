@@ -52,6 +52,7 @@ import { type FilterApi, filterActions } from "./field-actions";
 import { type FieldAction, FieldMenu } from "./field-menu";
 import { Tip } from "./tip";
 import { Notice } from "../notice";
+import { DrawerSheet } from "./drawer-sheet";
 import "./explore-drawer.css";
 
 /** Height of one JSON line in px; the viewer's virtual window depends on it, so the CSS uses the same number. */
@@ -61,34 +62,12 @@ const LINE_OVERSCAN = 20;
 
 type Load = { kind: "loading" } | { kind: "detail"; data: RequestDetailRead } | { kind: "not_found" } | { kind: "error" };
 
-/**
- * The drawer the request panel sits in (#1061): Supabase's Sheet from the right
- * (packages/ui shadcn/ui/sheet.tsx: `fixed inset-y-0 right-0 h-full border-l bg-popover shadow-lg`,
- * slide in 300ms, sheet.tsx:200-214) without its overlay (`hasOverlay={false}`, sheet.tsx:164), so
- * the table behind it stays readable and never reflows. Its width is the sheet's default
- * `lg:w-1/3` with the 400px floor of Supabase's log panel (ServiceFlowPanel.tsx `minSize={400}`);
- * the whole screen on phones. A click outside it closes it, except on a row of the table, which
- * opens that row instead; Esc closes it from the page.
- */
+/** The drawer the request panel sits in (#1061): the shared sheet; a row of the table opens that row instead of closing it. */
 export function RequestDrawer({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Element | null;
-      if (!t || ref.current?.contains(t)) return;
-      // Rows switch the request; popovers and menus (portalled) keep it open.
-      if (t.closest?.(".exl-body .exl-row, .org-pop, .exc-menu, .ah-dialog, [role='dialog']")) return;
-      close.current();
-    };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, []);
   return (
-    <div ref={ref} className="ah-drawer exd-sheet" role="dialog" aria-modal="false" aria-label={label}>
+    <DrawerSheet label={label} rows=".exl-body .exl-row" onClose={onClose}>
       {children}
-    </div>
+    </DrawerSheet>
   );
 }
 

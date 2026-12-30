@@ -1,0 +1,27 @@
+/* The Traces list's trace drawer: Explore's sheet (explore.css, explore-drawer.css) holding the
+   trace page (trace.css). Wider than a request's 640px, since a waterfall needs a timeline beside
+   its names; the whole screen on phones. The page's own surface is the sheet's, so its sticky rows
+   and buttons sit on the drawer's colour. Tokens from tokens.css only. */
+.exd-sheet.exd-sheet.trd-sheet { width: min(100vw, max(760px, 56vw)); --bg: var(--surface-1); }
+.trd > .trp { flex: 1; height: auto; min-height: 0; }
+
+/* The header: the sheet's 16px sides, the title 15/24 so the row keeps the title and four actions. */
+.trp--drawer .trp-head { padding: 10px 12px 11px 16px; }
+.trp--drawer .trp-head .trp-title { font-size: 15px; }
+.trp--drawer .trp-head__end .ah-btn { height: 26px; }
+.trp--drawer .trp-facts { column-gap: 24px; margin-top: 10px; }
+
+/* Notices, tools and waterfall on the sheet's 16px sides; a narrower name column leaves the timeline room. */
+.trp--drawer .ob-notice.trp-notice { margin: 10px 16px; }
+.trp--drawer .trw-tools { padding: 0 16px; }
+.trp--drawer .trw-line { padding: var(--space-2) 16px; }
+.trp--drawer .trw { --names: 320px; }
+.trp--drawer .trw-head__name { padding-left: 16px; }
+
+/* The open trace's row, as Explore marks the open request. */
+.trx-table tbody tr[aria-selected="true"]:not([aria-hidden]), .trx-table tbody tr[aria-selected="true"]:not([aria-hidden]):hover { background: var(--accent-soft); }
+
+@media (max-width: 860px) {
+  .trp--drawer .trw { --names: 240px; }
+  .trp--drawer .trw-tools { padding-block: var(--space-2); }
+}

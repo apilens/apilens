@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { TraceSummary } from "@/lib/identity";
 import { projectHref, traceHref } from "@/lib/routes";
 import { useTimeZone } from "@/lib/time-zone-context";
@@ -20,6 +21,7 @@ export function TraceHeader({
   facts,
   openRequest,
   onRetry,
+  actions,
 }: {
   project: string;
   traceId: string;
@@ -31,6 +33,8 @@ export function TraceHeader({
   /** Whether the header has the button to the request; a box may have it instead. */
   openRequest: boolean;
   onRetry: () => void;
+  /** In the Traces list's drawer: its own actions after Copy link, and no breadcrumb (the list is beside it). */
+  actions?: ReactNode;
 }) {
   const tz = useTimeZone();
   const badge = summary && traceBadge(summary);
@@ -39,11 +43,21 @@ export function TraceHeader({
   return (
     <header className="trp-head">
       <div className="trp-head__row">
-        <nav className="trp-crumb" aria-label="Breadcrumb">
-          <Link href={projectHref(project, "traces")}>Traces</Link>
-          <span aria-hidden="true">/</span>
-        </nav>
-        <h1 title={title}>{title}</h1>
+        {actions ? (
+          <h2 className="trp-title" title={title}>
+            {title}
+          </h2>
+        ) : (
+          <>
+            <nav className="trp-crumb" aria-label="Breadcrumb">
+              <Link href={projectHref(project, "traces")}>Traces</Link>
+              <span aria-hidden="true">/</span>
+            </nav>
+            <h1 className="trp-title" title={title}>
+              {title}
+            </h1>
+          </>
+        )}
         {badge ? <span className={`ah-badge ah-badge--mono ah-badge--${badge.tone}`}>{badge.text}</span> : null}
         <div className="trp-head__end">
           {openRequest && request ? (
@@ -52,6 +66,7 @@ export function TraceHeader({
             </Link>
           ) : null}
           <CopyAction className="ah-btn ah-btn--secondary ah-btn--sm" label="Copy link" ariaLabel="Copy link to this trace" text={() => `${window.location.origin}${traceHref(project, traceId, link)}`} />
+          {actions}
         </div>
       </div>
       {facts === "none" ? null : facts === "failed" ? (

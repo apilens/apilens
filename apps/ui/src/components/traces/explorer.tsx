@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { paramsRecord } from "@/lib/explore-query";
 import type { NamedApp, TraceHistogram } from "@/lib/identity";
 import { sdkSetupPath } from "@/lib/landing";
 import { envParam, envToRestore, hasEnv, hrefWithEnv, rememberEnv, rememberedEnv } from "@/lib/scope-defaults";
-import { MAX_SEARCH, type TracesQuery, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, searchFooter, tracesApi, tracesHref } from "@/lib/traces";
+import { MAX_SEARCH, type TracesQuery, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, rowHref, searchFooter, spanRowHref, tracesApi, tracesHref } from "@/lib/traces";
+import type { TraceLinkState } from "@/lib/trace";
+import { type OpenTrace, isPlainClick, listSearch, neighborTrace, openTraceOf, parseOpenTrace, withOpenTrace } from "@/lib/trace-drawer";
 import type { HistogramAnswer, SpanSearchAnswer, TraceListAnswer, TraceListPage } from "@/lib/traces-read";
 import { appName } from "@/lib/traffic";
 import { FilterIcon } from "../explore/filter-icons";
@@ -19,6 +21,7 @@ import { DurationChart } from "./duration-chart";
 import { TraceFacetPanel } from "./facets";
 import { TraceFilters } from "./filters";
 import { SpanTable } from "./span-table";
+import { TraceDrawer } from "./trace-drawer";
 import { TraceTable } from "./trace-table";
 import "../explore/explore.css";
 import "../explore/explore-filter.css";
@@ -55,6 +58,8 @@ const shown = new Set<string>();
 const NOT_STORED = "Fast, successful requests are only sampled, so theirs may not be stored.";
 const ABOUT = "Stored traces only. Failed and slow requests are normally kept; the rest are a sample.";
 const TRY_SHORTER = "Your filters are kept. Try again, or choose a shorter time range.";
+
+const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
 
 /** What a streamed read of the page's own names gave: undefined until it arrives, null when it failed. */
 function useStreamed<T>(read: Promise<T | null>): T | null | undefined {
@@ -100,7 +105,10 @@ export function TracesExplorer({
   const environments = useStreamed(environmentsRead) ?? knownEnvironments;
   const apps = useStreamed(appsRead);
   const params = useSearchParams();
-  const q = useMemo(() => parseTracesQuery(paramsRecord(new URLSearchParams(params)), defaultEnvironment), [params, defaultEnvironment]);
+  // The list reads its own parameters only: opening a trace in the drawer leaves the view as it is.
+  const ownSearch = useMemo(() => listSearch(params.toString()), [params]);
+  const q = useMemo(() => parseTracesQuery(paramsRecord(new URLSearchParams(ownSearch)), defaultEnvironment), [ownSearch, defaultEnvironment]);
+  const opened = useMemo(() => parseOpenTrace(paramsRecord(new URLSearchParams(params))), [params]);
   // Always names the environment, so two URLs for one view are one key.
   const key = tracesHref(project, q);
 
@@ -221,6 +229,51 @@ export function TracesExplorer({
     if (href !== key) window.history.pushState(null, "", href);
   };
 
+  /**
+   * The drawer's URL: opening a trace from the closed list is a new entry, so Back closes it; once
+   * open, another trace, span or Close replaces it. Close goes back when the entry is the one this
+   * page added, so Back does not open it again.
+   */
+  const pushedOpen = useRef(false);
+  useEffect(() => {
+    if (!opened) pushedOpen.current = false;
+  }, [opened]);
+  const here = () => `${window.location.pathname}${window.location.search}`;
+  const openTrace = useCallback((next: OpenTrace) => {
+    const href = withOpenTrace(here(), next);
+    if (href === here()) return;
+    if (parseOpenTrace(paramsRecord(new URLSearchParams(window.location.search)))) window.history.replaceState(null, "", href);
+    else {
+      window.history.pushState(null, "", href);
+      pushedOpen.current = true;
+    }
+  }, []);
+  /** `back` false for a click outside the drawer: whatever the click does next may add its own entry, which a pending Back would undo. */
+  const closeTrace = useCallback((back = true) => {
+    if (!parseOpenTrace(paramsRecord(new URLSearchParams(window.location.search)))) return;
+    if (back && pushedOpen.current) {
+      pushedOpen.current = false;
+      window.history.back();
+    } else window.history.replaceState(null, "", withOpenTrace(here(), null));
+  }, []);
+  const closeNow = useCallback(() => closeTrace(true), [closeTrace]);
+  const goInTrace = useCallback(
+    (link: TraceLinkState) => {
+      if (opened) window.history.replaceState(null, "", withOpenTrace(here(), { traceId: opened.traceId, ...link }));
+    },
+    [opened],
+  );
+  /** A row's link: a plain click opens it in the drawer, others (new tab, middle click) open its page. */
+  const onRowOpen = useCallback(
+    (href: string, e: MouseEvent<HTMLAnchorElement>) => {
+      const next = isPlainClick(e) ? openTraceOf(href) : null;
+      if (!next) return;
+      e.preventDefault();
+      openTrace(next);
+    },
+    [openTrace],
+  );
+
   const refresh = async () => {
     cancel();
     own.current = true;
@@ -255,6 +308,44 @@ export function TracesExplorer({
       return { ...p, data: { ...p.data, traces: [...p.data.traces, ...a.traces.filter((r) => !seen.has(r.trace_id))], total: a.total, next_cursor: a.next_cursor } };
     });
   };
+
+  // The traces the drawer walks with previous / next: the rows of the table on screen, as their links open them.
+  const shownTraces = useMemo<OpenTrace[]>(() => {
+    const links = q.q ? (found.state === "ok" ? found.data.traces.map((r) => spanRowHref(project, r)) : []) : rows.state === "ok" ? rows.data.traces.map((r) => rowHref(project, r)) : [];
+    return links.flatMap((href) => openTraceOf(href) ?? []);
+  }, [q.q, found, rows, project]);
+  const moveTrace = useCallback(
+    (delta: number) => {
+      const next = opened && neighborTrace(shownTraces, opened.traceId, delta);
+      if (!next) return;
+      openTrace(next);
+    },
+    [opened, shownTraces, openTrace],
+  );
+  // The open trace's row stays in view as previous / next walk the list.
+  const openId = opened?.traceId ?? null;
+  useEffect(() => {
+    if (openId) document.querySelector(".trx-table tbody tr[aria-selected='true']")?.scrollIntoView({ block: "nearest" });
+  }, [openId]);
+  // Explore's keys while a trace is open: Esc closes it, j / k (and ↑ / ↓ outside the waterfall's
+  // tree, which uses them itself) walk the list. Typing in a field keeps its keys; an open menu takes Esc.
+  useEffect(() => {
+    if (!openId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented || isTyping(e.target)) return;
+      if (e.key === "Escape") {
+        if (document.querySelector(".org-pop, .ext-pop, .ah-dialog[open]")) return;
+        closeNow();
+        return;
+      }
+      const arrow = e.key === "ArrowDown" || e.key === "ArrowUp";
+      if (!(arrow || e.key === "j" || e.key === "k") || (arrow && (e.target as Element | null)?.closest?.("[role='tree']"))) return;
+      e.preventDefault();
+      moveTrace(e.key === "ArrowDown" || e.key === "j" ? 1 : -1);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [openId, closeNow, moveTrace]);
 
   const filtered = hasFilters(q);
   const dropped = useMemo(() => droppedParams(new URLSearchParams(params), q), [params, q]);
@@ -307,115 +398,129 @@ export function TracesExplorer({
   );
 
   return (
-    <div className="trx">
-      <TraceFacetPanel project={project} query={q} apps={apps} onChange={go} refresh={refreshTick} />
-      {head}
-      <div className="trx-tools" role="group" aria-label="Filters">
-        <TraceFilters project={project} query={q} onChange={go} end={<SpanSearchField value={q.q} onSearch={(text) => go({ ...q, q: text })} />} />
-      </div>
-      {dropped.length ? (
-        <p className="trx-note is-warn" role="status">
-          <FilterIcon name="triangleAlert" />
-          Left out of this link because it can’t be read: {dropped.join(", ")}. Add the filter again from Add filter.
-        </p>
-      ) : null}
-      {q.q ? (
-        <>
-          <p className="trx-note">
-            <Icon name="help" />
-            Endpoint, consumer, type and duration filters are paused while you search spans.
+    <>
+      <div className="trx">
+        <TraceFacetPanel project={project} query={q} apps={apps} onChange={go} refresh={refreshTick} />
+        {head}
+        <div className="trx-tools" role="group" aria-label="Filters">
+          <TraceFilters project={project} query={q} onChange={go} end={<SpanSearchField value={q.q} onSearch={(text) => go({ ...q, q: text })} />} />
+        </div>
+        {dropped.length ? (
+          <p className="trx-note is-warn" role="status">
+            <FilterIcon name="triangleAlert" />
+            Left out of this link because it can’t be read: {dropped.join(", ")}. Add the filter again from Add filter.
           </p>
-          {found.state === "failed" ? (
-            <Failure
-              title="Couldn’t search spans"
-              onRetry={() => {
-                setSearch({ key, state: "loading" });
-                readSearch();
-              }}
+        ) : null}
+        {q.q ? (
+          <>
+            <p className="trx-note">
+              <Icon name="help" />
+              Endpoint, consumer, type and duration filters are paused while you search spans.
+            </p>
+            {found.state === "failed" ? (
+              <Failure
+                title="Couldn’t search spans"
+                onRetry={() => {
+                  setSearch({ key, state: "loading" });
+                  readSearch();
+                }}
+              />
+            ) : found.state === "ok" && found.data.traces.length === 0 ? (
+              <NoMatch title="No stored spans match" action="Clear search" onAction={() => go({ ...q, q: "" })} />
+            ) : (
+              <>
+                <SpanTable project={project} rows={found.state === "ok" ? found.data.traces : null} openId={openId} onOpen={onRowOpen} />
+                {found.state !== "ok" || found.data.more ? (
+                  <footer className="trx-foot">
+                    <p role="status">{found.state === "ok" ? searchFooter(found.data.traces.length, found.data.more) : "Searching spans…"}</p>
+                  </footer>
+                ) : null}
+              </>
+            )}
+          </>
+        ) : empty ? (
+          noneLately ? (
+            // Older traces may still be kept, so this does not say that none was ever sent.
+            <StateBox
+              icon={<Icon name="now" />}
+              title="No traces stored yet"
+              text="Nothing was stored in the last 7 days. Traces appear once your app sends spans; if you expected some, check your SDK setup."
+              action={
+                <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={sdkSetupPath(project)}>
+                  Set up tracing
+                </Link>
+              }
             />
-          ) : found.state === "ok" && found.data.traces.length === 0 ? (
-            <NoMatch title="No stored spans match" action="Clear search" onAction={() => go({ ...q, q: "" })} />
+          ) : filtered ? (
+            <NoMatch title="No stored traces match" action="Clear filters" onAction={() => go(clearFilters(q))} />
           ) : (
-            <>
-              <SpanTable project={project} rows={found.state === "ok" ? found.data.traces : null} />
-              {found.state !== "ok" || found.data.more ? (
-                <footer className="trx-foot">
-                  <p role="status">{found.state === "ok" ? searchFooter(found.data.traces.length, found.data.more) : "Searching spans…"}</p>
-                </footer>
-              ) : null}
-            </>
-          )}
-        </>
-      ) : empty ? (
-        noneLately ? (
-          // Older traces may still be kept, so this does not say that none was ever sent.
-          <StateBox
-            icon={<Icon name="now" />}
-            title="No traces stored yet"
-            text="Nothing was stored in the last 7 days. Traces appear once your app sends spans; if you expected some, check your SDK setup."
-            action={
-              <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={sdkSetupPath(project)}>
-                Set up tracing
-              </Link>
-            }
-          />
-        ) : filtered ? (
-          <NoMatch title="No stored traces match" action="Clear filters" onAction={() => go(clearFilters(q))} />
+            <NoMatch title="No stored traces match" action="Show the last 7 days" onAction={() => go({ ...q, range: "7d", from: "", to: "", env: "" })} />
+          )
         ) : (
-          <NoMatch title="No stored traces match" action="Show the last 7 days" onAction={() => go({ ...q, range: "7d", from: "", to: "", env: "" })} />
-        )
-      ) : (
-        <>
-          {rows.state === "failed" && bars.state === "failed" ? null : (
-            <DurationChart
-              query={q}
-              histogram={bars.state === "ok" ? bars.data : null}
-              failed={bars.state === "failed"}
-              matching={rows.state === "ok" ? rows.data.total : null}
-              onChange={go}
-              onRetry={() => {
-                setChart({ key, state: "loading" });
-                readChart();
-              }}
-            />
-          )}
-          {rows.state === "failed" ? (
-            <Failure
-              title="Couldn’t load traces"
-              onRetry={() => {
-                setList({ key, state: "loading" });
-                readList();
-                // With both gone there is one button for them.
-                if (bars.state === "failed") {
+          <>
+            {rows.state === "failed" && bars.state === "failed" ? null : (
+              <DurationChart
+                query={q}
+                histogram={bars.state === "ok" ? bars.data : null}
+                failed={bars.state === "failed"}
+                matching={rows.state === "ok" ? rows.data.total : null}
+                onChange={go}
+                onRetry={() => {
                   setChart({ key, state: "loading" });
                   readChart();
-                }
-              }}
-            />
-          ) : (
-            <>
-              <TraceTable project={project} rows={rows.state === "ok" ? rows.data.traces : null} sort={q.sort} onSort={(sort) => go({ ...q, sort })} onEnd={more === "idle" ? loadMore : undefined} />
-              {/* Explore's footer: the count on the left; the next page loads as the last rows come into view. */}
-              <footer className="exl-foot trx-foot">
-                <p role="status">{rows.state !== "ok" ? "Loading traces…" : listFooter(rows.data.traces.length, rows.data.total)}</p>
-                {more === "loading" ? (
-                  <span className="exl-more" role="status">
-                    <span className="ex-tbtn__spin">
-                      <Icon name="loader" />
+                }}
+              />
+            )}
+            {rows.state === "failed" ? (
+              <Failure
+                title="Couldn’t load traces"
+                onRetry={() => {
+                  setList({ key, state: "loading" });
+                  readList();
+                  // With both gone there is one button for them.
+                  if (bars.state === "failed") {
+                    setChart({ key, state: "loading" });
+                    readChart();
+                  }
+                }}
+              />
+            ) : (
+              <>
+                <TraceTable project={project} rows={rows.state === "ok" ? rows.data.traces : null} sort={q.sort} onSort={(sort) => go({ ...q, sort })} onEnd={more === "idle" ? loadMore : undefined} openId={openId} onOpen={onRowOpen} />
+                {/* Explore's footer: the count on the left; the next page loads as the last rows come into view. */}
+                <footer className="exl-foot trx-foot">
+                  <p role="status">{rows.state !== "ok" ? "Loading traces…" : listFooter(rows.data.traces.length, rows.data.total)}</p>
+                  {more === "loading" ? (
+                    <span className="exl-more" role="status">
+                      <span className="ex-tbtn__spin">
+                        <Icon name="loader" />
+                      </span>
+                      Loading more…
                     </span>
-                    Loading more…
-                  </span>
-                ) : more === "failed" ? (
-                  <button type="button" className="exf-link exl-more" onClick={loadMore}>
-                    Couldn’t load more. Try again
-                  </button>
-                ) : null}
-              </footer>
-            </>
-          )}
-        </>
-      )}
-    </div>
+                  ) : more === "failed" ? (
+                    <button type="button" className="exf-link exl-more" onClick={loadMore}>
+                      Couldn’t load more. Try again
+                    </button>
+                  ) : null}
+                </footer>
+              </>
+            )}
+          </>
+        )}
+      </div>
+      {opened ? (
+        <TraceDrawer
+          project={project}
+          open={opened}
+          canPrev={neighborTrace(shownTraces, opened.traceId, -1) !== null}
+          canNext={neighborTrace(shownTraces, opened.traceId, 1) !== null}
+          onMove={moveTrace}
+          onGo={goInTrace}
+          onClose={closeNow}
+          onDismiss={() => closeTrace(false)}
+        />
+      ) : null}
+    </>
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
 import { statusClass } from "@/lib/explore";
 import type { TraceRow } from "@/lib/identity";
 import { zoneLabel } from "@/lib/time-zone";
@@ -56,20 +56,23 @@ export function Column({ name, num = false, sorted, onSort, dot = false, legend 
   );
 }
 
+/** Opens a row in the list's drawer on a plain click; a modified or middle click keeps the link’s own way. */
+export type RowOpen = (e: MouseEvent<HTMLAnchorElement>) => void;
+
 /** The row's own link; it covers the whole row. */
-export function RowLink({ href, children, mono = false }: { href: string; children: string; mono?: boolean }) {
+export function RowLink({ href, children, mono = false, onOpen }: { href: string; children: string; mono?: boolean; onOpen?: RowOpen }) {
   return (
-    <Link className={`trx-link${mono ? " is-mono" : ""}`} href={href} prefetch={false} title={children}>
+    <Link className={`trx-link${mono ? " is-mono" : ""}`} href={href} prefetch={false} title={children} onClick={onOpen}>
       {children}
     </Link>
   );
 }
 
 /** Text of a row that may be cut: above the row's link so that its tooltip shows, going to the same place. */
-export function RowText({ href, text, mono = false }: { href: string; text: string; mono?: boolean }) {
+export function RowText({ href, text, mono = false, onOpen }: { href: string; text: string; mono?: boolean; onOpen?: RowOpen }) {
   if (!text) return <span className="trx-none">–</span>;
   return (
-    <Link className={`trx-text${mono ? " is-mono" : ""}`} href={href} prefetch={false} tabIndex={-1} title={text}>
+    <Link className={`trx-text${mono ? " is-mono" : ""}`} href={href} prefetch={false} tabIndex={-1} title={text} onClick={onOpen}>
       {text}
     </Link>
   );
@@ -179,7 +182,7 @@ function Services({ names }: { names: readonly string[] }) {
  * which services it crossed, where its time went, how many spans and failures, and how long it took
  * next to the slowest on the page.
  */
-export function TraceTable({ project, rows, sort, onSort, onEnd }: { project: string; rows: readonly TraceRow[] | null; sort: TraceSort; onSort: (sort: TraceSort) => void; onEnd?: () => void }) {
+export function TraceTable({ project, rows, sort, onSort, onEnd, openId, onOpen }: { project: string; rows: readonly TraceRow[] | null; sort: TraceSort; onSort: (sort: TraceSort) => void; onEnd?: () => void; /** The trace open in the drawer. */ openId?: string | null; onOpen?: (href: string, e: MouseEvent<HTMLAnchorElement>) => void }) {
   const tz = useTimeZone();
   const slowest = Math.max(1, ...(rows ?? []).map((r) => r.duration_ms));
   return (
@@ -217,7 +220,7 @@ export function TraceTable({ project, rows, sort, onSort, onEnd }: { project: st
           // A request names its method and route; a job or loose span has only its name.
           const request = Boolean(r.path) && !(r.kind === "job" && r.job_name);
           return (
-            <tr key={r.trace_id}>
+            <tr key={r.trace_id} aria-selected={openId ? r.trace_id === openId : undefined}>
               <td className="trx-dotcell">
                 <span className={`exl-dot${dotClass(r)}`} />
               </td>
@@ -230,7 +233,7 @@ export function TraceTable({ project, rows, sort, onSort, onEnd }: { project: st
                 )}
               </td>
               <td>
-                <RowLink href={href} mono>
+                <RowLink href={href} mono onOpen={onOpen && ((e) => onOpen(href, e))}>
                   {request ? `${r.method.toUpperCase()} ${r.path}` : rowTitle(r)}
                 </RowLink>
               </td>
