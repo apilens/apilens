@@ -23,11 +23,10 @@
 /* Frames: compact rows in one hairline box, newest first. A row opens to its code and locals. */
 .xv-frames { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-card); }
 .xv-frame + .xv-frame, .xv-frame + .xv-lib, .xv-lib + .xv-frame, .xv-lib + .xv-lib, .xv-lib .xv-frame + .xv-frame { border-top: 1px solid var(--border); }
-.xv-frame__head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-height: 34px; padding: 3px 6px 3px 12px; }
+.xv-frame__head { display: flex; align-items: center; gap: var(--space-2); min-height: 34px; padding: 3px 6px 3px 12px; }
 .xv-frame.is-open .xv-frame__head { background: var(--surface-2); }
-/* The frame's place on one line, cut with an ellipsis (the whole path on hover); in a narrow panel
-   "Show N more frames" drops to its own line instead of squeezing it. */
-.xv-frame__toggle { flex: 1 1 200px; min-width: 0; overflow: hidden; padding: 4px 0; border: 0; background: none; color: var(--ink); font: 400 12px/18px var(--font-mono); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+/* The frame's place on one line, cut with an ellipsis (the whole path on hover). */
+.xv-frame__toggle { flex: 1 1 0; min-width: 0; overflow: hidden; padding: 4px 0; border: 0; background: none; color: var(--ink); font: 400 12px/18px var(--font-mono); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .xv-frame__toggle:disabled { cursor: default; }
 .xv-frame__toggle:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
 .xv-frame:not(.is-app) .xv-frame__toggle { color: var(--ink-soft); }
@@ -41,12 +40,13 @@
 .xv-pill { flex: none; padding: 0 6px; border-radius: var(--radius-label); background: var(--accent-soft); color: var(--accent-ink); font: 500 11px/18px var(--font-sans); }
 
 /* Code: numbered rows; the line that ran marked by a quiet background. Long lines scroll sideways here only. */
-.xv-code { overflow-x: auto; padding: 4px 0; border-top: 1px solid var(--border); background: var(--surface-1); font: 400 12px/20px var(--font-mono); }
-.xv-code__row { display: flex; min-width: max-content; }
+.xv-code { padding: 4px 0; border-top: 1px solid var(--border); background: var(--surface-1); font: 400 12px/20px var(--font-mono); }
+.xv-code__row { display: flex; }
 .xv-code__row.is-current { background: color-mix(in srgb, var(--error) 10%, transparent); }
 .xv-code__ln { flex: none; min-width: 44px; padding-right: 12px; color: var(--ink-muted); text-align: right; user-select: none; }
 .xv-code__row.is-current .xv-code__ln { color: var(--ink-soft); }
-.xv-code__text { padding-right: 16px; color: var(--ink); font: inherit; white-space: pre; }
+/* Long lines wrap (no scrollbar in a narrow panel); the number column stays put. */
+.xv-code__text { min-width: 0; padding-right: 12px; color: var(--ink); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .xv-tok--kw { color: var(--accent-ink); }
 .xv-tok--str { color: color-mix(in srgb, var(--chart-accent) 60%, var(--ink)); }
 .xv-tok--num { color: var(--warn); }
@@ -75,3 +75,14 @@
 .xv-cause__head .cp-ic { flex: none; align-self: center; width: 14px; height: 14px; }
 .xv-cause__head:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
 .xv-cause__msg { min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+/* "Open larger": the exception in a wide dialog in the middle of the screen. */
+.xv-expand { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ah-dialog.xv-dialog { width: min(1040px, calc(100vw - 48px)); max-width: none; max-height: calc(100vh - 64px); padding: 0; overflow: hidden; }
+.xv-dialog__in { display: flex; flex-direction: column; max-height: calc(100vh - 64px); }
+.xv-dialog__bar { flex: none; display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--border); }
+.xv-dialog__title { color: var(--ink-soft); font: 500 13px/20px var(--font-sans); }
+.xv-dialog__body { min-height: 0; overflow-y: auto; padding: var(--space-5); }
+.xv-dialog .xv-code__text { white-space: pre; overflow-wrap: normal; }
+.xv-dialog .xv-code { overflow-x: auto; }
+.xv-dialog .xv-code__row { min-width: max-content; }

@@ -4,6 +4,8 @@ import { type ReactNode, useMemo, useState } from "react";
 import { codeTokens } from "@/lib/code-tokens";
 import { type ExceptionBlock, type StackFormat, type StackFrame, exceptionTags, frameLocation, frameRows, newestFirst, openFrameKey, parseException } from "@/lib/stack-trace";
 import { CopyAction } from "../copy-action";
+import { CloseButton, Dialog } from "../dialog";
+import { Tip } from "./tip";
 import { Icon } from "../icons";
 import "./exception-view.css";
 
@@ -34,7 +36,8 @@ export function ExceptionList({ items }: { items: readonly ExceptionInput[] }) {
  * Chained causes follow folded. Only what the SDK sent is shown: without source context a frame
  * shows the line that ran alone.
  */
-export function ExceptionView({ payload, attributes, index = null, aside }: ExceptionInput & { index?: string | null; aside?: ReactNode }) {
+export function ExceptionView({ payload, attributes, index = null, aside, expandable = false }: ExceptionInput & { index?: string | null; aside?: ReactNode; /** Offers "Open larger": the same view in a wide dialog in the middle of the screen (for a narrow panel). */ expandable?: boolean }) {
+  const [large, setLarge] = useState(false);
   const parsed = useMemo(() => parseException(payload), [payload]);
   const [raised, ...causes] = parsed.blocks;
   const type = attributes?.["exception.type"]?.trim() || raised?.type || "";
@@ -50,6 +53,15 @@ export function ExceptionView({ payload, attributes, index = null, aside }: Exce
         </div>
         {aside}
         <CopyAction className="xv-icon" icon="copy" iconOnly label="Copy" ariaLabel="Copy the full exception" text={() => payload} disabled={!payload} />
+        {expandable ? (
+          <Tip label="Open larger">
+            <button type="button" className="xv-icon" aria-label="Open the exception larger" onClick={() => setLarge(true)}>
+              <svg viewBox="0 0 16 16" aria-hidden="true" className="xv-expand">
+                <path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9" />
+              </svg>
+            </button>
+          </Tip>
+        ) : null}
       </header>
       {tags.length ? (
         <p className="xv-tags">
@@ -69,6 +81,20 @@ export function ExceptionView({ payload, attributes, index = null, aside }: Exce
       {causes.map((b, i) => (
         <Cause key={i} block={b} format={parsed.format} />
       ))}
+      {large ? (
+        // The same exception with room to read it: centred, wide, scrolling inside; Esc or a click outside closes it.
+        <Dialog onClose={() => setLarge(false)} dismissable className="xv-dialog">
+          <div className="xv-dialog__in">
+            <div className="xv-dialog__bar">
+              <span className="xv-dialog__title">Exception</span>
+              <CloseButton onClick={() => setLarge(false)} />
+            </div>
+            <div className="xv-dialog__body">
+              <ExceptionView payload={payload} attributes={attributes} aside={aside} />
+            </div>
+          </div>
+        </Dialog>
+      ) : null}
     </article>
   );
 }
@@ -182,7 +208,8 @@ function FrameRowView({ frame: f, open, onToggle, lead, more, nested = false }: 
         {more}
         {f.inApp ? <span className="xv-pill">In app</span> : null}
         <CopyAction className="xv-icon xv-frame__copy" icon="copy" iconOnly label="Copy" ariaLabel={`Copy ${frameLocation(f)}`} text={() => [frameLocation(f), ...lines.map((l) => l.code)].filter(Boolean).join("\n")} />
-        {canOpen ? (
+        {/* The "Called from" row has its own toggle (Show N more frames); its place still opens the frame. */}
+        {canOpen && !more ? (
           <button type="button" className="xv-icon xv-frame__chev" aria-label={open ? "Close frame" : "Open frame"} aria-expanded={open} onClick={onToggle}>
             <Icon name={open ? "chevronUp" : "chevronDown"} />
           </button>

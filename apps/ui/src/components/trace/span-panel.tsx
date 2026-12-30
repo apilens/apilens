@@ -288,7 +288,7 @@ function SpanLog({ project, traceId, log, focused, traceStartMs }: { project: st
     const stack = full?.payload?.trim() || full?.attributes?.["exception.stacktrace"]?.trim() || message;
     return (
       <li ref={item} className={`trs-errcard${focused ? " is-focused" : ""}`}>
-        <ExceptionView payload={stack} attributes={full?.attributes} aside={when} />
+        <ExceptionView payload={stack} attributes={full?.attributes} aside={when} expandable />
         {detail?.state === "loading" ? <p className="trs-note">Loading the stack trace…</p> : null}
         {detail?.state === "failed" ? <p className="trs-note is-error">Couldn’t load the stack trace.</p> : null}
       </li>
