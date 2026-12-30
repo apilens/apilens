@@ -64,11 +64,10 @@ function TracesMenuBody({ project, defaultEnvironment, apps: appsRead }: { proje
   );
 }
 
-const LABELS: Record<TraceFacetField, string> = { status: "Status", kind: "Type", app: "App", endpoint: "Endpoint" };
-const ORDER: readonly TraceFacetField[] = ["status", "kind", "app", "endpoint"];
-/** Lists with more values than this get a search box, as Explore's. */
-const SEARCH_FROM = 9;
-const SEARCH_DEBOUNCE_MS = 400;
+/** The sidebar's fields; the endpoint filter stays in the filter row only. */
+type PanelField = Exclude<TraceFacetField, "endpoint">;
+const LABELS: Record<PanelField, string> = { status: "Status", kind: "Type", app: "App" };
+const ORDER: readonly PanelField[] = ["status", "kind", "app"];
 const LIST_MAX = 215;
 const PAGE = 10;
 
@@ -79,20 +78,17 @@ type Value = { value: string; count: number };
 type Read = { state: "loading" } | { state: "error" } | { state: "ok"; values: Value[]; hasMore: boolean };
 
 /** The value of a field the query holds; a trace filter takes one value per field. */
-function picked(q: TracesQuery, field: TraceFacetField): string {
+function picked(q: TracesQuery, field: PanelField): string {
   if (field === "status") return q.outcome;
   if (field === "kind") return q.kind;
-  if (field === "app") return q.app;
-  return q.method && q.path ? `${q.method} ${q.path}` : "";
+  return q.app;
 }
 
 /** `q` with `field` set to `value` ("" clears it). */
-function withValue(q: TracesQuery, field: TraceFacetField, value: string): TracesQuery {
+function withValue(q: TracesQuery, field: PanelField, value: string): TracesQuery {
   if (field === "status") return { ...q, outcome: value as TracesQuery["outcome"] };
   if (field === "kind") return { ...q, kind: value as TracesQuery["kind"] };
-  if (field === "app") return { ...q, app: value };
-  const at = value.indexOf(" ");
-  return at > 0 ? { ...q, method: value.slice(0, at), path: value.slice(at + 1) } : { ...q, method: "", path: "" };
+  return { ...q, app: value };
 }
 
 /** The facet filters the panel can reset at once (time, environment and the rest stay). */
@@ -106,7 +102,7 @@ const facetsSet = (q: TracesQuery) => ORDER.filter((f) => picked(q, f) !== "").l
  */
 export function TraceFacetPanel({ project, query: q, apps, onChange, refresh }: { project: string; query: TracesQuery; apps: NamedApp[] | null | undefined; onChange: (next: TracesQuery) => void; refresh: number }) {
   const [open, setOpen] = useStored<Record<string, boolean>>("apilens.traces.facets.open.v1", {}, isOpenMap);
-  const isOpen = (f: TraceFacetField) => open[f] ?? true;
+  const isOpen = (f: PanelField) => open[f] ?? true;
   return (
     <div className="exf exf--x" role="region" aria-label="Filters">
       <div className="exf-scroll">
@@ -133,7 +129,7 @@ function Facet({
   refresh,
 }: {
   project: string;
-  field: TraceFacetField;
+  field: PanelField;
   query: TracesQuery;
   apps: NamedApp[] | null | undefined;
   onChange: (next: TracesQuery) => void;
@@ -143,18 +139,11 @@ function Facet({
 }) {
   const id = useId();
   const [read, setRead] = useState<Read>({ state: "loading" });
-  const [search, setSearch] = useState("");
-  const [needle, setNeedle] = useState("");
   const [limit, setLimit] = useState(PAGE);
   const [again, setAgain] = useState(0);
   const value = picked(q, field);
   // The field's own filter is left out by the API; the URL still names it, which is harmless.
-  const url = `/api/projects/${encodeURIComponent(project)}/traces/facets${tracesSearch(q)}&${new URLSearchParams({ field, limit: String(limit), ...(needle ? { search: needle } : {}) })}`;
-
-  useEffect(() => {
-    const t = window.setTimeout(() => setNeedle(search.trim()), SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(t);
-  }, [search]);
+  const url = `/api/projects/${encodeURIComponent(project)}/traces/facets${tracesSearch(q)}&${new URLSearchParams({ field, limit: String(limit) })}`;
 
   useEffect(() => {
     if (!open) return;
@@ -170,7 +159,6 @@ function Facet({
 
   const label = (v: string) => (field === "status" ? (STATUS_TEXT[v] ?? v) : field === "kind" ? (KIND_TEXT[v] ?? v) : field === "app" ? (apps ? appName(apps, v) : v) : v);
   const values = read.state === "ok" ? read.values : [];
-  const searchable = field === "endpoint" && (needle !== "" || values.length > SEARCH_FROM || (read.state === "ok" && read.hasMore));
 
   return (
     <section className={`exf-facet${open ? " is-open" : ""}`} aria-labelledby={`${id}-h`}>
@@ -192,33 +180,10 @@ function Facet({
               Reset
             </button>
           </Tip>
-        ) : !open ? (
-          <span className="exf-any">Any</span>
         ) : null}
       </div>
       {open ? (
         <div className="exf-facet__body" id={`${id}-b`}>
-          {searchable ? (
-            <div className="ah-search">
-              <Icon name="search" />
-              <input
-                type="search"
-                aria-label={`Search ${LABELS[field]}`}
-                placeholder="Search"
-                value={search}
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape" && search) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setSearch("");
-                  }
-                }}
-              />
-            </div>
-          ) : null}
           {read.state === "error" ? (
             <p className="exf-note">
               Couldn’t load the counts.{" "}
@@ -237,14 +202,7 @@ function Facet({
             </ul>
           ) : values.length === 0 ? (
             <div className="exf-empty">
-              {needle ? (
-                <>
-                  <p className="exf-empty__title">No results found</p>
-                  <p>Try a different search term</p>
-                </>
-              ) : (
-                <p>No values in this range</p>
-              )}
+              <p>No values in this range</p>
             </div>
           ) : (
             <ul className="exf-list" aria-label={`${LABELS[field]} values`} style={{ maxHeight: LIST_MAX }}>
@@ -273,20 +231,16 @@ function Facet({
 }
 
 /** One value: Explore's row (checkbox, label, count, Only on hover); Status shows Explore's level dot. */
-function ValueRow({ field, value, label, count, checked, onSet }: { field: TraceFacetField; value: string; label: string; count: number; checked: boolean; onSet: (on: boolean) => void }) {
+function ValueRow({ field, value, label, count, checked, onSet }: { field: PanelField; value: string; label: string; count: number; checked: boolean; onSet: (on: boolean) => void }) {
   const id = useId();
   return (
     <li className={`exf-item${checked ? " is-checked" : ""}`}>
       <input id={id} type="checkbox" checked={checked} onChange={(e) => onSet(e.target.checked)} />
-      <label htmlFor={id} className={`exf-label${field === "endpoint" ? " is-mono" : ""}`} title={label}>
+      <label htmlFor={id} className="exf-label" title={label}>
         {field === "status" ? (
           <span className="exf-level">
             <span className={`exf-dot exf-dot--${value === "error" ? "error" : "success"}`} aria-hidden="true" />
             <span className="exf-level__name">{label}</span>
-          </span>
-        ) : field === "endpoint" ? (
-          <span className="exf-path">
-            <bdi>{label}</bdi>
           </span>
         ) : (
           <span className="exf-label__text">{label}</span>
