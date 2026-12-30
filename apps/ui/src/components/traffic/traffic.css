@@ -254,7 +254,6 @@ a.tr-kpi__link:focus-visible { outline: 2px solid var(--accent-ink); outline-off
    Neutral shades from ink, except status, whose colours mean something. */
 
 /* The filter bar takes the filter row's room after the sidebar toggle. */
-.tr-tools__scope .tr-fbar { flex: 1; min-width: 0; height: 100%; }
 .tr-tools__scope { height: 100%; overflow: visible; }
 
 @media (max-width: 1279px) {
@@ -294,9 +293,6 @@ a.tr-kpi__link:focus-visible { outline: 2px solid var(--accent-ink); outline-off
 .tr .tr-table tbody tr td:last-child { border-radius: 0 var(--radius-control) var(--radius-control) 0; }
 
 @media (max-width: 1079px) {
-}
-@media (max-width: 760px) {
-  .tr-head .exp-clear { display: none; }
 }
 
 /* Drill-down counts read as plain numbers; the underline comes on hover or focus. */

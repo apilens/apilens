@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { asExploreQuery, pickedScope } from "@/lib/explore-query";
 import { TRAFFIC_RANGES, type TrafficState, trafficHref } from "@/lib/traffic";
-import { ExploreTimeRange, type RangePick, TimeRangePill } from "../explore/time-range";
+import { ExploreTimeRange, type RangePick, TimeRangeFilter } from "../explore/time-range";
 
 /**
  * Applies a pick from Explore's date picker to Traffic. Traffic reads its four presets as ranges;
@@ -24,11 +24,8 @@ export function TrafficTimeRange({ project, query: q }: { project: string; query
   return <ExploreTimeRange query={asExploreQuery(q)} onRange={onRange} />;
 }
 
-/**
- * The filter bar's Time range pill, Explore's (TimeRangePill): absent at the default 24 hours,
- * otherwise `Time range = Last 7 days` (or the window), opening the same date picker; × resets.
- */
-export function TrafficTimePill({ project, query: q }: { project: string; query: TrafficState }) {
+/** The page filters' Time range, Explore's (TimeRangeFilter). */
+export function TrafficTimeFilter({ project, query: q }: { project: string; query: TrafficState }) {
   const onRange = useTrafficRange(project, q);
-  return <TimeRangePill query={asExploreQuery(q)} onRange={onRange} />;
+  return <TimeRangeFilter query={asExploreQuery(q)} onRange={onRange} />;
 }

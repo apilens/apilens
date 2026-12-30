@@ -3,14 +3,16 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { paramsRecord } from "@/lib/explore-query";
+import { asExploreQuery, paramsRecord, pickedScope } from "@/lib/explore-query";
 import type { NamedApp, TraceHistogram } from "@/lib/identity";
 import { sdkSetupPath } from "@/lib/landing";
 import { envParam, envToRestore, hasEnv, hrefWithEnv, rememberEnv, rememberedEnv } from "@/lib/scope-defaults";
 import { MAX_SEARCH, type TracesQuery, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, searchFooter, tracesApi, tracesHref } from "@/lib/traces";
 import type { HistogramAnswer, SpanSearchAnswer, TraceListAnswer, TraceListPage } from "@/lib/traces-read";
-import { appName } from "@/lib/traffic";
+import { TRAFFIC_RANGES, appName } from "@/lib/traffic";
 import { FilterIcon } from "../explore/filter-icons";
+import { PageFilters } from "../explore/page-filters";
+import { TimeRangeFilter } from "../explore/time-range";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
 import { Tip } from "../explore/tip";
@@ -261,8 +263,27 @@ export function TracesExplorer({
 
   const head = (
     <TracesHead
-      scopes={
-        <>
+    >
+      <Tip label="Refresh traces">
+        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon" aria-label="Refresh traces" aria-busy={refreshing || undefined} onClick={refresh}>
+          {refreshing ? (
+            <span className="ex-tbtn__spin">
+              <Icon name="loader" />
+            </span>
+          ) : (
+            <Icon name="refresh" />
+          )}
+        </button>
+      </Tip>
+    </TracesHead>
+  );
+
+  return (
+    <div className="trx">
+      {head}
+      <div className="trx-tools" role="group" aria-label="Filters">
+        {/* App, Environment and Time range: the page filters, joined, as Explore's (PageFilters). */}
+        <PageFilters>
           {/* Shown while the apps are read or when they could not be, so the row never shifts. */}
           <ScopePick
             field="app"
@@ -287,27 +308,14 @@ export function TracesExplorer({
               go({ ...q, env });
             }}
           />
-        </>
-      }
-    >
-      <Tip label="Refresh traces">
-        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon" aria-label="Refresh traces" aria-busy={refreshing || undefined} onClick={refresh}>
-          {refreshing ? (
-            <span className="ex-tbtn__spin">
-              <Icon name="loader" />
-            </span>
-          ) : (
-            <Icon name="refresh" />
-          )}
-        </button>
-      </Tip>
-    </TracesHead>
-  );
-
-  return (
-    <div className="trx">
-      {head}
-      <div className="trx-tools" role="group" aria-label="Filters">
+                  <TimeRangeFilter
+            query={asExploreQuery(q)}
+            onRange={(r) => {
+              const s = pickedScope(r, TRAFFIC_RANGES);
+              go("range" in s ? { ...q, range: s.range as TracesQuery["range"], from: "", to: "" } : { ...q, ...s });
+            }}
+          />
+        </PageFilters>
         <TraceFilters project={project} query={q} onChange={go} end={<SpanSearchField value={q.q} onSearch={(text) => go({ ...q, q: text })} />} />
       </div>
       {dropped.length ? (
@@ -417,7 +425,7 @@ export function TracesExplorer({
 }
 
 /** The title row, Explore's: the page's name with what its traces are, its scopes, then its actions. */
-function TracesHead({ scopes, children }: { scopes: ReactNode; children: ReactNode }) {
+function TracesHead({ children }: { children: ReactNode }) {
   return (
     <header className="exr-head trx-head">
       <h1 className="exr-title">Traces</h1>
@@ -426,9 +434,6 @@ function TracesHead({ scopes, children }: { scopes: ReactNode; children: ReactNo
           <Icon name="help" />
         </span>
       </Tip>
-      <div className="exr-scopes trx-scopes" role="group" aria-label="Scope">
-        {scopes}
-      </div>
       <div className="exr-head__end">{children}</div>
     </header>
   );
