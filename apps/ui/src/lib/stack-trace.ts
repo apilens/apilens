@@ -24,6 +24,16 @@ export interface StackFrame {
   note?: string;
   /** The frame's local variables as `name`, `value` (Python's opt-in capture_locals); absent without them. */
   locals?: [string, string][];
+  /** Source lines around the line that ran, in order, that line marked `current` (the SDK's source context); absent without them. */
+  context?: ContextLine[];
+}
+
+/** One line of a frame's source context. */
+export interface ContextLine {
+  line: number;
+  code: string;
+  /** The line that ran. */
+  current: boolean;
 }
 
 export interface ExceptionBlock {
@@ -125,6 +135,9 @@ function dedent(lines: string[]): string {
   return lines.map((l) => l.slice(pad).trimEnd()).join("\n");
 }
 
+/** A source context row: `    > 144 | code` (the line that ran) or `      139 | code`. */
+const CONTEXT_ROW = /^\s{4}([> ]) *(\d+) \| ?(.*)$/;
+
 function pythonBlock(lines: string[]): ExceptionBlock {
   const frames: StackFrame[] = [];
   const header: string[] = [];
@@ -141,19 +154,34 @@ function pythonBlock(lines: string[]): ExceptionBlock {
       // Every indented line under the frame is its source: Python 3.13 prints a statement that
       // spans lines in full (`...<3 lines>...` for the middle). The `^^^^` / `~~~^^` lines Python
       // 3.11+ prints under the code are dropped.
-      // The SDK's capture_locals adds `    Locals:` and `      name = value` lines after the source.
+      // The SDK adds `    Context:` (`      139 | code`, the line that ran as `    > 144 | code`)
+      // and `    Locals:` (`      name = value`) sections after the source.
       const src: string[] = [];
       const locals: [string, string][] = [];
-      let inLocals = false;
+      const context: ContextLine[] = [];
+      let section: "src" | "context" | "locals" = "src";
       while (lines[i + 1] !== undefined && /^\s{4,}\S/.test(lines[i + 1]) && !PY_FRAME.test(lines[i + 1])) {
         i++;
-        if (lines[i].trim() === "Locals:") inLocals = true;
-        else if (inLocals) {
+        const t = lines[i].trim();
+        if (t === "Context:") section = "context";
+        else if (t === "Locals:") section = "locals";
+        else if (section === "context") {
+          const m = lines[i].match(CONTEXT_ROW);
+          if (m) context.push({ line: Number(m[2]), code: m[3], current: m[1] === ">" });
+        } else if (section === "locals") {
           const m = lines[i].match(/^\s{6,}(\S+?) = (.*)$/);
           if (m) locals.push([m[1], m[2]]);
         } else if (!/^\s+[~^]+\s*$/.test(lines[i])) src.push(lines[i]);
       }
-      frames.push({ fn: f[3] ?? "", file: f[1], line: Number(f[2]), code: src.length ? dedent(src) : "", inApp: pyInApp(f[1]), ...(locals.length ? { locals } : {}) });
+      frames.push({
+        fn: f[3] ?? "",
+        file: f[1],
+        line: Number(f[2]),
+        code: src.length ? dedent(src) : "",
+        inApp: pyInApp(f[1]),
+        ...(locals.length ? { locals } : {}),
+        ...(context.length ? { context } : {}),
+      });
     } else if (/^\s/.test(line)) {
       frames.push({ fn: "", file: "", line: null, code: "", inApp: false, note: trimmed });
     } else {
@@ -345,4 +373,37 @@ export function exceptionTags(attributes: Record<string, string> | null | undefi
   const handled = a["exception.handled"] ?? (a["exception.escaped"] === undefined ? undefined : a["exception.escaped"] === "true" ? "false" : "true");
   if (handled !== undefined) out.push({ key: "handled", value: handled, bad: handled === "false" });
   return out;
+}
+
+/**
+ * A block's frames as the exception view lists them (newest first, notes left out): each frame of
+ * the app's own is its own row; each run of library frames between them is one row led by its
+ * first frame (the one that called into the app's code above it), the rest of the run folded
+ * behind it. With no frame of the app's own, the newest frame stands as its own row so the place
+ * that raised is never folded away.
+ */
+export type FrameRow = { kind: "frame"; frame: StackFrame; key: string } | { kind: "library"; frames: StackFrame[]; key: string };
+
+export function frameRows(newest: readonly StackFrame[]): FrameRow[] {
+  const frames = newest.filter((f) => !f.note);
+  const anyApp = frames.some((f) => f.inApp);
+  const rows: FrameRow[] = [];
+  let run: StackFrame[] = [];
+  const flush = (at: number) => {
+    if (run.length) rows.push({ kind: "library", frames: run, key: `lib-${at}` });
+    run = [];
+  };
+  frames.forEach((f, i) => {
+    if (f.inApp || (!anyApp && i === 0)) {
+      flush(i);
+      rows.push({ kind: "frame", frame: f, key: `f-${i}` });
+    } else run.push(f);
+  });
+  flush(frames.length);
+  return rows;
+}
+
+/** The row that starts open: the newest frame of the app's own, else the newest frame. */
+export function openFrameKey(rows: readonly FrameRow[]): string | null {
+  return rows.find((r) => r.kind === "frame")?.key ?? null;
 }

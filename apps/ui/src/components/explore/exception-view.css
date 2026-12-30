@@ -1,6 +1,6 @@
-/* An exception (exception-view.tsx): type and message, tags, then frame cards (location bar,
-   numbered code with the raising line marked, locals), library frames folded, causes folded.
-   Colour only says what went wrong (the type, an unhandled tag); code tokens are quiet. */
+/* An exception (exception-view.tsx): type and message, tags, then frames as compact rows (the
+   newest frame of the app's own open on its source, the line that ran on a quiet background, its
+   locals), library runs folded, causes folded. Colour says what went wrong; code tokens are quiet. */
 .xv { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .xv-list { display: flex; flex-direction: column; gap: var(--space-5); }
 .xv-head { display: flex; align-items: flex-start; gap: var(--space-2); }
@@ -20,22 +20,33 @@
 .xv-tag__v { padding: 0 8px; border-left: 1px solid var(--border); color: var(--ink); }
 .xv-tag.is-bad .xv-tag__v { background: var(--error-tint); color: var(--error); }
 
-/* Frames: one card each, the location bar on top. */
+/* Frames: compact rows in one hairline box, newest first. A row opens to its code and locals. */
 .xv-frames { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-card); }
-.xv-frame + .xv-frame { border-top: 1px solid var(--border); }
-.xv-frame__head { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 4px 8px 4px 12px; background: var(--surface-2); }
-.xv-frame__at { flex: 1; min-width: 0; margin: 0; color: var(--ink); font: 400 12px/18px var(--font-mono); overflow-wrap: anywhere; }
+.xv-frame + .xv-frame, .xv-frame + .xv-lib, .xv-lib + .xv-frame, .xv-lib + .xv-lib, .xv-lib .xv-frame + .xv-frame { border-top: 1px solid var(--border); }
+.xv-frame__head { display: flex; align-items: center; gap: var(--space-2); min-height: 34px; padding: 3px 6px 3px 12px; }
+.xv-frame.is-open .xv-frame__head { background: var(--surface-2); }
+.xv-frame__toggle { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: none; color: var(--ink); font: 400 12px/18px var(--font-mono); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.xv-frame__toggle:disabled { cursor: default; }
+.xv-frame__toggle:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
+.xv-frame:not(.is-app) .xv-frame__toggle { color: var(--ink-soft); }
+.xv-frame__lead { color: var(--ink-muted); font-family: var(--font-sans); }
 .xv-frame__in { color: var(--ink-muted); }
-.xv-frame:not(.is-app) .xv-frame__at { color: var(--ink-soft); }
+.xv-frame.is-nested .xv-frame__head { padding-left: 24px; }
+/* Copy shows on hover, focus or an open row; the chevron always. */
+.xv-frame__copy { opacity: 0; transition: opacity .12s; }
+.xv-frame__head:hover .xv-frame__copy, .xv-frame__head:focus-within .xv-frame__copy, .xv-frame.is-open .xv-frame__copy { opacity: 1; }
+@media (hover: none) { .xv-frame__copy { opacity: 1; } }
 .xv-pill { flex: none; padding: 0 6px; border-radius: var(--radius-label); background: var(--accent-soft); color: var(--accent-ink); font: 500 11px/18px var(--font-sans); }
 
-/* Code: numbered rows, the raising statement marked; long lines scroll sideways here only. */
-.xv-code { overflow-x: auto; padding: 6px 0; background: var(--surface-1); font: 400 12px/20px var(--font-mono); }
-.xv-code__row { display: flex; min-width: max-content; background: color-mix(in srgb, var(--error) 8%, transparent); box-shadow: inset 2px 0 0 var(--error); }
+/* Code: numbered rows; the line that ran marked by a quiet background. Long lines scroll sideways here only. */
+.xv-code { overflow-x: auto; padding: 4px 0; border-top: 1px solid var(--border); background: var(--surface-1); font: 400 12px/20px var(--font-mono); }
+.xv-code__row { display: flex; min-width: max-content; }
+.xv-code__row.is-current { background: color-mix(in srgb, var(--error) 10%, transparent); }
 .xv-code__ln { flex: none; min-width: 44px; padding-right: 12px; color: var(--ink-muted); text-align: right; user-select: none; }
+.xv-code__row.is-current .xv-code__ln { color: var(--ink-soft); }
 .xv-code__text { padding-right: 16px; color: var(--ink); font: inherit; white-space: pre; }
-.xv-tok--kw { color: var(--error); }
-.xv-tok--str { color: var(--accent-ink); }
+.xv-tok--kw { color: var(--accent-ink); }
+.xv-tok--str { color: color-mix(in srgb, var(--chart-accent) 60%, var(--ink)); }
 .xv-tok--num { color: var(--warn); }
 .xv-tok--com { color: var(--ink-muted); font-style: italic; }
 
@@ -45,13 +56,12 @@
 .xv-locals__row + .xv-locals__row { border-top: 1px solid var(--border); }
 .xv-locals dt { color: var(--ink-soft); overflow-wrap: anywhere; }
 .xv-locals dd { margin: 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.xv-link { padding: 0; border: 0; background: none; color: var(--accent-ink); font: 400 12px/18px var(--font-sans); cursor: pointer; }
+.xv-link:hover { text-decoration: underline; }
 
-/* The footer: where the app's code was called from, and the folded library frames. */
-.xv-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--surface-2); color: var(--ink-muted); font: 400 12px/18px var(--font-sans); }
-.xv-foot__from { min-width: 0; overflow-wrap: anywhere; }
-.xv-foot__at { color: var(--ink-soft); font-family: var(--font-mono); }
-.xv-more { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--ink); font: 500 12px/18px var(--font-sans); cursor: pointer; }
-.xv-more:hover { text-decoration: underline; }
+/* "Show N more frames" on a library run's row. */
+.xv-more { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 4px; border: 0; background: none; color: var(--ink-soft); font: 500 12px/18px var(--font-sans); white-space: nowrap; cursor: pointer; }
+.xv-more:hover { color: var(--ink); text-decoration: underline; }
 .xv-more:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
 .xv-more .cp-ic { width: 14px; height: 14px; }
 

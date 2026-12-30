@@ -2,7 +2,7 @@
 
 import { type ReactNode, useMemo, useState } from "react";
 import { codeTokens } from "@/lib/code-tokens";
-import { type ExceptionBlock, type StackFormat, type StackFrame, exceptionTags, frameLocation, newestFirst, parseException } from "@/lib/stack-trace";
+import { type ExceptionBlock, type StackFormat, type StackFrame, exceptionTags, frameLocation, frameRows, newestFirst, openFrameKey, parseException } from "@/lib/stack-trace";
 import { CopyAction } from "../copy-action";
 import { Icon } from "../icons";
 import "./exception-view.css";
@@ -29,11 +29,10 @@ export function ExceptionList({ items }: { items: readonly ExceptionInput[] }) {
 
 /**
  * One exception, read top down: its type and message, a few tags the SDK sent (how it was caught,
- * whether it was handled), then the app's own frames, latest call first, each with where it is,
- * the code that ran (the raising line marked, keywords and strings coloured), and its local
- * variables when the SDK captured them. The library frames between fold under "Show N more
- * frames"; chained causes follow folded. Only what the traceback holds is shown: a Python
- * traceback carries the failing statement, not the lines around it.
+ * whether it was handled), then its frames, newest first, as compact rows (Frames): the newest
+ * frame of the app's own open on the source around the line that ran, its locals under it.
+ * Chained causes follow folded. Only what the SDK sent is shown: without source context a frame
+ * shows the line that ran alone.
  */
 export function ExceptionView({ payload, attributes, index = null, aside }: ExceptionInput & { index?: string | null; aside?: ReactNode }) {
   const parsed = useMemo(() => parseException(payload), [payload]);
@@ -74,99 +73,164 @@ export function ExceptionView({ payload, attributes, index = null, aside }: Exce
   );
 }
 
-/** A block's frames: the app's own, latest first, the library frames folded between them. */
+/**
+ * A block's frames, newest first, as compact rows: each frame of the app's own is a row; each run
+ * of library frames between them is one row, "Called from" its first frame, the rest behind "Show
+ * N more frames". A row opens to its code; only the newest frame of the app's own starts open.
+ */
 function Frames({ block, format }: { block: ExceptionBlock; format: StackFormat }) {
-  const [all, setAll] = useState(false);
-  const latest = newestFirst(block.frames, format).filter((f) => !f.note);
-  const own = latest.filter((f) => f.inApp);
-  // With no frame of the app's own, the one that raised it stands in.
-  const shown = all ? latest : own.length ? own : latest.slice(0, 1);
-  const hidden = latest.length - shown.length;
-  // The frame that called the oldest one shown: where the app's code was entered from.
-  const last = shown[shown.length - 1];
-  const caller = !all && last ? latest[latest.indexOf(last) + 1] : undefined;
-  if (!latest.length) return null;
+  const rows = useMemo(() => frameRows(newestFirst(block.frames, format)), [block, format]);
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => {
+    const first = openFrameKey(rows);
+    return new Set(first ? [first] : []);
+  });
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (key: string) =>
+    setOpen((o) => {
+      const next = new Set(o);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  if (!rows.length) return null;
   return (
     <div className="xv-frames">
-      {shown.map((f, i) => (
-        <FrameCard key={i} frame={f} />
-      ))}
-      {hidden > 0 || all ? (
-        <p className="xv-foot">
-          {caller ? (
-            <span className="xv-foot__from" title={frameLocation(caller)}>
-              Called from: <span className="xv-foot__at">{shortLocation(caller)}</span>
-            </span>
-          ) : (
-            <span />
-          )}
-          <button type="button" className="xv-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-            {all ? "Show only the app's frames" : `Show ${hidden} more ${hidden === 1 ? "frame" : "frames"}`}
-            <Icon name={all ? "chevronUp" : "chevronDown"} />
-          </button>
-        </p>
-      ) : null}
+      {rows.map((r) => {
+        if (r.kind === "frame") return <FrameRowView key={r.key} frame={r.frame} open={open.has(r.key)} onToggle={() => toggle(r.key)} />;
+        const [lead, ...rest] = r.frames;
+        const shown = unfolded.has(r.key);
+        return (
+          <div key={r.key} className="xv-lib">
+            <FrameRowView
+              frame={lead}
+              open={open.has(`${r.key}-0`)}
+              onToggle={() => toggle(`${r.key}-0`)}
+              lead={rest.length ? "Called from" : undefined}
+              more={
+                rest.length ? (
+                  <button
+                    type="button"
+                    className="xv-more"
+                    aria-expanded={shown}
+                    onClick={() =>
+                      setUnfolded((u) => {
+                        const next = new Set(u);
+                        if (!next.delete(r.key)) next.add(r.key);
+                        return next;
+                      })
+                    }
+                  >
+                    {shown ? "Hide" : `Show ${rest.length} more ${rest.length === 1 ? "frame" : "frames"}`}
+                    <Icon name={shown ? "chevronUp" : "chevronDown"} />
+                  </button>
+                ) : undefined
+              }
+            />
+            {shown
+              ? rest.map((f, i) => <FrameRowView key={i} frame={f} open={open.has(`${r.key}-${i + 1}`)} onToggle={() => toggle(`${r.key}-${i + 1}`)} nested />)
+              : null}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-/** `flask/app.py:852 in dispatch_request`: the last two parts of the path. */
-function shortLocation(f: StackFrame): string {
-  const file = f.file.split(/[\\/]/).slice(-2).join("/");
-  const at = f.line !== null ? `${file}:${f.line}` : file;
-  return f.fn ? `${at} in ${f.fn}` : at;
+/** `flask/app.py:852`: the last parts of the path and the line. */
+function shortFile(f: StackFrame, parts = 3): string {
+  const file = f.file.split(/[\\/]/).slice(-parts).join("/") || f.file;
+  return f.line !== null ? `${file}:${f.line}` : file;
 }
 
-/** One frame: where it is (with In app), its code with line numbers, the raising line marked, then its locals. */
-function FrameCard({ frame: f }: { frame: StackFrame }) {
-  const rows = f.code ? f.code.split("\n") : [];
-  const file = f.file.split(/[\\/]/).slice(-3).join("/") || f.file;
+/** A line of code with light colours (keywords, strings, numbers, comments). */
+function Code({ text }: { text: string }) {
   return (
-    <section className={`xv-frame${f.inApp ? " is-app" : ""}`} aria-label={frameLocation(f)}>
-      <header className="xv-frame__head">
-        <p className="xv-frame__at" title={frameLocation(f)}>
-          <span className="xv-frame__file">{f.line !== null ? `${file}:${f.line}` : file}</span>
+    <code className="xv-code__text">
+      {codeTokens(text).map((t, j) =>
+        t.kind === "plain" ? (
+          t.text
+        ) : (
+          <span key={j} className={`xv-tok--${t.kind}`}>
+            {t.text}
+          </span>
+        ),
+      )}
+    </code>
+  );
+}
+
+/**
+ * One frame as a row: where it is (`main.py:144 in flaky_checkout`), In app for the app's own, Copy
+ * when open or hovered, and a chevron. Open, it shows the source around the line that ran (that line
+ * marked by a quiet background) when the SDK sent it, else the line itself, then the frame's locals.
+ */
+function FrameRowView({ frame: f, open, onToggle, lead, more, nested = false }: { frame: StackFrame; open: boolean; onToggle: () => void; lead?: string; more?: ReactNode; nested?: boolean }) {
+  const lines = f.context?.length ? f.context : f.code ? f.code.split("\n").map((code, i) => ({ line: f.line !== null ? f.line + i : 0, code, current: i === 0 })) : [];
+  const canOpen = lines.length > 0 || Boolean(f.locals?.length);
+  return (
+    <section className={`xv-frame${f.inApp ? " is-app" : ""}${open ? " is-open" : ""}${nested ? " is-nested" : ""}`} aria-label={frameLocation(f)}>
+      <div className="xv-frame__head">
+        <button type="button" className="xv-frame__toggle" aria-expanded={canOpen ? open : undefined} disabled={!canOpen} onClick={onToggle} title={frameLocation(f)}>
+          {lead ? <span className="xv-frame__lead">{lead}: </span> : null}
+          <span className="xv-frame__file">{shortFile(f)}</span>
           {f.fn ? (
             <>
               <span className="xv-frame__in"> in </span>
               <span className="xv-frame__fn">{f.fn}</span>
             </>
           ) : null}
-        </p>
+        </button>
+        {more}
         {f.inApp ? <span className="xv-pill">In app</span> : null}
-        <CopyAction className="xv-icon" icon="copy" iconOnly label="Copy" ariaLabel={`Copy ${frameLocation(f)}`} text={() => [frameLocation(f), f.code].filter(Boolean).join("\n")} />
-      </header>
-      {rows.length ? (
+        <CopyAction className="xv-icon xv-frame__copy" icon="copy" iconOnly label="Copy" ariaLabel={`Copy ${frameLocation(f)}`} text={() => [frameLocation(f), ...lines.map((l) => l.code)].filter(Boolean).join("\n")} />
+        {canOpen ? (
+          <button type="button" className="xv-icon xv-frame__chev" aria-label={open ? "Close frame" : "Open frame"} aria-expanded={open} onClick={onToggle}>
+            <Icon name={open ? "chevronUp" : "chevronDown"} />
+          </button>
+        ) : null}
+      </div>
+      {open && lines.length ? (
         <div className="xv-code" role="group" aria-label="Code">
-          {rows.map((text, i) => (
-            <div key={i} className="xv-code__row">
-              <span className="xv-code__ln">{f.line !== null ? f.line + i : ""}</span>
-              <code className="xv-code__text">
-                {codeTokens(text).map((t, j) =>
-                  t.kind === "plain" ? (
-                    t.text
-                  ) : (
-                    <span key={j} className={`xv-tok--${t.kind}`}>
-                      {t.text}
-                    </span>
-                  ),
-                )}
-              </code>
+          {lines.map((l) => (
+            <div key={l.line + l.code} className={`xv-code__row${l.current ? " is-current" : ""}`}>
+              <span className="xv-code__ln">{l.line || ""}</span>
+              <Code text={l.code} />
             </div>
           ))}
         </div>
       ) : null}
-      {f.locals?.length ? (
-        <dl className="xv-locals" aria-label="Local variables">
-          {f.locals.map(([k, v]) => (
-            <div key={k} className="xv-locals__row">
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
+      {open && f.locals?.length ? <Locals pairs={f.locals} /> : null}
     </section>
+  );
+}
+
+/** A frame's locals: name and value; a long value shows its start and opens in place. */
+function Locals({ pairs }: { pairs: readonly [string, string][] }) {
+  return (
+    <dl className="xv-locals" aria-label="Local variables">
+      {pairs.map(([k, v]) => (
+        <div key={k} className="xv-locals__row">
+          <dt>{k}</dt>
+          <dd>
+            <LocalValue value={v} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const LONG_VALUE = 120;
+
+function LocalValue({ value }: { value: string }) {
+  const [all, setAll] = useState(false);
+  if (value.length <= LONG_VALUE) return <>{value}</>;
+  return (
+    <>
+      {all ? value : `${value.slice(0, LONG_VALUE)}…`}{" "}
+      <button type="button" className="xv-link" onClick={() => setAll((v) => !v)}>
+        {all ? "less" : "more"}
+      </button>
+    </>
   );
 }
 
