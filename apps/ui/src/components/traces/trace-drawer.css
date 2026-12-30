@@ -8,8 +8,10 @@
 /* Explore's request drawer (Figma 5.1 Final · Request drawer, Traces v2 T11): a 44px header (the
    title, then Open request in Explore, Copy link, Open full page and Close), then the facts column
    on the left (DrawerFacts, 196px on surface-2, explore-drawer.css) beside the waterfall. */
-.trp--drawer .trp-head { display: flex; align-items: center; height: 44px; padding: 0 12px 0 16px; }
-.trp--drawer .trp-head__row { flex: 1; min-width: 0; min-height: 0; }
+.trp--drawer .trp-head { display: flex; flex-direction: column; align-items: stretch; padding: 0 12px 0 16px; }
+.trp--drawer .trp-head__row { flex: none; min-width: 0; min-height: 44px; }
+/* The chips sit on their own line under the title, never beside the actions. */
+.trp--drawer .trp-head > :not(.trp-head__row) { margin-top: -6px; padding-bottom: 10px; }
 .trp--drawer .trp-head .trp-title { font: 400 13px/20px var(--font-mono); letter-spacing: normal; }
 .trp--drawer .trp-head__end .ah-btn { height: 26px; padding: 0 10px; font: 400 12px/16px var(--font-sans); }
 .trd-split { flex: 1; min-height: 0; }
@@ -40,3 +42,4 @@
 
 /* The Services fact: one service per line. */
 .trd-service { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trp--drawer .trh-chips { margin-left: 0; padding-left: 0; }
