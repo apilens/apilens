@@ -75,37 +75,41 @@
 /* The frames' columns with the gaps between them; the name takes the room that is left. */
 .trx-table--traces th:nth-child(1) { width: 24px; }
 .trx-table--traces th:nth-child(2) { width: 150px; }
-.trx-table--traces th:nth-child(4) { width: 170px; }
-.trx-table--traces th:nth-child(5) { width: 30%; }
-.trx-table--traces th:nth-child(6) { width: 64px; }
-.trx-table--traces th:nth-child(7) { width: 140px; }
+.trx-table--traces th:nth-child(3) { width: 84px; }
+.trx-table--traces th:nth-child(5) { width: 170px; }
+.trx-table--traces th:nth-child(6) { width: 200px; }
+.trx-table--traces th:nth-child(7) { width: 64px; }
+.trx-table--traces th:nth-child(8) { width: 88px; }
 /* Columns hidden from the Columns menu. */
-.trx-table--traces[data-hide~="services"] :is(th, td):nth-child(4),
-.trx-table--traces[data-hide~="timeline"] :is(th, td):nth-child(5),
-.trx-table--traces[data-hide~="spans"] :is(th, td):nth-child(6),
-.trx-table--traces[data-hide~="duration"] :is(th, td):nth-child(7) { display: none; }
+.trx-table--traces[data-hide~="services"] :is(th, td):nth-child(5),
+.trx-table--traces[data-hide~="timeline"] :is(th, td):nth-child(6),
+.trx-table--traces[data-hide~="spans"] :is(th, td):nth-child(7),
+.trx-table--traces[data-hide~="duration"] :is(th, td):nth-child(8) { display: none; }
+/* The trace's id as its first 8 characters (the whole id on hover). */
+.trx-table td.trx-id { color: var(--ink-muted); }
 /* The time and the timeline sit above the row's link, so their hover cards open (Explore's). */
 .trx-table .exl-time, .trx-shape { position: relative; z-index: 1; }
 .trx-table tbody tr:hover .exl-time { border-bottom-color: var(--ink-muted); }
 /* The Trace cell: the request's name, then its status code when it has one. */
 .trx-trace { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .trx-trace .trx-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.trx-code { flex: none; }
+.trx-method { color: var(--ink-soft); }
+.trx-code { flex: none; color: var(--ink-muted); font: 400 12px/16px var(--font-mono); }
+.trx-code.is-warn { color: var(--warn); }
+.trx-code.is-error { color: var(--error); }
 /* The Timeline cell: one 14px bar of the trace's spans, coloured by service; gaps stay empty. */
-.trx-shape { display: block; height: 14px; overflow: hidden; border-radius: var(--radius-mark); background: var(--surface-2); cursor: pointer; }
+.trx-shape { display: block; height: 8px; overflow: hidden; border-radius: var(--radius-mark); background: var(--surface-2); cursor: pointer; }
 .trx-shape--loading { opacity: .5; }
-.trx-shape__seg { position: absolute; top: 0; bottom: 0; min-width: 1px; }
+.trx-shape__seg { position: absolute; top: 0; bottom: 0; min-width: 1px; transition: opacity .12s; }
 .trx-shape__seg.is-gap { background: transparent; }
-.trx-shape__seg:not(.is-gap):hover { filter: brightness(1.2); }
-.trx-shape__seg.is-error { box-shadow: inset 0 -3px 0 var(--error-fill); }
+/* Hovering one service dims the others (Sentry's breakdown). */
+.trx-shape__seg.is-dim { opacity: .3; }
 .trx-shape__card { position: fixed; z-index: 95; transform: translate(-50%, calc(-100% - 8px)); max-width: 320px; padding: 8px 10px; pointer-events: none; font: 400 12px/16px var(--font-sans); text-align: center; }
 .trx-shape__card p { margin: 0; }
 .trx-shape__who { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--ink); }
 .trx-shape__dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-mark); }
 .trx-shape__what { color: var(--ink-muted); }
-.trx-shape__name { overflow: hidden; color: var(--ink-soft); text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
 .trx-shape__dur { color: var(--ink); font-family: var(--font-mono); }
-.trx-shape__err { color: var(--error-fill); }
 .trx-table--spans th:nth-child(2) { width: 192px; }
 .trx-table--spans th:nth-child(3) { width: 132px; }
 .trx-table--spans th:nth-child(4) { width: 212px; }

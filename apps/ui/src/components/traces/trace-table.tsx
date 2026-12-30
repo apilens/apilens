@@ -61,9 +61,9 @@ export function Column({ name, num = false, sorted, onSort, dot = false, legend 
 export type RowOpen = (e: MouseEvent<HTMLAnchorElement>) => void;
 
 /** The row's own link; it covers the whole row. */
-export function RowLink({ href, children, mono = false, onOpen }: { href: string; children: string; mono?: boolean; onOpen?: RowOpen }) {
+export function RowLink({ href, children, mono = false, onOpen, title }: { href: string; children: ReactNode; mono?: boolean; onOpen?: RowOpen; /** The tooltip; the text itself when it is a string. */ title?: string }) {
   return (
-    <Link className={`trx-link${mono ? " is-mono" : ""}`} href={href} prefetch={false} title={children} onClick={onOpen}>
+    <Link className={`trx-link${mono ? " is-mono" : ""}`} href={href} prefetch={false} title={title ?? (typeof children === "string" ? children : undefined)} onClick={onOpen}>
       {children}
     </Link>
   );
@@ -236,18 +236,18 @@ export function TraceTable({
   shapes?: ReadonlyMap<string, TraceShape | null>;
 }) {
   const tz = useTimeZone();
-  const slowest = Math.max(1, ...(rows ?? []).map((r) => r.duration_ms));
   return (
     <TableFrame
       label="Stored traces"
       kind="traces"
       onEnd={onEnd}
       hide={hide}
-      columns={7}
+      columns={8}
       head={
         <>
           <Column name="Status class" dot />
           <Column name={`Time (${zoneLabel(tz)})`} sorted={sort === "latest"} onSort={() => onSort("latest")} />
+          <Column name="ID" />
           <Column name="Trace" />
           <Column name="Services" />
           <Column name="Timeline" />
@@ -268,32 +268,33 @@ export function TraceTable({
                 <span className={`exl-dot${dotClass(r)}`} />
               </td>
               <td className="trx-time">{Number.isNaN(at) ? <span className="trx-none">–</span> : <TimeHover at={at} tz={tz} iso={r.start} />}</td>
+              <td className="trx-id" title={r.trace_id}>
+                {r.trace_id.slice(0, 8)}
+              </td>
               <td>
-                {/* Only a request has a status code, so it rides along with the request's name; a
-                    job or loose trace shows just its name (failure shows in the row's dot). */}
+                {/* Only a request has a status code, so it rides along with the request's name, plain
+                    and coloured only when it is a 4xx or 5xx; a job shows just its name. */}
                 <span className="trx-trace">
-                  <RowLink href={href} mono onOpen={onOpen && ((e) => onOpen(href, e))}>
-                    {request ? `${r.method.toUpperCase()} ${r.path}` : rowTitle(r)}
+                  <RowLink href={href} mono title={request ? `${r.method.toUpperCase()} ${r.path}` : rowTitle(r)} onOpen={onOpen && ((e) => onOpen(href, e))}>
+                    {request ? (
+                      <>
+                        <span className="trx-method">{r.method.toUpperCase()}</span> {r.path}
+                      </>
+                    ) : (
+                      rowTitle(r)
+                    )}
                   </RowLink>
-                  {request && r.root_status_code > 0 ? (
-                    <span className={`ah-badge ah-badge--mono exl-status trx-code${status.tone === "error" ? " ah-badge--5xx" : status.tone === "warn" ? " ah-badge--4xx" : ""}`}>{r.root_status_code}</span>
-                  ) : null}
+                  {request && r.root_status_code > 0 ? <span className={`trx-code${status.tone === "error" ? " is-error" : status.tone === "warn" ? " is-warn" : ""}`}>{r.root_status_code}</span> : null}
                 </span>
               </td>
               <td className="trx-sans">
                 <Services names={r.services ?? []} />
               </td>
               <td className="trx-shapecell">{shapes?.get(r.trace_id) === null ? <Breakdown row={r} /> : <TraceShapeBar shape={shapes?.get(r.trace_id)} durationMs={r.duration_ms} />}</td>
-              <td className="trx-num">
+              <td className={`trx-num${r.errors > 0 ? " trx-spanfail" : ""}`} title={r.errors > 0 ? `${r.errors} of ${r.spans} spans failed` : undefined}>
                 {r.spans.toLocaleString("en-US")}
-                {r.errors > 0 ? <span className="trx-spanfail"> · {r.errors} failed</span> : null}
               </td>
-              <td>
-                <span className="trx-dur">
-                  <Meter label={`${pct(r.duration_ms / slowest)} of the slowest trace on this page`} fill={Math.max(0.02, r.duration_ms / slowest)} parts={[{ key: "duration", value: 1, tone: "accent" }]} />
-                  <span className="trx-dur__n">{formatLatency(r.duration_ms)}</span>
-                </span>
-              </td>
+              <td className="trx-num">{formatLatency(r.duration_ms)}</td>
             </tr>
           );
         }) ?? null

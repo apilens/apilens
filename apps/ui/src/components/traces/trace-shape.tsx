@@ -4,7 +4,6 @@ import { type MouseEvent, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatLatency } from "@/lib/traffic";
 import type { TraceShape } from "@/lib/identity";
-import { spanTitle } from "@/lib/span-title";
 import { type ShapeSegment, shapeSegments } from "@/lib/trace-shape";
 import { serviceColour } from "./trace-table";
 
@@ -49,7 +48,7 @@ export function TraceShapeBar({ shape, durationMs }: { shape: TraceShape | null 
       {segments.map((seg) => (
         <span
           key={`${seg.from}-${seg.span?.span_id ?? "gap"}`}
-          className={`trx-shape__seg${seg.span ? "" : " is-gap"}${seg.span?.error ? " is-error" : ""}`}
+          className={`trx-shape__seg${seg.span ? "" : " is-gap"}${hover?.seg.span && seg.span && seg.span.service !== hover.seg.span.service ? " is-dim" : ""}`}
           style={{ left: `${seg.from * 100}%`, width: `${Math.max(0, (seg.to - seg.from) * 100)}%`, ...(seg.span ? { background: serviceColour(seg.span.service || "?") } : {}) }}
           onMouseEnter={(e) => {
             if (!seg.span) return setHover(null);
@@ -58,12 +57,12 @@ export function TraceShapeBar({ shape, durationMs }: { shape: TraceShape | null 
           }}
         />
       ))}
-      {hover?.seg.span ? <ShapeCard seg={hover.seg} x={hover.x} y={hover.y} /> : null}
+      {hover?.seg.span ? <ShapeCard seg={hover.seg} total={Math.max(durationMs, shape.duration_ms)} x={hover.x} y={hover.y} /> : null}
     </div>
   );
 }
 
-function ShapeCard({ seg, x, y }: { seg: ShapeSegment; x: number; y: number }) {
+function ShapeCard({ seg, total, x, y }: { seg: ShapeSegment; total: number; x: number; y: number }) {
   const s = seg.span;
   if (!s) return null;
   const what = DEP_WORDS[s.dep_kind] || KIND_WORDS[s.kind] || s.kind;
@@ -74,13 +73,7 @@ function ShapeCard({ seg, x, y }: { seg: ShapeSegment; x: number; y: number }) {
         <strong>{s.service || "Unknown service"}</strong>
         {what ? <span className="trx-shape__what"> ({what})</span> : null}
       </p>
-      <p className="trx-shape__name" title={s.name}>
-        {spanTitle(s.name).title}
-      </p>
-      <p className="trx-shape__dur">
-        {formatLatency(s.duration_ms)}
-        {s.error ? <span className="trx-shape__err"> · failed</span> : null}
-      </p>
+      <p className="trx-shape__dur">{formatLatency((seg.to - seg.from) * total)}</p>
     </div>,
     document.body,
   );

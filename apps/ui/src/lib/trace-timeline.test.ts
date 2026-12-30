@@ -108,6 +108,12 @@ describe("the timeline cell", () => {
     expect(segs.map((s) => s.span?.span_id)).toEqual(["a", "b", "a"]);
   });
 
+  it("reads neighbouring spans of one service as one stretch", () => {
+    const segs = shapeSegments([span("root", "", "orders", 0, 100), span("q1", "root", "orders", 10, 20), span("q2", "root", "orders", 30, 20)], 100);
+    expect(segs).toHaveLength(1);
+    expect(segs[0]).toMatchObject({ from: 0, to: 1 });
+  });
+
   it("is empty without spans", () => {
     expect(shapeSegments([], 10)).toEqual([]);
   });

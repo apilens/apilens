@@ -3,7 +3,7 @@
 // the gaps where no span runs left empty. Reads `GET /traces/shapes`.
 import type { TraceShapeSpan } from "./identity";
 
-/** One piece of the bar: `[from, to)` as fractions of the trace, and the span doing the work then. */
+/** One piece of the bar: `[from, to)` as fractions of the trace, and the first span of the service doing the work then. */
 export interface ShapeSegment {
   from: number;
   to: number;
@@ -30,7 +30,7 @@ function depths(spans: readonly TraceShapeSpan[]): Map<string, number> {
 
 /**
  * The bar's segments over `[0, duration]` ms: between each two span edges, the deepest span running
- * (the later start on a tie), merged where one span runs on; empty stretches are gaps.
+ * (the later start on a tie), merged while one service does the work; empty stretches are gaps.
  */
 export function shapeSegments(spans: readonly TraceShapeSpan[], durationMs: number): ShapeSegment[] {
   const total = Math.max(durationMs, ...spans.map((s) => s.start_ms + s.duration_ms), 0);
@@ -53,8 +53,9 @@ export function shapeSegments(spans: readonly TraceShapeSpan[], durationMs: numb
         if (ds > dp || (ds === dp && s.start_ms > pick.start_ms)) pick = s;
       }
     }
+    // One stretch per service at a time: neighbouring spans of one service read as one piece.
     const last = out[out.length - 1];
-    if (last && last.span?.span_id === pick?.span_id && (last.span !== null || pick === null)) last.to = b / total;
+    if (last && (last.span === null ? pick === null : pick !== null && last.span.service === pick.service)) last.to = b / total;
     else out.push({ from: a / total, to: b / total, span: pick });
   }
   return out;
