@@ -75,6 +75,21 @@ export function metricValueText(c: MetricCond): string {
   return String(c.value);
 }
 
+/**
+ * The conditions that can never be met under the Status filter (`status`, e.g. `2xx,3xx`): an
+ * error count above 0 when that class of response is filtered out, so it is always 0 here.
+ */
+export function impossibleMetrics(status: string | undefined, conds: readonly MetricCond[]): MetricCond[] {
+  const terms = (status ?? "").split(",").map((t) => t.trim()).filter(Boolean);
+  if (!terms.length) return [];
+  const has = (cls: "4" | "5") => terms.some((t) => t.startsWith(cls));
+  return conds.filter((c) => {
+    if (c.field !== "client_errors" && c.field !== "server_errors") return false;
+    if (has(c.field === "client_errors" ? "4" : "5")) return false;
+    return c.op === "gt" || (c.op === "eq" && c.value > 0);
+  });
+}
+
 /** The condition in words, for pills and labels: `p95 > 500 ms`. */
 export function metricText(c: MetricCond): string {
   return `${metricLabel(c.field)} ${OP_SYMBOL[c.op]} ${metricValueText(c)}`;

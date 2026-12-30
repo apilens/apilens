@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Exception traces carry source context: `capture_source_context`
+  (`APILENS_CAPTURE_SOURCE_CONTEXT`, on by default) adds a `Context:`
+  section under each of the innermost 10 frames, up to 5 lines before and
+  after the line that ran, the line that ran marked with `>`, each line
+  masked like log text and capped at 200 characters. It comes before
+  `Locals:`. Off under the `metadata` and `redacted` profiles; source that
+  cannot be read adds nothing.
+
 ## 0.5.0 (2026-12-24)
 
 - Application logs (ADR 0025): `capture_logs` (`APILENS_CAPTURE_LOGS`) now

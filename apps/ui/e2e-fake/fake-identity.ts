@@ -214,6 +214,11 @@
 //                                                  test hook: those traces; which reads fail or wait; `apps_down`
 //                                                  makes GET /api/v1/project answer 503. An omitted field is empty,
 //                                                  so {} resets. GET answers the reads since then
+//   GET  /api/v1/traces/{trace_id}/{summary|spans|spans/{span_id}|search}, /api/v1/logs/{id}?project=
+//                                                  the reads of one trace, from what /__fake/trace seeded
+//                                                  (e2e-fake/fake-trace.ts)
+//   POST /__fake/trace {traces?, fail?, delay_ms?} test hook: those traces; which reads fail or wait. {} resets,
+//                                                  and GET answers the reads since then
 //   POST /__fake/query-down {project, down}        test hook: those reads answer 503 for `project`
 //   GET  /api/v1/requests/timeline?project=        the Explore timeline (#587): the seeded request rows in the
 //                                                  window counted per bucket by status class; the log's seed
@@ -383,6 +388,7 @@
 // `node --experimental-strip-types e2e-fake/fake-identity.ts` (Playwright starts it).
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
+import { traceAnswer, oneTraceReads, seedTrace } from "./fake-trace.ts";
 import { seedTraces, traceAppsDown, traceReads, tracesAnswer } from "./fake-traces.ts";
 
 const PORT = Number(process.env.FAKE_IDENTITY_PORT ?? 18080);
@@ -4097,6 +4103,19 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (!user) return problem(res, 401, "unauthenticated");
     if (url.searchParams.get("project") !== PROJECT) return problem(res, 404, "not_found");
     const answer = await tracesAnswer(path, url.searchParams);
+    return answer.status === 200 ? send(res, 200, answer.body) : problem(res, answer.status, answer.code);
+  }
+  // One trace, for its page (e2e-fake/fake-trace.ts); same access rules.
+  if (path === "/__fake/trace") {
+    if (req.method === "GET") return send(res, 200, { reads: oneTraceReads() });
+    seedTrace(await readBody(req));
+    return send(res, 204);
+  }
+  if (req.method === "GET" && /^\/api\/v1\/(traces\/[0-9a-f]{32}\/(summary|spans|search)|traces\/[0-9a-f]{32}\/spans\/[^/]+|logs\/[^/]+)$/.test(path)) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if (url.searchParams.get("project") !== PROJECT) return problem(res, 404, "not_found");
+    const answer = await traceAnswer(path, url.searchParams);
     return answer.status === 200 ? send(res, 200, answer.body) : problem(res, answer.status, answer.code);
   }
   if (req.method === "POST" && path === "/__fake/query-down") {

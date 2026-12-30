@@ -37,7 +37,7 @@ import {
 
 const APP = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
 const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
-const NONE: TracesQuery = { range: "24h", from: "", to: "", env: "", app: "", method: "", path: "", consumer: "", outcome: "", minMs: 0, maxMs: 0, kind: "", dep: "", spanKind: "", sort: "latest", q: "" };
+const NONE: TracesQuery = { range: "24h", from: "", to: "", env: "", app: "", method: "", path: "", consumer: "", outcome: "", minMs: 0, maxMs: 0, kind: "", dep: "", spanKind: "", sort: "latest", q: "", rows: "traces", service: "", spanName: "", attrs: [] };
 const FULL: TracesQuery = {
   range: "7d",
   from: "2026-12-20T10:00:00Z",
@@ -55,6 +55,10 @@ const FULL: TracesQuery = {
   spanKind: "http",
   sort: "slowest",
   q: "SELECT 100% + more",
+  rows: "traces",
+  service: "",
+  spanName: "",
+  attrs: [],
 };
 
 /** The state a link of the page opens with. */
@@ -167,7 +171,7 @@ describe("the API's parameters", () => {
 
   it("asks the page's route handlers with the page's own parameters", () => {
     expect(tracesApi("shop", NONE)).toBe("/api/projects/shop/traces?env=all");
-    expect(tracesApi("shop", { ...NONE, minMs: 500 }, "histogram")).toBe("/api/projects/shop/traces/histogram?env=all&min=500");
+    expect(tracesApi("shop", { ...NONE, minMs: 500 }, "timeline")).toBe("/api/projects/shop/traces/timeline?env=all&min=500");
     expect(tracesApi("shop", NONE, "", "a_b-c")).toBe("/api/projects/shop/traces?env=all&cursor=a_b-c");
     const url = new URL(consumersApi("shop", { ...FULL, from: "", to: "" }, "ac"), "http://x");
     expect([url.pathname, url.searchParams.get("field"), url.searchParams.get("search"), url.searchParams.get("range")]).toEqual(["/api/projects/shop/requests/facets", "consumer", "ac", "7d"]);

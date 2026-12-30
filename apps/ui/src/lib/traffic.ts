@@ -4,6 +4,7 @@
 import { isAppId } from "./capture-policy";
 import { RANGE_LABEL, formatCount, niceMax } from "./consumers";
 import { exploreHrefFor } from "./explore";
+import { type ExploreRange, parseRange, rangeMs, rangeWords as exploreRangeWords } from "./explore-query";
 import { type SummaryPart, errorShare } from "./explore-timeline";
 import type { EndpointTraffic, NamedApp, QueryRange, TrafficPoint, TrafficSummary } from "./identity";
 import { envParam } from "./scope-defaults";
@@ -25,6 +26,11 @@ const MAX_ENV = 64;
  */
 export interface TrafficState {
   range: QueryRange;
+  /**
+   * A relative range that isn't one of the API's (`?range=10m`, `30m`, `3h`): its window ends now
+   * and `range` is the API range that holds it. Absent for the API's own ranges.
+   */
+  last?: ExploreRange;
   env: string;
   app: string;
   /** The filter bar's method (upper case) and route template; "" or absent means all. */
@@ -71,7 +77,7 @@ export function parseTrafficQuery(params: SearchParams): TrafficState {
   const range = first(params.range);
   const env = (first(params.env) ?? "").trim();
   return {
-    range: TRAFFIC_RANGES.includes(range as QueryRange) ? (range as QueryRange) : DEFAULT_RANGE,
+    ...trafficRangeOf(range),
     env: env.length <= MAX_ENV ? env : "",
     app: parseAppParam(params.app),
     method: METHOD_RE.test(first(params.method) ?? "") ? (first(params.method) ?? "").toUpperCase() : "",
@@ -95,6 +101,41 @@ export function parseTrafficQuery(params: SearchParams): TrafficState {
 }
 
 const VIEW_RE = /^[0-9a-f-]{36}$/i;
+
+/** The longest relative range the API reads (7 days). */
+const MAX_LAST_MS = 7 * 24 * 3_600_000;
+
+/**
+ * A `?range=` as Traffic reads it: one of the API's ranges, or a relative range up to 7 days kept
+ * as `last` and read through the smallest API range that holds it; anything else is the default.
+ */
+export function trafficRangeOf(v: string | undefined): { range: QueryRange; last?: ExploreRange } {
+  if (TRAFFIC_RANGES.includes(v as QueryRange)) return { range: v as QueryRange };
+  const raw = (v ?? "").trim().toLowerCase();
+  const token = /^\d{1,5}[mhd]$/.test(raw) && rangeMs(raw) <= MAX_LAST_MS ? parseRange(raw) : null;
+  if (!token) return { range: DEFAULT_RANGE };
+  if (TRAFFIC_RANGES.includes(token as QueryRange)) return { range: token as QueryRange };
+  const ms = rangeMs(token);
+  const holder = TRAFFIC_RANGES.find((r) => rangeMs(r) >= ms) ?? "7d";
+  return { range: holder, last: token };
+}
+
+/** The range as the URL and the time picker say it: `last` when set, else `range`. */
+export const shownRange = (q: Pick<TrafficState, "range" | "last">): string => q.last ?? q.range;
+
+/**
+ * The window the reads ask for: a picked window as it is, a relative range (`last`) ending now,
+ * else nothing (the range's own window).
+ */
+export function readWindow(q: Pick<TrafficState, "last" | "from" | "to">, now = Date.now()): { from?: string; to?: string } {
+  if (q.from && q.to) return { from: q.from, to: q.to };
+  if (!q.last) return {};
+  const iso = (t: number) => new Date(Math.floor(t / 1000) * 1000).toISOString().replace(".000Z", "Z");
+  return { from: iso(now - rangeMs(q.last)), to: iso(now) };
+}
+
+/** The range in words: `24 hours`, `10 minutes`. */
+const rangeLabel = (q: Pick<TrafficState, "range" | "last">): string => (q.last ? exploreRangeWords(q.last) : RANGE_LABEL[q.range]);
 
 /** A page's `?app=` (#976): an app id, lower-cased, else "" for all apps. */
 export function parseAppParam(v: string | string[] | undefined): string {
@@ -120,7 +161,7 @@ export function appName(apps: readonly NamedApp[] | null | undefined, id: string
 
 function scopeParams(q: Partial<TrafficState>): string {
   const p = new URLSearchParams();
-  if (q.range) p.set("range", q.range);
+  if (q.range) p.set("range", q.last ?? q.range);
   if (q.env !== undefined) p.set("env", envParam(q.env));
   if (q.app) p.set("app", q.app);
   const s = p.toString();
@@ -150,15 +191,15 @@ export function trafficHref(project: string, q: Partial<TrafficState>): string {
  * that app's endpoint (a Traffic row is one app's endpoint, #976).
  */
 export function endpointHref(project: string, ep: Pick<EndpointTraffic, "method" | "path">, q: Partial<TrafficState>): string {
-  return exploreHrefFor(project, { range: q.range ?? DEFAULT_RANGE, env: q.env, app: q.app, method: ep.method, path: ep.path, from: q.from, to: q.to });
+  return exploreHrefFor(project, { range: (q.last ?? q.range ?? DEFAULT_RANGE) as QueryRange, env: q.env, app: q.app, method: ep.method, path: ep.path, from: q.from, to: q.to });
 }
 
 /**
  * The scope in words, for empty states and chart summaries: `the last 24 hours in production`,
  * then `for Billing` when one app is in scope (`appLabel` is its name).
  */
-export function scopeText(q: Pick<TrafficState, "range" | "env" | "from" | "to"> & { app?: string }, appLabel?: string): string {
-  const when = q.from && q.to ? "the selected window" : `the last ${RANGE_LABEL[q.range]}`;
+export function scopeText(q: Pick<TrafficState, "range" | "last" | "env" | "from" | "to"> & { app?: string }, appLabel?: string): string {
+  const when = q.from && q.to ? "the selected window" : `the last ${rangeLabel(q)}`;
   return `${when}${q.env ? ` in ${q.env}` : ""}${q.app && appLabel ? ` for ${appLabel}` : ""}`;
 }
 
@@ -409,7 +450,7 @@ export function sortEndpoints(endpoints: readonly EndpointTraffic[], sort: Endpo
     .map((x) => x.e);
 }
 
-// Declared routes and path search (#1003) ---------------------------------------------------------
+// Path search (#1003) ----------------------------------------------------------------------------
 
 /** The longest path search the table takes. */
 export const MAX_ENDPOINT_SEARCH = 200;
@@ -427,23 +468,6 @@ export function searchEndpoints(endpoints: readonly EndpointTraffic[], search: s
   const needle = search.trim().toLowerCase();
   if (!needle) return [...endpoints];
   return endpoints.filter((e) => `${e.method.toUpperCase()} ${e.path}`.toLowerCase().includes(needle));
-}
-
-/**
- * The endpoints with traffic apart from the routes an app declared without any (`discovered_only`):
- * those have zero counts, so the table would show them like fast endpoints; they are listed on
- * their own instead.
- */
-export function splitDeclared(endpoints: readonly EndpointTraffic[]): { active: EndpointTraffic[]; declared: EndpointTraffic[] } {
-  const active: EndpointTraffic[] = [];
-  const declared: EndpointTraffic[] = [];
-  for (const e of endpoints) (e.discovered_only ? declared : active).push(e);
-  return { active, declared };
-}
-
-/** `3 declared routes without traffic`, `1 declared route without traffic`. */
-export function declaredLabel(n: number): string {
-  return `${n.toLocaleString("en-US")} declared ${n === 1 ? "route" : "routes"} without traffic`;
 }
 
 export const TRAFFIC_LOAD_FAILED ="We couldn’t load traffic just now.";
@@ -497,8 +521,8 @@ export function endpointsCsv(rows: readonly EndpointExportRow[]): string {
 }
 
 /** The range in words without "the": `last 24 hours`, `selected window` (Export, the totals line). */
-export function rangeWords(q: Pick<TrafficState, "range" | "from" | "to">): string {
-  return q.from && q.to ? "selected window" : `last ${RANGE_LABEL[q.range]}`;
+export function rangeWords(q: Pick<TrafficState, "range" | "last" | "from" | "to">): string {
+  return q.from && q.to ? "selected window" : `last ${rangeLabel(q)}`;
 }
 
 /**

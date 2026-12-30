@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
 import { statusClass } from "@/lib/explore";
-import type { TraceRow } from "@/lib/identity";
+import type { TraceRow, TraceShape } from "@/lib/identity";
 import { zoneLabel } from "@/lib/time-zone";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { type TraceSort, rowHref, rowStatus, rowTitle } from "@/lib/traces";
 import { formatLatency } from "@/lib/traffic";
 import { TimeHover } from "../explore/time-hover";
-import { Meter, MeterKey, type MeterTone } from "./meter";
+import { Meter, type MeterTone } from "./meter";
+import { TraceShapeBar } from "./trace-shape";
 
 /** Rows drawn while a list is read. */
 const BONES = 14;
@@ -56,20 +57,23 @@ export function Column({ name, num = false, sorted, onSort, dot = false, legend 
   );
 }
 
+/** Opens a row in the list's drawer on a plain click; a modified or middle click keeps the link’s own way. */
+export type RowOpen = (e: MouseEvent<HTMLAnchorElement>) => void;
+
 /** The row's own link; it covers the whole row. */
-export function RowLink({ href, children, mono = false }: { href: string; children: string; mono?: boolean }) {
+export function RowLink({ href, children, mono = false, onOpen, title }: { href: string; children: ReactNode; mono?: boolean; onOpen?: RowOpen; /** The tooltip; the text itself when it is a string. */ title?: string }) {
   return (
-    <Link className={`trx-link${mono ? " is-mono" : ""}`} href={href} prefetch={false} title={children}>
+    <Link className={`trx-link${mono ? " is-mono" : ""}`} href={href} prefetch={false} title={title ?? (typeof children === "string" ? children : undefined)} onClick={onOpen}>
       {children}
     </Link>
   );
 }
 
 /** Text of a row that may be cut: above the row's link so that its tooltip shows, going to the same place. */
-export function RowText({ href, text, mono = false }: { href: string; text: string; mono?: boolean }) {
+export function RowText({ href, text, mono = false, onOpen }: { href: string; text: string; mono?: boolean; onOpen?: RowOpen }) {
   if (!text) return <span className="trx-none">–</span>;
   return (
-    <Link className={`trx-text${mono ? " is-mono" : ""}`} href={href} prefetch={false} tabIndex={-1} title={text}>
+    <Link className={`trx-text${mono ? " is-mono" : ""}`} href={href} prefetch={false} tabIndex={-1} title={text} onClick={onOpen}>
       {text}
     </Link>
   );
@@ -79,7 +83,24 @@ export function RowText({ href, text, mono = false }: { href: string; text: stri
 export const Failed = ({ n }: { n: number }) => <td className={`trx-num ${n > 0 ? "is-failed" : "is-quiet"}`}>{n > 0 ? n.toLocaleString("en-US") : "–"}</td>;
 
 /** The table of the list and of the search: only its rows scroll. `rows` null draws loading ones. */
-export function TableFrame({ label, kind, columns, head, rows, onEnd }: { label: string; /** Its column widths in traces.css. */ kind: "traces" | "spans"; columns: number; head: ReactNode; rows: ReactNode[] | null; /** Called when the last rows scroll into view, as Explore loads its next page. */ onEnd?: () => void }) {
+export function TableFrame({
+  label,
+  kind,
+  columns,
+  head,
+  rows,
+  onEnd,
+  hide,
+}: {
+  label: string;
+  /** Its column widths in traces.css. */ kind: "traces" | "spans";
+  columns: number;
+  head: ReactNode;
+  rows: ReactNode[] | null;
+  /** Called when the last rows scroll into view, as Explore loads its next page. */ onEnd?: () => void;
+  /** Columns the Columns menu hid, by id (traces.css hides them). */
+  hide?: readonly string[];
+}) {
   const scroller = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const call = useRef(onEnd);
@@ -93,7 +114,7 @@ export function TableFrame({ label, kind, columns, head, rows, onEnd }: { label:
   }, [rows]);
   return (
     <div ref={scroller} className="trx-scroll" tabIndex={-1}>
-      <table className={`trx-table trx-table--${kind}`} aria-label={label} aria-busy={rows === null || undefined}>
+      <table className={`trx-table trx-table--${kind}`} aria-label={label} aria-busy={rows === null || undefined} data-hide={hide?.length ? hide.join(" ") : undefined}>
         <thead>
           <tr>{head}</tr>
         </thead>
@@ -121,12 +142,20 @@ const dotClass = (r: Pick<TraceRow, "root_status_code" | "errors">): string => {
   return cls === "4xx" || cls === "5xx" ? ` exl-dot--${cls}` : "";
 };
 
-/** A service keeps one colour everywhere on the page (the environment palette, by name). */
-const SERVICE_COLOURS = ["blue", "teal", "purple", "orange", "green", "yellow", "red", "gray"] as const;
+/**
+ * A service keeps one colour everywhere (by name), from the theme's chart colours: tones of the
+ * accent and the neutral only, so a service never reads as a warning or an error.
+ */
+export const SERVICE_COLOURS = [
+  "var(--chart-accent)",
+  "var(--chart-neutral)",
+  "color-mix(in srgb, var(--chart-accent) 55%, var(--surface-1))",
+  "color-mix(in srgb, var(--chart-accent) 45%, var(--chart-neutral))",
+] as const;
 export function serviceColour(name: string): string {
   let h = 0;
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return `var(--env-${SERVICE_COLOURS[h % SERVICE_COLOURS.length]})`;
+  return SERVICE_COLOURS[h % SERVICE_COLOURS.length];
 }
 
 /** Where a trace's time went: database calls, outbound HTTP calls, and the rest (its own code). */
@@ -179,32 +208,57 @@ function Services({ names }: { names: readonly string[] }) {
  * which services it crossed, where its time went, how many spans and failures, and how long it took
  * next to the slowest on the page.
  */
-export function TraceTable({ project, rows, sort, onSort, onEnd }: { project: string; rows: readonly TraceRow[] | null; sort: TraceSort; onSort: (sort: TraceSort) => void; onEnd?: () => void }) {
+/** The columns the Columns menu can hide, with their place in the row (traces.css). Time and Trace always show. */
+export const TRACE_COLUMNS = [
+  { id: "services", label: "Services" },
+  { id: "timeline", label: "Timeline" },
+  { id: "spans", label: "Spans" },
+  { id: "duration", label: "Duration" },
+] as const;
+/** Hidden until the Columns menu shows them: the timeline's colours already name the services. */
+export const DEFAULT_HIDDEN: readonly TraceColumn[] = ["services"];
+export type TraceColumn = (typeof TRACE_COLUMNS)[number]["id"];
+
+export function TraceTable({
+  project,
+  rows,
+  sort,
+  onSort,
+  onEnd,
+  openId,
+  onOpen,
+  hide,
+  shapes,
+}: {
+  project: string;
+  rows: readonly TraceRow[] | null;
+  sort: TraceSort;
+  onSort: (sort: TraceSort) => void;
+  onEnd?: () => void;
+  /** The trace open in the drawer. */
+  openId?: string | null;
+  onOpen?: (href: string, e: MouseEvent<HTMLAnchorElement>) => void;
+  /** Columns hidden from the Columns menu (TRACE_COLUMNS ids). */
+  hide?: readonly TraceColumn[];
+  /** Each trace's spans for the Timeline, by id: undefined while read, null when they could not be. */
+  shapes?: ReadonlyMap<string, TraceShape | null>;
+}) {
   const tz = useTimeZone();
-  const slowest = Math.max(1, ...(rows ?? []).map((r) => r.duration_ms));
   return (
     <TableFrame
       label="Stored traces"
       kind="traces"
       onEnd={onEnd}
+      hide={hide}
       columns={8}
       head={
         <>
           <Column name="Status class" dot />
           <Column name={`Time (${zoneLabel(tz)})`} sorted={sort === "latest"} onSort={() => onSort("latest")} />
-          <Column name="Status" />
+          <Column name="ID" />
           <Column name="Trace" />
           <Column name="Services" />
-          <Column
-            name="Time spent"
-            legend={
-              <>
-                <MeterKey tone={SPLIT_TONES.code} /> code
-                <MeterKey tone={SPLIT_TONES.db} /> db
-                <MeterKey tone={SPLIT_TONES.http} /> http
-              </>
-            }
-          />
+          <Column name="Timeline" />
           <Column name="Spans" num />
           <Column name="Duration" num sorted={sort === "slowest"} onSort={() => onSort("slowest")} />
         </>
@@ -217,39 +271,38 @@ export function TraceTable({ project, rows, sort, onSort, onEnd }: { project: st
           // A request names its method and route; a job or loose span has only its name.
           const request = Boolean(r.path) && !(r.kind === "job" && r.job_name);
           return (
-            <tr key={r.trace_id}>
+            <tr key={r.trace_id} aria-selected={openId ? r.trace_id === openId : undefined}>
               <td className="trx-dotcell">
                 <span className={`exl-dot${dotClass(r)}`} />
               </td>
               <td className="trx-time">{Number.isNaN(at) ? <span className="trx-none">–</span> : <TimeHover at={at} tz={tz} iso={r.start} />}</td>
-              <td>
-                {status.tone === "none" ? (
-                  <span className="trx-none">{status.text}</span>
-                ) : (
-                  <span className={`ah-badge ah-badge--mono exl-status${status.tone === "neutral" ? "" : ` ah-badge--${status.tone === "error" ? "5xx" : "4xx"}`}`}>{status.text}</span>
-                )}
+              <td className="trx-id" title={r.trace_id}>
+                {r.trace_id.slice(0, 8)}
               </td>
               <td>
-                <RowLink href={href} mono>
-                  {request ? `${r.method.toUpperCase()} ${r.path}` : rowTitle(r)}
-                </RowLink>
+                {/* Only a request has a status code, so it rides along with the request's name, plain
+                    and coloured only when it is a 4xx or 5xx; a job shows just its name. */}
+                <span className="trx-trace">
+                  <RowLink href={href} mono title={request ? `${r.method.toUpperCase()} ${r.path}` : rowTitle(r)} onOpen={onOpen && ((e) => onOpen(href, e))}>
+                    {request ? (
+                      <>
+                        <span className="trx-method">{r.method.toUpperCase()}</span> {r.path}
+                      </>
+                    ) : (
+                      rowTitle(r)
+                    )}
+                  </RowLink>
+                  {request && r.root_status_code > 0 ? <span className={`trx-code${status.tone === "error" ? " is-error" : status.tone === "warn" ? " is-warn" : ""}`}>{r.root_status_code}</span> : null}
+                </span>
               </td>
               <td className="trx-sans">
                 <Services names={r.services ?? []} />
               </td>
-              <td>
-                <Breakdown row={r} />
-              </td>
-              <td className="trx-num">
+              <td className="trx-shapecell">{shapes?.get(r.trace_id) === null ? <Breakdown row={r} /> : <TraceShapeBar shape={shapes?.get(r.trace_id)} durationMs={r.duration_ms} />}</td>
+              <td className={`trx-num${r.errors > 0 ? " trx-spanfail" : ""}`} title={r.errors > 0 ? `${r.errors} of ${r.spans} spans failed` : undefined}>
                 {r.spans.toLocaleString("en-US")}
-                {r.errors > 0 ? <span className="trx-spanfail"> · {r.errors} failed</span> : null}
               </td>
-              <td>
-                <span className="trx-dur">
-                  <Meter label={`${pct(r.duration_ms / slowest)} of the slowest trace on this page`} fill={Math.max(0.02, r.duration_ms / slowest)} parts={[{ key: "duration", value: 1, tone: "accent" }]} />
-                  <span className="trx-dur__n">{formatLatency(r.duration_ms)}</span>
-                </span>
-              </td>
+              <td className="trx-num">{formatLatency(r.duration_ms)}</td>
             </tr>
           );
         }) ?? null

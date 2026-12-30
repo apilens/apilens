@@ -1421,6 +1421,125 @@ export interface TraceAttribution {
   detail_sampled_out: boolean;
 }
 
+/** `GET /traces/{trace_id}/summary` (ADR 0028): what one trace is, in numbers. Real counts, not cut at the limits of the light trace. */
+/** The page view whose fetch or XHR call carried the trace (real user monitoring), with its web vitals. */
+export interface TraceBrowser {
+  view_path: string;
+  browser_name: string;
+  browser_version: string;
+  os_name: string;
+  /** When the page view began (navigation start for a document load, which vitals count from); null when not received. Absent from older servers. */
+  view_start?: string | null;
+  vitals: { name: "LCP" | "INP" | "CLS" | "FCP" | "TTFB"; value: number }[];
+  /** The fetch or XHR call that started the trace, as the browser recorded it: the trace's root. Absent from older servers. */
+  call?: TraceBrowserCall;
+}
+
+/** The browser call behind a trace: its span id is the server's first span's parent. */
+export interface TraceBrowserCall {
+  span_id: string;
+  method: string;
+  url_host: string;
+  url_path: string;
+  status_code: number;
+  start: string;
+  duration_ms: number;
+}
+
+export interface TraceSummary {
+  trace_id: string;
+  start: string;
+  /** Of the root span, else from the first stored span to the last; without spans, of the first request. */
+  duration_ms: number;
+  status: "ok" | "error";
+  spans: number;
+  errors: number;
+  logs: number;
+  /** Distinct error groups among the trace's error logs (by fingerprint). Absent from older servers. */
+  issues?: number;
+  /** The release the spans (else the first request) were recorded with; "" when none. Absent from older servers. */
+  release?: string;
+  /** The user agent of the first API request; "" without requests. Absent from older servers. */
+  client?: string;
+  /** The browser page whose call made the trace, when real user monitoring linked one. Absent from older servers. */
+  browser?: TraceBrowser | null;
+  has_root: boolean;
+  root_name: string;
+  root_status_code: number;
+  environment: string;
+  services: string[];
+  db_calls: number;
+  db_ms: number;
+  http_calls: number;
+  http_ms: number;
+  /** Oldest first, at most 20. */
+  requests: TraceRequest[];
+  attribution: TraceAttribution;
+  /** At most 50. */
+  performance_issues: TracePerformanceFinding[];
+  /** Only rows within a day of the start time asked for were read, so there may be more. */
+  range_limited: boolean;
+}
+
+/** A span as a waterfall draws it. */
+export interface LightSpan {
+  span_id: string;
+  parent_span_id: string;
+  name: string;
+  /** Open: OpenTelemetry's kinds, or `db` and `http` from API Lens SDKs. */
+  kind: string;
+  service_name: string;
+  start: string;
+  duration_ms: number;
+  /** ok, error or unset. */
+  status: string;
+  status_code: number;
+  dep_kind: DependencyKind | "";
+  has_exception: boolean;
+}
+
+/** A log as a waterfall draws it. */
+export interface LightLog {
+  /** For `GET /logs/{id}`. */
+  id: string;
+  span_id: string;
+  timestamp: string;
+  level: string;
+  /** The first 300 characters. */
+  message: string;
+  message_truncated: boolean;
+  exception: boolean;
+}
+
+/** `GET /traces/{trace_id}/spans` (ADR 0028): the spans and logs of one trace, without their details. */
+export interface LightTrace {
+  trace_id: string;
+  /** Oldest first, at most 10,000. */
+  spans: LightSpan[];
+  /** Oldest first, at most 2,000. */
+  logs: LightLog[];
+  spans_truncated: boolean;
+  logs_truncated: boolean;
+  /** As `TraceSummary.range_limited`. */
+  range_limited: boolean;
+}
+
+/** `GET /traces/{trace_id}/spans/{span_id}` (ADR 0028): one span with everything stored for it. */
+export interface TraceSpanRead {
+  trace_id: string;
+  span: TraceSpan;
+}
+
+/** `GET /traces/{trace_id}/search` (ADR 0028): the spans of one trace that match a text. */
+export interface TraceMatches {
+  trace_id: string;
+  /** In time order, at most 1,000. */
+  span_ids: string[];
+  /** How many match, listed or not. */
+  total: number;
+  range_limited: boolean;
+}
+
 /** One trace of `GET /traces` (ADR 0012): the trace index folded to one row. */
 export interface TraceRow {
   trace_id: string;
@@ -1480,6 +1599,12 @@ export interface TraceFilterParams {
   dep_target?: string;
   /** Only request, job or unattributed traces. */
   kind?: TraceKind;
+  /** Only traces with a stored span whose name holds this text; one span meets it with the other span conditions. */
+  span_name?: string;
+  /** Only traces with a stored span this service recorded. */
+  span_service?: string;
+  /** Span attribute conditions `key:op:value`: traces with one stored span that meets them all. */
+  attr?: string[];
 }
 
 /** One duration bucket of `GET /traces/histogram`: `[min_ms, max_ms)`, the last one open ended. */
@@ -1497,6 +1622,125 @@ export interface TraceFacet {
   field: TraceFacetField;
   values: { value: string; traces: number }[];
   has_more: boolean;
+}
+
+/** The filters `GET /spans` and `GET /spans/timeline` take. */
+/** `GET /spans/attributes`: keys (or one key's values) of the newest matching stored spans, with counts. */
+export interface SpanAttributes {
+  range: string;
+  from: string;
+  to: string;
+  /** The key whose values these are; "" for keys. */
+  key: string;
+  values: { value: string; spans: number }[];
+  /** More spans matched than were read: counts are of the newest. */
+  sampled: boolean;
+}
+
+export interface SpanFilterParams {
+  range?: QueryRange;
+  from?: string;
+  to?: string;
+  env?: string;
+  app?: string;
+  service?: string;
+  name?: string;
+  span_kind?: string;
+  dep_kind?: string;
+  status?: "ok" | "error";
+  method?: string;
+  path?: string;
+  min_duration_ms?: number;
+  max_duration_ms?: number;
+  /** Span attribute conditions `key:op:value`, all met. */
+  attr?: string[];
+}
+
+/** One stored span of `GET /spans`, with the endpoint of its trace. */
+export interface SpanListRow {
+  span_id: string;
+  trace_id: string;
+  parent_span_id: string;
+  start: string;
+  duration_ms: number;
+  name: string;
+  service: string;
+  kind: string;
+  dep_kind: string;
+  error: boolean;
+  root_method: string;
+  root_path: string;
+  environment: string;
+}
+
+/** `GET /spans`: one page of stored spans. */
+export interface SpanList {
+  range: string;
+  from: string;
+  to: string;
+  total: number;
+  spans: SpanListRow[];
+  next_cursor: string;
+}
+
+/** `GET /spans/timeline`: the stored spans of a filter (its status aside) per time bucket, with totals. */
+export interface SpanTimeline {
+  range: string;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: { ts: string; spans: number; ok: number; failed: number }[];
+  total: number;
+  failed: number;
+  p50_ms: number;
+  p95_ms: number;
+}
+
+/** One span of a trace's shape (`GET /traces/shapes`): when it ran, from the trace's first span, and whose it is. */
+export interface TraceShapeSpan {
+  span_id: string;
+  parent_id: string;
+  service: string;
+  /** The app the span was sent for. */
+  app_id: string;
+  /** OpenTelemetry span kind: server, client, internal, producer or consumer. */
+  kind: string;
+  /** What a dependency call calls: db, http, cache, queue or other; "" otherwise. */
+  dep_kind: string;
+  name: string;
+  start_ms: number;
+  duration_ms: number;
+  error: boolean;
+}
+
+/** A stored trace's spans in start order, for the list's timeline cell; `truncated` when only the first ones came. */
+export interface TraceShape {
+  trace_id: string;
+  start: string;
+  duration_ms: number;
+  spans: TraceShapeSpan[];
+  truncated: boolean;
+}
+
+/** One time bucket of `GET /traces/timeline`, oldest first: its stored traces by start, OK or failed. */
+export interface TraceTimelineBucket {
+  ts: string;
+  traces: number;
+  ok: number;
+  failed: number;
+}
+
+/** `GET /traces/timeline`: the stored traces of a filter (its status aside) per time bucket, with totals. */
+export interface TraceTimeline {
+  range: string;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: TraceTimelineBucket[];
+  total: number;
+  failed: number;
+  p50_ms: number;
+  p95_ms: number;
 }
 
 /** `GET /traces/histogram`: the stored traces of a filter per duration bucket (its duration bounds aside). Sampled, like the list. */
@@ -2107,7 +2351,7 @@ export interface LogFields {
 }
 
 /** The dashboard surfaces a saved view belongs to. */
-export type SavedViewSurface = "explore" | "endpoints" | "errors" | "performance" | "consumers" | "apps" | "logs";
+export type SavedViewSurface = "explore" | "endpoints" | "errors" | "performance" | "consumers" | "apps" | "logs" | "traces";
 
 /** A saved view (`/projects/{project}/views`): a named filter state of one surface, private or shared. */
 export interface SavedView {
@@ -4946,9 +5190,25 @@ export function createClient(config: ClientConfig) {
     incidentAssignees: (projectSlug: string, o: Authed) =>
       request<{ members: { user_id: string; name: string }[] | null }>("GET", `/projects/${seg(projectSlug)}/incidents/assignees`, o),
     trace: (projectSlug: string, traceId: string, o: Authed) => request<TraceRead>("GET", `/traces/${seg(traceId)}`, { ...o, query: { project: projectSlug } }),
+    /** `start` is about when the trace started; without it every stored day is read. */
+    traceSummary: (projectSlug: string, traceId: string, start: string | undefined, o: Authed) =>
+      request<TraceSummary>("GET", `/traces/${seg(traceId)}/summary`, { ...o, query: { project: projectSlug, start: start || undefined } }),
+    lightTrace: (projectSlug: string, traceId: string, start: string | undefined, o: Authed) =>
+      request<LightTrace>("GET", `/traces/${seg(traceId)}/spans`, { ...o, query: { project: projectSlug, start: start || undefined } }),
+    traceSpan: (projectSlug: string, traceId: string, spanId: string, start: string | undefined, o: Authed) =>
+      request<TraceSpanRead>("GET", `/traces/${seg(traceId)}/spans/${seg(spanId)}`, { ...o, query: { project: projectSlug, start: start || undefined } }),
     traces: (projectSlug: string, q: TraceFilterParams & { sort?: "latest" | "slowest"; limit?: number; offset?: number; cursor?: string }, o: Authed) =>
       request<Traces>("GET", "/traces", { ...o, query: { project: projectSlug, ...q } }),
     traceHistogram: (projectSlug: string, q: TraceFilterParams, o: Authed) => request<TraceHistogram>("GET", "/traces/histogram", { ...o, query: { project: projectSlug, ...q } }),
+    traceShapes: (projectSlug: string, q: Pick<TraceFilterParams, "range" | "from" | "to" | "env"> & { trace_id: string[]; max_spans?: number }, o: Authed) =>
+      request<{ traces: TraceShape[] | null }>("GET", "/traces/shapes", { ...o, query: { project: projectSlug, ...q } }),
+    spanList: (projectSlug: string, q: SpanFilterParams & { sort?: "latest" | "slowest"; limit?: number; cursor?: string }, o: Authed) =>
+      request<SpanList>("GET", "/spans", { ...o, query: { project: projectSlug, ...q } }),
+    spanTimeline: (projectSlug: string, q: SpanFilterParams, o: Authed) => request<SpanTimeline>("GET", "/spans/timeline", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /spans/attributes`: the attribute keys of the matching stored spans, or with `key` its values, the most spans first. */
+    spanAttributes: (projectSlug: string, q: SpanFilterParams & { key?: string; q?: string; limit?: number }, o: Authed) =>
+      request<SpanAttributes>("GET", "/spans/attributes", { ...o, query: { project: projectSlug, ...q } }),
+    traceTimeline: (projectSlug: string, q: TraceFilterParams, o: Authed) => request<TraceTimeline>("GET", "/traces/timeline", { ...o, query: { project: projectSlug, ...q } }),
     traceFacet: (projectSlug: string, q: TraceFilterParams & { field: TraceFacetField; q?: string; limit?: number }, o: Authed) =>
       request<TraceFacet>("GET", "/traces/facets", { ...o, query: { project: projectSlug, ...q } }),
     spanSearch: (

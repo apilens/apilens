@@ -23,21 +23,42 @@ import (
 )
 
 type summaryRead struct {
-	Start          time.Time `json:"start"`
-	DurationMs     float64   `json:"duration_ms"`
-	Status         string    `json:"status"`
-	Spans          uint64    `json:"spans"`
-	Errors         uint64    `json:"errors"`
-	Logs           uint64    `json:"logs"`
-	HasRoot        bool      `json:"has_root"`
-	RootName       string    `json:"root_name"`
-	RootStatusCode uint16    `json:"root_status_code"`
-	Environment    string    `json:"environment"`
-	Services       []string  `json:"services"`
-	DBCalls        uint64    `json:"db_calls"`
-	DBMs           float64   `json:"db_ms"`
-	HTTPCalls      uint64    `json:"http_calls"`
-	HTTPMs         float64   `json:"http_ms"`
+	Start      time.Time `json:"start"`
+	DurationMs float64   `json:"duration_ms"`
+	Status     string    `json:"status"`
+	Spans      uint64    `json:"spans"`
+	Errors     uint64    `json:"errors"`
+	Logs       uint64    `json:"logs"`
+	Issues     uint64    `json:"issues"`
+	Release    string    `json:"release"`
+	Client     string    `json:"client"`
+	Browser    *struct {
+		ViewPath       string     `json:"view_path"`
+		BrowserName    string     `json:"browser_name"`
+		BrowserVersion string     `json:"browser_version"`
+		ViewStart      *time.Time `json:"view_start"`
+		Call           struct {
+			SpanID     string    `json:"span_id"`
+			Method     string    `json:"method"`
+			URLPath    string    `json:"url_path"`
+			StatusCode int       `json:"status_code"`
+			Start      time.Time `json:"start"`
+			DurationMs float64   `json:"duration_ms"`
+		} `json:"call"`
+		Vitals         []struct {
+			Name  string  `json:"name"`
+			Value float64 `json:"value"`
+		} `json:"vitals"`
+	} `json:"browser"`
+	HasRoot        bool     `json:"has_root"`
+	RootName       string   `json:"root_name"`
+	RootStatusCode uint16   `json:"root_status_code"`
+	Environment    string   `json:"environment"`
+	Services       []string `json:"services"`
+	DBCalls        uint64   `json:"db_calls"`
+	DBMs           float64  `json:"db_ms"`
+	HTTPCalls      uint64   `json:"http_calls"`
+	HTTPMs         float64  `json:"http_ms"`
 	Requests       []struct {
 		Path string `json:"path"`
 		Deps *struct {
@@ -128,6 +149,7 @@ func TestTraceReads(t *testing.T) {
 	root.StatusMessage = "charge failed"
 	root.Attributes = map[string]string{"http.route": "/v1/charges", "exception.stacktrace": "at needle_in_attribute"}
 	root.Links = []pipeline.SpanLink{{TraceID: job, SpanID: readRoot}}
+	root.Release = "2026.12.30"
 	db := span(failed, readDB, readRoot, "SELECT payment_methods", 10*time.Millisecond, 120.5)
 	db.DepKind, db.DepSystem, db.DepTarget, db.DepOperation = "db", "postgresql", "shop", "SELECT"
 	db.Attributes = map[string]string{"db.statement": "SELECT * FROM cards WHERE rate = '100%_off'"}
@@ -171,6 +193,7 @@ func TestTraceReads(t *testing.T) {
 	raised := log(failed, readRoot, "apilens.exception", "CardDeclinedError: card_declined", 500*time.Millisecond)
 	raised.Level, raised.Payload = "ERROR", "at needle_in_payload"
 	raised.Attributes = map[string]string{"exception.type": "CardDeclinedError", "exception.message": "card_declined"}
+	raised.Fingerprint, raised.FingerprintVersion = "fp-card", 1
 	oddType := log(failed, readRoot, "apilens.exception", "Error: plain value", 501*time.Millisecond)
 	oddType.Attributes = map[string]string{"exception.type": "WeirdThing"}
 	typeOnly := log(failed, readRoot, "apilens.exception", "TimeoutError", 502*time.Millisecond)
@@ -179,9 +202,12 @@ func TestTraceReads(t *testing.T) {
 	twice := log(failed, readOTel, "apilens.exception", "LedgerError: balance locked", 300*time.Millisecond)
 	noID := log(failed, readDB, "app", "stored without a log id", 503*time.Millisecond)
 	noID.LogID = uuid.Nil
+	// An INFO log is no issue, whatever its fingerprint.
+	noID.Fingerprint, noID.FingerprintVersion = "fp-info", 1
 	// The rows that must not count name a span nothing else marks.
 	theirLog := log(failed, readChild, "apilens.exception", "SecretError: their failure", 0)
 	theirLog.ProjectID, theirLog.AppID = theirs.ProjectID, theirs.AppID
+	theirLog.Level, theirLog.Fingerprint, theirLog.FingerprintVersion = "ERROR", "fp-theirs", 1
 	if err := ins.Logs(ctx, []pipeline.LogRow{
 		raised, oddType, typeOnly, messageOnly, twice, noID, theirLog,
 		log(failed, readDB, "app", longMessage, 100*time.Millisecond),
@@ -198,7 +224,26 @@ func TestTraceReads(t *testing.T) {
 			Path: "/v1/charges", StatusCode: status, ResponseTimeMs: 900, TraceID: trace, SpanID: readRoot, ConsumerID: "acme", Sampled: keep,
 			Deps: []pipeline.Dependency{{Kind: "db", System: "postgresql", Target: "shop", Operation: "SELECT", Calls: 1, TotalMs: 120.5, MaxMs: 120.5}}}
 	}
-	if err := ins.Requests(ctx, []pipeline.RequestRow{request(failed, 500, true), request(sampled, 200, false)}); err != nil {
+	failedReq, sampledReq := request(failed, 500, true), request(sampled, 200, false)
+	failedReq.UserAgent = "Mozilla/5.0 (Macintosh) Gecko/20100101 Firefox/139.0"
+	sampledReq.Release = "2026.12.29"
+	if err := ins.Requests(ctx, []pipeline.RequestRow{failedReq, sampledReq}); err != nil {
+		t.Fatal(err)
+	}
+	// The browser page whose fetch carried the failed trace, and that view's vitals (the later LCP wins).
+	view := uuid.Must(uuid.NewV7())
+	rum := func(typ, id string, offset time.Duration) pipeline.RumEventRow {
+		return pipeline.RumEventRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at.Add(offset), Type: typ, EventID: id,
+			SessionID: view, ViewID: view, ViewPath: "/checkout", BrowserName: "Firefox", BrowserVersion: "139", OSName: "macOS", SamplingWeight: 1}
+	}
+	fetch := rum("resource", "r1", 0)
+	fetch.Method, fetch.URLPath, fetch.TraceID, fetch.SpanID, fetch.StatusCode, fetch.DurationMs = "POST", "/v1/charges", failed, readRoot, 502, 930
+	lcpOld, lcp, cls := rum("vital", "v1", -time.Second), rum("vital", "v1", -500*time.Millisecond), rum("vital", "v2", 0)
+	lcpOld.VitalName, lcpOld.VitalValue = "LCP", 9000
+	lcp.VitalName, lcp.VitalValue = "LCP", 2100
+	cls.VitalName, cls.VitalValue = "CLS", 0.05
+	page := rum("view", "p1", -2*time.Second)
+	if err := ins.RumEvents(ctx, []pipeline.RumEventRow{page, fetch, lcpOld, lcp, cls}); err != nil {
 		t.Fatal(err)
 	}
 	if err := conn.Exec(ctx, `INSERT INTO api_perf_issue_events (project_id, app_id, environment, timestamp, detected_at, detector,
@@ -226,6 +271,16 @@ func TestTraceReads(t *testing.T) {
 		}
 		if len(s.PerformanceIssues) != 1 || s.PerformanceIssues[0].SpanID != readDB {
 			t.Errorf("findings = %+v", s.PerformanceIssues)
+		}
+		if s.Issues != 1 || s.Release != "2026.12.30" || !strings.Contains(s.Client, "Firefox/139.0") {
+			t.Errorf("issues, release, client = %d %q %q", s.Issues, s.Release, s.Client)
+		}
+		if b := s.Browser; b == nil || b.ViewPath != "/checkout" || b.BrowserName != "Firefox" || len(b.Vitals) != 2 || b.Vitals[0].Name != "CLS" || b.Vitals[1].Name != "LCP" || b.Vitals[1].Value != 2100 {
+			t.Errorf("browser = %+v", s.Browser)
+		} else if b.ViewStart == nil || !b.ViewStart.Equal(at.Add(-2*time.Second).Truncate(time.Millisecond)) {
+			t.Errorf("view start = %v, want %v", b.ViewStart, at.Add(-2*time.Second))
+		} else if c := b.Call; c.SpanID != readRoot || c.Method != "POST" || c.URLPath != "/v1/charges" || c.StatusCode != 502 || c.DurationMs != 930 || !c.Start.Equal(at.Truncate(time.Millisecond)) {
+			t.Errorf("browser call = %+v", c)
 		}
 	})
 
@@ -275,7 +330,8 @@ func TestTraceReads(t *testing.T) {
 
 	t.Run("summaries of traces that lack rows", func(t *testing.T) {
 		var s summaryRead
-		if code := get(mine.ReadKey, path(sampled, "/summary"), &s); code != 200 || s.Spans != 0 || !s.Attribution.DetailSampledOut || s.DurationMs != 900 || s.Services == nil {
+		if code := get(mine.ReadKey, path(sampled, "/summary"), &s); code != 200 || s.Spans != 0 || !s.Attribution.DetailSampledOut || s.DurationMs != 900 || s.Services == nil ||
+			s.Release != "2026.12.29" || s.Browser != nil || s.Issues != 0 {
 			t.Errorf("sampled out = %d %+v", code, s)
 		}
 		s = summaryRead{}

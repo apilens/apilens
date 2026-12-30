@@ -13,46 +13,6 @@
 .trx-head .ex-tbtn:hover { background: var(--surface-2); }
 
 .trx-tools { flex: none; display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; height: 48px; padding: 0 var(--space-4); border-bottom: 1px solid var(--border); }
-.trx-exp, .trx-exp .exp-pills { gap: var(--space-2); }
-.trx-exp .exp-pill__op { font-family: inherit; }
-.trx-exp .exp-pill.is-paused { opacity: .45; }
-.trx-exp .exp-pill.is-paused button { cursor: default; }
-.trx-clear { margin-left: 0; flex: none; }
-.trx-search { flex: 0 1 260px; height: 28px; margin-left: auto; min-width: 160px; border-color: var(--control-border); background: var(--bg); }
-.trx-search:focus-within { border-color: var(--accent-ink); outline: 1px solid var(--accent-ink); }
-.trx-search input::placeholder { color: var(--ink-muted); }
-.trx-search__x { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-right: -4px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-muted); cursor: pointer; }
-.trx-search__x:hover { background: var(--surface-2); color: var(--ink); }
-.trx-search__x:focus-visible { outline: 2px solid var(--accent-ink); }
-.trx-search__x .cp-ic { width: 14px; height: 14px; }
-
-/* Add filter (Figma 645:2239): the filters in a 300px panel, the open one's values in one beside it. */
-.trx-add { position: relative; flex: none; }
-.trx-add__btn { height: 26px; padding: 0 2px; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; }
-.trx-add__btn:hover, .trx-add__btn[aria-expanded="true"] { color: var(--ink); }
-.trx-add__btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
-.trx-menu { position: absolute; top: calc(100% + 4px); z-index: 40; display: flex; align-items: flex-start; gap: 6px; }
-.exp-menu.exp-menu--x.trx-panel { position: relative; inset: auto; flex: none; }
-.trx-panel ul, .trx-values ul { margin: 0; padding: 0; list-style: none; }
-.trx-panel .exp-menu__input, .trx-panel .exp-menu__head, .trx-panel .exp-menu__keys, .trx-panel .exp-menu__note { display: flex; align-items: center; margin-inline: 0; }
-.trx-panel .exp-menu__keys { margin-inline: -4px; }
-.trx-panel .exp-menu__input input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 400 13px/20px var(--font-sans); }
-.trx-panel .exp-menu__input input::placeholder { color: var(--ink-muted); }
-.trx-panel li[aria-disabled="true"] { opacity: .5; cursor: default; }
-.trx-values { max-height: min(360px, 60vh); overflow-y: auto; }
-.trx-menu__back { gap: 6px; }
-.trx-menu__back button { padding: 0; border: 0; background: none; color: var(--ink-soft); font: inherit; cursor: pointer; }
-.trx-menu__back button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.trx-menu__back button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; border-radius: var(--radius-label); }
-.trx-menu__back span:last-child { color: var(--ink); }
-.trx-values li { display: grid; align-content: center; box-sizing: border-box; min-height: 32px; padding: 6px var(--space-2); border-radius: var(--radius-control); font: 500 13px/16px var(--font-sans); color: var(--ink); cursor: pointer; }
-.trx-values li.is-active { background: var(--surface-2); }
-.trx-values li > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trx-values li .is-mono { font: 400 12px/16px var(--font-mono); }
-.trx-values small { margin-top: 2px; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
-.trx-values .exp-menu__note { padding: 6px var(--space-2); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
-.trx-values .exp-menu__note.is-error { color: var(--error); }
-
 /* The duration chart is Explore's status timeline (explore.css .exc-*, chart-parts.tsx); only its
    loading bars and its failure are its own. */
 .trx-plot.is-loading { cursor: default; }
@@ -81,18 +41,67 @@
 /* The frames' columns with the gaps between them; the name takes the room that is left. */
 .trx-table--traces th:nth-child(1) { width: 24px; }
 .trx-table--traces th:nth-child(2) { width: 150px; }
-.trx-table--traces th:nth-child(3) { width: 56px; }
+.trx-table--traces th:nth-child(3) { width: 84px; }
 .trx-table--traces th:nth-child(5) { width: 170px; }
-.trx-table--traces th:nth-child(6) { width: 140px; }
+.trx-table--traces th:nth-child(6) { width: 224px; }
 .trx-table--traces th:nth-child(7) { width: 64px; }
-.trx-table--traces th:nth-child(8) { width: 140px; }
-.trx-table--spans th:nth-child(2) { width: 192px; }
-.trx-table--spans th:nth-child(3) { width: 132px; }
-.trx-table--spans th:nth-child(4) { width: 212px; }
-.trx-table--spans th:nth-child(5) { width: 84px; }
-.trx-table--spans th:nth-child(6) { width: 76px; }
-.trx-table--spans th:nth-child(7) { width: 100px; }
-.trx-table--spans th:nth-child(8) { width: 114px; }
+.trx-table--traces th:nth-child(8) { width: 88px; }
+/* Columns hidden from the Columns menu. */
+.trx-table--traces[data-hide~="services"] :is(th, td):nth-child(5),
+.trx-table--traces[data-hide~="timeline"] :is(th, td):nth-child(6),
+.trx-table--traces[data-hide~="spans"] :is(th, td):nth-child(7),
+.trx-table--traces[data-hide~="duration"] :is(th, td):nth-child(8) { display: none; }
+/* The trace's id as its first 8 characters (the whole id on hover). */
+.trx-table td.trx-id { color: var(--ink-muted); }
+/* The time and the timeline sit above the row's link, so their hover cards open (Explore's). */
+.trx-table .exl-time, .trx-shape { position: relative; z-index: 1; }
+.trx-table tbody tr:hover .exl-time { border-bottom-color: var(--ink-muted); }
+/* The Trace cell: the request's name, then its status code when it has one. */
+.trx-trace { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.trx-trace .trx-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.trx-method { color: var(--ink-soft); }
+.trx-code { flex: none; color: var(--ink-muted); font: 400 12px/16px var(--font-mono); }
+.trx-code.is-warn { color: var(--warn); }
+.trx-code.is-error { color: var(--error); }
+/* The Timeline cell, as Sentry's trace breakdown: a flat 200 x 15px strip on the bare track, square
+   slices that touch, no gaps or borders. Hover lifts the slice 3px and washes out other services. */
+.trx-table td.trx-shapecell { overflow: visible; }
+.trx-shape { display: block; width: 200px; height: 15px; background: var(--surface-2); cursor: pointer; }
+.trx-shape--loading { opacity: .5; }
+.trx-shape__slice { position: absolute; top: 0; height: 15px; min-width: 1px; transition: transform .2s cubic-bezier(.4, 0, .2, 1), filter .2s cubic-bezier(.4, 0, .2, 1); }
+.trx-shape__slice.is-washed { filter: saturate(.7) contrast(.9) brightness(1.2); }
+/* Sentry's wash is made for a light page; on a dark one the other services dim instead. */
+:root[data-theme="dark"] .trx-shape__slice.is-washed { filter: saturate(.6) brightness(.55); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .trx-shape__slice.is-washed { filter: saturate(.6) brightness(.55); } }
+.trx-shape__slice.is-up { transform: translateY(-3px); }
+.trx-shape__card { position: fixed; z-index: 95; transform: translate(-50%, calc(-100% - 8px)); max-width: 320px; padding: 8px 10px; pointer-events: none; font: 400 12px/16px var(--font-sans); text-align: center; }
+.trx-shape__card p { margin: 0; }
+.trx-shape__who { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--ink); }
+.trx-shape__dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-mark); }
+.trx-shape__what { color: var(--ink-muted); }
+.trx-shape__dur { color: var(--ink); font-family: var(--font-mono); }
+.trx-shape__failed { color: var(--error); }
+/* The Spans view: dot, time, trace id, span, service, the trace's endpoint, duration. */
+.trx-table--spans th:nth-child(1) { width: 24px; }
+.trx-table--spans th:nth-child(2) { width: 150px; }
+.trx-table--spans th:nth-child(3) { width: 84px; }
+.trx-table--spans th:nth-child(5) { width: 170px; }
+.trx-table--spans th:nth-child(6) { width: 26%; }
+.trx-table--spans th:nth-child(7) { width: 88px; }
+.trx-span { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.trx-span .cp-ic { flex: none; width: 14px; height: 14px; color: var(--ink-muted); }
+.trx-span .trx-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.trx-svc { display: flex; align-items: center; gap: 6px; min-width: 0; font: 400 13px/20px var(--font-sans); }
+.trx-svc__dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-mark); }
+.trx-svc__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trx-table td.trx-endpoint { color: var(--ink-soft); }
+.trx-table td.trx-num.is-error { color: var(--error); }
+/* Traces | Spans: a small segmented switch beside the title. */
+.trx-rows { display: inline-flex; align-items: center; height: 26px; padding: 2px; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg); }
+.trx-rows__opt { display: inline-flex; align-items: center; height: 20px; padding: 0 10px; border-radius: var(--radius-mark); color: var(--ink-soft); font: 400 12px/16px var(--font-sans); text-decoration: none; }
+.trx-rows__opt:hover { color: var(--ink); }
+.trx-rows__opt[aria-current="page"] { background: var(--surface-2); color: var(--ink); font-weight: 500; }
+.trx-rows__opt:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .trx-table .trx-num { text-align: right; font-variant-numeric: tabular-nums; }
 .trx-table .is-failed { color: var(--error); }
 .trx-table .is-quiet { color: var(--ink-muted); }
@@ -133,8 +142,6 @@ button.trx-sort:hover { color: var(--ink); }
   /* Explore drops its scopes here; this page has no facets to fall back on, so they stay. */
   .exr-scopes.trx-scopes { display: flex; }
   .trx-tools { flex-wrap: wrap; height: auto; padding-block: var(--space-2); gap: var(--space-2); }
-  .trx-tools .trx-exp { flex-basis: 100%; height: auto; }
-  .trx-search { flex: 1 1 100%; }
   .trx-scroll { min-height: 240px; }
 }
 @media (max-width: 640px) {
@@ -144,8 +151,7 @@ button.trx-sort:hover { color: var(--ink); }
   /* A phone keeps when, status, name and duration; the rest is on the trace's page. */
   .trx-table { min-width: 0; }
   .trx-table--traces :is(th, td):nth-child(n+5):nth-child(-n+7) { display: none; }
-  .trx-table--spans :is(th, td):nth-child(n+2):nth-child(-n+7) { display: none; }
-  .trx-table--spans th:nth-child(8) { width: 80px; }
+  .trx-table--spans :is(th, td):is(:nth-child(3), :nth-child(5), :nth-child(6)) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .trx-bone, .trx-bone-bar { animation: none; } }
 .trx-id { font: 400 12px/16px var(--font-mono); color: var(--ink-soft); word-break: break-all; }

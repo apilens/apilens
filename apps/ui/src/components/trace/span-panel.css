@@ -1,0 +1,61 @@
+/* The span panel's facts, links and attribute tree. Plain text; colour only for how the span
+   compares with its usual (faster in green, slower in amber, much slower in red). */
+
+/* The name's own actions: Show all, then Copy. */
+.spd-copy { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 2px; border: 0; border-radius: var(--radius-mark); background: none; color: var(--ink-muted); font: 400 12px/16px var(--font-sans); cursor: pointer; text-decoration: none; }
+.spd-copy:hover { color: var(--ink); background: var(--surface-2); }
+.spd-copy:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.spd-copy .cp-ic { width: 13px; height: 13px; }
+.spd-copy.is-copied { color: var(--accent-ink); }
+
+/* Facts under the meta line: label above value, side by side, wrapping. */
+.spd-usual { font-family: var(--font-sans); }
+.spd-usual.is-good { color: var(--ok); }
+.spd-usual.is-warn { color: var(--warn); }
+.spd-usual.is-bad { color: var(--error); }
+.spd-usual__avg { color: var(--ink-muted); }
+
+/* Links out of the span. */
+
+/* Attributes as a tree. */
+.spd-attrs { padding-bottom: var(--space-3); }
+.spd-search { margin: 0 var(--space-5) var(--space-2); }
+.spd-tree { margin: 0; padding: 0; list-style: none; }
+.spd-tree--top { padding: 0 var(--space-5); }
+.spd-group__head { display: flex; align-items: center; gap: 4px; width: 100%; height: 28px; padding: 0; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-mono); text-align: left; cursor: pointer; }
+.spd-group__head:hover { color: var(--ink); }
+.spd-group__head:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.spd-group__head .cp-ic { width: 14px; height: 14px; color: var(--ink-muted); }
+.spd-attr { position: relative; display: grid; grid-template-columns: minmax(96px, 30%) 1fr; gap: var(--space-3); align-items: start; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.spd-attr__key { min-width: 0; overflow: hidden; color: var(--ink-soft); font: 400 12px/18px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.spd-attr__value { min-width: 0; color: var(--accent-ink); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The row's actions float over its right end on hover, so values keep the whole width. */
+.spd-attr__actions { position: absolute; top: 3px; right: 0; display: flex; gap: 2px; padding-left: var(--space-2); border-radius: var(--radius-control); background: var(--bg); opacity: 0; pointer-events: none; transition: opacity .12s; }
+.spd-attr:hover .spd-attr__actions, .spd-attr:focus-within .spd-attr__actions { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .spd-attr__actions { position: static; grid-column: 1 / -1; opacity: 1; pointer-events: auto; } }
+
+/* The header's icon actions (copy name, open in Explore, close), one size, top right. */
+.trs-head__actions { flex: none; display: flex; align-items: center; gap: 2px; }
+.trs-icon { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-muted); cursor: pointer; }
+.trs-icon:hover { background: var(--surface-2); color: var(--ink); }
+.trs-icon:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.trs-icon .cp-ic { width: 15px; height: 15px; }
+.spd-attr--id { margin: 0 var(--space-5); }
+
+/* The header's title: the span's short name (UPDATE products), its icon before it. */
+.trs-short { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; color: var(--ink); font: 500 14px/20px var(--font-sans); }
+.trs-short .cp-ic { flex: none; width: 15px; height: 15px; color: var(--ink-muted); }
+.trs-short__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* An error log: the shared exception view (exception-view.css), no frame of its own; a picked
+   one is ringed. */
+.trs-errcard { display: flex; flex-direction: column; gap: var(--space-2); }
+.trs-errcard + .trs-errcard, .trs-log + .trs-errcard, .trs-errcard + .trs-log { margin-top: var(--space-4); }
+.trs-log__at { flex: none; color: var(--ink-muted); font: 400 12px/16px var(--font-sans); }
+/* Opening a span's details fades them in, no sudden swap. */
+@media (prefers-reduced-motion: no-preference) {
+  .trs { animation: trs-in .14s ease-out; }
+  @keyframes trs-in { from { opacity: 0; } to { opacity: 1; } }
+}
+.trs-short__icon { display: inline-flex; }
+.trs-meta__took { color: var(--ink); }

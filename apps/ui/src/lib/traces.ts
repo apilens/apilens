@@ -3,12 +3,15 @@
 // route handler. No React and no server imports.
 //
 // Traces are stored for a sample of requests, so nothing here is a count of the traffic.
+import { parseAttrs } from "./span-attrs";
 import { stampText } from "./explore";
 import { type Cond, type ExploreRange, routeSearch } from "./explore-query";
-import type { DependencyKind, EndpointTraffic, QueryRange, SpanSearchRow, TraceFilterParams, TraceHistogramBucket, TraceKind, TraceRow } from "./identity";
+import { csvField } from "./explore-detail";
+import { type SummaryPart, errorShare } from "./explore-timeline";
+import type { DependencyKind, EndpointTraffic, QueryRange, RequestTimeline, SpanSearchRow, TraceFilterParams, TraceHistogramBucket, TraceKind, TraceRow, TraceTimeline } from "./identity";
 import { projectHref, traceHref } from "./routes";
 import { ENV_ALL, envParam } from "./scope-defaults";
-import { TRAFFIC_RANGES, parseAppParam, splitDeclared } from "./traffic";
+import { TRAFFIC_RANGES, parseAppParam } from "./traffic";
 
 export type TraceOutcome = "error" | "ok";
 export type TraceSort = "latest" | "slowest";
@@ -40,15 +43,26 @@ export interface TracesQuery {
   sort: TraceSort;
   /** Part of a span's name; "" is the trace list. */
   q: string;
+  /** What the rows are: traces (the Traces page) or stored spans (the Spans page, its path). */
+  rows: TraceRows;
+  /** Only spans this service recorded (Spans view); traces with such a span (Traces view). */
+  service: string;
+  /** Only spans whose name holds this text (Spans view); traces with such a span (Traces view). */
+  spanName: string;
+  /** Span attribute conditions, `key:op:value` (lib/span-attrs.ts): spans meeting them all, or traces with such a span. */
+  attrs: string[];
 }
 
-export type TraceFilterField = "endpoint" | "outcome" | "duration" | "kind" | "consumer" | "dep" | "spanKind";
+/** What the explorer lists: one row per trace, or one per stored span. */
+export type TraceRows = "traces" | "spans";
+
+export type TraceFilterField = "endpoint" | "outcome" | "duration" | "kind" | "consumer" | "dep" | "spanKind" | "service" | "spanName";
 
 /** One filter chip. */
 export interface TraceChip {
   field: TraceFilterField;
   label: string;
-  op: "=" | "≥" | "<" | "";
+  op: "=" | "≥" | "<" | "contains" | "";
   value: string;
   paused: boolean;
 }
@@ -120,7 +134,20 @@ export const TRACE_FIELDS: readonly { field: TraceFilterField; label: string }[]
   { field: "consumer", label: "Consumer" },
   { field: "dep", label: "Dependency" },
   { field: "spanKind", label: "Span kind" },
+  { field: "service", label: "Service" },
+  { field: "spanName", label: "Span name" },
 ];
+
+/** The filters each view takes: a trace has a type and a consumer; a span has a service and a name. */
+const VIEW_FIELDS: Record<TraceRows, readonly TraceFilterField[]> = {
+  // A trace view's span fields keep the traces that have such a span.
+  traces: ["endpoint", "outcome", "duration", "kind", "consumer", "dep", "spanKind", "service", "spanName"],
+  spans: ["endpoint", "outcome", "duration", "dep", "spanKind", "service", "spanName"],
+};
+/** The filter fields of a view, in the menu's order. */
+export const viewFields = (rows: TraceRows) => TRACE_FIELDS.filter((f) => VIEW_FIELDS[rows].includes(f.field));
+/** Fields whose value is typed, not picked from a list. */
+export const TEXT_FIELDS: readonly TraceFilterField[] = ["service", "spanName"];
 export const fieldLabel = (field: TraceFilterField): string => TRACE_FIELDS.find((f) => f.field === field)?.label ?? field;
 
 // URL state ---------------------------------------------------------------------------------------
@@ -140,7 +167,7 @@ const msParam = (v: string) => (MS_RE.test(v) ? Number(v) : 0);
  * Reads the page's state from search params. An unknown or invalid value is ignored. A URL without
  * `env` reads `defaultEnv`; `env=all` is every environment.
  */
-export function parseTracesQuery(params: SearchParams, defaultEnv: string): TracesQuery {
+export function parseTracesQuery(params: SearchParams, defaultEnv: string, rows: TraceRows = "traces"): TracesQuery {
   const range = first(params.range) as QueryRange;
   const env = upTo(first(params.env), MAX_ENV);
   const method = first(params.method);
@@ -171,6 +198,10 @@ export function parseTracesQuery(params: SearchParams, defaultEnv: string): Trac
     spanKind: oneOf(first(params.span_kind), SPAN_KINDS),
     sort: SORTS.includes(sort) ? sort : "latest",
     q: upTo(first(params.q), MAX_SEARCH),
+    rows,
+    service: upTo(first(params.service), MAX_SEARCH),
+    spanName: upTo(first(params.name), MAX_SEARCH),
+    attrs: parseAttrs(params.attr),
   };
 }
 
@@ -199,11 +230,14 @@ export function tracesSearch(q: TracesQuery): string {
   set("span_kind", q.spanKind);
   if (q.sort !== "latest") p.set("sort", q.sort);
   set("q", q.q);
+  set("service", q.service);
+  set("name", q.spanName);
+  for (const a of q.attrs ?? []) p.append("attr", a);
   return `?${p}`;
 }
 
 /** The filter params the URL names. */
-const FILTER_PARAMS = ["range", "from", "to", "app", "method", "path", "consumer", "status", "min", "max", "kind", "dep", "span_kind", "sort"] as const;
+const FILTER_PARAMS = ["range", "from", "to", "app", "method", "path", "consumer", "status", "min", "max", "kind", "dep", "span_kind", "sort", "service", "name"] as const;
 
 /**
  * The filters of a link that `q` left out because they could not be read, as `key=value`: a
@@ -220,11 +254,11 @@ export function droppedParams(raw: URLSearchParams, q: TracesQuery): string[] {
 
 /** The page's URL for `q`. */
 export function tracesHref(project: string, q: TracesQuery): string {
-  return `${projectHref(project, "traces")}${tracesSearch(q)}`;
+  return `${projectHref(project, q.rows === "spans" ? "spans" : "traces")}${tracesSearch(q)}`;
 }
 
 /** A route handler of the page (`part` as in `traces/<part>`) for the same state, `cursor` for a next page. */
-export function tracesApi(project: string, q: TracesQuery, part: "" | "histogram" | "spans" | "endpoints" = "", cursor = ""): string {
+export function tracesApi(project: string, q: TracesQuery, part: "" | "timeline" | "shapes" | "spans" | "endpoints" = "", cursor = ""): string {
   const more = cursor ? `&${new URLSearchParams({ cursor })}` : "";
   return `/api/projects/${encodeURIComponent(project)}/traces${part ? `/${part}` : ""}${tracesSearch(q)}${more}`;
 }
@@ -274,11 +308,15 @@ export function scopeParams(q: TracesQuery): ScopeParams {
 }
 
 /** The filters that both the trace list and the span search take. */
-function spanParams(q: TracesQuery): Pick<TraceFilterParams, "status" | "dep_kind" | "span_kind"> {
+function spanParams(q: TracesQuery): Pick<TraceFilterParams, "status" | "dep_kind" | "span_kind" | "span_name" | "span_service" | "attr"> {
   return {
     ...(q.outcome ? { status: q.outcome } : {}),
     ...(q.dep ? { dep_kind: q.dep } : {}),
     ...(q.spanKind ? { span_kind: q.spanKind } : {}),
+    // One stored span must meet these together with span_kind and dep_kind.
+    ...(q.spanName ? { span_name: q.spanName } : {}),
+    ...(q.service ? { span_service: q.service } : {}),
+    ...(q.attrs?.length ? { attr: q.attrs } : {}),
   };
 }
 
@@ -304,16 +342,48 @@ export function listParams(q: TracesQuery): TraceFilterParams & { sort: TraceSor
   };
 }
 
+/**
+ * `GET /traces/timeline`: every filter of the list but its status, so the chart's legend keeps the
+ * other status's count when one is picked (as Explore's levels do).
+ */
+export function timelineParams(q: TracesQuery): TraceFilterParams {
+  const { sort: _sort, limit: _limit, status: _status, ...rest } = listParams(q);
+  return rest;
+}
+
+/** The trace timeline in the request timeline's shape, so Explore's StatusChart draws it: OK as success, failed as error. */
+export function asRequestTimeline(t: TraceTimeline): RequestTimeline {
+  return {
+    from: t.from,
+    to: t.to,
+    bucket_seconds: t.bucket_seconds,
+    buckets: (t.buckets ?? []).map((b) => ({ ts: b.ts, requests: b.traces, successful: b.ok, client_errors: 0, server_errors: b.failed })),
+  };
+}
+
+/** The chart's totals line, as Explore's: `222,730 traces · 1.6% failed · 100 ms p95`. */
+export function timelineSummary(t: TraceTimeline): SummaryPart[] {
+  const parts: SummaryPart[] = [{ n: t.total.toLocaleString("en-US"), word: t.total === 1 ? "trace" : "traces" }];
+  if (t.total > 0) {
+    parts.push({ n: errorShare(t.failed / t.total), word: "failed" });
+    parts.push({ n: t.p95_ms < 1 ? "<1 ms" : durationLabel(t.p95_ms >= 1000 ? Math.round(t.p95_ms / 10) * 10 : Math.round(t.p95_ms)), word: "p95" });
+  }
+  return parts;
+}
+
 /** `GET /traces/spans`: only what a span search can narrow by. */
 export function searchParams(q: TracesQuery) {
   return { ...scopeParams(q), ...spanParams(q), name: q.q, sort: "slowest" as const, limit: SEARCH_LIMIT };
 }
 
-/** Each endpoint once, busiest first: the API answers one row per app, and routes without traffic too. */
+/**
+ * Each endpoint once, busiest first: the API answers one row per app, and routes an app declared
+ * without any traffic too, which have no traces to filter, so they are left out.
+ */
 export function endpointOptions(endpoints: readonly EndpointTraffic[]): EndpointOption[] {
   const by = new Map<string, EndpointOption & { requests: number }>();
-  for (const e of splitDeclared(endpoints).active) {
-    if (!e.path) continue;
+  for (const e of endpoints) {
+    if (!e.path || e.discovered_only) continue;
     const method = e.method.toUpperCase();
     const key = `${method} ${e.path}`;
     const seen = by.get(key);
@@ -378,18 +448,19 @@ export function withFilter(q: TracesQuery, field: TraceFilterField, value: strin
 
 /** Whether a filter chip or an app is set. The time and the environment are not filters here. */
 export function hasFilters(q: TracesQuery): boolean {
-  return q.app !== "" || traceChips(q).length > 0;
+  return q.app !== "" || traceChips(q).length > 0 || (q.attrs?.length ?? 0) > 0;
 }
 
 /** `q` without its filter chips and app; the time, environment, order and search stay. */
 export function clearFilters(q: TracesQuery): TracesQuery {
-  return TRACE_FIELDS.reduce((out, { field }) => withFilter(out, field, ""), { ...q, app: "" });
+  return TRACE_FIELDS.reduce<TracesQuery>((out, { field }) => withFilter(out, field, ""), { ...q, app: "", attrs: [] });
 }
 
 /** The active filters as chips, in the menu's order. */
 export function traceChips(q: TracesQuery): TraceChip[] {
   const paused = pausedFilters(q);
-  return TRACE_FIELDS.flatMap(({ field, label }): TraceChip[] => {
+  // A view shows its own fields only; the others stay in the URL for the other view.
+  return viewFields(q.rows ?? "traces").flatMap(({ field, label }): TraceChip[] => {
     const chip = { field, label, paused: paused.includes(field) };
     if (field === "duration") {
       if (!q.minMs && !q.maxMs) return [];
@@ -398,7 +469,7 @@ export function traceChips(q: TracesQuery): TraceChip[] {
     }
     const value = filterValue(q, field);
     if (!value) return [];
-    return [{ ...chip, op: "=", value: fixedChoices(field)?.find((c) => c.value === value)?.label ?? value }];
+    return [{ ...chip, op: field === "spanName" ? "contains" : "=", value: fixedChoices(field)?.find((c) => c.value === value)?.label ?? value }];
   });
 }
 
@@ -507,4 +578,27 @@ export const listFooter = (shown: number, total: number): string => `Showing ${c
 export function searchFooter(shown: number, more: boolean): string {
   if (more) return `Showing ${traces(shown)} with a matching stored span. More match, so narrow the search or the time range.`;
   return `${traces(shown)} with a matching stored span`;
+}
+
+// Export ------------------------------------------------------------------------------------------
+
+/** The fields a trace export writes, in order. */
+export const TRACE_EXPORT_COLUMNS = ["trace_id", "start", "duration_ms", "kind", "method", "path", "root_name", "root_status_code", "spans", "errors", "services", "consumer_id", "environment", "db_calls", "db_ms", "http_calls", "http_ms"] as const;
+type ExportColumn = (typeof TRACE_EXPORT_COLUMNS)[number];
+const exportValue = (r: TraceRow, c: ExportColumn) => (c === "services" ? (r.services ?? []).join(" ") : (r[c] ?? ""));
+
+/** Traces as CSV, one row each, services space-separated. */
+export function tracesCsv(rows: readonly TraceRow[]): string {
+  const lines = [TRACE_EXPORT_COLUMNS.join(",")];
+  for (const r of rows) lines.push(TRACE_EXPORT_COLUMNS.map((c) => csvField(exportValue(r, c))).join(","));
+  return `${lines.join("\r\n")}\r\n`;
+}
+
+/** Traces as pretty JSON, only the exported fields. */
+export function tracesJson(rows: readonly TraceRow[]): string {
+  return JSON.stringify(
+    rows.map((r) => Object.fromEntries(TRACE_EXPORT_COLUMNS.map((c) => [c, c === "services" ? (r.services ?? []) : (r[c] ?? null)]))),
+    null,
+    2,
+  );
 }
