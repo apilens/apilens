@@ -22,7 +22,6 @@
 
 /* Notices, tools and waterfall on the sheet's 16px sides; a narrower name column leaves the timeline room. */
 .trp--drawer .ob-notice.trp-notice { margin: 10px 16px; }
-.trp--drawer .trw-tools { padding: 0 16px; }
 .trp--drawer .trw-line { padding: var(--space-2) 16px; }
 .trp--drawer :is(.trw, .trw-wrap) { --names: clamp(280px, 36%, 400px); }
 .trp--drawer .trw-head__name { padding-left: 16px; }
@@ -37,7 +36,6 @@
   .trp--drawer .trw-wrap { --names: 200px; }
 }
 @media (max-width: 860px) {
-  .trp--drawer .trw-tools { padding-block: var(--space-2); }
 }
 
 /* The Services fact: one service per line. */

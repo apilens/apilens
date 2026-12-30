@@ -15,8 +15,8 @@
 .trp-crumb a:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .trp-head .trp-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--font-display-weight) 16px/24px var(--font-display); letter-spacing: var(--font-display-tracking); }
 .trp-head__end { flex: none; display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
-.trp :is(.trp-head__end, .trw-tools__end) .ah-btn { height: 28px; border-color: var(--control-border); background: var(--bg); }
-.trp :is(.trp-head__end, .trw-tools__end) .ah-btn:hover:enabled, .trp .trp-head__end a.ah-btn:hover { background: var(--surface-2); }
+.trp .trp-head__end .ah-btn { height: 28px; border-color: var(--control-border); background: var(--bg); }
+.trp .trp-head__end .ah-btn:hover:enabled, .trp .trp-head__end a.ah-btn:hover { background: var(--surface-2); }
 .trp-head__error { padding: 12px 0 6px; color: var(--error); }
 .trp-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) 28px; margin-top: var(--space-3); }
 .trp-facts > div { min-width: 0; max-width: 260px; }
@@ -38,13 +38,6 @@
 .trp-findings li + li { margin-top: var(--space-1); }
 
 .trp-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.trw-tools { flex: none; display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; min-height: 48px; padding: 0 var(--space-5); border-bottom: 1px solid var(--border); }
-.trw-tools__end { display: flex; gap: var(--space-2); margin-left: auto; }
-.trw-toggle { flex: none; height: 26px; padding: 0 var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--bg); color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; }
-.trw-toggle:hover:enabled { background: var(--surface-2); }
-.trw-toggle[aria-pressed="true"] { border-color: var(--accent-ink); background: var(--accent-soft); color: var(--accent-ink); }
-.trw-toggle:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
-.trw-tools button:disabled { cursor: default; }
 .trw-line { flex: none; padding: var(--space-2) var(--space-5); border-bottom: 1px solid var(--border); color: var(--ink-soft); }
 
 /* The waterfall: a 442px name column and the timeline, 30px rows under a 32px header that stays.
@@ -59,7 +52,14 @@
 .trs { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .trs-head { flex: none; display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--border); }
 .trs-head__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.trs-title { margin: 0; overflow: hidden; color: var(--ink); font: 500 14px/20px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
+.trs-name { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+/* The whole name, wrapping (long words break), up to three lines unless Show all is on. */
+.trs-title { display: -webkit-box; -webkit-box-orient: vertical; margin: 0; overflow: hidden; color: var(--ink); font: 500 13px/20px var(--font-mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.trs-title.is-all { display: block; max-height: 240px; overflow-y: auto; }
+.trs-more { padding: 0; border: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.trs-more:hover { text-decoration: underline; }
+.trs-more:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
+.trs-service-dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-mark); }
 .trs-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-4); margin: 0; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); }
 .trs-meta__item { display: inline-flex; align-items: center; gap: 6px; }
 .trs-meta__item .cp-ic { width: 14px; height: 14px; stroke-width: 1.75; color: var(--ink-muted); }
@@ -129,6 +129,5 @@
   .trw { --names: 280px; min-height: 240px; }
   .trw-wrap { --names: 280px; }
   .trw-wrap.has-panel .trw { min-height: 480px; }
-  .trw-tools { flex-wrap: wrap; padding-block: var(--space-2); }
 }
 @media (prefers-reduced-motion: reduce) { .trp-bone { animation: none; } }

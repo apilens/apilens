@@ -6,9 +6,8 @@ import type { TracePerformanceFinding } from "@/lib/identity";
 import { spanTitle } from "@/lib/span-title";
 import { levelTone } from "@/lib/request-detail";
 import { findingBadge, traceDuration } from "@/lib/trace";
-import { BAR_ROOM, type GapReason, type TraceTree, type TreeNode, type TreeRow, initialOpen, isFailed, placeOf, spanKey, ticks, visibleRows, wayTo, wayToFailures } from "@/lib/trace-tree";
+import { BAR_ROOM, type GapReason, type TraceTree, type TreeNode, type TreeRow, initialOpen, isFailed, placeOf, spanKey, ticks, visibleRows, wayTo } from "@/lib/trace-tree";
 import { Icon } from "../icons";
-import { StateBox } from "../states";
 import { SpanIcon } from "./span-icon";
 import { serviceColour } from "../traces/trace-table";
 import { SpanPanel } from "./span-panel";
@@ -56,8 +55,9 @@ export function Waterfall({
   details: { project: string; traceId: string; start: string };
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => initialOpen(tree, findings ?? [], selected));
-  const [logs, setLogs] = useState(true);
-  const [failedOnly, setFailedOnly] = useState(false);
+  // The tree shows every span and its logs; failures are marked in place, so there is nothing to toggle.
+  const logs = true;
+  const failedOnly = false;
   const [focusKey, setFocusKey] = useState(() => spanKey(selected));
   const [scrollTop, setScrollTop] = useState(0);
   const [size, setSize] = useState({ height: 0, timeline: TIMELINE_W });
@@ -235,43 +235,17 @@ export function Waterfall({
   // The focused row keeps the browser's focus while it is scrolled away.
   if (rows.length > 0 && (focused < start || focused >= end)) drawn.push(focused);
   const hasSpans = tree.spans.size > 0;
-  const unfailed = failedOnly && (!tree.failures || rows.length === 0);
 
   return (
     <>
-      <WaterfallTools
-        logs={logs}
-        onLogs={() => {
-          if (!logs && failedOnly) setOpen((o) => union(o, wayToFailures(tree, { logs: true, keep })));
-          setLogs((v) => !v);
-        }}
-        failedOnly={hasSpans ? failedOnly : undefined}
-        onFailedOnly={() => {
-          if (!failedOnly) setOpen((o) => union(o, wayToFailures(tree, { logs, keep })));
-          setFailedOnly((v) => !v);
-        }}
-      />
       {selected && !tree.spans.has(selected) ? (
         <p className="trw-line" role="status">
           The linked span isn’t among the spans shown.
         </p>
       ) : null}
-      {unfailed ? (
-        <StateBox
-          icon={<Icon name="check" />}
-          title="No failed spans"
-          text="None of the spans shown failed."
-          action={
-            <button type="button" className="ah-btn ah-btn--secondary" onClick={() => setFailedOnly(false)}>
-              Show all spans
-            </button>
-          }
-        />
-      ) : null}
-      <div className={`trw-wrap${panelOpen ? " has-panel" : ""}`} hidden={unfailed}>
+      <div className={`trw-wrap${panelOpen ? " has-panel" : ""}`}>
       <div
         className="trw"
-        hidden={unfailed}
         ref={scroller}
         onScroll={() => {
           cancelAnimationFrame(frame.current);
@@ -325,34 +299,6 @@ export function Waterfall({
   );
 }
 
-/** The row above the tree: what it shows, and opening or closing all of it. Without handlers the buttons wait for the spans. */
-function WaterfallTools({
-  logs,
-  onLogs,
-  failedOnly,
-  onFailedOnly,
-  loading = false,
-}: {
-  logs: boolean;
-  onLogs?: () => void;
-  /** Undefined leaves the button out: a trace without spans has none that failed. */
-  failedOnly?: boolean;
-  onFailedOnly?: () => void;
-  loading?: boolean;
-}) {
-  return (
-    <div className="trw-tools" role="group" aria-label="Waterfall">
-      {failedOnly === undefined ? null : (
-        <button type="button" className="trw-toggle" aria-pressed={failedOnly} disabled={loading} onClick={onFailedOnly}>
-          Failed only
-        </button>
-      )}
-      <button type="button" className="trw-toggle" aria-pressed={logs} disabled={loading} onClick={onLogs}>
-        Logs
-      </button>
-    </div>
-  );
-}
 
 /** The timeline's vertical lines, behind the rows; `at` in px, or as CSS lengths. */
 function GridLines({ at }: { at: readonly (number | string)[] }) {
@@ -511,7 +457,6 @@ const BONES: readonly (readonly [number, number, number, number])[] = [
 export function WaterfallLoading() {
   return (
     <>
-      <WaterfallTools logs failedOnly={false} loading />
       <div className="trw" aria-busy="true" aria-label="Loading spans" role="group">
         <div className="trw-in">
           <div className="trw-head">

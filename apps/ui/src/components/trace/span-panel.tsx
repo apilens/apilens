@@ -1,13 +1,44 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LightSpan, TraceSpan } from "@/lib/identity";
 import { attributeRows, eventOffsetMs, otherEvents, spanException, spanKindWords } from "@/lib/span-panel";
 import { askTrace, traceApi, traceDuration } from "@/lib/trace";
 import type { TraceSpanAnswer } from "@/lib/trace-read";
 import { isFailed } from "@/lib/trace-tree";
 import { Icon } from "../icons";
+import { serviceColour } from "../traces/trace-table";
 import { SpanIcon } from "./span-icon";
+
+/** How many lines of a long span name show before "Show all". */
+const NAME_LINES = 3;
+
+/**
+ * The span's whole name (a SQL statement, a URL), wrapping, up to NAME_LINES lines; a longer one
+ * ends in "…" with Show all beside it, which opens the rest in place (Show less folds it again).
+ */
+function SpanName({ name }: { name: string }) {
+  const box = useRef<HTMLHeadingElement>(null);
+  const [long, setLong] = useState(false);
+  const [all, setAll] = useState(false);
+  useEffect(() => setAll(false), [name]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el && !all) setLong(el.scrollHeight > el.clientHeight + 1);
+  }, [name, all]);
+  return (
+    <div className="trs-name">
+      <h2 ref={box} className={`trs-title${all ? " is-all" : ""}`} style={{ WebkitLineClamp: all ? "unset" : NAME_LINES }}>
+        {name}
+      </h2>
+      {long ? (
+        <button type="button" className="trs-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+          {all ? "Show less" : "Show all"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 type Read = { state: "loading" | "missing" | "failed" } | { state: "ok"; span: TraceSpan };
 
@@ -58,20 +89,20 @@ export function SpanPanel({
     <section className="trs" aria-label={`Span ${span.name}`}>
       <header className="trs-head">
         <div className="trs-head__text">
-          <h2 className="trs-title" title={span.name}>
-            {span.name}
-          </h2>
+          <SpanName name={span.name} />
           <p className="trs-meta">
             <span className="trs-meta__item">
               <SpanIcon span={span} />
               {spanKindWords(span)}
             </span>
-            <span className="trs-meta__item">
-              <Icon name="clock" />
-              {traceDuration(span.duration_ms)}
-            </span>
-            <span className="trs-meta__item">Started at {traceDuration(offsetMs)}</span>
-            {span.service_name ? <span className="trs-meta__item">{span.service_name}</span> : null}
+            <span className="trs-meta__item">{traceDuration(span.duration_ms)}</span>
+            <span className="trs-meta__item">at {traceDuration(offsetMs)}</span>
+            {span.service_name ? (
+              <span className="trs-meta__item">
+                <span className="trs-service-dot" style={{ background: serviceColour(span.service_name) }} aria-hidden="true" />
+                {span.service_name}
+              </span>
+            ) : null}
             {failed ? <span className="ah-badge ah-badge--error">Failed</span> : null}
           </p>
         </div>
