@@ -34,7 +34,7 @@ import { type Values, SessionExpired, readFacetPage } from "./facets";
 import { useAppNames } from "./app-names";
 import { FieldIcon, FilterIcon } from "./filter-icons";
 import { Tip } from "./tip";
-import { type RangePick, TimeRangePill } from "./time-range";
+import type { RangePick } from "./time-range";
 
 /** One row of the suggestion list. `count` is the server's, for values; `icon` leads a field or value, `sym` an operator. */
 type Option = { key: string; text: string; detail?: string; count?: number; mono?: boolean; icon?: ReactNode; sym?: string; run: () => void };
@@ -53,6 +53,11 @@ const SAMPLED: Values = [
   { value: "true", label: "Kept in full", count: 0 },
   { value: "false", label: "Sampled out", count: 0 },
 ];
+/** App and Environment are page filters (ScopeSelect): what those pick is never a pill here. */
+const isPageField = (f: FieldKey) => f === "app" || f === "env";
+/** A condition the page filters show. An exclusion (`env != staging`) is not one, so it stays a pill. */
+const isPageCond = (c: Cond) => isPageField(c.field) && c.op === "eq";
+
 /** What can be typed for an operator, besides its label and words. */
 const OP_ALIASES: Record<Op, string[]> = {
   eq: ["=", "==", "is", "eq"],
@@ -201,8 +206,8 @@ function useConsumerNames(project: string, conds: readonly Cond[], suggested: Va
  * Backspace in the empty input steps back (value → operator → field) and Esc drops the draft.
  * ↑/↓ move through the suggestions, Enter picks. ⇧F or / focuses the bar from anywhere.
  *
- * The time range lives in the sidebar's Time Range facet, and a Time range pill always leads the
- * pills (TimeRangePill: click to change it, × to reset when it is not the default 24 hours).
+ * App, Environment and Time range are the page filters beside this box (PageFilters), so they are
+ * neither listed nor shown as pills here; Clear leaves them as they are.
  */
 export function PillBar({
   project,
@@ -213,7 +218,7 @@ export function PillBar({
   inputRef,
 }: {
   project: string;
-  /** The page state, for the Time range pill and the value suggestions' window. */
+  /** The page state, for the value suggestions' window. */
   query: ExploreQuery;
   conds: Cond[];
   onRange: (r: RangePick) => void;
@@ -250,7 +255,7 @@ export function PillBar({
       return l !== null && levels.includes(l);
     });
   // The pill being edited leaves the row while its draft is built at the end; Esc puts it back.
-  const shown = conds.map((c, i) => ({ c, i })).filter(({ c, i }) => !merged(c) && i !== draft?.index);
+  const shown = conds.map((c, i) => ({ c, i })).filter(({ c, i }) => !merged(c) && !isPageCond(c) && i !== draft?.index);
   const removeAt = (i: number) => {
     const c = conds[i];
     onChange(c.field === "level" && c.op === "eq" ? untickLevel(conds, c.value as Level) : conds.filter((_, j) => j !== i));
@@ -311,8 +316,8 @@ export function PillBar({
       options.push({ key: "typed", text: freeform ? `Endpoint contains “${typed.value}”` : condWords(typed, names), icon: <FilterIcon name="filter" />, run: () => (onChange(dedupe([...conds, typed])), reset()) });
     }
     const lower = t.toLowerCase();
-    if (!t || "time range".includes(lower) || "date".startsWith(lower)) options.push({ key: "time-range", text: "Time range", icon: <FieldIcon field="time-range" />, run: () => goto(null, "time:") });
     for (const f of FIELDS) {
+      if (isPageField(f.key)) continue;
       if (t && !f.label.toLowerCase().includes(lower) && !f.key.includes(lower)) continue;
       options.push({ key: f.key, text: f.label, icon: <FieldIcon field={f.key} />, run: () => pickField(f.key) });
     }
@@ -451,7 +456,7 @@ export function PillBar({
 
   const def = draft ? fieldDef(draft.field) : null;
   const placeholder =
-    stage === "op" ? "Operator: = ≠ contains…" : stage === "value" && def ? (draft?.op === "between" ? "100-500" : (def.placeholder ?? "Value")) : "Add filter…";
+    stage === "op" ? "Operator: = ≠ contains…" : stage === "value" && def ? (draft?.op === "between" ? "100-500" : (def.placeholder ?? "Value")) : shown.length ? "Add filter…" : "Filter by Level, Status, Endpoint…";
   const status =
     stage === "value" && (remote.state === "loading" || remote.state === "error") && !(options.length > (t ? 1 : 0))
       ? remote.state === "loading"
@@ -462,8 +467,8 @@ export function PillBar({
 
   return (
     <div className="exp">
+      <FilterIcon name="filter" />
       <ul className="exp-pills" aria-label="Active filters">
-          <TimeRangePill query={query} onRange={onRange} />
           {shown.map(({ c, i }, n) => {
             const value = pillValue(c);
             const words = c.field === "level" && value !== valueText(c, names) ? `Level is ${value}` : condWords(c, names);
@@ -548,7 +553,7 @@ export function PillBar({
           <ul className="ah-pop exp-menu exp-menu--x" id={`${id}-menu`} ref={menuRef} role="listbox" aria-label={stage === "field" ? "Fields" : stage === "op" ? "Operators" : "Values"}>
             <li className="exp-menu__input" role="presentation" aria-hidden="true">
               <FilterIcon name="filter" />
-              <span className={text ? `exp-menu__typed${def?.mono && stage === "value" ? " is-mono" : ""}` : "exp-menu__prompt"}>{text || (stage === "field" ? "Filter by Time range, Level, Status, Endpoint…" : placeholder)}</span>
+              <span className={text ? `exp-menu__typed${def?.mono && stage === "value" ? " is-mono" : ""}` : "exp-menu__prompt"}>{text || (stage === "field" ? "Filter by Level, Status, Endpoint…" : placeholder)}</span>
             </li>
             <li className="exp-menu__head" role="presentation">
               {stage === "field" ? "Fields" : stage === "op" ? "Operators" : "Values"}
@@ -608,9 +613,9 @@ export function PillBar({
           </ul>
         ) : null}
       </div>
-      {conds.length ? (
-        <Tip label="Clear all filters" keys={["F", "then", "C"]}>
-          <button type="button" className="exp-clear" aria-keyshortcuts="F C" onClick={() => onChange([])}>
+      {shown.length ? (
+        <Tip label="Clear added filters">
+          <button type="button" className="exp-clear" onClick={() => onChange(conds.filter(isPageCond))}>
             Clear
           </button>
         </Tip>
