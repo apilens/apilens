@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { asExploreQuery, paramsRecord, rangeText } from "@/lib/explore-query";
+import { asExploreQuery, paramsRecord, pickedScope, rangeText } from "@/lib/explore-query";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { withView } from "@/lib/explore-views";
 import type { NamedApp, SavedView, TraceShape, TraceTimeline } from "@/lib/identity";
@@ -14,10 +14,12 @@ import { openViewOf } from "@/lib/trace-views";
 import type { TraceLinkState } from "@/lib/trace";
 import { type OpenTrace, isPlainClick, listSearch, neighborTrace, openTraceOf, parseOpenTrace, withOpenTrace } from "@/lib/trace-drawer";
 import type { ShapesAnswer, TimelineAnswer, TraceListAnswer, TraceListPage } from "@/lib/traces-read";
-import { appName } from "@/lib/traffic";
+import { TRAFFIC_RANGES, appName } from "@/lib/traffic";
 import { useNarrow } from "../explore/explore-app";
 import { FilterIcon } from "../explore/filter-icons";
+import { PageFilters } from "../explore/page-filters";
 import { StatusChart } from "../explore/status-chart";
+import { TimeRangeFilter } from "../explore/time-range";
 import { useStored } from "../explore/use-stored";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
@@ -441,34 +443,6 @@ export function TracesExplorer({
   const head = (
     <TracesHead
       title={<TracesViewTitle project={project} query={q} defaultEnv={defaultEnvironment} views={views} userId={userId} admin={admin} current={viewId} onSaveNew={() => setSaveOpen(true)} />}
-      scopes={
-        <>
-          {/* Shown while the apps are read or when they could not be, so the row never shifts. */}
-          <ScopePick
-            field="app"
-            picked={q.app}
-            values={apps ? apps.map((a) => ({ value: a.id })) : null}
-            label={(v) => (apps === undefined ? "App" : appName(apps, v))}
-            href={(app) => tracesHref(project, { ...q, app })}
-            icon="box"
-            unread={apps === undefined ? "Loading apps…" : "Couldn’t load the apps."}
-            onPick={(app) => go({ ...q, app })}
-          />
-          <ScopePick
-            field="env"
-            picked={q.env}
-            values={environments.map((value) => ({ value }))}
-            label={(v) => v}
-            href={(env) => tracesHref(project, { ...q, env })}
-            icon="layers"
-            unread=""
-            onPick={(env) => {
-              rememberEnv(project, envParam(env));
-              go({ ...q, env });
-            }}
-          />
-        </>
-      }
     >
       <TracesSaveView project={project} query={q} defaultEnv={defaultEnvironment} open={saveOpen} onOpen={setSaveOpen} />
       <span className="exr-divider" aria-hidden="true" />
@@ -514,6 +488,40 @@ export function TracesExplorer({
           </div>
           <span className="exr-divider" aria-hidden="true" />
           <div className="exr-filter">
+            {/* App, Environment and Time range: the page filters, joined, as Explore's (PageFilters). */}
+            <PageFilters>
+          {/* Shown while the apps are read or when they could not be, so the row never shifts. */}
+          <ScopePick
+            field="app"
+            picked={q.app}
+            values={apps ? apps.map((a) => ({ value: a.id })) : null}
+            label={(v) => (apps === undefined ? "App" : appName(apps, v))}
+            href={(app) => tracesHref(project, { ...q, app })}
+            icon="box"
+            unread={apps === undefined ? "Loading apps…" : "Couldn’t load the apps."}
+            onPick={(app) => go({ ...q, app })}
+          />
+          <ScopePick
+            field="env"
+            picked={q.env}
+            values={environments.map((value) => ({ value }))}
+            label={(v) => v}
+            href={(env) => tracesHref(project, { ...q, env })}
+            icon="layers"
+            unread=""
+            onPick={(env) => {
+              rememberEnv(project, envParam(env));
+              go({ ...q, env });
+            }}
+          />
+                      <TimeRangeFilter
+                query={asExploreQuery(q)}
+                onRange={(r) => {
+                  const s = pickedScope(r, TRAFFIC_RANGES);
+                  go("range" in s ? { ...q, range: s.range as TracesQuery["range"], from: "", to: "" } : { ...q, ...s });
+                }}
+              />
+            </PageFilters>
             <TraceFilters project={project} query={q} onChange={go} />
           </div>
         </div>
@@ -614,13 +622,10 @@ export function TracesExplorer({
 }
 
 /** The title row, Explore's: the page's name with what its traces are, its scopes, then its actions. */
-function TracesHead({ title, scopes, children }: { title: ReactNode; scopes: ReactNode; children: ReactNode }) {
+function TracesHead({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <header className="exr-head trx-head">
       <h1 className="exr-title">{title}</h1>
-      <div className="exr-scopes trx-scopes" role="group" aria-label="Scope">
-        {scopes}
-      </div>
       <div className="exr-head__end" role="toolbar" aria-label="Traces actions">
         {children}
       </div>

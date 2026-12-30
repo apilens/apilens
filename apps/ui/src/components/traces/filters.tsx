@@ -1,7 +1,6 @@
 "use client";
 
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { asExploreQuery, pickedScope } from "@/lib/explore-query";
 import {
   type Choice,
   type TraceChip,
@@ -21,9 +20,8 @@ import {
   withFilter,
 } from "@/lib/traces";
 import type { EndpointsAnswer } from "@/lib/traces-read";
-import { ENDPOINTS_LIMIT, TRAFFIC_RANGES } from "@/lib/traffic";
+import { ENDPOINTS_LIMIT } from "@/lib/traffic";
 import { FilterIcon } from "../explore/filter-icons";
-import { TimeRangePill } from "../explore/time-range";
 import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
 
@@ -190,13 +188,6 @@ export function TraceFilters({ project, query: q, onChange }: { project: string;
   return (
     <div className="exp trx-exp">
       <ul className="exp-pills" aria-label="Active filters">
-        <TimeRangePill
-          query={asExploreQuery(q)}
-          onRange={(r) => {
-            const s = pickedScope(r, TRAFFIC_RANGES);
-            onChange("range" in s ? { ...q, range: s.range as TracesQuery["range"], from: "", to: "" } : { ...q, ...s });
-          }}
-        />
         {traceChips(q).map((c) => (
           <li key={c.field} className={`exp-pill${c.paused ? " is-paused" : ""}`}>
             <button type="button" className="exp-pill__body" aria-label={`Change filter: ${chipName(c)}`} title={chipText(c)} disabled={c.paused} onClick={() => show(c.field)}>

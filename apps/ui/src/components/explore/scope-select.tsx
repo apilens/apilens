@@ -8,6 +8,7 @@ import { Icon } from "../icons";
 import { PopMenu } from "../pop-menu";
 import { useAppNames } from "./app-names";
 import { useFieldCounts } from "./facets";
+import { PageFilterButton } from "./page-filters";
 
 /** Lists longer than this get a search box, as the sidebar's facets. */
 const SEARCH_FROM = 9;
@@ -18,10 +19,9 @@ const WORDS = {
 } as const;
 
 /**
- * The title row's App and Environment selects (Figma 5.1 Explore, title row): a toolbar button
- * naming what is picked ("All apps", "checkout-api", "2 apps") that opens the field's values with
+ * The page filters' App and Environment (Figma 3.31 Filter bar): a button naming what is picked ("All apps", "checkout-api", "2 apps") that opens the field's values with
  * the same counts as its sidebar facet. A checkbox adds or removes a value, "Only" keeps just it,
- * Clear drops the field's filter; every change is an `=` condition, so the pills, the facets and
+ * Clear drops the field's filter; every change is an `=` condition, so the facets and
  * these selects are one filter set. The Environment select follows Project settings › Environments
  * (`environments`, null when not read): their order, hidden ones left out unless picked.
  */
@@ -58,19 +58,7 @@ export function ScopeSelect({
 
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className={`exr-scope${picked.length ? " is-set" : ""}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={`${field === "app" ? "App" : "Environment"}: ${shown}`}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Icon name={words.icon} />
-        <span className="exr-scope__text">{shown}</span>
-        <Icon name="chevronDown" />
-      </button>
+      <PageFilterButton ref={trigger} icon={words.icon} name={field === "app" ? "App" : "Environment"} text={shown} picked={picked.length > 0} open={open} onClick={() => setOpen((o) => !o)} />
       <PopMenu open={open} onClose={() => setOpen(false)} triggerRef={trigger} label={field === "app" ? "Apps" : "Environments"} role="dialog" width={260} className="exv exs" id={`${id}-pop`}>
         {values.length > SEARCH_FROM ? (
           <label className="ah-search exv-find">
