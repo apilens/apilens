@@ -25,7 +25,7 @@ import { LATER_PARAM, LATER_VALUE } from "@/lib/install";
 import { findProject } from "@/lib/scope";
 import { withScopeDefaults } from "@/lib/scope-defaults";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
-import { DEFAULT_RANGE, ENDPOINTS_LIMIT, TRAFFIC_RANGES, parseTrafficQuery, trafficHref } from "@/lib/traffic";
+import { DEFAULT_RANGE, ENDPOINTS_LIMIT, TRAFFIC_RANGES, parseTrafficQuery, readWindow, trafficHref } from "@/lib/traffic";
 
 export const metadata: Metadata = { title: "Traffic" };
 
@@ -69,7 +69,7 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
     ...(q.app ? { app: q.app } : {}),
     ...(q.method ? { method: q.method } : {}),
     ...(q.path ? { path: q.path } : {}),
-    ...(q.from && q.to ? { from: q.from, to: q.to } : {}),
+    ...readWindow(q),
     ...(q.consumer ? { consumer: q.consumer } : {}),
     ...(q.status ? { status: q.status } : {}),
   };
@@ -86,7 +86,7 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
   const facet = (field: "env" | "app" | "method" | "path" | "consumer" | "status", limit: number) => {
     const filter = Object.entries(cond).flatMap(([k, v]) => (k === field || !v ? [] : [v]));
     return read<RequestFacets>(next, (o) =>
-      identity().requestFacets(project, { range: q.range, field, limit, ...(q.from && q.to ? { from: q.from, to: q.to } : {}), ...(filter.length ? { filter } : {}) }, o),
+      identity().requestFacets(project, { range: q.range, field, limit, ...readWindow(q), ...(filter.length ? { filter } : {}) }, o),
     );
   };
   const [summary, series, endpoints, apps, envs, methods, envCounts, appCounts, consumers, consumerCounts, statusCounts, savedViews] = await Promise.all([
