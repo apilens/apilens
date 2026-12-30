@@ -142,12 +142,20 @@ const dotClass = (r: Pick<TraceRow, "root_status_code" | "errors">): string => {
   return cls === "4xx" || cls === "5xx" ? ` exl-dot--${cls}` : "";
 };
 
-/** A service keeps one colour everywhere on the page (the environment palette, by name). */
-const SERVICE_COLOURS = ["blue", "teal", "purple", "orange", "green", "yellow", "red", "gray"] as const;
+/**
+ * A service keeps one colour everywhere (by name), from the theme's chart colours: tones of the
+ * accent and the neutral only, so a service never reads as a warning or an error.
+ */
+export const SERVICE_COLOURS = [
+  "var(--chart-accent)",
+  "var(--chart-neutral)",
+  "color-mix(in srgb, var(--chart-accent) 55%, var(--surface-1))",
+  "color-mix(in srgb, var(--chart-accent) 45%, var(--chart-neutral))",
+] as const;
 export function serviceColour(name: string): string {
   let h = 0;
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return `var(--env-${SERVICE_COLOURS[h % SERVICE_COLOURS.length]})`;
+  return SERVICE_COLOURS[h % SERVICE_COLOURS.length];
 }
 
 /** Where a trace's time went: database calls, outbound HTTP calls, and the rest (its own code). */

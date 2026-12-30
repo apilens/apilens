@@ -52,10 +52,6 @@
 .trs { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .trs-head { flex: none; display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--border); }
 .trs-head__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.trs-name { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-/* The whole name, wrapping (long words break), up to three lines unless Show all is on. */
-.trs-title { display: -webkit-box; -webkit-box-orient: vertical; margin: 0; overflow: hidden; color: var(--ink); font: 500 13px/20px var(--font-mono); overflow-wrap: anywhere; white-space: pre-wrap; }
-.trs-title.is-all { display: block; max-height: 240px; overflow-y: auto; }
 .trs-more { padding: 0; border: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .trs-more:hover { text-decoration: underline; }
 .trs-more:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }

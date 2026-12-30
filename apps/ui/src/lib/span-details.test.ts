@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attributeTree, errorParts, filterAttributes, otherLogAttributes, selfTimeMs, stackTail, usualComparison } from "./span-panel";
+import { attributeTree, errorParts, filterAttributes, otherLogAttributes, preciseMs, selfTimeMs, stackTail, usualComparison } from "./span-panel";
 
 const at = (ms: number) => new Date(Date.UTC(2026, 11, 30, 10, 0, 0) + ms).toISOString();
 
@@ -80,5 +80,16 @@ describe("an error log as one card", () => {
   });
   it("drops the exception's own attributes from the rest", () => {
     expect(otherLogAttributes({ "exception.type": "X", "exception.message": "m", "code.function": "pay" })).toEqual([["code.function", "pay"]]);
+  });
+});
+
+describe("preciseMs", () => {
+  it("reads a span's time exactly", () => {
+    expect(preciseMs(0)).toBe("0 ms");
+    expect(preciseMs(0.004)).toBe("<0.01 ms");
+    expect(preciseMs(0.4213)).toBe("0.42 ms");
+    expect(preciseMs(5.14)).toBe("5.1 ms");
+    expect(preciseMs(87.4)).toBe("87 ms");
+    expect(preciseMs(1250)).toBe("1.25 s");
   });
 });

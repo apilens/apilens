@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { windowAround } from "@/lib/explore-detail";
 import { exploreUrl } from "@/lib/explore-query";
 import type { LightLog, LightSpan, LogDetail, TraceSpan } from "@/lib/identity";
@@ -16,6 +16,7 @@ import {
   filterAttributes,
   otherEvents,
   otherLogAttributes,
+  preciseMs,
   selfTimeMs,
   spanException,
   spanKindWords,
@@ -37,36 +38,6 @@ import "./span-panel.css";
 
 /** Attribute search shows above this many attributes. */
 const SEARCH_FROM = 8;
-
-/** How many lines of a long span name show before "Show all". */
-const NAME_LINES = 3;
-
-/**
- * The span's whole name (a SQL statement, a URL), wrapping, up to NAME_LINES lines; a longer one
- * ends in "…" with Show all beside it, which opens the rest in place (Show less folds it again).
- */
-function SpanName({ name }: { name: string }) {
-  const box = useRef<HTMLHeadingElement>(null);
-  const [long, setLong] = useState(false);
-  const [all, setAll] = useState(false);
-  useEffect(() => setAll(false), [name]);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (el && !all) setLong(el.scrollHeight > el.clientHeight + 1);
-  }, [name, all]);
-  return (
-    <div className="trs-name">
-      <h2 ref={box} className={`trs-title${all ? " is-all" : ""}`} style={{ WebkitLineClamp: all ? "unset" : NAME_LINES }}>
-        {name}
-      </h2>
-      {long ? (
-        <button type="button" className="trs-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-          {all ? "Show less" : "Show all"}
-        </button>
-      ) : null}
-    </div>
-  );
-}
 
 type Read = { state: "loading" | "missing" | "failed" } | { state: "ok"; span: TraceSpan };
 
@@ -144,23 +115,33 @@ export function SpanPanel({
     <section className="trs" aria-label={`Span ${span.name}`}>
       <header className="trs-head">
         <div className="trs-head__text">
-          <h2 className="trs-short">
-            <SpanIcon span={span} />
+          <h2 className="trs-short" title={span.name}>
+            {/* The icon says what the span is; its words are its tooltip. */}
+            <span className="trs-short__icon" title={spanKindWords(span)}>
+              <SpanIcon span={span} />
+            </span>
             <span className="trs-short__text">{spanTitle(span.name).title}</span>
             {failed ? <span className="ah-badge ah-badge--error">Failed</span> : null}
           </h2>
           {/* One line: what it is, how long, when, whose; self time and "usual" only when they say something. */}
           <p className="trs-meta">
-            <span className="trs-meta__item">{spanKindWords(span)}</span>
-            <span className="trs-meta__item">{traceDuration(span.duration_ms)}</span>
-            <span className="trs-meta__item">at {traceDuration(offsetMs)}</span>
+            <span className="trs-meta__item trs-meta__took" title="How long the span took">
+              {preciseMs(span.duration_ms)}
+            </span>
+            <span className="trs-meta__item" title="When the span started, from the start of the trace">
+              starts at {preciseMs(offsetMs)}
+            </span>
             {span.service_name ? (
               <span className="trs-meta__item">
                 <span className="trs-service-dot" style={{ background: serviceColour(span.service_name) }} aria-hidden="true" />
                 {span.service_name}
               </span>
             ) : null}
-            {childSpans.length && self < span.duration_ms ? <span className="trs-meta__item">self {traceDuration(self)}</span> : null}
+            {childSpans.length && self < span.duration_ms ? (
+              <span className="trs-meta__item" title="Time spent in this span itself, outside its child spans">
+                self {preciseMs(self)}
+              </span>
+            ) : null}
             {/* "Faster than usual" says nothing about a span that failed. */}
             {compared && usual && compared.tone !== "plain" && !failed ? (
               <Tip label={`Usual for this span: avg ${traceDuration(usual.avg_ms)}, median ${traceDuration(usual.p50_ms)}, p95 ${traceDuration(usual.p95_ms)}, from ${usual.samples.toLocaleString("en-US")} stored spans`}>
@@ -182,13 +163,6 @@ export function SpanPanel({
           </button>
         </div>
       </header>
-      {/* The whole name (a statement, a URL) when the title shortened it: a quiet code box, copy inside. */}
-      {spanTitle(span.name).title !== span.name.trim() ? (
-        <div className="trs-code">
-          <SpanName name={span.name} />
-          <CopyAction className="trs-icon trs-code__copy" iconOnly label="Copy" ariaLabel="Copy the span's name" text={() => span.name} />
-        </div>
-      ) : null}
       <div className="trs-body">
         {read.state === "loading" ? (
           <div className="trs-rows" aria-busy="true" aria-label="Loading span details">

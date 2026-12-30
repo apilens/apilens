@@ -159,3 +159,13 @@ export function stackTail(stack: string, tail = STACK_TAIL): { shown: string; fo
 export function otherLogAttributes(attributes: Record<string, string> | null | undefined): [string, string][] {
   return attributeRows(attributes ?? undefined).filter(([k]) => !k.startsWith("exception."));
 }
+
+/** A span's time read exactly, for its details: 0.42 ms, 5.1 ms, 87 ms, 1.25 s (never "<1 ms"). */
+export function preciseMs(ms: number): string {
+  if (!(ms > 0)) return "0 ms";
+  if (ms < 0.01) return "<0.01 ms";
+  if (ms < 1) return `${Number(ms.toFixed(2))} ms`;
+  if (ms < 10) return `${Number(ms.toFixed(1))} ms`;
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${Number((ms / 1000).toFixed(2))} s`;
+}

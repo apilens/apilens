@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { serviceColour, timeSplit } from "./trace-table";
+import { SERVICE_COLOURS, serviceColour, timeSplit } from "./trace-table";
 
 describe("timeSplit", () => {
   it("splits a trace's time into database, HTTP and its own code", () => {
@@ -17,6 +17,7 @@ describe("timeSplit", () => {
 describe("serviceColour", () => {
   it("gives a service the same colour every time", () => {
     expect(serviceColour("shop-orders")).toBe(serviceColour("shop-orders"));
-    expect(serviceColour("shop-orders")).toMatch(/^var\(--env-/);
+    expect(SERVICE_COLOURS).toContain(serviceColour("shop-orders"));
+    expect(serviceColour("shop-orders")).not.toMatch(/warn|error/);
   });
 });

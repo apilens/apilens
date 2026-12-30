@@ -46,10 +46,6 @@
 .trs-short { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; color: var(--ink); font: 500 14px/20px var(--font-sans); }
 .trs-short .cp-ic { flex: none; width: 15px; height: 15px; color: var(--ink-muted); }
 .trs-short__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The whole name under the header, as code: hairline box, mono, copy at its top right. */
-.trs-code { position: relative; margin: var(--space-3) var(--space-5) 0; padding: 8px 36px 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-1); }
-.trs-code .trs-title { font: 400 12px/18px var(--font-mono); color: var(--ink-soft); }
-.trs-code__copy { position: absolute; top: 4px; right: 4px; }
 
 /* An error log as one card: the exception's type in red, its message, then where it broke. The
    stack shows whole (its last lines at first), no box of its own to scroll. */
@@ -68,3 +64,5 @@
   .trs { animation: trs-in .14s ease-out; }
   @keyframes trs-in { from { opacity: 0; } to { opacity: 1; } }
 }
+.trs-short__icon { display: inline-flex; }
+.trs-meta__took { color: var(--ink); }
