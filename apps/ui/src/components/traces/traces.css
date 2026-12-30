@@ -13,40 +13,6 @@
 .trx-head .ex-tbtn:hover { background: var(--surface-2); }
 
 .trx-tools { flex: none; display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; height: 48px; padding: 0 var(--space-4); border-bottom: 1px solid var(--border); }
-.trx-exp, .trx-exp .exp-pills { gap: var(--space-2); }
-.trx-exp .exp-pill__op { font-family: inherit; }
-.trx-exp .exp-pill.is-paused { opacity: .45; }
-.trx-exp .exp-pill.is-paused button { cursor: default; }
-.trx-clear { flex: none; }
-/* The row's input fills what the pills leave, as Explore's (.exp-field); an open field shows as "Field =". */
-.trx-add { display: flex; align-items: center; gap: 6px; }
-.trx-add__field { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
-.trx-add__field .exp-input { flex: 1; min-width: 0; }
-.trx-draft { flex: none; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); white-space: nowrap; }
-
-/* Add filter (Figma 645:2239): the filters in a 300px panel, the open one's values in one beside it. */
-.trx-menu { position: absolute; top: calc(100% + 4px); z-index: 40; display: flex; align-items: flex-start; gap: 6px; }
-.exp-menu.exp-menu--x.trx-panel { position: relative; inset: auto; flex: none; }
-.trx-panel ul, .trx-values ul { margin: 0; padding: 0; list-style: none; }
-.trx-panel .exp-menu__input, .trx-panel .exp-menu__head, .trx-panel .exp-menu__keys, .trx-panel .exp-menu__note { display: flex; align-items: center; margin-inline: 0; }
-.trx-panel .exp-menu__keys { margin-inline: -4px; }
-.trx-panel .exp-menu__input input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 400 13px/20px var(--font-sans); }
-.trx-panel .exp-menu__input input::placeholder { color: var(--ink-muted); }
-.trx-panel li[aria-disabled="true"] { opacity: .5; cursor: default; }
-.trx-values { max-height: min(360px, 60vh); overflow-y: auto; }
-.trx-menu__back { gap: 6px; }
-.trx-menu__back button { padding: 0; border: 0; background: none; color: var(--ink-soft); font: inherit; cursor: pointer; }
-.trx-menu__back button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.trx-menu__back button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; border-radius: var(--radius-label); }
-.trx-menu__back span:last-child { color: var(--ink); }
-.trx-values li { display: grid; align-content: center; box-sizing: border-box; min-height: 32px; padding: 6px var(--space-2); border-radius: var(--radius-control); font: 500 13px/16px var(--font-sans); color: var(--ink); cursor: pointer; }
-.trx-values li.is-active { background: var(--surface-2); }
-.trx-values li > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trx-values li .is-mono { font: 400 12px/16px var(--font-mono); }
-.trx-values small { margin-top: 2px; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
-.trx-values .exp-menu__note { padding: 6px var(--space-2); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
-.trx-values .exp-menu__note.is-error { color: var(--error); }
-
 /* The duration chart is Explore's status timeline (explore.css .exc-*, chart-parts.tsx); only its
    loading bars and its failure are its own. */
 .trx-plot.is-loading { cursor: default; }
@@ -176,7 +142,6 @@ button.trx-sort:hover { color: var(--ink); }
   /* Explore drops its scopes here; this page has no facets to fall back on, so they stay. */
   .exr-scopes.trx-scopes { display: flex; }
   .trx-tools { flex-wrap: wrap; height: auto; padding-block: var(--space-2); gap: var(--space-2); }
-  .trx-tools .trx-exp { flex-basis: 100%; height: auto; }
   .trx-scroll { min-height: 240px; }
 }
 @media (max-width: 640px) {

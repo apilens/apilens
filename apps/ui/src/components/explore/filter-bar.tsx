@@ -18,7 +18,10 @@ export interface FilterOption {
   icon?: ReactNode;
 }
 
-/** A field to filter by: values to pick from (`options`), or a number to compare (`metric`). */
+/**
+ * A field to filter by: values to pick from (`options`), a number to compare (`metric`), or a value
+ * typed in (`typed`: what was typed is the one row, e.g. "Contains “orders”").
+ */
 export interface FilterField {
   key: string;
   label: string;
@@ -26,6 +29,13 @@ export interface FilterField {
   mono?: boolean;
   options?: FilterOption[];
   metric?: { field: MetricField; href: (c: MetricCond) => string };
+  typed?: { row: (text: string) => string; href: (text: string) => string };
+  /** The value input's text ("Find an endpoint…"); the field's label with "…" by default. */
+  hint?: string;
+  /** The options already match what was typed (the page searched for them), so none is hidden here. */
+  searched?: boolean;
+  /** A line under the values: still loading, could not load, or only some are listed. */
+  note?: { text: string; error?: boolean };
 }
 
 /** A condition in force; `without` is the page without it. */
@@ -61,6 +71,8 @@ export function FilterBar({
   fields,
   pills,
   clear,
+  navigate,
+  onQuery,
 }: {
   /** The input's accessible name. */
   label: string;
@@ -75,6 +87,10 @@ export function FilterBar({
   pills: FilterPill[];
   /** The page without the added filters; the page filters stay. */
   clear: string;
+  /** Goes to a picked link; the router's push by default (a page may keep its state in history itself). */
+  navigate?: (href: string) => void;
+  /** The field being given a value and what is typed, so the page can read its values. */
+  onQuery?: (field: string | null, text: string) => void;
 }) {
   const router = useRouter();
   const id = useId();
@@ -90,7 +106,8 @@ export function FilterBar({
     setField(null);
     setMenu(false);
     setHl(null);
-    router.push(href);
+    if (navigate) navigate(href);
+    else router.push(href);
   };
 
   // `/` or ⇧F focuses the bar, as in Explore; not while typing elsewhere.
@@ -109,6 +126,9 @@ export function FilterBar({
   }, []);
 
   const fieldDef = field ? fields.find((f) => f.key === field) : undefined;
+  useEffect(() => {
+    onQuery?.(field, text);
+  }, [onQuery, field, text]);
   // A metric field's value stage: what was typed, read as a condition (`> 500 ms`), else the
   // operators to start one with.
   const metricRows = (f: FilterField, m: NonNullable<FilterField["metric"]>): Row[] => {
@@ -125,11 +145,16 @@ export function FilterBar({
     }));
   };
   const t = text.trim().toLowerCase();
+  const typed = fieldDef?.typed;
   const rows: Row[] = fieldDef
     ? fieldDef.metric
       ? metricRows(fieldDef, fieldDef.metric)
+      : typed
+        ? text.trim()
+          ? [{ key: "typed", text: typed.row(text.trim()), detail: "add", icon: fieldDef.icon, mono: fieldDef.mono, run: () => go(typed.href(text.trim())) }]
+          : []
       : (fieldDef.options ?? [])
-          .filter((o) => !t || o.label.toLowerCase().includes(t) || o.value.toLowerCase().includes(t))
+          .filter((o) => fieldDef.searched || !t || o.label.toLowerCase().includes(t) || o.value.toLowerCase().includes(t))
           .slice(0, 50)
           // A count as Explore shows it (compact, on the right); a value in force says so instead.
           .map((o) => ({ key: o.value, text: o.label, count: o.on ? undefined : o.count, detail: o.on ? "✓ in filter" : undefined, icon: o.icon ?? fieldDef.icon, mono: fieldDef.mono, run: () => go(o.href) }))
@@ -243,7 +268,7 @@ export function FilterBar({
           aria-autocomplete="list"
           aria-activedescendant={showMenu && rows[at] ? `${id}-o-${at}` : undefined}
           aria-keyshortcuts="Shift+F /"
-          placeholder={fieldDef ? (fieldDef.metric ? METRIC_HINT[fieldDef.metric.field] : `${fieldDef.label}…`) : pills.length ? "Add filter…" : placeholder}
+          placeholder={fieldDef ? (fieldDef.metric ? METRIC_HINT[fieldDef.metric.field] : (fieldDef.hint ?? `${fieldDef.label}…`)) : pills.length ? "Add filter…" : placeholder}
           value={text}
           spellCheck={false}
           autoComplete="off"
@@ -268,7 +293,7 @@ export function FilterBar({
             <li className="exp-menu__input" role="presentation" aria-hidden="true">
               <FilterIcon name="filter" />
               <span className={text ? `exp-menu__typed${fieldDef?.mono ? " is-mono" : ""}` : "exp-menu__prompt"}>
-                {text || (fieldDef ? (fieldDef.metric ? METRIC_HINT[fieldDef.metric.field] : `${fieldDef.label}…`) : prompt)}
+                {text || (fieldDef ? (fieldDef.metric ? METRIC_HINT[fieldDef.metric.field] : (fieldDef.hint ?? `${fieldDef.label}…`)) : prompt)}
               </span>
             </li>
             <li className="exp-menu__head" role="presentation">
@@ -291,7 +316,11 @@ export function FilterBar({
                 {o.count !== undefined ? <code className="exp-menu__count">{compactCount(o.count)}</code> : o.detail ? <span className="exp-menu__detail">{o.detail}</span> : null}
               </li>
             ))}
-            {fieldDef && rows.length === 0 ? (
+            {fieldDef?.note ? (
+              <li className={`exp-menu__note${fieldDef.note.error ? " is-error" : ""}`} role="presentation">
+                {fieldDef.note.text}
+              </li>
+            ) : fieldDef && rows.length === 0 && (text.trim() || !fieldDef.typed) ? (
               <li className="exp-menu__note" role="presentation">
                 {fieldDef.metric ? `Not a value for ${fieldDef.label}: try ${METRIC_HINT[fieldDef.metric.field]}.` : `Nothing matches “${text}”.`}
               </li>

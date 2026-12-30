@@ -26,7 +26,7 @@ import { StateBox } from "../states";
 import { Tip } from "../explore/tip";
 import { ScopePick } from "../traffic/scope-select";
 import { TRACES_REFRESH_EVENT } from "./facets";
-import { TraceFilters } from "./filters";
+import { TraceFilterBar } from "./filter-bar";
 import { TraceDrawer } from "./trace-drawer";
 import { DEFAULT_HIDDEN, TRACE_COLUMNS, type TraceColumn, TraceTable } from "./trace-table";
 import { SpansView } from "./spans-view";
@@ -551,7 +551,15 @@ export function TracesExplorer({
                 }}
               />
             </PageFilters>
-            <TraceFilters project={project} query={q} onChange={go} />
+            <TraceFilterBar
+              project={project}
+              query={q}
+              href={(next) => withView(tracesHref(project, next), viewId || null)}
+              navigate={(href) => {
+                // As go(): history only, without Next's mark, so useSearchParams follows.
+                if (href !== `${window.location.pathname}${window.location.search}`) window.history.pushState(null, "", href);
+              }}
+            />
           </div>
         </div>
         {dropped.length ? (
