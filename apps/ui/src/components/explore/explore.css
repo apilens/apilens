@@ -533,7 +533,7 @@ button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); ou
 /* Explore's facets (Figma 5.1 Final · Explore, Explore panel 219:5561), scoped to its panel
    (.exf--x) while Traffic, Traces and Consumers keep the rules above: 14px above, 12px sides, groups
    18px apart. The Time range first (a label, then a 32px select-like trigger), then one group per
-   field: a 32px header (chevron, title, the active count, Reset or "Any") and 32px rows (14px
+   field: a 32px header (chevron, title, the active count, Reset) and 32px rows (14px
    checkbox, a level dot on Level, the label 13/20, the count in mono; "Only" on hover). */
 .exf--x .exf-scroll { display: flex; flex-direction: column; gap: 18px; padding: 14px 12px 16px; }
 .exf--x .exf-time { display: flex; flex-direction: column; gap: 6px; }
@@ -548,11 +548,10 @@ button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); ou
 .exf--x .exf-facet__name { min-width: 0; overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
 /* The active count (Figma's badge): accent-soft pill, mono 12/16 in the accent ink. */
 .exf--x .exf-badge { flex: none; padding: 0 5px; border-radius: var(--radius-label); background: var(--accent-soft); color: var(--accent-ink); font: 400 12px/16px var(--font-mono); }
-/* Reset: a 12px link in the accent ink; "Any": the muted summary of a folded group. */
+/* Reset: a 12px link in the accent ink. */
 .exf--x .exf-clear { flex: none; height: auto; padding: 0; border: 0; border-radius: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .exf--x .exf-clear:hover { border: 0; text-decoration: underline; }
 .exf--x .exf-clear:focus-visible { box-shadow: none; outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
-.exf--x .exf-any { flex: none; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exf--x .exf-facet__body { display: grid; gap: 6px; padding: 0; }
 .exf--x .exf-link { padding: 0; border: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .exf--x .exf-link:hover { text-decoration: underline; }
