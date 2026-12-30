@@ -210,7 +210,7 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 	rows := make([]pipeline.RequestRow, 0, len(recs))
 	for _, rec := range recs {
 		method := strings.ToUpper(strings.TrimSpace(rec.Method))
-		path := short(canonicalRoute(rec.Path))
+		path := short(templatePath(canonicalRoute(rec.Path)))
 		appID := apps[strings.TrimSpace(rec.AppID)]
 		deps, folded := normalizeDeps(rec.Deps)
 		if folded {
@@ -348,7 +348,7 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 			Message:        truncate(redactSecrets(rec.Message), maxLogMessageChars),
 			LoggerName:     short(rec.LoggerName),
 			EndpointMethod: truncate(strings.ToUpper(strings.TrimSpace(rec.EndpointMethod)), 16),
-			EndpointPath:   short(canonicalRoute(rec.EndpointPath)),
+			EndpointPath:   short(templatePath(canonicalRoute(rec.EndpointPath))),
 			StatusCode:     clampStatus(rec.StatusCode),
 			ConsumerID:     truncate(strings.TrimSpace(rec.ConsumerID), 256),
 			ConsumerName:   truncate(strings.TrimSpace(rec.ConsumerName), 256),
@@ -484,7 +484,7 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 			Events:        events,
 			Links:         links,
 			RootMethod:    truncate(strings.ToUpper(strings.TrimSpace(rec.RootMethod)), 16),
-			RootPath:      short(canonicalRoute(rec.RootPath)),
+			RootPath:      short(templatePath(canonicalRoute(rec.RootPath))),
 			ConsumerID:    truncate(strings.TrimSpace(rec.ConsumerID), 256),
 			ConsumerGroup: truncate(strings.TrimSpace(rec.ConsumerGroup), 256),
 			Attribution:   spanAttribution(rec.Attribution),

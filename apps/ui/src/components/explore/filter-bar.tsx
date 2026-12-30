@@ -192,7 +192,6 @@ export function FilterBar({
 
   return (
     <div className="exp tr-fbar">
-      <FilterIcon name="filter" />
       {pills.length ? (
         <ul className="exp-pills" aria-label="Active filters">
           {pills.map((f, n) => {

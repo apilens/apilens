@@ -16,7 +16,7 @@ function trafficSurface(project: string, q: TrafficState): ViewSurface {
     query: here,
     same: (v) => trafficViewQuery(typeof v.filter?.query === "string" ? v.filter.query : "") === here,
     href: (v) => trafficHref(project, { ...trafficViewState(v), view: v.id }),
-    base: trafficHref(project, { range: q.range, env: "", view: "" }),
+    base: trafficHref(project, { range: q.range, last: q.last, env: "", view: "" }),
     here: trafficHref(project, { ...q, view: "" }),
     save: (name, query, shared) => saveTrafficView(project, name, query, shared),
     update: (id, name, query, shared) => updateTrafficView(project, id, name, query, shared),
