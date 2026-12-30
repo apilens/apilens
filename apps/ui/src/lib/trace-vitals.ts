@@ -1,7 +1,7 @@
 // The page load under a browser trace (real user monitoring): when the page view began, and its web
 // vitals as lines on the waterfall's time axis. Vitals count from navigation start, which comes
 // before the trace's first span (the page's fetch), so the axis starts at the page view instead.
-import type { TraceBrowser } from "./identity";
+import type { LightSpan, TraceBrowser } from "./identity";
 import type { TraceTree } from "./trace-tree";
 import { type VitalName, type VitalRating, vitalRating, vitalValue } from "./trace-header";
 
@@ -50,4 +50,84 @@ export function pageLoad(browser: TraceBrowser | null | undefined, tree: Pick<Tr
 export function onPageAxis<T extends Pick<TraceTree, "startMs" | "totalMs">>(tree: T, load: PageLoad | null): T {
   if (!load) return tree;
   return { ...tree, startMs: load.originMs, totalMs: Math.max(1, load.endMs - load.originMs) };
+}
+
+// The browser call as the trace's root --------------------------------------------------------------
+
+/** The service name of the browser call's row: it is the page, not a server. */
+export const BROWSER_SERVICE = "browser";
+
+/** Whether a span is the browser call put at the top of a browser trace (it has no stored details). */
+export const isBrowserCall = (s: Pick<LightSpan, "service_name" | "parent_span_id">) => s.service_name === BROWSER_SERVICE && s.parent_span_id === "";
+
+/**
+ * The browser's fetch or XHR call as a span, when it is the parent the server's spans point to and
+ * that parent was not stored (it never is: the browser recorded it); null otherwise.
+ */
+export function browserRootSpan(browser: TraceBrowser | null | undefined, spans: readonly Pick<LightSpan, "span_id" | "parent_span_id">[]): LightSpan | null {
+  const call = browser?.call;
+  if (!call?.span_id) return null;
+  if (spans.some((s) => s.span_id === call.span_id) || !spans.some((s) => s.parent_span_id === call.span_id)) return null;
+  const failed = call.status_code === 0 || call.status_code >= 500;
+  return {
+    span_id: call.span_id,
+    parent_span_id: "",
+    name: `${call.method.toUpperCase() || "GET"} ${call.url_path || "/"}`,
+    kind: "client",
+    service_name: BROWSER_SERVICE,
+    start: call.start,
+    duration_ms: call.duration_ms,
+    status: failed ? "error" : "ok",
+    status_code: call.status_code,
+    dep_kind: "http",
+    has_exception: false,
+  };
+}
+
+/** The trace with its browser call on top, and whether it was added (so a missing root is not reported). */
+export function withBrowserRoot<T extends { spans: LightSpan[] }>(trace: T, browser: TraceBrowser | null | undefined): { trace: T; rooted: boolean } {
+  const root = browserRootSpan(browser, trace.spans);
+  return root ? { trace: { ...trace, spans: [root, ...trace.spans] }, rooted: true } : { trace, rooted: false };
+}
+
+// The vitals' badges ---------------------------------------------------------------------------------
+
+/** What each line means, in plain words, for its badge's tooltip. */
+export const VITAL_MEANING: Record<"TTFB" | "FCP" | "LCP", string> = {
+  TTFB: "time until the server's first byte arrived",
+  FCP: "when anything first appeared on the page",
+  LCP: "when the biggest thing on the page finished showing",
+};
+
+/** A badge's tooltip: "LCP · 45 ms · good — when the biggest thing on the page finished showing". */
+export function vitalTip(m: Pick<VitalMark, "name" | "value" | "rating">): string {
+  const meaning = VITAL_MEANING[m.name as keyof typeof VITAL_MEANING];
+  return `${m.name} · ${vitalValue(m.name, m.value)} · ${RATING_WORDS[m.rating]}${meaning ? ` — ${meaning}` : ""}`;
+}
+
+/** One badge on the lane: the marks it stands for (several when they fall close together) and where it sits (px). */
+export interface VitalBadge {
+  x: number;
+  marks: VitalMark[];
+  /** The worst rating among its marks, which colours it. */
+  rating: VitalRating;
+}
+
+const RANK: Record<VitalRating, number> = { good: 0, fair: 1, poor: 2 };
+
+/**
+ * The badges for marks placed at `x` px, left to right: marks closer than `minGap` px share one badge
+ * ("TTFB · FCP"), sitting on the first of them, so no two badges overlap.
+ */
+export function vitalBadges(placed: readonly { mark: VitalMark; x: number }[], minGap = 52): VitalBadge[] {
+  const out: VitalBadge[] = [];
+  for (const p of [...placed].sort((a, b) => a.x - b.x)) {
+    const last = out[out.length - 1];
+    const lastX = last ? last.x + (last.marks.length - 1) * minGap : Number.NEGATIVE_INFINITY;
+    if (last && p.x - lastX < minGap) {
+      last.marks.push(p.mark);
+      if (RANK[p.mark.rating] > RANK[last.rating]) last.rating = p.mark.rating;
+    } else out.push({ x: p.x, marks: [p.mark], rating: p.mark.rating });
+  }
+  return out;
 }

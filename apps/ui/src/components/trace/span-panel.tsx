@@ -26,6 +26,7 @@ import { askTrace, traceApi, traceDuration } from "@/lib/trace";
 import type { TraceLogAnswer, TraceSpanAnswer } from "@/lib/trace-read";
 import { isFailed } from "@/lib/trace-tree";
 import { spanTitle } from "@/lib/span-title";
+import { isBrowserCall } from "@/lib/trace-vitals";
 import { askRoute } from "@/lib/traces";
 import { CopyAction } from "../copy-action";
 import { Tip } from "../explore/tip";
@@ -75,8 +76,14 @@ export function SpanPanel({
   const [read, setRead] = useState<Read>({ state: "loading" });
   const [again, setAgain] = useState(0);
   const id = span.span_id;
+  // The browser's call at the top of a browser trace has no stored details to read.
+  const browserCall = isBrowserCall(span);
 
   useEffect(() => {
+    if (browserCall) {
+      setRead({ state: "missing" });
+      return;
+    }
     const stop = new AbortController();
     setRead({ state: "loading" });
     askTrace<TraceSpanAnswer>(traceApi(project, traceId, `spans/${id}`, { start }), stop.signal).then((a) => {
@@ -85,7 +92,7 @@ export function SpanPanel({
     });
     return () => stop.abort();
     // `again` reads it once more.
-  }, [project, traceId, id, start, again]);
+  }, [project, traceId, id, start, again, browserCall]);
 
   // How this span usually runs: the same service and name over the day around it.
   const [usual, setUsual] = useState<SpanUsual | null | undefined>(undefined);
@@ -170,7 +177,7 @@ export function SpanPanel({
             </button>
           </p>
         ) : read.state === "missing" ? (
-          <p className="trs-note">This span’s details aren’t stored.</p>
+          <p className="trs-note">{browserCall ? "The page made this call; the browser recorded when it started and how long it waited for the answer." : "This span’s details aren’t stored."}</p>
         ) : (
           <>
             {logs.length ? <SpanLogs project={project} traceId={traceId} logs={logs} focus={focusLog} traceStartMs={traceStartMs} /> : null}

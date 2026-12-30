@@ -4,9 +4,9 @@ import { type CSSProperties, type KeyboardEvent, type ReactNode, memo, useCallba
 import { moveFocus, visibleWindow } from "@/lib/explore";
 import type { TraceBrowser, TracePerformanceFinding } from "@/lib/identity";
 import { spanTitle } from "@/lib/span-title";
-import { type PageLoad, type VitalMark, onPageAxis, pageLoad } from "@/lib/trace-vitals";
+import { type PageLoad, type VitalMark, onPageAxis, pageLoad, vitalBadges, vitalTip } from "@/lib/trace-vitals";
 import { levelTone } from "@/lib/request-detail";
-import { askTrace, findingBadge, traceApi, traceDuration } from "@/lib/trace";
+import { findingBadge, traceDuration } from "@/lib/trace";
 import {
   BAR_ROOM,
   type GapReason,
@@ -24,6 +24,7 @@ import {
   windowTicks,
   zoomWindow,
 } from "@/lib/trace-tree";
+import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
 import { SpanIcon } from "./span-icon";
 import { serviceColour } from "../traces/trace-table";
@@ -303,7 +304,7 @@ export function Waterfall({
         }}
       >
         <div className="trw-in">
-          <div className="trw-head">
+          <div className={`trw-head${load?.marks.length ? " has-vitals" : ""}`}>
             <span className="trw-head__name">{hasSpans ? "Span" : "Log"}</span>
             <div
               className="trw-head__line trw-zoomable"
@@ -329,12 +330,14 @@ export function Waterfall({
                   {t.label}
                 </span>
               ))}
-              {load ? <VitalPills marks={load.marks} view={view} scale={scale} /> : null}
+              {load ? <VitalBadges marks={load.marks} view={view} scale={scale} /> : null}
             </div>
           </div>
+          {/* The page load row and the rows share the vitals' lines, which start where their badges end. */}
+          <div className="trw-vbox">
+          {load ? <VitalLines marks={load.marks} view={view} scale={scale} /> : null}
           {load ? <PageLoadRow load={load} traceEndMs={spanTree.startMs + spanTree.totalMs - load.originMs} view={view} scale={scale} /> : null}
           <div className="trw-body" style={{ height: rows.length * ROW_H }}>
-            {load ? <VitalLines marks={load.marks} view={view} scale={scale} /> : null}
             <GridLines at={marks.map((t) => t.x)} />
             {drag && Math.abs(drag.x1 - drag.x0) >= 6 ? <span className="trw-zoomsel" style={{ left: `calc(var(--names) + ${Math.max(0, Math.min(drag.x0, drag.x1))}px)`, width: Math.abs(drag.x1 - drag.x0) }} aria-hidden="true" /> : null}
             <div role="tree" aria-label={hasSpans ? "Spans" : "Logs"} onKeyDown={onKeyDown}>
@@ -358,6 +361,7 @@ export function Waterfall({
                 );
               })}
             </div>
+          </div>
           </div>
         </div>
       </div>
@@ -400,8 +404,12 @@ function PageLoadRow({ load, traceEndMs, view, scale }: { load: PageLoad; traceE
   const width = to > from ? Math.max(3, ((to - from) / span) * scale) : 0;
   return (
     <div className="trw-pageload" role="note" aria-label={`Page load of ${load.path || "the page"}`}>
-      <span className="trw-pageload__name" title={load.path}>
-        Page load{load.path ? <span className="trw-pageload__path"> · {load.path}</span> : null}
+      <span className="trw-pageload__name" title={load.path ? `Page load of ${load.path}` : "Page load"}>
+        <svg className="trw-pageload__icon" viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+          <path d="M2 5.5h12" />
+        </svg>
+        Page load{load.path ? <span className="trw-pageload__path">{load.path}</span> : null}
       </span>
       <span className="trw-pageload__line">{width ? <span className="trw-pageload__bar" style={{ left, width }} /> : null}</span>
     </div>
@@ -420,18 +428,27 @@ function VitalLines({ marks, view, scale }: { marks: readonly VitalMark[]; view:
   );
 }
 
-/** The vitals' names on the time axis, above their lines; the tooltip says the value and its rating. */
-function VitalPills({ marks, view, scale }: { marks: readonly VitalMark[]; view: TimeWindow; scale: number }) {
+/**
+ * The vitals' badges, in a lane at the foot of the time axis: each sits on its line (which starts
+ * where the badge ends), tinted by its rating; marks close together share one badge. Hovering says
+ * what the line means, its value and its rating.
+ */
+function VitalBadges({ marks, view, scale }: { marks: readonly VitalMark[]; view: TimeWindow; scale: number }) {
+  const placed = marks.flatMap((mark) => {
+    const x = xOf(mark.ms, view, scale);
+    return x === null ? [] : [{ mark, x }];
+  });
   return (
     <>
-      {marks.map((m) => {
-        const x = xOf(m.ms, view, scale);
-        return x === null ? null : (
-          <span key={m.name} className={`trw-vital-pill is-${m.rating}`} style={{ left: x }} title={m.label} aria-label={m.label} role="img">
-            {m.name}
-          </span>
-        );
-      })}
+      {vitalBadges(placed).map((b) => (
+        <span key={b.marks.map((m) => m.name).join("-")} className="trw-vbadge" style={{ left: b.x }}>
+          <Tip label={b.marks.map(vitalTip).join("  ·  ")}>
+            <span className={`trw-vbadge__pill is-${b.rating}`} role="img" aria-label={b.marks.map(vitalTip).join("; ")}>
+              {b.marks.map((m) => m.name).join(" · ")}
+            </span>
+          </Tip>
+        </span>
+      ))}
     </>
   );
 }

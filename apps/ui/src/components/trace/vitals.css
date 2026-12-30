@@ -1,19 +1,27 @@
-/* The page load under a browser trace: a muted row above the spans, from navigation start to the
-   trace's end, and the web vitals as dashed lines across the rows with their names on the time axis.
-   Neutral when a vital is good; amber when it needs improvement; red when it is poor. */
+/* The page load under a browser trace: a row above the spans, from navigation start to the trace's
+   end, and the web vitals as dashed lines across the rows, each starting under its badge at the foot
+   of the time axis. Neutral when a vital is good; amber when it needs improvement; red when poor. */
 .trw-pageload { display: flex; box-sizing: border-box; height: 30px; border-bottom: 1px solid var(--border); }
-.trw-pageload__name { flex: none; box-sizing: border-box; width: var(--names); overflow: hidden; padding: 0 var(--space-3) 0 20px; color: var(--ink-soft); font: 400 12px/29px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
-.trw-pageload__path { color: var(--ink-muted); }
+.trw-pageload__name { flex: none; display: flex; align-items: center; gap: 6px; box-sizing: border-box; width: var(--names); overflow: hidden; padding: 0 var(--space-3) 0 20px; color: var(--ink); font: 400 13px/20px var(--font-sans); white-space: nowrap; }
+.trw-pageload__icon { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--ink-muted); stroke-width: 1.5; }
+.trw-pageload__path { min-width: 0; overflow: hidden; color: var(--ink-soft); font-family: var(--font-mono); font-size: 12px; text-overflow: ellipsis; }
 .trw-pageload__line { position: relative; flex: 1; min-width: 0; }
-.trw-pageload__bar { position: absolute; top: 9px; height: 12px; border-radius: var(--radius-mark); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.trw-pageload__bar { position: absolute; top: 9px; height: 12px; border-radius: var(--radius-mark); background: color-mix(in srgb, var(--chart-neutral) 45%, transparent); }
 .trw-wrap.has-panel .trw-pageload__line { visibility: hidden; }
 
+/* The rows and the page load share one box, so a vital's line runs from the axis down without a gap. */
+.trw-vbox { position: relative; }
 .trw-vitals { position: absolute; inset: 0 0 0 var(--names); z-index: 1; pointer-events: none; }
-.trw-vital { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--ink-muted); }
+.trw-vital { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed color-mix(in srgb, var(--accent-ink) 55%, transparent); }
 .trw-vital.is-fair { border-left-color: var(--warn); }
 .trw-vital.is-poor { border-left-color: var(--error); }
 .trw-wrap.has-panel .trw-vitals { visibility: hidden; }
 
-.trw-vital-pill { position: absolute; top: 7px; z-index: 1; transform: translateX(-50%); padding: 0 5px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--bg); color: var(--ink-soft); font: 500 10px/16px var(--font-mono); pointer-events: auto; cursor: default; }
-.trw-vital-pill.is-fair { border-color: var(--warn); color: var(--warn); }
-.trw-vital-pill.is-poor { border-color: var(--error); color: var(--error); }
+/* The axis grows a lane for the badges; a badge's foot meets the top of its line. */
+.trw-head.has-vitals { height: 54px; }
+.trw-head.has-vitals .trw-head__name { align-self: flex-start; }
+.trw-vbadge { position: absolute; bottom: -1px; z-index: 3; transform: translateX(-50%); line-height: 0; }
+.trw-vbadge__pill { display: inline-block; height: 18px; padding: 0 6px; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--accent-ink) 35%, transparent); border-radius: var(--radius-label); background: var(--accent-soft); color: var(--accent-ink); font: 500 10px/16px var(--font-mono); white-space: nowrap; cursor: default; }
+.trw-vbadge__pill.is-fair { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: var(--warn-soft); color: var(--warn); }
+.trw-vbadge__pill.is-poor { border-color: color-mix(in srgb, var(--error) 45%, transparent); background: var(--error-tint); color: var(--error); }
+.trw-wrap.has-panel .trw-vbadge { visibility: hidden; }

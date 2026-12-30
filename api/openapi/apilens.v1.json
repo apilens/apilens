@@ -24152,6 +24152,10 @@
             "description": "Browser version.",
             "type": "string"
           },
+          "call": {
+            "$ref": "#/components/schemas/TraceCall",
+            "description": "The fetch or XHR call that started the trace: the trace's root, which the browser recorded (its span is not stored with the server's spans)."
+          },
           "os_name": {
             "description": "Operating system.",
             "type": "string"
@@ -24182,7 +24186,54 @@
           "browser_version",
           "os_name",
           "view_start",
-          "vitals"
+          "vitals",
+          "call"
+        ],
+        "type": "object"
+      },
+      "TraceCall": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_ms": {
+            "description": "How long the page waited for the answer, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "method": {
+            "description": "HTTP method.",
+            "type": "string"
+          },
+          "span_id": {
+            "description": "The call's span id, sent in its traceparent header: the parent of the server's first span.",
+            "type": "string"
+          },
+          "start": {
+            "description": "When the page made the call.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status_code": {
+            "description": "HTTP status; 0 when the call got no response.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "url_host": {
+            "description": "Host of the called URL.",
+            "type": "string"
+          },
+          "url_path": {
+            "description": "Path of the called URL, without its query string.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "span_id",
+          "method",
+          "url_host",
+          "url_path",
+          "status_code",
+          "start",
+          "duration_ms"
         ],
         "type": "object"
       },

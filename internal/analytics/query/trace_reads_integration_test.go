@@ -37,6 +37,14 @@ type summaryRead struct {
 		BrowserName    string     `json:"browser_name"`
 		BrowserVersion string     `json:"browser_version"`
 		ViewStart      *time.Time `json:"view_start"`
+		Call           struct {
+			SpanID     string    `json:"span_id"`
+			Method     string    `json:"method"`
+			URLPath    string    `json:"url_path"`
+			StatusCode int       `json:"status_code"`
+			Start      time.Time `json:"start"`
+			DurationMs float64   `json:"duration_ms"`
+		} `json:"call"`
 		Vitals         []struct {
 			Name  string  `json:"name"`
 			Value float64 `json:"value"`
@@ -229,7 +237,7 @@ func TestTraceReads(t *testing.T) {
 			SessionID: view, ViewID: view, ViewPath: "/checkout", BrowserName: "Firefox", BrowserVersion: "139", OSName: "macOS", SamplingWeight: 1}
 	}
 	fetch := rum("resource", "r1", 0)
-	fetch.Method, fetch.URLPath, fetch.TraceID, fetch.SpanID = "POST", "/v1/charges", failed, readRoot
+	fetch.Method, fetch.URLPath, fetch.TraceID, fetch.SpanID, fetch.StatusCode, fetch.DurationMs = "POST", "/v1/charges", failed, readRoot, 502, 930
 	lcpOld, lcp, cls := rum("vital", "v1", -time.Second), rum("vital", "v1", -500*time.Millisecond), rum("vital", "v2", 0)
 	lcpOld.VitalName, lcpOld.VitalValue = "LCP", 9000
 	lcp.VitalName, lcp.VitalValue = "LCP", 2100
@@ -271,6 +279,8 @@ func TestTraceReads(t *testing.T) {
 			t.Errorf("browser = %+v", s.Browser)
 		} else if b.ViewStart == nil || !b.ViewStart.Equal(at.Add(-2*time.Second).Truncate(time.Millisecond)) {
 			t.Errorf("view start = %v, want %v", b.ViewStart, at.Add(-2*time.Second))
+		} else if c := b.Call; c.SpanID != readRoot || c.Method != "POST" || c.URLPath != "/v1/charges" || c.StatusCode != 502 || c.DurationMs != 930 || !c.Start.Equal(at.Truncate(time.Millisecond)) {
+			t.Errorf("browser call = %+v", c)
 		}
 	})
 
