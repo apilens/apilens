@@ -6,7 +6,7 @@ import {
   type TraceChip,
   type TraceFilterField,
   type TracesQuery,
-  TRACE_FIELDS,
+  TEXT_FIELDS,
   askRoute,
   clearFilters,
   consumersApi,
@@ -16,6 +16,7 @@ import {
   hasFilters,
   pausedFilters,
   traceChips,
+  viewFields,
   tracesApi,
   withFilter,
 } from "@/lib/traces";
@@ -33,6 +34,8 @@ const ICONS: Record<TraceFilterField, ReactNode> = {
   consumer: <FilterIcon name="user" />,
   dep: <FilterIcon name="database" />,
   spanKind: <FilterIcon name="code" />,
+  service: <Icon name="box" />,
+  spanName: <Icon name="search" />,
 };
 
 /** How long after the last key a consumer search is sent. */
@@ -81,6 +84,11 @@ function useValues(project: string, q: TracesQuery, field: TraceFilterField | nu
 
   if (!field) return { state: "loading" };
   const fixed = fixedChoices(field);
+  // A typed field takes what was typed: its one value is the text itself.
+  if (TEXT_FIELDS.includes(field)) {
+    const typed = text.trim();
+    return { state: "ok", values: typed ? [{ value: typed, label: field === "spanName" ? `Contains “${typed}”` : typed }] : [] };
+  }
   const all: Values = fixed ? { state: "ok", values: fixed } : read.url === url ? read : { state: "loading" };
   const needle = field === "consumer" ? "" : text.trim().toLowerCase();
   if (all.state !== "ok" || !needle) return all;
@@ -93,6 +101,7 @@ function valuesNote(field: TraceFilterField, values: Values, text: string): stri
   if (values.state !== "ok") return values.state === "loading" ? `Loading ${what}…` : `Couldn’t load ${what}.`;
   const busiest = values.capped ? `Only the ${ENDPOINTS_LIMIT} busiest endpoints are listed.` : null;
   if (values.values.length > 0) return busiest;
+  if (TEXT_FIELDS.includes(field)) return field === "spanName" ? "Type part of a span’s name." : "Type a service name.";
   return text.trim() ? ["No matches.", busiest].filter(Boolean).join(" ") : `No ${what} in this time range.`;
 }
 
@@ -113,7 +122,8 @@ export function TraceFilters({ project, query: q, onChange }: { project: string;
 
   const paused = pausedFilters(q);
   const needle = text.trim().toLowerCase();
-  const fields = field ? TRACE_FIELDS : TRACE_FIELDS.filter((f) => f.label.toLowerCase().includes(needle));
+  const shownFields = viewFields(q.rows ?? "traces");
+  const fields = field ? shownFields : shownFields.filter((f) => f.label.toLowerCase().includes(needle));
   const usable = fields.filter((f) => !paused.includes(f.field));
   const values = useValues(project, q, open ? field : null, text);
   const choices = field && values.state === "ok" ? values.values : [];
@@ -132,7 +142,7 @@ export function TraceFilters({ project, query: q, onChange }: { project: string;
     input.current?.focus();
   };
   const back = () => {
-    const from = TRACE_FIELDS.filter((f) => !paused.includes(f.field)).findIndex((f) => f.field === field);
+    const from = shownFields.filter((f) => !paused.includes(f.field)).findIndex((f) => f.field === field);
     show(null);
     setAt(Math.max(0, from));
   };
@@ -241,7 +251,7 @@ export function TraceFilters({ project, query: q, onChange }: { project: string;
             aria-controls={open && size > 0 ? (field ? `${id}-values` : `${id}-fields`) : undefined}
             aria-autocomplete="list"
             aria-activedescendant={open ? activeId : undefined}
-            placeholder={field === "endpoint" ? "Find an endpoint…" : field === "consumer" ? "Find a consumer…" : field ? "Pick a value…" : "Add filter…"}
+            placeholder={field === "endpoint" ? "Find an endpoint…" : field === "consumer" ? "Find a consumer…" : field === "spanName" ? "Part of a span’s name…" : field === "service" ? "Service name…" : field ? "Pick a value…" : "Add filter…"}
             value={text}
             spellCheck={false}
             autoComplete="off"

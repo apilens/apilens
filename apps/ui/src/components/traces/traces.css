@@ -115,13 +115,27 @@
 .trx-shape__what { color: var(--ink-muted); }
 .trx-shape__dur { color: var(--ink); font-family: var(--font-mono); }
 .trx-shape__failed { color: var(--error); }
-.trx-table--spans th:nth-child(2) { width: 192px; }
-.trx-table--spans th:nth-child(3) { width: 132px; }
-.trx-table--spans th:nth-child(4) { width: 212px; }
-.trx-table--spans th:nth-child(5) { width: 84px; }
-.trx-table--spans th:nth-child(6) { width: 76px; }
-.trx-table--spans th:nth-child(7) { width: 100px; }
-.trx-table--spans th:nth-child(8) { width: 114px; }
+/* The Spans view: dot, time, trace id, span, service, the trace's endpoint, duration. */
+.trx-table--spans th:nth-child(1) { width: 24px; }
+.trx-table--spans th:nth-child(2) { width: 150px; }
+.trx-table--spans th:nth-child(3) { width: 84px; }
+.trx-table--spans th:nth-child(5) { width: 170px; }
+.trx-table--spans th:nth-child(6) { width: 26%; }
+.trx-table--spans th:nth-child(7) { width: 88px; }
+.trx-span { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.trx-span .cp-ic { flex: none; width: 14px; height: 14px; color: var(--ink-muted); }
+.trx-span .trx-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.trx-svc { display: flex; align-items: center; gap: 6px; min-width: 0; font: 400 13px/20px var(--font-sans); }
+.trx-svc__dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-mark); }
+.trx-svc__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trx-table td.trx-endpoint { color: var(--ink-soft); }
+.trx-table td.trx-num.is-error { color: var(--error); }
+/* Traces | Spans: a small segmented switch beside the title. */
+.trx-rows { display: inline-flex; align-items: center; height: 26px; padding: 2px; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg); }
+.trx-rows__opt { display: inline-flex; align-items: center; height: 20px; padding: 0 10px; border-radius: var(--radius-mark); color: var(--ink-soft); font: 400 12px/16px var(--font-sans); text-decoration: none; }
+.trx-rows__opt:hover { color: var(--ink); }
+.trx-rows__opt[aria-current="page"] { background: var(--surface-2); color: var(--ink); font-weight: 500; }
+.trx-rows__opt:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .trx-table .trx-num { text-align: right; font-variant-numeric: tabular-nums; }
 .trx-table .is-failed { color: var(--error); }
 .trx-table .is-quiet { color: var(--ink-muted); }
@@ -172,8 +186,7 @@ button.trx-sort:hover { color: var(--ink); }
   /* A phone keeps when, status, name and duration; the rest is on the trace's page. */
   .trx-table { min-width: 0; }
   .trx-table--traces :is(th, td):nth-child(n+5):nth-child(-n+7) { display: none; }
-  .trx-table--spans :is(th, td):nth-child(n+2):nth-child(-n+7) { display: none; }
-  .trx-table--spans th:nth-child(8) { width: 80px; }
+  .trx-table--spans :is(th, td):is(:nth-child(3), :nth-child(5), :nth-child(6)) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .trx-bone, .trx-bone-bar { animation: none; } }
 .trx-id { font: 400 12px/16px var(--font-mono); color: var(--ink-soft); word-break: break-all; }

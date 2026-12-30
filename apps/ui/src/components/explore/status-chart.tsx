@@ -27,10 +27,11 @@ const TRACE_LAYERS = [
 ] as const;
 
 /** What the chart counts: Explore's requests by level, or Traces' traces OK or failed. */
-export type ChartKind = "requests" | "traces";
+export type ChartKind = "requests" | "traces" | "spans";
 const KINDS = {
   requests: { layers: LAYERS as readonly (typeof LAYERS)[number][], one: "request", many: "requests", Many: "Requests" },
   traces: { layers: TRACE_LAYERS as unknown as readonly (typeof LAYERS)[number][], one: "trace", many: "traces", Many: "Traces" },
+  spans: { layers: TRACE_LAYERS as unknown as readonly (typeof LAYERS)[number][], one: "span", many: "spans", Many: "Spans" },
 } as const;
 
 /** A level in the legend: its count (as the Level facet counts it; null while loading) and whether the filter holds it. */
@@ -321,7 +322,7 @@ function bucketWords(t: RequestTimeline, i: number, tz: string, kind: ChartKind)
   const b = (t.buckets ?? [])[i];
   const { start, end } = bucketSpan(t, b);
   const when = windowText(isoSecond(start), isoSecond(Math.ceil(end / 1000) * 1000), tz);
-  if (kind === "traces") return `${when}: ${formatCount(b.requests)} traces, ${formatCount(b.server_errors)} failed`;
+  if (kind !== "requests") return `${when}: ${formatCount(b.requests)} ${kind}, ${formatCount(b.server_errors)} failed`;
   return `${when}: ${formatCount(b.requests)} requests, ${formatCount(b.server_errors)} 5xx, ${formatCount(b.client_errors)} 4xx, ${formatCount(b.successful)} under 400`;
 }
 

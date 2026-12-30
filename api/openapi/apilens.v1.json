@@ -23042,6 +23042,135 @@
         ],
         "type": "object"
       },
+      "SpanListOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SpanListOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "next_cursor": {
+            "description": "Pass as cursor for the next page in the same order; empty on the last page.",
+            "type": "string"
+          },
+          "range": {
+            "description": "Time range of the response.",
+            "type": "string"
+          },
+          "spans": {
+            "description": "One page of stored spans.",
+            "items": {
+              "$ref": "#/components/schemas/SpanListRow"
+            },
+            "type": "array"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "total": {
+            "description": "Stored spans matching the filters in the window, across all pages.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "total",
+          "spans",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "SpanListRow": {
+        "additionalProperties": false,
+        "properties": {
+          "dep_kind": {
+            "description": "What the span calls: db, http, cache, queue or other; empty when it is not a dependency call.",
+            "type": "string"
+          },
+          "duration_ms": {
+            "description": "Duration, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "environment": {
+            "description": "Environment of the app that recorded the span.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Whether the span failed (status error).",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "Span kind as the SDK reported it.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Span name, e.g. GET /orders/{id} or SELECT orders.",
+            "type": "string"
+          },
+          "parent_span_id": {
+            "description": "Parent span id; empty for a root span.",
+            "type": "string"
+          },
+          "root_method": {
+            "description": "HTTP method of the request the span's trace served; empty when not known.",
+            "type": "string"
+          },
+          "root_path": {
+            "description": "Route template of that request; empty when not known.",
+            "type": "string"
+          },
+          "service": {
+            "description": "Service that recorded the span.",
+            "type": "string"
+          },
+          "span_id": {
+            "description": "Span id (16 lowercase hex characters).",
+            "type": "string"
+          },
+          "start": {
+            "description": "When the span started.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "trace_id": {
+            "description": "Trace of the span, for GET /api/v1/traces/{trace_id}.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "span_id",
+          "trace_id",
+          "parent_span_id",
+          "start",
+          "duration_ms",
+          "name",
+          "service",
+          "kind",
+          "dep_kind",
+          "error",
+          "root_method",
+          "root_path",
+          "environment"
+        ],
+        "type": "object"
+      },
       "SpanOut": {
         "additionalProperties": false,
         "properties": {
@@ -23415,6 +23544,115 @@
           "to",
           "spans",
           "more"
+        ],
+        "type": "object"
+      },
+      "SpanTimelineBucket": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "description": "Those that failed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "description": "Those that did not fail.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "spans": {
+            "description": "Stored spans that started in the bucket.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ts": {
+            "description": "Start of the bucket (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "spans",
+          "ok",
+          "failed"
+        ],
+        "type": "object"
+      },
+      "SpanTimelineOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SpanTimelineOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bucket_seconds": {
+            "description": "Width of each bucket, in seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "buckets": {
+            "description": "Every bucket of the window, oldest first; a bucket without spans counts zero.",
+            "items": {
+              "$ref": "#/components/schemas/SpanTimelineBucket"
+            },
+            "type": "array"
+          },
+          "failed": {
+            "description": "Those that failed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "p50_ms": {
+            "description": "Median span duration, in milliseconds (0 without spans).",
+            "format": "double",
+            "type": "number"
+          },
+          "p95_ms": {
+            "description": "95th percentile of span duration, in milliseconds (0 without spans).",
+            "format": "double",
+            "type": "number"
+          },
+          "range": {
+            "description": "Time range of the response.",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "total": {
+            "description": "Stored spans in the window.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "bucket_seconds",
+          "buckets",
+          "total",
+          "failed",
+          "p50_ms",
+          "p95_ms"
         ],
         "type": "object"
       },
@@ -53521,6 +53759,506 @@
           }
         ],
         "summary": "Recorder events of a session replay",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/spans": {
+      "get": {
+        "description": "The stored spans that started in the window one by one, latest or slowest first, narrowed by app, service, name, kind, dependency, status, duration or the endpoint of their trace; each names its trace. Stored spans only: spans are kept for failed, slow and sampled requests, so this is not a count of the work done. Pages with next_cursor. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-spans",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only spans of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans this service recorded.",
+            "explode": false,
+            "in": "query",
+            "name": "service",
+            "schema": {
+              "description": "Only spans this service recorded.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans whose name contains this text, any letter case.",
+            "explode": false,
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "description": "Only spans whose name contains this text, any letter case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...).",
+            "explode": false,
+            "in": "query",
+            "name": "span_kind",
+            "schema": {
+              "description": "Only spans of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...).",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls to a dependency of this kind; empty means any span.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_kind",
+            "schema": {
+              "description": "Only calls to a dependency of this kind; empty means any span.",
+              "enum": [
+                "db",
+                "http",
+                "cache",
+                "queue",
+                "other",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans that did not fail (ok) or failed (error); empty means both.",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Only spans that did not fail (ok) or failed (error); empty means both.",
+              "enum": [
+                "ok",
+                "error",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of traces of requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only spans of traces of requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of traces of requests to this route template.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only spans of traces of requests to this route template.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans at least this long, in milliseconds.",
+            "explode": false,
+            "in": "query",
+            "name": "min_duration_ms",
+            "schema": {
+              "description": "Only spans at least this long, in milliseconds.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only spans shorter than this, in milliseconds; 0 means no upper bound.",
+            "explode": false,
+            "in": "query",
+            "name": "max_duration_ms",
+            "schema": {
+              "description": "Only spans shorter than this, in milliseconds; 0 means no upper bound.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Order of the list: latest first, or slowest first.",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "latest",
+              "description": "Order of the list: latest first, or slowest first.",
+              "enum": [
+                "latest",
+                "slowest"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most spans to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Most spans to list.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "next_cursor of the previous page, with the same filters and sort; omitted means the first page.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "next_cursor of the previous page, with the same filters and sort; omitted means the first page.",
+              "maxLength": 512,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpanListOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The project's stored spans",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/spans/timeline": {
+      "get": {
+        "description": "For the chart of the span list: the spans GET /api/v1/spans lists for the same filters (its status aside), counted per time bucket, ok and failed, plus the window's totals and its median and 95th percentile duration. Every bucket of the window is listed, oldest first. Stored spans only. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-span-timeline",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only spans of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans this service recorded.",
+            "explode": false,
+            "in": "query",
+            "name": "service",
+            "schema": {
+              "description": "Only spans this service recorded.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans whose name contains this text, any letter case.",
+            "explode": false,
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "description": "Only spans whose name contains this text, any letter case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...).",
+            "explode": false,
+            "in": "query",
+            "name": "span_kind",
+            "schema": {
+              "description": "Only spans of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...).",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls to a dependency of this kind; empty means any span.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_kind",
+            "schema": {
+              "description": "Only calls to a dependency of this kind; empty means any span.",
+              "enum": [
+                "db",
+                "http",
+                "cache",
+                "queue",
+                "other",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans that did not fail (ok) or failed (error); empty means both.",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Only spans that did not fail (ok) or failed (error); empty means both.",
+              "enum": [
+                "ok",
+                "error",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of traces of requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only spans of traces of requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of traces of requests to this route template.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only spans of traces of requests to this route template.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans at least this long, in milliseconds.",
+            "explode": false,
+            "in": "query",
+            "name": "min_duration_ms",
+            "schema": {
+              "description": "Only spans at least this long, in milliseconds.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only spans shorter than this, in milliseconds; 0 means no upper bound.",
+            "explode": false,
+            "in": "query",
+            "name": "max_duration_ms",
+            "schema": {
+              "description": "Only spans shorter than this, in milliseconds; 0 means no upper bound.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpanTimelineOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Span timeline: stored spans per time bucket, ok and failed",
         "tags": [
           "Dashboard"
         ]

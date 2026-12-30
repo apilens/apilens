@@ -1618,6 +1618,64 @@ export interface TraceFacet {
   has_more: boolean;
 }
 
+/** The filters `GET /spans` and `GET /spans/timeline` take. */
+export interface SpanFilterParams {
+  range?: QueryRange;
+  from?: string;
+  to?: string;
+  env?: string;
+  app?: string;
+  service?: string;
+  name?: string;
+  span_kind?: string;
+  dep_kind?: string;
+  status?: "ok" | "error";
+  method?: string;
+  path?: string;
+  min_duration_ms?: number;
+  max_duration_ms?: number;
+}
+
+/** One stored span of `GET /spans`, with the endpoint of its trace. */
+export interface SpanListRow {
+  span_id: string;
+  trace_id: string;
+  parent_span_id: string;
+  start: string;
+  duration_ms: number;
+  name: string;
+  service: string;
+  kind: string;
+  dep_kind: string;
+  error: boolean;
+  root_method: string;
+  root_path: string;
+  environment: string;
+}
+
+/** `GET /spans`: one page of stored spans. */
+export interface SpanList {
+  range: string;
+  from: string;
+  to: string;
+  total: number;
+  spans: SpanListRow[];
+  next_cursor: string;
+}
+
+/** `GET /spans/timeline`: the stored spans of a filter (its status aside) per time bucket, with totals. */
+export interface SpanTimeline {
+  range: string;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: { ts: string; spans: number; ok: number; failed: number }[];
+  total: number;
+  failed: number;
+  p50_ms: number;
+  p95_ms: number;
+}
+
 /** One span of a trace's shape (`GET /traces/shapes`): when it ran, from the trace's first span, and whose it is. */
 export interface TraceShapeSpan {
   span_id: string;
@@ -5124,6 +5182,9 @@ export function createClient(config: ClientConfig) {
     traceHistogram: (projectSlug: string, q: TraceFilterParams, o: Authed) => request<TraceHistogram>("GET", "/traces/histogram", { ...o, query: { project: projectSlug, ...q } }),
     traceShapes: (projectSlug: string, q: Pick<TraceFilterParams, "range" | "from" | "to" | "env"> & { trace_id: string[]; max_spans?: number }, o: Authed) =>
       request<{ traces: TraceShape[] | null }>("GET", "/traces/shapes", { ...o, query: { project: projectSlug, ...q } }),
+    spanList: (projectSlug: string, q: SpanFilterParams & { sort?: "latest" | "slowest"; limit?: number; cursor?: string }, o: Authed) =>
+      request<SpanList>("GET", "/spans", { ...o, query: { project: projectSlug, ...q } }),
+    spanTimeline: (projectSlug: string, q: SpanFilterParams, o: Authed) => request<SpanTimeline>("GET", "/spans/timeline", { ...o, query: { project: projectSlug, ...q } }),
     traceTimeline: (projectSlug: string, q: TraceFilterParams, o: Authed) => request<TraceTimeline>("GET", "/traces/timeline", { ...o, query: { project: projectSlug, ...q } }),
     traceFacet: (projectSlug: string, q: TraceFilterParams & { field: TraceFacetField; q?: string; limit?: number }, o: Authed) =>
       request<TraceFacet>("GET", "/traces/facets", { ...o, query: { project: projectSlug, ...q } }),

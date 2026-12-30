@@ -9,7 +9,7 @@ import { withView } from "@/lib/explore-views";
 import type { NamedApp, SavedView, TraceShape, TraceTimeline } from "@/lib/identity";
 import { sdkSetupPath } from "@/lib/landing";
 import { envParam, envToRestore, hasEnv, hrefWithEnv, rememberEnv, rememberedEnv } from "@/lib/scope-defaults";
-import { PAGE_SIZE, type TracesQuery, asRequestTimeline, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, rowHref, timelineSummary, tracesApi, tracesHref } from "@/lib/traces";
+import { PAGE_SIZE, type TraceRows, type TracesQuery, asRequestTimeline, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, rowHref, timelineSummary, tracesApi, tracesHref } from "@/lib/traces";
 import { openViewOf } from "@/lib/trace-views";
 import type { TraceLinkState } from "@/lib/trace";
 import { type OpenTrace, isPlainClick, listSearch, neighborTrace, openTraceOf, parseOpenTrace, withOpenTrace } from "@/lib/trace-drawer";
@@ -29,6 +29,7 @@ import { TRACES_REFRESH_EVENT } from "./facets";
 import { TraceFilters } from "./filters";
 import { TraceDrawer } from "./trace-drawer";
 import { DEFAULT_HIDDEN, TRACE_COLUMNS, type TraceColumn, TraceTable } from "./trace-table";
+import { SpansView } from "./spans-view";
 import { TraceColumnsMenu, TraceExportMenu } from "./toolbar";
 import { TracesSaveView, TracesViewTitle } from "./views";
 import "../explore/explore.css";
@@ -106,9 +107,12 @@ export function TracesExplorer({
   views,
   userId,
   admin,
+  rows: rowsMode = "traces",
 }: {
   project: string;
   first: TracesFirst;
+  /** One row per trace (the Traces page) or per stored span (the Spans page). */
+  rows?: TraceRows;
   /** Saved views of Traces; null when they could not be read. */
   views: SavedView[] | null;
   userId: string;
@@ -130,7 +134,11 @@ export function TracesExplorer({
   // The list reads its own parameters only: opening a trace in the drawer leaves the view as it is.
   const ownSearch = useMemo(() => listSearch(params.toString()), [params]);
   // Span-name search is gone from the page; an old link's `q` is not read.
-  const q = useMemo(() => ({ ...parseTracesQuery(paramsRecord(new URLSearchParams(ownSearch)), defaultEnvironment), q: "" }), [ownSearch, defaultEnvironment]);
+  const q = useMemo(() => ({ ...parseTracesQuery(paramsRecord(new URLSearchParams(ownSearch)), defaultEnvironment, rowsMode), q: "" }), [ownSearch, defaultEnvironment, rowsMode]);
+  const spansView = rowsMode === "spans";
+  /** Spans view: the rows on screen (as their trace links), and a count that reads it again. */
+  const [spanLinks, setSpanLinks] = useState<string[]>([]);
+  const [spanTick, setSpanTick] = useState(0);
   const opened = useMemo(() => parseOpenTrace(paramsRecord(new URLSearchParams(params))), [params]);
   // Always names the environment, so two URLs for one view are one key.
   const key = tracesHref(project, q);
@@ -202,6 +210,8 @@ export function TracesExplorer({
   useEffect(() => {
     // An answer counts only when it arrives, used or not: later it would be an old one. (React's
     // development check mounts twice, and may use its own again.)
+    // The Spans view reads its own rows (SpansView); the trace list is not read for it.
+    if (spansView) return;
     const arrived = taken.current === first ? held.current === null : !shown.has(first.id);
     if (arrived) taken.current = first;
     shown.add(first.id);
@@ -227,7 +237,7 @@ export function TracesExplorer({
     } else {
       readView();
     }
-  }, [key, first, cancel, take, readList, readChart, readView]);
+  }, [key, first, cancel, take, readList, readChart, readView, spansView]);
 
   useEffect(
     () => () => {
@@ -296,6 +306,11 @@ export function TracesExplorer({
     setMore("idle");
     setRefreshing(true);
     window.dispatchEvent(new Event(TRACES_REFRESH_EVENT));
+    if (spansView) {
+      setSpanTick((n) => n + 1);
+      setRefreshing(false);
+      return;
+    }
     const again = <T,>(p: Part<T>): Part<T> => (p.state === "failed" ? { key, state: "loading" } : p);
     setList(again);
     setChart(again);
@@ -399,9 +414,9 @@ export function TracesExplorer({
 
   // The traces the drawer walks with previous / next: the rows of the table on screen, as their links open them.
   const shownTraces = useMemo<OpenTrace[]>(() => {
-    const links = rows.state === "ok" ? rows.data.traces.map((r) => rowHref(project, r)) : [];
+    const links = spansView ? spanLinks : rows.state === "ok" ? rows.data.traces.map((r) => rowHref(project, r)) : [];
     return links.flatMap((href) => openTraceOf(href) ?? []);
-  }, [rows, project]);
+  }, [rows, project, spansView, spanLinks]);
   const moveTrace = useCallback(
     (delta: number) => {
       const next = opened && neighborTrace(shownTraces, opened.traceId, delta);
@@ -443,6 +458,16 @@ export function TracesExplorer({
   const head = (
     <TracesHead
       title={<TracesViewTitle project={project} query={q} defaultEnv={defaultEnvironment} views={views} userId={userId} admin={admin} current={viewId} onSaveNew={() => setSaveOpen(true)} />}
+      rows={
+        // Traces | Spans: the same page and filters, one row per trace or per stored span (its own path).
+        <nav className="trx-rows" aria-label="Rows">
+          {(["traces", "spans"] as const).map((r) => (
+            <Link key={r} className="trx-rows__opt" href={tracesHref(project, { ...q, rows: r })} scroll={false} prefetch={false} aria-current={r === rowsMode ? "page" : undefined}>
+              {r === "traces" ? "Traces" : "Spans"}
+            </Link>
+          ))}
+        </nav>
+      }
     >
       <TracesSaveView project={project} query={q} defaultEnv={defaultEnvironment} open={saveOpen} onOpen={setSaveOpen} />
       <span className="exr-divider" aria-hidden="true" />
@@ -457,8 +482,12 @@ export function TracesExplorer({
           )}
         </button>
       </Tip>
-      <TraceColumnsMenu hidden={hidden} onHidden={setHidden} />
-      <TraceExportMenu project={project} query={q} rangeLabel={rangeText(asExploreQuery(q), tz)} />
+      {spansView ? null : (
+        <>
+          <TraceColumnsMenu hidden={hidden} onHidden={setHidden} />
+          <TraceExportMenu project={project} query={q} rangeLabel={rangeText(asExploreQuery(q), tz)} />
+        </>
+      )}
       <Tip label={ABOUT}>
         <button type="button" className="exr-keys" aria-label={`About traces: ${ABOUT}`}>
           ?
@@ -531,7 +560,9 @@ export function TracesExplorer({
             Left out of this link because it can’t be read: {dropped.join(", ")}. Add the filter again from Add filter.
           </p>
         ) : null}
-        {empty ? (
+        {spansView ? (
+          <SpansView project={project} query={q} refresh={spanTick} openId={openId} onOpen={onRowOpen} onLinks={setSpanLinks} go={go} />
+        ) : empty ? (
           noneLately ? (
             // Older traces may still be kept, so this does not say that none was ever sent.
             <StateBox
@@ -622,10 +653,11 @@ export function TracesExplorer({
 }
 
 /** The title row, Explore's: the page's name with what its traces are, its scopes, then its actions. */
-function TracesHead({ title, children }: { title: ReactNode; children: ReactNode }) {
+function TracesHead({ title, rows, children }: { title: ReactNode; rows: ReactNode; children: ReactNode }) {
   return (
     <header className="exr-head trx-head">
       <h1 className="exr-title">{title}</h1>
+      {rows}
       <div className="exr-head__end" role="toolbar" aria-label="Traces actions">
         {children}
       </div>

@@ -42,15 +42,24 @@ export interface TracesQuery {
   sort: TraceSort;
   /** Part of a span's name; "" is the trace list. */
   q: string;
+  /** What the rows are: traces (the Traces page) or stored spans (the Spans page, its path). */
+  rows: TraceRows;
+  /** Spans view: only spans this service recorded. */
+  service: string;
+  /** Spans view: only spans whose name holds this text. */
+  spanName: string;
 }
 
-export type TraceFilterField = "endpoint" | "outcome" | "duration" | "kind" | "consumer" | "dep" | "spanKind";
+/** What the explorer lists: one row per trace, or one per stored span. */
+export type TraceRows = "traces" | "spans";
+
+export type TraceFilterField = "endpoint" | "outcome" | "duration" | "kind" | "consumer" | "dep" | "spanKind" | "service" | "spanName";
 
 /** One filter chip. */
 export interface TraceChip {
   field: TraceFilterField;
   label: string;
-  op: "=" | "≥" | "<" | "";
+  op: "=" | "≥" | "<" | "contains" | "";
   value: string;
   paused: boolean;
 }
@@ -122,7 +131,19 @@ export const TRACE_FIELDS: readonly { field: TraceFilterField; label: string }[]
   { field: "consumer", label: "Consumer" },
   { field: "dep", label: "Dependency" },
   { field: "spanKind", label: "Span kind" },
+  { field: "service", label: "Service" },
+  { field: "spanName", label: "Span name" },
 ];
+
+/** The filters each view takes: a trace has a type and a consumer; a span has a service and a name. */
+const VIEW_FIELDS: Record<TraceRows, readonly TraceFilterField[]> = {
+  traces: ["endpoint", "outcome", "duration", "kind", "consumer", "dep", "spanKind"],
+  spans: ["endpoint", "outcome", "duration", "dep", "spanKind", "service", "spanName"],
+};
+/** The filter fields of a view, in the menu's order. */
+export const viewFields = (rows: TraceRows) => TRACE_FIELDS.filter((f) => VIEW_FIELDS[rows].includes(f.field));
+/** Fields whose value is typed, not picked from a list. */
+export const TEXT_FIELDS: readonly TraceFilterField[] = ["service", "spanName"];
 export const fieldLabel = (field: TraceFilterField): string => TRACE_FIELDS.find((f) => f.field === field)?.label ?? field;
 
 // URL state ---------------------------------------------------------------------------------------
@@ -142,7 +163,7 @@ const msParam = (v: string) => (MS_RE.test(v) ? Number(v) : 0);
  * Reads the page's state from search params. An unknown or invalid value is ignored. A URL without
  * `env` reads `defaultEnv`; `env=all` is every environment.
  */
-export function parseTracesQuery(params: SearchParams, defaultEnv: string): TracesQuery {
+export function parseTracesQuery(params: SearchParams, defaultEnv: string, rows: TraceRows = "traces"): TracesQuery {
   const range = first(params.range) as QueryRange;
   const env = upTo(first(params.env), MAX_ENV);
   const method = first(params.method);
@@ -173,6 +194,9 @@ export function parseTracesQuery(params: SearchParams, defaultEnv: string): Trac
     spanKind: oneOf(first(params.span_kind), SPAN_KINDS),
     sort: SORTS.includes(sort) ? sort : "latest",
     q: upTo(first(params.q), MAX_SEARCH),
+    rows,
+    service: upTo(first(params.service), MAX_SEARCH),
+    spanName: upTo(first(params.name), MAX_SEARCH),
   };
 }
 
@@ -201,11 +225,13 @@ export function tracesSearch(q: TracesQuery): string {
   set("span_kind", q.spanKind);
   if (q.sort !== "latest") p.set("sort", q.sort);
   set("q", q.q);
+  set("service", q.service);
+  set("name", q.spanName);
   return `?${p}`;
 }
 
 /** The filter params the URL names. */
-const FILTER_PARAMS = ["range", "from", "to", "app", "method", "path", "consumer", "status", "min", "max", "kind", "dep", "span_kind", "sort"] as const;
+const FILTER_PARAMS = ["range", "from", "to", "app", "method", "path", "consumer", "status", "min", "max", "kind", "dep", "span_kind", "sort", "service", "name"] as const;
 
 /**
  * The filters of a link that `q` left out because they could not be read, as `key=value`: a
@@ -222,7 +248,7 @@ export function droppedParams(raw: URLSearchParams, q: TracesQuery): string[] {
 
 /** The page's URL for `q`. */
 export function tracesHref(project: string, q: TracesQuery): string {
-  return `${projectHref(project, "traces")}${tracesSearch(q)}`;
+  return `${projectHref(project, q.rows === "spans" ? "spans" : "traces")}${tracesSearch(q)}`;
 }
 
 /** A route handler of the page (`part` as in `traces/<part>`) for the same state, `cursor` for a next page. */
@@ -423,7 +449,8 @@ export function clearFilters(q: TracesQuery): TracesQuery {
 /** The active filters as chips, in the menu's order. */
 export function traceChips(q: TracesQuery): TraceChip[] {
   const paused = pausedFilters(q);
-  return TRACE_FIELDS.flatMap(({ field, label }): TraceChip[] => {
+  // A view shows its own fields only; the others stay in the URL for the other view.
+  return viewFields(q.rows ?? "traces").flatMap(({ field, label }): TraceChip[] => {
     const chip = { field, label, paused: paused.includes(field) };
     if (field === "duration") {
       if (!q.minMs && !q.maxMs) return [];
@@ -432,7 +459,7 @@ export function traceChips(q: TracesQuery): TraceChip[] {
     }
     const value = filterValue(q, field);
     if (!value) return [];
-    return [{ ...chip, op: "=", value: fixedChoices(field)?.find((c) => c.value === value)?.label ?? value }];
+    return [{ ...chip, op: field === "spanName" ? "contains" : "=", value: fixedChoices(field)?.find((c) => c.value === value)?.label ?? value }];
   });
 }
 
