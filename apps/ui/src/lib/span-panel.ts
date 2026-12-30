@@ -81,7 +81,8 @@ export type UsualTone = "good" | "plain" | "warn" | "bad";
 export function usualComparison(durationMs: number, avgMs: number, samples: number): { text: string; tone: UsualTone } | null {
   if (samples < USUAL_MIN_SAMPLES || !(avgMs > 0)) return null;
   const share = (durationMs - avgMs) / avgMs;
-  if (Math.abs(share) < 0.1) return { text: "About usual", tone: "plain" };
+  // Under a millisecond apart is noise, however large the share (1 ms against 0.5 ms is "2×").
+  if (Math.abs(share) < 0.1 || Math.abs(durationMs - avgMs) < 1) return { text: "About usual", tone: "plain" };
   if (share < 0) return { text: `${Math.round(-share * 100)}% faster than usual`, tone: "good" };
   if (durationMs >= 2 * avgMs) return { text: `${(durationMs / avgMs).toFixed(durationMs / avgMs >= 10 ? 0 : 1)}× slower than usual`, tone: "bad" };
   return { text: `${Math.round(share * 100)}% slower than usual`, tone: "warn" };

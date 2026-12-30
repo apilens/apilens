@@ -36,9 +36,10 @@
 .spd-group__head:hover { color: var(--ink); }
 .spd-group__head:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .spd-group__head .cp-ic { width: 14px; height: 14px; color: var(--ink-muted); }
-.spd-attr { position: relative; display: grid; grid-template-columns: minmax(140px, 38%) 1fr auto; gap: var(--space-3); align-items: start; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.spd-attr { position: relative; display: grid; grid-template-columns: minmax(96px, 30%) 1fr; gap: var(--space-3); align-items: start; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .spd-attr__key { min-width: 0; overflow: hidden; color: var(--ink-soft); font: 400 12px/18px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .spd-attr__value { min-width: 0; color: var(--accent-ink); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.spd-attr__actions { display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
-.spd-attr:hover .spd-attr__actions, .spd-attr:focus-within .spd-attr__actions { opacity: 1; }
-@media (hover: none) { .spd-attr__actions { opacity: 1; } }
+/* The row's actions float over its right end on hover, so values keep the whole width. */
+.spd-attr__actions { position: absolute; top: 3px; right: 0; display: flex; gap: 2px; padding-left: var(--space-2); border-radius: var(--radius-control); background: var(--bg); opacity: 0; pointer-events: none; transition: opacity .12s; }
+.spd-attr:hover .spd-attr__actions, .spd-attr:focus-within .spd-attr__actions { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .spd-attr__actions { position: static; grid-column: 1 / -1; opacity: 1; pointer-events: auto; } }

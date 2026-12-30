@@ -14,6 +14,9 @@ describe("selfTimeMs", () => {
 });
 
 describe("usualComparison", () => {
+  it("calls a sub-millisecond difference usual", () => {
+    expect(usualComparison(1, 0.52, 50)).toEqual({ text: "About usual", tone: "plain" });
+  });
   it("says faster, about usual, slower, and much slower", () => {
     expect(usualComparison(60, 100, 50)).toEqual({ text: "40% faster than usual", tone: "good" });
     expect(usualComparison(105, 100, 50)).toEqual({ text: "About usual", tone: "plain" });
