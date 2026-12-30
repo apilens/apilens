@@ -14,7 +14,6 @@ import {
   type TrafficState,
   apdexRating,
   appName,
-  declaredLabel,
   appOptions,
   ariaSort,
   endpointHref,
@@ -26,7 +25,6 @@ import {
   trafficTotals,
   scopeText,
   sortEndpoints,
-  splitDeclared,
   trafficHref,
   TRAFFIC_HIDDEN_COLUMNS,
 } from "@/lib/traffic";
@@ -36,7 +34,6 @@ import { TrafficTimeline } from "./timeline";
 import { meetsMetrics, metricText } from "@/lib/traffic-metrics";
 import { TrafficToolbar } from "./toolbar";
 import { FieldMenu } from "../explore/field-menu";
-import { DeclaredToggle } from "./declared-toggle";
 import "./traffic.css";
 import { ErrorState } from "../states";
 import { Notice } from "../notice";
@@ -108,15 +105,12 @@ export function TrafficView({
   // Every endpoint the API listed, paged here; the range and environment links leave `page` out,
   // so they start again at page 1, and a page past the end (the list shrank while live) clamps.
   // Sorted by the column in `?sort=&dir=` (#1001) before paging, so a page is a slice of the order.
-  // The routes an app declared without traffic (`discovered_only`) are not rows but one collapsed
-  // group under the table. Paths are narrowed by the Endpoint filter (sidebar, filter bar).
+  // Routes an app declared without traffic (`discovered_only`) are ordinary rows with zero counts.
+  // Paths are narrowed by the Endpoint filter (sidebar, filter bar).
   const sort = parseEndpointSort(params);
-  // The metric conditions (`?m=`, 4xx/5xx/p50/p95) keep the rows that meet them; declared routes
-  // without traffic only show while none is set.
+  // The metric conditions (`?m=`, 4xx/5xx/p50/p95) keep the rows that meet them.
   const metrics = q.metrics ?? [];
-  const split = splitDeclared(endpoints ?? []);
-  const active = metrics.length ? split.active.filter((ep) => meetsMetrics(ep, metrics)) : split.active;
-  const declared = metrics.length ? [] : split.declared;
+  const active = metrics.length ? (endpoints ?? []).filter((ep) => meetsMetrics(ep, metrics)) : (endpoints ?? []);
   const sorted = sortEndpoints(active, sort, (id) => appName(apps, id));
   const page = slicePage(sorted, parsePage(params));
   const sortHref = (key: EndpointSortKey) => hrefWithoutPage(trafficHref(project, {}), params, nextEndpointSort(sort, key));
@@ -188,8 +182,8 @@ export function TrafficView({
                     {metrics.length ? <>No endpoints in {scope} where {metrics.map(metricText).join(" and ")}.</> : <>No endpoints with requests in {scope}.</>}
                   </p>
                 ) : null}
-                {active.length > 0 || declared.length > 0 ? (
-                  <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} declared={declared} scope={scope} />
+                {active.length > 0 ? (
+                  <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} />
                 ) : null}
                 {endpoints.length >= ENDPOINTS_LIMIT ? <p className="tr-cap">The {formatCount(ENDPOINTS_LIMIT)} busiest endpoints are listed.</p> : null}
                 </div>
@@ -200,57 +194,6 @@ export function TrafficView({
         </>
       )}
     </div>
-  );
-}
-
-/**
- * The routes an app declared without traffic in the range (#1003), the endpoints table's last
- * group so their zero counts never read like fast endpoints: a header row (DeclaredToggle: chevron,
- * title, count, why they're here) that shows their rows in the table's own columns (method,
- * endpoint and app with their ⋯ menus), each marked "No requests". Folded at first.
- */
-function DeclaredRoutes({ project, q, routes, apps, scope }: { project: string; q: TrafficState; routes: EndpointTraffic[]; apps: NamedApp[] | null; scope: string }) {
-  // Method, Endpoint, App (when shown) and the seven number columns.
-  const span = (apps ? 3 : 2) + 7;
-  const target = "tr-declared-rows";
-  return (
-    <>
-      <tbody className="tr-declared">
-        <tr>
-          <td colSpan={span} className="tr-declared__cell">
-            <DeclaredToggle target={target} count={routes.length} lead={`Your apps declared these, but none was called in ${scope}.`} />
-          </td>
-        </tr>
-      </tbody>
-      <tbody id={target} className="tr-declared__rows" aria-label={declaredLabel(routes.length)} hidden>
-        {routes.map((ep) => {
-          const method = ep.method.toUpperCase();
-          const app = ep.app_id || q.app;
-          return (
-            <tr key={`${ep.app_id} ${ep.method} ${ep.path}`} className="tr-row">
-              <td className="tr-method has-menu" data-label="Method">
-                <span>{method}</span>
-                <FieldMenu label="Method" shown={method} actions={[{ label: `Show only ${method}`, icon: "filter", href: trafficHref(project, { ...q, method }) }]} />
-              </td>
-              <td className="tr-ep has-menu" data-label="Endpoint">
-                <a className="tr-ep__link" href={endpointHref(project, ep, { ...q, app })} title="Open it in Explore">
-                  <code>{ep.path}</code>
-                </a>
-                <FieldMenu label="Endpoint" shown={`${method} ${ep.path}`} actions={[{ label: "Open it in Explore", icon: "explore", href: endpointHref(project, ep, { ...q, app }) }]} />
-              </td>
-              {apps ? (
-                <td className="tr-app" data-label="App" data-col="app">
-                  <span title={appName(apps, ep.app_id)}>{appName(apps, ep.app_id)}</span>
-                </td>
-              ) : null}
-              <td colSpan={7} className="tr-declared__none">
-                No requests
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </>
   );
 }
 
@@ -276,15 +219,10 @@ function EndpointsTable({
   sort,
   sortHref,
   total,
-  declared = [],
-  scope = "",
 }: {
   project: string;
   q: TrafficState;
   endpoints: EndpointTraffic[];
-  /** Routes declared without traffic, folded under the rows (DeclaredRoutes). */
-  declared?: EndpointTraffic[];
-  scope?: string;
   /** The page's requests, for each row's share bar. */
   total: number;
   /** The project's apps when the table shows the App column; null leaves it out. */
@@ -385,7 +323,6 @@ function EndpointsTable({
           );
         })}
       </tbody>
-      {declared.length > 0 ? <DeclaredRoutes project={project} q={q} routes={declared} apps={apps} scope={scope} /> : null}
     </table>
   );
 }
