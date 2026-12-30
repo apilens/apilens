@@ -2,26 +2,39 @@
    trace page (trace.css). Wider than a request's 640px, since a waterfall needs a timeline beside
    its names; the whole screen on phones. The page's own surface is the sheet's, so its sticky rows
    and buttons sit on the drawer's colour. Tokens from tokens.css only. */
-.exd-sheet.exd-sheet.trd-sheet { width: min(100vw, max(760px, 56vw)); --bg: var(--surface-1); }
+.exd-sheet.exd-sheet.trd-sheet { width: min(100vw, max(860px, 60vw)); --bg: var(--surface-1); }
 .trd > .trp { flex: 1; height: auto; min-height: 0; }
 
-/* The header: the sheet's 16px sides, the title 15/24 so the row keeps the title and four actions. */
-.trp--drawer .trp-head { padding: 10px 12px 11px 16px; }
-.trp--drawer .trp-head .trp-title { font-size: 15px; }
-.trp--drawer .trp-head__end .ah-btn { height: 26px; }
-.trp--drawer .trp-facts { column-gap: 24px; margin-top: 10px; }
+/* Explore's request drawer (Figma 5.1 Final · Request drawer, Traces v2 T11): a 44px header (the
+   title, then Open request in Explore, Copy link, Open full page and Close), then the facts column
+   on the left (DrawerFacts, 196px on surface-2, explore-drawer.css) beside the waterfall. */
+.trp--drawer .trp-head { display: flex; align-items: center; height: 44px; padding: 0 12px 0 16px; }
+.trp--drawer .trp-head__row { flex: 1; min-width: 0; min-height: 0; }
+.trp--drawer .trp-head .trp-title { font: 400 13px/20px var(--font-mono); letter-spacing: normal; }
+.trp--drawer .trp-head__end .ah-btn { height: 26px; padding: 0 10px; font: 400 12px/16px var(--font-sans); }
+.trd-split { flex: 1; min-height: 0; }
+.trd-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.exd-sheet .trd-side .exd-fact.is-error dd { color: var(--error); }
+.exd-sheet .trd-side .exd-fact dd { display: flex; align-items: center; gap: var(--space-1); }
+.exd-sheet .trd-side .exd-fact.is-wrap dd { align-items: flex-start; }
+.exd-sheet .trd-side .trp-bone { width: 100%; max-width: 120px; margin-top: 4px; }
+.trd-side__error { padding: 16px; color: var(--error); font: 400 12px/16px var(--font-sans); }
 
 /* Notices, tools and waterfall on the sheet's 16px sides; a narrower name column leaves the timeline room. */
 .trp--drawer .ob-notice.trp-notice { margin: 10px 16px; }
 .trp--drawer .trw-tools { padding: 0 16px; }
 .trp--drawer .trw-line { padding: var(--space-2) 16px; }
-.trp--drawer .trw { --names: 320px; }
+.trp--drawer .trw { --names: 260px; }
 .trp--drawer .trw-head__name { padding-left: 16px; }
 
 /* The open trace's row, as Explore marks the open request. */
 .trx-table tbody tr[aria-selected="true"]:not([aria-hidden]), .trx-table tbody tr[aria-selected="true"]:not([aria-hidden]):hover { background: var(--accent-soft); }
 
+/* Narrow: Explore's facts go above the waterfall in two columns (explore.css), which then scrolls with them. */
+@media (max-width: 759px) {
+  .trd-main { overflow: visible; }
+  .trp--drawer .trw { --names: 200px; overflow: visible; }
+}
 @media (max-width: 860px) {
-  .trp--drawer .trw { --names: 240px; }
   .trp--drawer .trw-tools { padding-block: var(--space-2); }
 }

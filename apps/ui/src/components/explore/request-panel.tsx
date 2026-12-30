@@ -52,6 +52,7 @@ import { type FilterApi, filterActions } from "./field-actions";
 import { type FieldAction, FieldMenu } from "./field-menu";
 import { Tip } from "./tip";
 import { Notice } from "../notice";
+import { DrawerFacts } from "./drawer-facts";
 import { DrawerSheet } from "./drawer-sheet";
 import "./explore-drawer.css";
 
@@ -302,16 +303,7 @@ function Facts({ r, tz, project, api }: { r: RequestRow; tz: string; project: st
     ["Consumer", r.consumer_id ? <ConsumerHover key="c" project={project} r={r} api={api} /> : (consumerOf(r) ?? ""), "", false],
     ["Trace ID", r.trace_id, r.trace_id, true],
   ];
-  return (
-    <dl className="exd-facts">
-      {facts.map(([k, v, title, mono]) => (
-        <div key={k} className={`exd-fact${mono ? " is-mono" : ""}${k === "Trace ID" ? " is-wrap" : ""}`}>
-          <dt>{k}</dt>
-          <dd title={title || undefined}>{v === "" || v === null || v === undefined ? <span className="exl-faint">–</span> : v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
+  return <DrawerFacts label="Request facts" facts={facts.map(([label, value, title, mono]) => ({ label, value, title, mono, wrap: label === "Trace ID" }))} />;
 }
 
 /** Text with the SDK's markers styled apart, each saying what it means. */
