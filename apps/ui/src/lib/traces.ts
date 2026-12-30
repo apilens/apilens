@@ -10,7 +10,7 @@ import { type SummaryPart, errorShare } from "./explore-timeline";
 import type { DependencyKind, EndpointTraffic, QueryRange, RequestTimeline, SpanSearchRow, TraceFilterParams, TraceHistogramBucket, TraceKind, TraceRow, TraceTimeline } from "./identity";
 import { projectHref, traceHref } from "./routes";
 import { ENV_ALL, envParam } from "./scope-defaults";
-import { TRAFFIC_RANGES, parseAppParam, splitDeclared } from "./traffic";
+import { TRAFFIC_RANGES, parseAppParam } from "./traffic";
 
 export type TraceOutcome = "error" | "ok";
 export type TraceSort = "latest" | "slowest";
@@ -340,11 +340,14 @@ export function searchParams(q: TracesQuery) {
   return { ...scopeParams(q), ...spanParams(q), name: q.q, sort: "slowest" as const, limit: SEARCH_LIMIT };
 }
 
-/** Each endpoint once, busiest first: the API answers one row per app, and routes without traffic too. */
+/**
+ * Each endpoint once, busiest first: the API answers one row per app, and routes an app declared
+ * without any traffic too, which have no traces to filter, so they are left out.
+ */
 export function endpointOptions(endpoints: readonly EndpointTraffic[]): EndpointOption[] {
   const by = new Map<string, EndpointOption & { requests: number }>();
-  for (const e of splitDeclared(endpoints).active) {
-    if (!e.path) continue;
+  for (const e of endpoints) {
+    if (!e.path || e.discovered_only) continue;
     const method = e.method.toUpperCase();
     const key = `${method} ${e.path}`;
     const seen = by.get(key);
