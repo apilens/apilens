@@ -4515,7 +4515,8 @@
               "performance",
               "consumers",
               "apps",
-              "logs"
+              "logs",
+              "traces"
             ],
             "type": "string"
           }
@@ -22337,7 +22338,8 @@
               "performance",
               "consumers",
               "apps",
-              "logs"
+              "logs",
+              "traces"
             ],
             "type": "string"
           },
@@ -24139,6 +24141,78 @@
         ],
         "type": "object"
       },
+      "TraceFacetOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TraceFacetOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "field": {
+            "description": "The facet.",
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "has_more": {
+            "description": "More values exist past limit.",
+            "type": "boolean"
+          },
+          "range": {
+            "description": "Time range of the response.",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "values": {
+            "description": "Its values, the most traces first.",
+            "items": {
+              "$ref": "#/components/schemas/TraceFacetValue"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "field",
+          "values",
+          "has_more"
+        ],
+        "type": "object"
+      },
+      "TraceFacetValue": {
+        "additionalProperties": false,
+        "properties": {
+          "traces": {
+            "description": "Stored traces with this value.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "value": {
+            "description": "The value, as the filter of the same name takes it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "traces"
+        ],
+        "type": "object"
+      },
       "TraceFindOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -24804,6 +24878,115 @@
           "attribution",
           "performance_issues",
           "range_limited"
+        ],
+        "type": "object"
+      },
+      "TraceTimelineBucket": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "description": "Those with at least one failed span.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "description": "Those without a failed span.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "traces": {
+            "description": "Stored traces that started in the bucket.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ts": {
+            "description": "Start of the bucket (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "traces",
+          "ok",
+          "failed"
+        ],
+        "type": "object"
+      },
+      "TraceTimelineOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TraceTimelineOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bucket_seconds": {
+            "description": "Width of each bucket, in seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "buckets": {
+            "description": "Every bucket of the window, oldest first; a bucket without traces counts zero.",
+            "items": {
+              "$ref": "#/components/schemas/TraceTimelineBucket"
+            },
+            "type": "array"
+          },
+          "failed": {
+            "description": "Those with at least one failed span.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "p50_ms": {
+            "description": "Median trace duration, in milliseconds (0 without traces).",
+            "format": "double",
+            "type": "number"
+          },
+          "p95_ms": {
+            "description": "95th percentile of trace duration, in milliseconds (0 without traces).",
+            "format": "double",
+            "type": "number"
+          },
+          "range": {
+            "description": "Time range of the response.",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "total": {
+            "description": "Stored traces in the window.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "bucket_seconds",
+          "buckets",
+          "total",
+          "failed",
+          "p50_ms",
+          "p95_ms"
         ],
         "type": "object"
       },
@@ -45286,7 +45469,8 @@
                 "performance",
                 "consumers",
                 "apps",
-                "logs"
+                "logs",
+                "traces"
               ],
               "type": "string"
             }
@@ -53386,6 +53570,305 @@
         ]
       }
     },
+    "/api/v1/traces/facets": {
+      "get": {
+        "description": "For the facet panel of the trace list: the values of one field (status, kind, app or endpoint) among the traces GET /api/v1/traces lists for the same filters, the most traces first. The field's own filter is not applied, so every value of it stays listed. Stored traces only: spans are sampled. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-trace-facet",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a span of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only traces with a span of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces of requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only traces of requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces of requests to this route template.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only traces of requests to this route template.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces of requests for this consumer id.",
+            "explode": false,
+            "in": "query",
+            "name": "consumer",
+            "schema": {
+              "description": "Only traces of requests for this consumer id.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces without a failed span (ok) or with one (error); empty means both.",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Only traces without a failed span (ok) or with one (error); empty means both.",
+              "enum": [
+                "ok",
+                "error",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces at least this long, in milliseconds.",
+            "explode": false,
+            "in": "query",
+            "name": "min_duration_ms",
+            "schema": {
+              "description": "Only traces at least this long, in milliseconds.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only traces shorter than this, in milliseconds; 0 means no upper bound. With min_duration_ms it selects one bucket of GET /api/v1/traces/histogram.",
+            "explode": false,
+            "in": "query",
+            "name": "max_duration_ms",
+            "schema": {
+              "description": "Only traces shorter than this, in milliseconds; 0 means no upper bound. With min_duration_ms it selects one bucket of GET /api/v1/traces/histogram.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only traces with a stored span of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any.",
+            "explode": false,
+            "in": "query",
+            "name": "span_kind",
+            "schema": {
+              "description": "Only traces with a stored span of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored call to a dependency of this kind; empty means any.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_kind",
+            "schema": {
+              "description": "Only traces with a stored call to a dependency of this kind; empty means any.",
+              "enum": [
+                "db",
+                "http",
+                "cache",
+                "queue",
+                "other",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored call to this system (postgresql, redis, http, ...), as GET /api/v1/dependencies names it.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_system",
+            "schema": {
+              "description": "Only traces with a stored call to this system (postgresql, redis, http, ...), as GET /api/v1/dependencies names it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored call to this target: the database name or the remote host.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_target",
+            "schema": {
+              "description": "Only traces with a stored call to this target: the database name or the remote host.",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces of this kind: request (attributed to an API request), job (started by a background job) or unattributed (neither); empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only traces of this kind: request (attributed to an API request), job (started by a background job) or unattributed (neither); empty means all.",
+              "enum": [
+                "request",
+                "job",
+                "unattributed",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The facet: status (ok or error), kind (request, job, unattributed), app (an app id), or endpoint ('METHOD /route', which the method and path filters take together).",
+            "explode": false,
+            "in": "query",
+            "name": "field",
+            "required": true,
+            "schema": {
+              "description": "The facet: status (ok or error), kind (request, job, unattributed), app (an app id), or endpoint ('METHOD /route', which the method and path filters take together).",
+              "enum": [
+                "status",
+                "kind",
+                "app",
+                "endpoint"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only values that contain this text, ignoring case (for endpoint).",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Only values that contain this text, ignoring case (for endpoint).",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most values to return, the most traces first.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 10,
+              "description": "Most values to return, the most traces first.",
+              "format": "int64",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceFacetOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Values of one trace field, with counts",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
     "/api/v1/traces/histogram": {
       "get": {
         "description": "The traces GET /api/v1/traces lists for the same filters, counted per duration bucket (1-2-5 steps from under a millisecond to over a minute). The duration bounds of the filter are not applied, so a chosen bucket is drawn among the others. Stored traces only: spans are sampled, so this is not the latency distribution of the traffic. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
@@ -54076,6 +54559,263 @@
           }
         ],
         "summary": "Traces by a span they contain",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/traces/timeline": {
+      "get": {
+        "description": "For the chart of the trace list: the traces GET /api/v1/traces lists for the same filters, counted per time bucket by when each started, with and without a failed span, plus the window's totals and its median and 95th percentile duration. Every bucket of the window is listed, oldest first. Stored traces only: spans are sampled. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-trace-timeline",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a span of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only traces with a span of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces of requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only traces of requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces of requests to this route template.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only traces of requests to this route template.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces of requests for this consumer id.",
+            "explode": false,
+            "in": "query",
+            "name": "consumer",
+            "schema": {
+              "description": "Only traces of requests for this consumer id.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces without a failed span (ok) or with one (error); empty means both.",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Only traces without a failed span (ok) or with one (error); empty means both.",
+              "enum": [
+                "ok",
+                "error",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces at least this long, in milliseconds.",
+            "explode": false,
+            "in": "query",
+            "name": "min_duration_ms",
+            "schema": {
+              "description": "Only traces at least this long, in milliseconds.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only traces shorter than this, in milliseconds; 0 means no upper bound. With min_duration_ms it selects one bucket of GET /api/v1/traces/histogram.",
+            "explode": false,
+            "in": "query",
+            "name": "max_duration_ms",
+            "schema": {
+              "description": "Only traces shorter than this, in milliseconds; 0 means no upper bound. With min_duration_ms it selects one bucket of GET /api/v1/traces/histogram.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only traces with a stored span of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any.",
+            "explode": false,
+            "in": "query",
+            "name": "span_kind",
+            "schema": {
+              "description": "Only traces with a stored span of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored call to a dependency of this kind; empty means any.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_kind",
+            "schema": {
+              "description": "Only traces with a stored call to a dependency of this kind; empty means any.",
+              "enum": [
+                "db",
+                "http",
+                "cache",
+                "queue",
+                "other",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored call to this system (postgresql, redis, http, ...), as GET /api/v1/dependencies names it.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_system",
+            "schema": {
+              "description": "Only traces with a stored call to this system (postgresql, redis, http, ...), as GET /api/v1/dependencies names it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored call to this target: the database name or the remote host.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_target",
+            "schema": {
+              "description": "Only traces with a stored call to this target: the database name or the remote host.",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces of this kind: request (attributed to an API request), job (started by a background job) or unattributed (neither); empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only traces of this kind: request (attributed to an API request), job (started by a background job) or unattributed (neither); empty means all.",
+              "enum": [
+                "request",
+                "job",
+                "unattributed",
+                ""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceTimelineOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Trace timeline: stored traces per time bucket, ok and failed",
         "tags": [
           "Dashboard"
         ]
