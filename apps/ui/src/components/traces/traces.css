@@ -17,8 +17,8 @@
 .trx-exp .exp-pill__op { font-family: inherit; }
 .trx-exp .exp-pill.is-paused { opacity: .45; }
 .trx-exp .exp-pill.is-paused button { cursor: default; }
-.trx-clear { margin-left: 0; }
-.trx-search { flex: 0 1 300px; margin-left: auto; min-width: 160px; border-color: var(--control-border); background: var(--bg); }
+.trx-clear { margin-left: 0; flex: none; }
+.trx-search { flex: 0 1 260px; height: 28px; margin-left: auto; min-width: 160px; border-color: var(--control-border); background: var(--bg); }
 .trx-search:focus-within { border-color: var(--accent-ink); outline: 1px solid var(--accent-ink); }
 .trx-search input::placeholder { color: var(--ink-muted); }
 .trx-search__x { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-right: -4px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-muted); cursor: pointer; }
@@ -55,27 +55,25 @@
 
 /* The chart (Figma 637:322): a 96px row of 16 columns, each its count, its bar (54px at most) and
    its label. A selected bar takes the accent, the others the quiet chart tone. */
-.trx-chart { flex: none; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
-.trx-chart__head { display: flex; align-items: center; gap: 10px; min-height: 22px; margin-bottom: var(--space-2); }
-.trx-chart__head h2 { flex: none; font: 500 13px/16px var(--font-sans); }
-.trx-chart__head p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
-.trx-chart__head .trx-chart__hint { margin-left: auto; }
-.trx-bars { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 6px; height: 96px; }
+.trx-chart { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 10px 16px 6px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.trx-chart__head { min-height: 16px; }
+.trx-chart__head h2 { margin: 0; }
+.trx-swatch { width: 8px; height: 8px; border-radius: var(--radius-mark); background: var(--chart-accent); }
+.trx-bars { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 4px; height: 80px; }
 .trx-bar { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--space-1); min-width: 0; }
-.trx-bar__n { font: 400 12px/16px var(--font-sans); font-variant-numeric: tabular-nums; }
-.trx-bar__label { font: 400 12px/16px var(--font-sans); color: var(--ink-soft); white-space: nowrap; }
-.trx-bar__fill { flex: none; width: 100%; height: var(--h); padding: 0; border: 0; background: var(--chart-muted); cursor: pointer; }
+.trx-bar__label { font: 400 12px/16px var(--font-mono); color: var(--ink-muted); white-space: nowrap; }
+.trx-bar__fill { flex: none; width: 100%; height: var(--h); padding: 0; border: 0; border-radius: var(--radius-mark) var(--radius-mark) 0 0; background: var(--chart-accent); opacity: .85; cursor: pointer; }
 .trx-bar__fill::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-label); }
 .trx-bar__fill:disabled { cursor: default; }
-.trx-bar__fill[aria-pressed="true"] { background: var(--accent); }
+.trx-bar__fill[aria-pressed="true"] { opacity: 1; }
 /* Around a picked range the other bars step back, as the bars outside Explore's brush do. */
-.trx-bars.has-pick .trx-bar__fill:not([aria-pressed="true"]) { opacity: .45; }
+.trx-bars.has-pick .trx-bar__fill:not([aria-pressed="true"]) { opacity: .3; }
 .trx-bars.has-pick .trx-bar__fill:not([aria-pressed="true"]):hover:enabled { opacity: .8; }
 .trx-bar__fill:focus-visible { outline: none; }
 .trx-bar__fill:focus-visible::after { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .trx-bar:has(.trx-bar__fill:hover:enabled) .trx-bar__label, .trx-bar:has(.trx-bar__fill[aria-pressed="true"]) .trx-bar__label { color: var(--ink); }
-.trx-bar__fill:hover:enabled:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--chart-muted) 70%, var(--ink-soft)); }
-.trx-chart__error { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); height: 96px; color: var(--ink-soft); }
+.trx-bar__fill:hover:enabled:not([aria-pressed="true"]) { opacity: 1; }
+.trx-chart__error { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); height: 80px; color: var(--ink-soft); }
 /* A quiet line under the filter row: what a span search pauses, or what a link left out. */
 .trx-note { flex: none; display: flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: 32px; padding: 6px var(--space-4); border-bottom: 1px solid var(--border); font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
 .trx-note .cp-ic, .trx-note svg { flex: none; width: 14px; height: 14px; color: var(--ink-muted); }
@@ -85,21 +83,28 @@
 .trx-scroll { flex: 1; min-height: 0; overflow: auto; }
 .trx-table { width: 100%; min-width: 1080px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .trx-table th, .trx-table td { box-sizing: border-box; padding: 0 6px; border-bottom: 1px solid var(--border); overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.trx-table :is(th, td):first-child { padding-left: var(--space-4); }
+.trx-table :is(th, td):first-child { padding-left: 12px; }
 .trx-table :is(th, td):last-child { padding-right: var(--space-4); }
-.trx-table th { position: sticky; top: 0; z-index: 2; height: 36px; background: var(--bg); font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.trx-table th { position: sticky; top: 0; z-index: 2; height: 36px; background: var(--bg); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 /* Explore's type: the UI font with even digits, mono only for the time and the names. */
-.trx-table td { height: 40px; font: 400 12px/16px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.trx-table td { height: 32px; font: 400 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+/* As Explore's row: the time is soft, names of things (services) are in the UI font. */
+.trx-table td.trx-time { color: var(--ink-soft); }
+.trx-table td.trx-sans, .trx-table td.trx-sans .trx-text { font: 400 13px/20px var(--font-sans); }
+.trx-table .trx-dotcell { width: 24px; padding-right: 0; text-align: center; }
+.trx-table td.trx-dotcell .exl-dot { display: inline-block; vertical-align: middle; }
 .trx-table td.trx-mono, .trx-link.is-mono { font: 400 12px/16px var(--font-mono); }
 /* The frames' columns with the gaps between them; the name takes the room that is left. */
-.trx-table--traces th:nth-child(1) { width: 176px; }
-.trx-table--traces th:nth-child(2) { width: 76px; }
-.trx-table--traces th:nth-child(4) { width: 202px; }
-.trx-table--traces th:nth-child(5) { width: 100px; }
-.trx-table--traces th:nth-child(6) { width: 100px; }
-.trx-table--traces th:nth-child(7) { width: 76px; }
-.trx-table--traces th:nth-child(8) { width: 76px; }
-.trx-table--traces th:nth-child(9) { width: 118px; }
+.trx-table--traces th:nth-child(1) { width: 24px; }
+.trx-table--traces th:nth-child(2) { width: 168px; }
+.trx-table--traces th:nth-child(3) { width: 64px; }
+.trx-table--traces th:nth-child(4) { width: 64px; }
+.trx-table--traces th:nth-child(6) { width: 200px; }
+.trx-table--traces th:nth-child(7) { width: 88px; }
+.trx-table--traces th:nth-child(8) { width: 80px; }
+.trx-table--traces th:nth-child(9) { width: 64px; }
+.trx-table--traces th:nth-child(10) { width: 64px; }
+.trx-table--traces th:nth-child(11) { width: 96px; }
 .trx-table--spans th:nth-child(2) { width: 192px; }
 .trx-table--spans th:nth-child(3) { width: 132px; }
 .trx-table--spans th:nth-child(4) { width: 212px; }
@@ -108,17 +113,16 @@
 .trx-table--spans th:nth-child(7) { width: 100px; }
 .trx-table--spans th:nth-child(8) { width: 114px; }
 .trx-table .trx-num { text-align: right; font-variant-numeric: tabular-nums; }
-.trx-table .is-strong { color: var(--ink); }
 .trx-table .is-failed { color: var(--error); }
 .trx-table .is-quiet { color: var(--ink-muted); }
 .trx-table tbody tr { position: relative; }
 .trx-table tbody tr:not([aria-hidden]) { cursor: pointer; }
-.trx-table tbody tr:not([aria-hidden]):hover { background: var(--surface-2); }
+.trx-table tbody tr:not([aria-hidden]):hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .trx-table tbody tr:has(.trx-link:focus-visible) { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent-ink); }
 .trx-sort { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
 button.trx-sort { cursor: pointer; }
 button.trx-sort:hover { color: var(--ink); }
-.trx-sort.is-on { font-weight: 500; color: var(--ink); }
+.trx-sort.is-on { color: var(--ink-soft); }
 .trx-sort:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -1px; border-radius: var(--radius-label); }
 .trx-arrow { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .trx-link { color: var(--ink); text-decoration: none; }
@@ -134,7 +138,7 @@ button.trx-sort:hover { color: var(--ink); }
 .trx-bone--2 { width: 58%; }
 .trx-bar__fill.is-bone { display: block; border-radius: var(--radius-label); background: var(--surface-2); animation: obSk 1.4s ease-in-out infinite; }
 
-.trx-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); box-sizing: border-box; min-height: 44px; padding: 0 var(--space-4); border-top: 1px solid var(--border); font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.trx-foot p { margin: 0; }
 .trx-foot .ah-btn { border-color: var(--control-border); background: var(--bg); }
 .trx-foot .ah-btn:hover { background: var(--surface-2); }
 
@@ -142,7 +146,7 @@ button.trx-sort:hover { color: var(--ink); }
 @media (max-width: 1180px) {
   .trx-bar:nth-child(even) .trx-bar__label { visibility: hidden; }
   .trx-table--traces { min-width: 0; }
-  .trx-table--traces :is(th, td):nth-child(n+4):nth-child(-n+6) { display: none; }
+  .trx-table--traces :is(th, td):nth-child(n+6):nth-child(-n+8) { display: none; }
 }
 
 /* No narrow layout is designed: the rows wrap and the tables scroll sideways, so it stays readable. */
@@ -150,11 +154,9 @@ button.trx-sort:hover { color: var(--ink); }
   /* Explore drops its scopes here; this page has no facets to fall back on, so they stay. */
   .exr-scopes.trx-scopes { display: flex; }
   .trx-bars { gap: 2px; }
-  .trx-bar__n { font-size: 11px; }
   .trx-tools { flex-wrap: wrap; height: auto; padding-block: var(--space-2); gap: var(--space-2); }
   .trx-tools .trx-exp { flex-basis: 100%; height: auto; }
   .trx-search { flex: 1 1 100%; }
-  .trx-chart__head .trx-chart__hint { display: none; }
   .trx-scroll { min-height: 240px; }
 }
 @media (max-width: 640px) {
@@ -163,11 +165,8 @@ button.trx-sort:hover { color: var(--ink); }
   .exr-scope { max-width: 120px; }
   /* A phone keeps when, status, name and duration; the rest is on the trace's page. */
   .trx-table { min-width: 0; }
-  .trx-table--traces :is(th, td):nth-child(n+4):nth-child(-n+8) { display: none; }
-  .trx-table--traces th:nth-child(1) { width: 142px; }
-  .trx-table--traces th:nth-child(2) { width: 64px; }
-  .trx-table--traces th:nth-child(9) { width: 84px; }
-  .trx-bar .trx-bar__label { visibility: hidden; }
+  .trx-table--traces :is(th, td):nth-child(n+6):nth-child(-n+10) { display: none; }
+        .trx-bar .trx-bar__label { visibility: hidden; }
   .trx-bar:nth-child(4n+2) .trx-bar__label { visibility: visible; }
   .trx-table--spans :is(th, td):nth-child(n+2):nth-child(-n+7) { display: none; }
   .trx-table--spans th:nth-child(8) { width: 80px; }
