@@ -104,7 +104,7 @@ function valuesNote(field: TraceFilterField, values: Values, text: string): stri
  * beside them the values of the one that is open; one box searches whichever list is current.
  * During a span search the filters it cannot use are dimmed and out of reach.
  */
-export function TraceFilters({ project, query: q, onChange }: { project: string; query: TracesQuery; onChange: (next: TracesQuery) => void }) {
+export function TraceFilters({ project, query: q, onChange, end }: { project: string; query: TracesQuery; onChange: (next: TracesQuery) => void; /** Shown at the row's end, before Clear (the span search). */ end?: ReactNode }) {
   const id = useId();
   const add = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -350,6 +350,7 @@ export function TraceFilters({ project, query: q, onChange }: { project: string;
           </div>
         ) : null}
       </div>
+      {end}
       {hasFilters(q) ? (
         <button type="button" className="exp-clear trx-clear" onClick={() => onChange(clearFilters(q))}>
           Clear

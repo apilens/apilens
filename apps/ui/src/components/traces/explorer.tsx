@@ -239,7 +239,7 @@ export function TracesExplorer({
 
   const loadMore = async () => {
     // A refresh is about to replace the list, and this page would not follow the new one.
-    if (rows.state !== "ok" || more === "loading" || refreshing) return;
+    if (rows.state !== "ok" || !rows.data.next_cursor || more === "loading" || refreshing) return;
     setMore("loading");
     const a = await ask<TraceListAnswer>("more", tracesApi(project, q, "", rows.data.next_cursor));
     if (a === undefined) return;
@@ -306,8 +306,7 @@ export function TracesExplorer({
     <div className="trx">
       {head}
       <div className="trx-tools" role="group" aria-label="Filters">
-        <TraceFilters project={project} query={q} onChange={go} />
-        <SpanSearchField value={q.q} onSearch={(text) => go({ ...q, q: text })} />
+        <TraceFilters project={project} query={q} onChange={go} end={<SpanSearchField value={q.q} onSearch={(text) => go({ ...q, q: text })} />} />
       </div>
       {dropped.length ? (
         <p className="trx-note is-warn" role="status">
@@ -390,18 +389,23 @@ export function TracesExplorer({
             />
           ) : (
             <>
-              <TraceTable project={project} rows={rows.state === "ok" ? rows.data.traces : null} sort={q.sort} onSort={(sort) => go({ ...q, sort })} />
-              {/* Only while there is more to say than the chart's count: loading, or more to load. */}
-              {rows.state !== "ok" || rows.data.next_cursor || more === "failed" ? (
-              <footer className="trx-foot">
-                <p role="status">{rows.state !== "ok" ? "Loading traces…" : more === "failed" ? "Couldn’t load more." : listFooter(rows.data.traces.length, rows.data.total)}</p>
-                {rows.state === "ok" && rows.data.next_cursor ? (
-                  <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" aria-disabled={more === "loading" || refreshing || undefined} onClick={loadMore}>
-                    {more === "failed" ? "Try again" : more === "loading" ? "Loading…" : "Load more"}
+              <TraceTable project={project} rows={rows.state === "ok" ? rows.data.traces : null} sort={q.sort} onSort={(sort) => go({ ...q, sort })} onEnd={more === "idle" ? loadMore : undefined} />
+              {/* Explore's footer: the count on the left; the next page loads as the last rows come into view. */}
+              <footer className="exl-foot trx-foot">
+                <p role="status">{rows.state !== "ok" ? "Loading traces…" : listFooter(rows.data.traces.length, rows.data.total)}</p>
+                {more === "loading" ? (
+                  <span className="exl-more" role="status">
+                    <span className="ex-tbtn__spin">
+                      <Icon name="loader" />
+                    </span>
+                    Loading more…
+                  </span>
+                ) : more === "failed" ? (
+                  <button type="button" className="exf-link exl-more" onClick={loadMore}>
+                    Couldn’t load more. Try again
                   </button>
                 ) : null}
               </footer>
-              ) : null}
             </>
           )}
         </>

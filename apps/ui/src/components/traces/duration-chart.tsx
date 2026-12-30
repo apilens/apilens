@@ -6,7 +6,7 @@ import { type TracesQuery, bucketLabel, bucketName, durationCaption, pickBucket,
 import { compactCount } from "@/lib/explore-query";
 
 /** The tallest bar, and the shortest of a bucket that is not empty, in px (Figma 637:322). */
-const BAR_MAX = 54;
+const BAR_MAX = 60;
 const BAR_MIN = 2;
 /** The API's bucket bounds, for the bars drawn before it answers, and their heights (Figma 647:1914). */
 const BOUNDS = [0, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10_000, 30_000, 60_000];
@@ -49,16 +49,20 @@ export function DurationChart({
   }, [histogram]);
   return (
     <section className="trx-chart" aria-labelledby="trx-chart-title" aria-busy={(!histogram && !failed) || undefined}>
-      <div className="trx-chart__head">
-        <h2 id="trx-chart-title">Trace duration</h2>
-        {histogram ? <p>{durationCaption(q, matching, histogram.total)}</p> : null}
-        {q.minMs || q.maxMs ? (
-          <button type="button" className="exp-clear trx-chart__hint" onClick={() => onChange({ ...q, minMs: 0, maxMs: 0 })}>
-            Clear duration
-          </button>
-        ) : (
-          <p className="trx-chart__hint">Select a bar to filter by duration</p>
-        )}
+      {/* Explore's legend row: what the bars are on the left, the totals on the right. */}
+      <div className="exc-legend trx-chart__head">
+        <div className="exc-legend__levels">
+          <h2 id="trx-chart-title" className="exc-legend__item">
+            <span className="trx-swatch" aria-hidden="true" />
+            Trace duration
+          </h2>
+          {q.minMs || q.maxMs ? (
+            <button type="button" className="exp-clear" onClick={() => onChange({ ...q, minMs: 0, maxMs: 0 })}>
+              Clear duration
+            </button>
+          ) : null}
+        </div>
+        {histogram ? <p className="exc-legend__sum">{durationCaption(q, matching, histogram.total)}</p> : null}
       </div>
       {failed ? (
         <div className="trx-chart__error" role="alert">
@@ -72,17 +76,13 @@ export function DurationChart({
           {buckets.map((b, i) => (
             // The button is the bar, stretched over its column; its name says the range and the count.
             <div key={b.min_ms} className="trx-bar">
-              {b.traces ? (
-                <span className="trx-bar__n" aria-hidden="true">
-                  {b.traces < 100_000 ? b.traces.toLocaleString("en-US") : compactCount(b.traces)}
-                </span>
-              ) : null}
               <button
                 type="button"
                 className="trx-bar__fill"
                 style={barStyle(b.traces ? Math.max(BAR_MIN, Math.round((b.traces / top) * BAR_MAX)) : 0)}
                 aria-pressed={on[i]}
                 aria-label={bucketName(b)}
+                title={`${bucketLabel(b)}: ${b.traces < 100_000 ? b.traces.toLocaleString("en-US") : compactCount(b.traces)} traces`}
                 disabled={b.traces === 0}
                 onClick={() => {
                   picked.current = i;
