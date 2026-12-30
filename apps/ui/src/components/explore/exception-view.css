@@ -15,14 +15,16 @@
 
 /* Tags: key | value pairs joined in one hairline box; an unhandled exception's value in red. */
 .xv-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-.xv-tag { display: inline-flex; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-control); font: 400 12px/20px var(--font-mono); }
+.xv-tag { display: inline-flex; overflow: hidden; border-radius: var(--radius-control); background: var(--surface-2); font: 400 12px/20px var(--font-mono); }
 .xv-tag__k { padding: 0 8px; color: var(--ink-soft); }
-.xv-tag__v { padding: 0 8px; border-left: 1px solid var(--border); color: var(--ink); }
+.xv-tag__v { padding: 0 8px; background: color-mix(in srgb, var(--surface-2) 60%, var(--ink) 8%); color: var(--ink); }
 .xv-tag.is-bad .xv-tag__v { background: var(--error-tint); color: var(--error); }
 
 /* Frames: compact rows in one hairline box, newest first. A row opens to its code and locals. */
-.xv-frames { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-card); }
-.xv-frame + .xv-frame, .xv-frame + .xv-lib, .xv-lib + .xv-frame, .xv-lib + .xv-lib, .xv-lib .xv-frame + .xv-frame { border-top: 1px solid var(--border); }
+/* Frames without boxes or lines: rows on a soft tint, a little space between them. */
+.xv-frames { display: flex; flex-direction: column; gap: 2px; }
+.xv-frame { overflow: hidden; border-radius: var(--radius-control); background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+.xv-lib { display: flex; flex-direction: column; gap: 2px; }
 .xv-frame__head { display: flex; align-items: center; gap: var(--space-2); min-height: 34px; padding: 3px 6px 3px 12px; }
 .xv-frame.is-open .xv-frame__head { background: var(--surface-2); }
 /* The frame's place on one line, cut with an ellipsis (the whole path on hover). */
@@ -40,7 +42,7 @@
 .xv-pill { flex: none; padding: 0 6px; border-radius: var(--radius-label); background: var(--accent-soft); color: var(--accent-ink); font: 500 11px/18px var(--font-sans); }
 
 /* Code: numbered rows; the line that ran marked by a quiet background. Long lines scroll sideways here only. */
-.xv-code { padding: 4px 0; border-top: 1px solid var(--border); background: var(--surface-1); font: 400 12px/20px var(--font-mono); }
+.xv-code { padding: 4px 0; background: var(--surface-1); font: 400 12px/20px var(--font-mono); }
 .xv-code__row { display: flex; }
 .xv-code__row.is-current { background: color-mix(in srgb, var(--error) 10%, transparent); }
 .xv-code__ln { flex: none; min-width: 44px; padding-right: 12px; color: var(--ink-muted); text-align: right; user-select: none; }
@@ -53,9 +55,8 @@
 .xv-tok--com { color: var(--ink-muted); font-style: italic; }
 
 /* Locals: name | value rows under the code. */
-.xv-locals { display: grid; margin: 0; border-top: 1px solid var(--border); font: 400 12px/18px var(--font-mono); }
+.xv-locals { display: grid; margin: 0; padding: 4px 0; font: 400 12px/18px var(--font-mono); }
 .xv-locals__row { display: grid; grid-template-columns: minmax(96px, 28%) 1fr; gap: var(--space-3); padding: 6px 12px; }
-.xv-locals__row + .xv-locals__row { border-top: 1px solid var(--border); }
 .xv-locals dt { color: var(--ink-soft); overflow-wrap: anywhere; }
 .xv-locals dd { margin: 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .xv-link { padding: 0; border: 0; background: none; color: var(--accent-ink); font: 400 12px/18px var(--font-sans); cursor: pointer; }
@@ -67,7 +68,7 @@
 .xv-more:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
 .xv-more .cp-ic { width: 14px; height: 14px; }
 
-.xv-raw { margin: 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-card); color: var(--ink-soft); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.xv-raw { margin: 0; padding: 10px 12px; overflow-x: auto; border-radius: var(--radius-control); background: var(--surface-1); color: var(--ink-soft); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* A chained exception, folded to a row. */
 .xv-cause { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -80,9 +81,20 @@
 .xv-expand { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .ah-dialog.xv-dialog { width: min(1040px, calc(100vw - 48px)); max-width: none; max-height: calc(100vh - 64px); padding: 0; overflow: hidden; }
 .xv-dialog__in { display: flex; flex-direction: column; max-height: calc(100vh - 64px); }
-.xv-dialog__bar { flex: none; display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--border); }
+.xv-dialog__bar { flex: none; display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-5) 0; }
 .xv-dialog__title { color: var(--ink-soft); font: 500 13px/20px var(--font-sans); }
 .xv-dialog__body { min-height: 0; overflow-y: auto; padding: var(--space-5); }
 .xv-dialog .xv-code__text { white-space: pre; overflow-wrap: normal; }
 .xv-dialog .xv-code { overflow-x: auto; }
 .xv-dialog .xv-code__row { min-width: max-content; }
+/* The dialog's backdrop dims the page properly, so nothing behind it competes. */
+.ah-dialog.xv-dialog::backdrop { background: color-mix(in srgb, #000 72%, transparent); }
+.xv-dialog__body { padding-top: var(--space-3); }
+
+/* Compact (a narrow panel): the frame that raised it, its line on one line, and the way to the rest. */
+.xv-brief { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+.xv-brief__at { overflow: hidden; color: var(--ink-soft); font: 400 12px/18px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.xv-brief__line { display: flex; gap: 10px; overflow: hidden; color: var(--ink); font: 400 12px/18px var(--font-mono); white-space: nowrap; }
+.xv-brief__ln { flex: none; color: var(--ink-muted); }
+.xv-brief__code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.xv-brief__open { align-self: flex-start; margin-top: 2px; }
