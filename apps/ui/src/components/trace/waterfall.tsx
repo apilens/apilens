@@ -454,6 +454,7 @@ export function Waterfall({
             logs={panelSpan.children.flatMap((c) => (c.type === "log" ? [c.log] : []))}
             focusLog={focusLog}
             traceStartMs={tree.startMs}
+            childSpans={panelSpan.children.flatMap((c) => (c.type === "span" ? [c.span] : []))}
             onClose={closePanel}
           />
         </div>
