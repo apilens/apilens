@@ -20,12 +20,12 @@ import {
   zonedDayTime,
   zonedInstant,
 } from "@/lib/explore-calendar";
-import { DEFAULT_RANGE, EXPLORE_RANGES, type ExploreQuery, type ExploreRange, MAX_RANGE_MS, isCustom, parseDuration, rangeMs, rangeText, rangeWords } from "@/lib/explore-query";
+import { EXPLORE_RANGES, type ExploreQuery, type ExploreRange, MAX_RANGE_MS, isCustom, parseDuration, rangeMs, rangeText, rangeWords } from "@/lib/explore-query";
 import { copyText } from "@/lib/clipboard";
 import { zoneLabel } from "@/lib/time-zone";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { Icon } from "../icons";
-import { Tip } from "./tip";
+import { PageFilterButton } from "./page-filters";
 import "./explore-time.css";
 
 export type RangePick = { range: ExploreRange; from?: string; to?: string };
@@ -47,12 +47,17 @@ export function ExploreTimeRange({ query, onRange }: { query: ExploreQuery; onRa
       <h3 className="exf-time__label" id={`${id}-h`}>
         Time range
       </h3>
-      <TimeRangeButton query={query} onRange={onRange} chevron />
+      <TimeRangeButton query={query} onRange={onRange} />
     </section>
   );
 }
 
-function TimeRangeButton({ query: q, onRange, chevron = false }: { query: ExploreQuery; onRange: (r: RangePick) => void; chevron?: boolean }) {
+/** The page filters' Time range (Figma 3.31 Filter bar), over the same date picker. */
+export function TimeRangeFilter({ query, onRange }: { query: ExploreQuery; onRange: (r: RangePick) => void }) {
+  return <TimeRangeButton query={query} onRange={onRange} pageFilter />;
+}
+
+function TimeRangeButton({ query: q, onRange, pageFilter = false }: { query: ExploreQuery; onRange: (r: RangePick) => void; pageFilter?: boolean }) {
   const tz = useTimeZone();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -64,21 +69,25 @@ function TimeRangeButton({ query: q, onRange, chevron = false }: { query: Explor
   };
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className="ext-trigger"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? `${id}-pop` : undefined}
-        aria-label={`Time range: ${text}`}
-        title={text}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Icon name="clock" />
-        <span className="ext-trigger__text">{text}</span>
-        {chevron ? <Icon name="chevronDown" /> : null}
-      </button>
+      {pageFilter ? (
+        <PageFilterButton ref={trigger} icon="clock" name="Time range" text={text} open={open} aria-controls={open ? `${id}-pop` : undefined} onClick={() => setOpen((o) => !o)} />
+      ) : (
+        <button
+          ref={trigger}
+          type="button"
+          className="ext-trigger"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={open ? `${id}-pop` : undefined}
+          aria-label={`Time range: ${text}`}
+          title={text}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <Icon name="clock" />
+          <span className="ext-trigger__text">{text}</span>
+          <Icon name="chevronDown" />
+        </button>
+      )}
       {open ? (
         <Popover id={`${id}-pop`} anchor={trigger} onClose={close}>
           <DatePicker
@@ -92,65 +101,6 @@ function TimeRangeButton({ query: q, onRange, chevron = false }: { query: Explor
         </Popover>
       ) : null}
     </>
-  );
-}
-
-/** Whether the range is not Explore's default (the last 24 hours, live): the pill then offers × to reset it. */
-export const rangeIsSet = (q: Pick<ExploreQuery, "range" | "from" | "to">) => isCustom(q) || q.range !== DEFAULT_RANGE;
-
-/**
- * The filter bar's Time range pill (`Last 24 hours`, `Last 7 days`, or the custom window), always
- * shown so the bar says what time it reads. Its body opens the same date picker as the sidebar's
- * button; away from the default 24 hours its × goes back to it.
- */
-export function TimeRangePill({ query: q, onRange }: { query: ExploreQuery; onRange: (r: RangePick) => void }) {
-  const tz = useTimeZone();
-  const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const text = rangeText(q, tz);
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
-  return (
-    <li className="exp-pill exp-pill--time">
-      <button
-        ref={trigger}
-        type="button"
-        className="exp-pill__body"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? `${id}-pop` : undefined}
-        aria-label={`Edit time range: ${text}`}
-        title={text}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Icon name="clock" />
-        <span className="exp-pill__value">{text}</span>
-      </button>
-      {rangeIsSet(q) ? (
-        <Tip label="Reset to the last 24 hours">
-          <button type="button" className="exp-pill__x" aria-label="Reset time range to the last 24 hours" onClick={() => onRange({ range: DEFAULT_RANGE })}>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-            </svg>
-          </button>
-        </Tip>
-      ) : null}
-      {open ? (
-        <Popover id={`${id}-pop`} anchor={trigger} onClose={close}>
-          <DatePicker
-            query={q}
-            tz={tz}
-            onPick={(r) => {
-              close();
-              onRange(r);
-            }}
-          />
-        </Popover>
-      ) : null}
-    </li>
   );
 }
 

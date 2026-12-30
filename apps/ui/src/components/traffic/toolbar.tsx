@@ -6,17 +6,23 @@ import type { EndpointTraffic, NamedApp, SavedView } from "@/lib/identity";
 import { LIVE_INTERVAL_MS, type TrafficState } from "@/lib/traffic";
 import { Icon } from "../icons";
 import { Tip } from "../explore/tip";
+import { PageFilters } from "../explore/page-filters";
 import { Shortcuts } from "../explore/shortcuts";
 import { TrafficColumnsMenu } from "./columns";
 import { TrafficExport } from "./export";
 import { TrafficScopeSelect } from "./scope-select";
 import { TrafficSaveView, TrafficViewTitle } from "./views";
 import { TrafficFilterBar } from "./filter-bar";
+import { TrafficTimeFilter } from "./time-range";
 import "../explore/explore.css";
 
 const SIDE_KEY = "apilens.traffic.facets.hidden";
 /** At and under this width the shell's menu is a drawer (Explore's DRAWER_AT). */
 const NARROW = "(max-width: 860px)";
+
+/** The counted values, then the known ones without a request in the range (at 0), so those can be picked too. */
+const withQuiet = (counts: { value: string; label: string; count: number }[] | null, known: readonly string[]) =>
+  counts && [...counts, ...known.filter((v) => !counts.some((c) => c.value === v)).map((value) => ({ value, label: "", count: 0 }))];
 
 /** Traffic's keys, in Explore's popover (Shortcuts). */
 const KEYS: [string, string[]][] = [
@@ -33,8 +39,8 @@ const KEYS: [string, string[]][] = [
  * the chart under them sits exactly where Explore's does. The title row: the page's name, then
  * Refresh (⇧R), Columns (the endpoints table's, ⌘U), Export (⇧E), the shortcuts (?) and Live (⌘J,
  * reads the page again every 30 s while the tab is visible). The filter row: the sidebar toggle,
- * a hairline, then the filter bar (time range off the default, environment, app, method, endpoint,
- * consumer, status; TrafficFilterBar).
+ * a hairline, the page filters (app, environment, time range), then the filter box (method, endpoint,
+ * consumer, status, metrics; TrafficFilterBar).
  */
 export function TrafficToolbar({
   project,
@@ -61,7 +67,7 @@ export function TrafficToolbar({
   paths: { value: string; label: string; count?: number }[];
   consumers?: { value: string; label: string; count?: number }[];
   statuses?: { value: string; label: string; count?: number }[];
-  /** Requests per environment and per app, for the title row's App and Environment selects. */
+  /** Requests per environment and per app, for the App and Environment page filters. */
   envCounts?: { value: string; label: string; count: number }[] | null;
   appCounts?: { value: string; label: string; count: number }[] | null;
   /** Traffic's saved views (null when unread), the signed-in user, and whether they are a project admin. */
@@ -151,21 +157,12 @@ export function TrafficToolbar({
     else page.removeAttribute("data-pending");
   }, [pending]);
 
-  // A link the project no longer lists (a shared URL) stays selectable.
-  const envs = q.env && !environments.includes(q.env) ? [...environments, q.env] : environments;
-
   return (
     <div className="tr-head">
       <div className="exr-head">
         <h1 className="exr-title">
           <TrafficViewTitle project={project} query={q} views={views} userId={userId} admin={admin} onSaveNew={() => setSaveOpen(true)} />
         </h1>
-        {/* App and Environment, as Explore's title row (Figma 5.10, 2026-12-27): they replace the
-            sidebar's Environment section. */}
-        <div className="exr-scopes" role="group" aria-label="Scope">
-          {apps && apps.length > 0 ? <TrafficScopeSelect project={project} query={q} field="app" values={appCounts} apps={apps} /> : null}
-          <TrafficScopeSelect project={project} query={q} field="env" values={envCounts} apps={apps} />
-        </div>
         <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Traffic actions">
           <TrafficSaveView project={project} query={q} open={saveOpen} onOpen={setSaveOpen} />
           <span className="exr-divider" aria-hidden="true" />
@@ -205,8 +202,13 @@ export function TrafficToolbar({
           </Tip>
         </div>
         <span className="exr-divider" aria-hidden="true" />
+        <PageFilters>
+          {apps && apps.length > 0 ? <TrafficScopeSelect project={project} query={q} field="app" values={withQuiet(appCounts, apps.map((a) => a.id.toLowerCase()))} apps={apps} /> : null}
+          <TrafficScopeSelect project={project} query={q} field="env" values={withQuiet(envCounts, environments)} apps={apps} />
+          <TrafficTimeFilter project={project} query={q} />
+        </PageFilters>
         <div className="exr-filter tr-tools__scope">
-          <TrafficFilterBar project={project} query={q} environments={envs} apps={apps} methods={methods} paths={paths} consumers={consumers} statuses={statuses} />
+          <TrafficFilterBar project={project} query={q} methods={methods} paths={paths} consumers={consumers} statuses={statuses} />
         </div>
       </div>
     </div>

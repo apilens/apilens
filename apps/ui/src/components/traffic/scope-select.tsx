@@ -6,6 +6,7 @@ import { compactCount } from "@/lib/explore-query";
 import type { NamedApp } from "@/lib/identity";
 import { type TrafficState, appName, trafficHref } from "@/lib/traffic";
 import { Icon } from "../icons";
+import { PageFilterButton } from "../explore/page-filters";
 import { PopMenu } from "../pop-menu";
 
 /** Lists longer than this get a search box, as Explore's. */
@@ -19,7 +20,7 @@ const WORDS = {
 type Value = { value: string; label: string; count: number };
 
 /**
- * Traffic's App and Environment selects in the title row, Explore's (ScopeSelect) in look: a button
+ * Traffic's App and Environment page filters, Explore's (ScopeSelect) in look: a button
  * naming what is picked ("All apps", "Shop Orders") that opens the field's values with their request
  * counts under the other filters. Traffic's reads take one app and one environment, so a row picks
  * that value (a link: the scope stays in the URL), the picked one again lets it go, and "Show all"
@@ -42,19 +43,7 @@ export function TrafficScopeSelect({ project, query: q, field, values, apps }: {
   const href = (v: string) => trafficHref(project, { ...q, [field]: v });
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className={`exr-scope${picked ? " is-set" : ""}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={`${field === "app" ? "App" : "Environment"}: ${shown}`}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Icon name={words.icon} />
-        <span className="exr-scope__text">{shown}</span>
-        <Icon name="chevronDown" />
-      </button>
+      <PageFilterButton ref={trigger} icon={words.icon} name={field === "app" ? "App" : "Environment"} text={shown} picked={Boolean(picked)} open={open} onClick={() => setOpen((o) => !o)} />
       <PopMenu open={open} onClose={() => setOpen(false)} triggerRef={trigger} label={words.title} role="dialog" width={260} className="exv exs" id={`${id}-pop`}>
         {list0.length > SEARCH_FROM ? (
           <label className="ah-search exv-find">
