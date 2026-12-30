@@ -83,14 +83,15 @@ const MAIN: readonly Entry[] = [
   { item: "rum" },
 ];
 const FOOT = ["access", PROJECT_SETTINGS.slug] as const;
-/** A page's label inside its area when it differs from its view label (Logs › Explorer). */
-/** An area's first page under a name of its own, so it never repeats the area's ("Traces / Traces"). */
+/** A page's label inside its area when it differs from its view label (Logs › Explorer): an area's first page under a name of its own, so it never repeats the area's ("Traces / Traces"). */
 const PAGE_LABEL: Record<string, string> = { logs: "Explorer", traces: "Explorer" };
 
 /**
  * The sidebar for the views this build has (`views`, VIEWS by default) and the data gate
- * (viewOffered). Areas with no offered page are left out; an area with one page is a plain row; a
- * view the layout does not place yet becomes a plain row at the end of the main list.
+ * (viewOffered). Areas with no offered page are left out; an area with any page is drawn as an area,
+ * even with one page (Figma 4.1 Sidebar: API, Logs and Traces are always an area row with its pages
+ * under it), so every area opens, shows its current page and folds the same way. A view the layout
+ * does not place yet becomes a plain row at the end of the main list.
  */
 export function navTree(data: ViewData, current: string, views: readonly { slug: string; label: string }[] = VIEWS): NavTree {
   const offered = new Map(views.filter((v) => viewOffered(v.slug, data, current)).map((v) => [v.slug, v.label]));
@@ -106,8 +107,7 @@ export function navTree(data: ViewData, current: string, views: readonly { slug:
     }
     for (const p of e.area.pages) placed.add(p);
     const pages = e.area.pages.filter((p) => offered.has(p)).map((p) => ({ slug: p, label: PAGE_LABEL[p] ?? offered.get(p) ?? p }));
-    if (pages.length === 1) main.push(leaf(pages[0].slug, e.area.label, e.area.icon));
-    else if (pages.length > 1) main.push({ kind: "area", id: e.area.id, label: e.area.label, icon: e.area.icon, pages });
+    if (pages.length > 0) main.push({ kind: "area", id: e.area.id, label: e.area.label, icon: e.area.icon, pages });
   }
   for (const [slug, label] of offered) if (!placed.has(slug)) main.push(leaf(slug, label));
   const foot = FOOT.flatMap((slug) => (slug === PROJECT_SETTINGS.slug ? [leaf(slug, PROJECT_SETTINGS.label)] : offered.has(slug) ? [leaf(slug, offered.get(slug) ?? slug)] : []));
