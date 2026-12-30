@@ -330,7 +330,7 @@ function Facet({
   return (
     <section ref={inView} className={`exf-facet${open ? " is-open" : ""}`} aria-labelledby={`${id}-h`}>
       {/* The group header (Figma 54:201): chevron, title, the active count, then Reset when
-          something is set or "Any" while folded. */}
+          something is set. */}
       <div className="exf-facet__head">
         <h3 className="exf-facet__title" id={`${id}-h`}>
           <button type="button" aria-expanded={open} aria-controls={`${id}-b`} onClick={onToggle}>
@@ -349,8 +349,6 @@ function Facet({
               Reset
             </button>
           </Tip>
-        ) : !open ? (
-          <span className="exf-any">Any</span>
         ) : null}
       </div>
       {open ? (
