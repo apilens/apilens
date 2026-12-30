@@ -96,7 +96,7 @@
 .trw-row:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .trw-row.is-selected { background: var(--surface-2); }
 .trw-row:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
-.trw-row[role="treeitem"].is-log { cursor: default; }
+.trw-row[role="treeitem"].is-log { cursor: pointer; }
 [aria-busy] > .trw-in .trw-row { cursor: default; background: none; }
 .trw-name { position: relative; flex: none; display: flex; align-items: center; gap: 6px; box-sizing: border-box; width: var(--names); padding: 0 var(--space-3) 0 calc(20px + var(--d) * 18px); }
 /* A line for each level above the row. */
@@ -131,3 +131,20 @@
   .trw-wrap.has-panel .trw { min-height: 480px; }
 }
 @media (prefers-reduced-motion: reduce) { .trp-bone { animation: none; } }
+/* The span's logs, first in its details: level, when, the message wrapping; Show all reads the rest. */
+.trs-logs { padding-bottom: var(--space-2); border-bottom: 1px solid var(--border); }
+.trs-loglist { display: flex; flex-direction: column; margin: 0; padding: 0 var(--space-5) var(--space-3); list-style: none; }
+.trs-log { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.trs-log:last-child { border-bottom: 0; }
+.trs-log.is-focused { margin: 0 calc(-1 * var(--space-3)); padding-inline: var(--space-3); border-radius: var(--radius-control); background: var(--surface-2); }
+.trs-log__head { display: flex; align-items: center; gap: var(--space-3); margin: 0; }
+.trs-log__level { font: 500 11px/16px var(--font-mono); color: var(--ink-soft); }
+.trs-log__level.is-error { color: var(--error); }
+.trs-log__level.is-warn { color: var(--warn); }
+.trs-log__msg { margin: 0; color: var(--ink); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.trs-log .trs-stack { align-self: stretch; }
+.trs-log .trs-rows { align-self: stretch; }
+/* A log's attributes: the key column wide enough for exception.* names, keys never split mid-word. */
+.trs-log .trs-rows { padding: 0; }
+.trs-log .trs-row { grid-template-columns: minmax(150px, 40%) 1fr; padding-inline: 0; }
+.trs-log .trs-row dt { overflow-wrap: normal; word-break: normal; }

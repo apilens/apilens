@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { LightSpan, TraceSpan } from "@/lib/identity";
+import type { LightLog, LightSpan, LogDetail, TraceSpan } from "@/lib/identity";
 import { attributeRows, eventOffsetMs, otherEvents, spanException, spanKindWords } from "@/lib/span-panel";
 import { askTrace, traceApi, traceDuration } from "@/lib/trace";
-import type { TraceSpanAnswer } from "@/lib/trace-read";
+import type { TraceLogAnswer, TraceSpanAnswer } from "@/lib/trace-read";
 import { isFailed } from "@/lib/trace-tree";
 import { Icon } from "../icons";
 import { serviceColour } from "../traces/trace-table";
@@ -53,6 +53,9 @@ export function SpanPanel({
   start,
   span,
   offsetMs,
+  logs = [],
+  focusLog = null,
+  traceStartMs,
   onClose,
 }: {
   project: string;
@@ -62,6 +65,12 @@ export function SpanPanel({
   span: LightSpan;
   /** When the span started, from the trace's first instant. */
   offsetMs: number;
+  /** The logs written in the span, oldest first; they lead the details (a failure's log first of all). */
+  logs?: readonly LightLog[];
+  /** A log picked in the tree: it opens in full and comes into view. */
+  focusLog?: string | null;
+  /** The trace's first instant (ms), for each log's "at". */
+  traceStartMs: number;
   onClose: () => void;
 }) {
   const [read, setRead] = useState<Read>({ state: "loading" });
@@ -131,6 +140,7 @@ export function SpanPanel({
           <p className="trs-note">This span’s details aren’t stored.</p>
         ) : (
           <>
+            {logs.length ? <SpanLogs project={project} traceId={traceId} logs={logs} focus={focusLog} traceStartMs={traceStartMs} /> : null}
             {full?.status_message || exception ? (
               <div className="trs-error" role="group" aria-label="Failure">
                 {exception?.type || exception?.message ? (
@@ -189,5 +199,82 @@ export function SpanPanel({
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * The span's logs, Explore's way: level, when, and the message, wrapping. A cut message (or an
+ * exception's) reads in full on Show all, with its payload (often the stack) and attributes.
+ */
+function SpanLogs({ project, traceId, logs, focus, traceStartMs }: { project: string; traceId: string; logs: readonly LightLog[]; focus: string | null; traceStartMs: number }) {
+  return (
+    <section className="trs-logs" aria-label="Logs">
+      <h3 className="trs-sub">Logs</h3>
+      <ul className="trs-loglist">
+        {logs.map((l) => (
+          <SpanLog key={l.id} project={project} traceId={traceId} log={l} focused={l.id === focus} traceStartMs={traceStartMs} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function SpanLog({ project, traceId, log, focused, traceStartMs }: { project: string; traceId: string; log: LightLog; focused: boolean; traceStartMs: number }) {
+  const more = log.message_truncated || log.exception;
+  const [open, setOpen] = useState(focused && more);
+  const [detail, setDetail] = useState<{ state: "loading" | "failed" } | { state: "ok"; log: LogDetail } | null>(null);
+  const item = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (focused) {
+      setOpen(more);
+      item.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [focused, more]);
+  // Read once, the first time it opens; `asked` keeps marking it loading from cancelling the read.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!open || asked.current) return;
+    asked.current = true;
+    const stop = new AbortController();
+    setDetail({ state: "loading" });
+    askTrace<TraceLogAnswer>(`/api/projects/${encodeURIComponent(project)}/traces/${traceId}/logs/${encodeURIComponent(log.id)}`, stop.signal).then((a) => {
+      if (a === undefined) return;
+      setDetail(a && a !== "missing" ? { state: "ok", log: a.log } : { state: "failed" });
+    });
+    return () => {
+      // A read cut short (the log closed, or React running the effect twice) is asked again.
+      stop.abort();
+      asked.current = false;
+    };
+  }, [open, project, traceId, log.id]);
+  const at = Date.parse(log.timestamp) - traceStartMs;
+  const tone = /^(error|critical|fatal)/i.test(log.level) ? "is-error" : /^warn/i.test(log.level) ? "is-warn" : "";
+  const whole = detail?.state === "ok" ? detail.log : null;
+  const attrs = attributeRows(whole?.attributes ?? undefined);
+  return (
+    <li ref={item} className={`trs-log${focused ? " is-focused" : ""}`}>
+      <p className="trs-log__head">
+        <span className={`trs-log__level ${tone}`}>{log.level.toUpperCase()}</span>
+        {Number.isFinite(at) ? <span className="trs-event__at">at {traceDuration(Math.max(0, at))}</span> : null}
+      </p>
+      <p className="trs-log__msg">{whole ? whole.log.message : log.message}</p>
+      {open && whole?.payload ? <pre className="trs-stack">{whole.payload}</pre> : null}
+      {open && attrs.length ? (
+        <dl className="trs-rows">
+          {attrs.map(([k, v]) => (
+            <div key={k} className="trs-row">
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {open && detail?.state === "failed" ? <p className="trs-note is-error">Couldn’t load the whole log.</p> : null}
+      {more ? (
+        <button type="button" className="trs-more" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {open ? (detail?.state === "loading" ? "Loading…" : "Show less") : "Show all"}
+        </button>
+      ) : null}
+    </li>
   );
 }

@@ -184,16 +184,24 @@ export function Waterfall({
       return next;
     });
   }, []);
+  /** A log picked in the tree: its span's panel opens with that log in full. */
+  const [focusLog, setFocusLog] = useState<string | null>(null);
   const pick = useCallback((r: TreeRow) => {
     if (r.type === "span") {
+      setFocusLog(null);
       // The open row again closes its panel; any other span opens (or switches) it.
       if (panelOpen && r.span.span_id === selected) setPanel(false);
       else {
         setPanel(true);
         onSelect(r.span.span_id);
       }
+    } else if (r.type === "log") {
+      if (!tree.spans.has(r.log.span_id)) return;
+      setFocusLog(r.log.id);
+      setPanel(true);
+      onSelect(r.log.span_id);
     } else if (r.type === "gap") toggle(r.key);
-  }, [onSelect, toggle, panelOpen, selected]);
+  }, [onSelect, toggle, panelOpen, selected, tree]);
 
   const moveTo = (i: number) => {
     takeFocus.current = true;
@@ -291,7 +299,18 @@ export function Waterfall({
       </div>
       {panelSpan ? (
         <div className="trw-panel">
-          <SpanPanel key={panelSpan.span.span_id} project={details.project} traceId={details.traceId} start={details.start} span={panelSpan.span} offsetMs={panelSpan.at - tree.startMs} onClose={closePanel} />
+          <SpanPanel
+            key={panelSpan.span.span_id}
+            project={details.project}
+            traceId={details.traceId}
+            start={details.start}
+            span={panelSpan.span}
+            offsetMs={panelSpan.at - tree.startMs}
+            logs={panelSpan.children.flatMap((c) => (c.type === "log" ? [c.log] : []))}
+            focusLog={focusLog}
+            traceStartMs={tree.startMs}
+            onClose={closePanel}
+          />
         </div>
       ) : null}
       </div>
