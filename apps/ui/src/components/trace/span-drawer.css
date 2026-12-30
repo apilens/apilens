@@ -1,0 +1,79 @@
+/* Span details (Figma 641:1583): a 396px region beside the waterfall, whose name column narrows to
+   362px. In a narrow page the details cover the waterfall instead. */
+.trp-split { position: relative; container: trace / inline-size; flex: 1; display: flex; min-height: 0; }
+.trp-notice ~ .trp-split { border-top: 1px solid var(--border); }
+.trp-split.has-details .trw { --names: 362px; }
+.trd { flex: none; display: flex; flex-direction: column; box-sizing: border-box; width: 396px; min-height: 0; border-left: 1px solid var(--border); background: var(--bg); }
+@container trace (max-width: 1099px) {
+  .trd { position: absolute; inset: 0; z-index: 3; width: auto; border-left: 0; }
+}
+.trd :where(h2, h3, p, dl, dd, ul, ol, pre) { margin: 0; padding: 0; }
+.trd :where(ul, ol) { list-style: none; }
+
+.trd:focus, .trd-exc:focus { outline: none; }
+
+.trd-head { flex: none; display: grid; justify-items: start; gap: 6px; padding: 10px var(--space-5) 12px; border-bottom: 1px solid var(--border); }
+.trd-head__row { display: flex; align-items: center; gap: var(--space-2); width: 100%; }
+.trd-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/20px var(--font-sans); color: var(--ink); }
+.trd-head .ah-x { margin-right: -7px; color: var(--ink); }
+.trd-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); max-width: 100%; }
+.trd-facts > div { min-width: 0; }
+.trd-facts dt { font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.trd-facts dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/20px var(--font-sans); font-variant-numeric: tabular-nums; }
+.trd-facts dd.is-error { color: var(--error); }
+.trd-note, .trd-hint { color: var(--ink-soft); }
+
+.trd-body { flex: 1; min-height: 0; overflow-y: auto; }
+.trd-part { padding: 15px var(--space-5); }
+.trd-part + .trd-part { border-top: 1px solid var(--border); }
+.trd-part > h3 { margin-bottom: var(--space-2); font: 600 13px/20px var(--font-sans); }
+.trd-none { padding: var(--space-4) var(--space-5); color: var(--ink-soft); }
+.trd-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.trd-failed { display: grid; justify-items: center; padding: var(--space-6) var(--space-5); text-align: center; }
+.trd-failed > .cp-ic { width: 20px; height: 20px; }
+.trd-failed h3 { margin-top: var(--space-2); font: 600 13px/20px var(--font-sans); }
+.trd-failed p { margin: var(--space-1) 0 var(--space-3); font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.trd-bones { display: grid; grid-template-columns: 184px 1fr; gap: 14px 0; padding: 6px 0; }
+.trd-bones.is-lines { grid-template-columns: 1fr; }
+.trd-bones .trp-bone { max-width: 100%; }
+
+.trd-exc { display: grid; justify-items: start; gap: var(--space-1); box-sizing: border-box; width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--error); border-radius: var(--radius-card); background: var(--error-soft); color: var(--ink); text-align: left; }
+.trd-exc + .trd-exc { margin-top: var(--space-2); }
+.trd-exc__title { font: 500 13px/20px var(--font-sans); color: var(--error); overflow-wrap: anywhere; white-space: pre-wrap; }
+.trd-exc.is-closed { cursor: pointer; }
+.trd-exc.is-closed .trd-exc__title { text-decoration: underline; text-underline-offset: 3px; }
+.trd-exc.is-closed:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.trd-exc__more { display: flex; gap: var(--space-3); }
+.trd-exc .trp-link { color: var(--ink); }
+.trd-frames { font: 400 12px/16px var(--font-mono); color: var(--ink-soft); overflow-wrap: anywhere; }
+.trd-pre { box-sizing: border-box; width: 100%; max-height: 320px; padding: var(--space-2); overflow: auto; border-radius: var(--radius-control); background: var(--bg); font: 400 12px/18px var(--font-mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.trd-pre:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+
+/* The shared key and value table, as the frame draws it: no box, and long names wrap. */
+.trd .rd-kv { border: 0; border-radius: 0; overflow: visible; }
+.trd .rd-kv__row { grid-template-columns: 170px minmax(0, 1fr); gap: 14px; }
+.trd .rd-kv__row, .trd .rd-kv__row + .rd-kv__row { border-top: 0; border-bottom: 1px solid var(--border); }
+.trd .rd-kv dt { padding: 7px 0; overflow: visible; font: 400 12px/16px var(--font-mono); color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
+.trd .rd-kv dd { padding: 7px 0; font: 400 12px/16px var(--font-mono); }
+.trd .rd-kv .rd-copy { margin: -2px 0; }
+
+.trd-list { display: grid; gap: var(--space-2); }
+.trd-list .trp-link { text-align: left; overflow-wrap: anywhere; }
+.trd-event { overflow-wrap: anywhere; }
+.trd-at { font: 400 12px/16px var(--font-mono); color: var(--ink-soft); white-space: nowrap; }
+.trd-logs { margin-inline: -6px; }
+.trd-logs + .trp-link { margin-top: var(--space-2); }
+.trd-log { display: flex; gap: 14px; box-sizing: border-box; width: 100%; padding: var(--space-1) 6px; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-mono); text-align: left; cursor: pointer; }
+.trd-log:hover { background: var(--surface-2); }
+.trd-log:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.trd-log .trd-level { flex: none; }
+.trd-log.is-error .trd-level { color: var(--error); }
+.trd-log.is-warn .trd-level { color: var(--warn); }
+.trd-message { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trd-full { display: grid; gap: var(--space-2); margin: var(--space-1) 6px var(--space-3); }
+.trd-full dl:not(.rd-kv) { display: grid; gap: 2px; font: 400 12px/16px var(--font-sans); }
+.trd-full dl:not(.rd-kv) > div { display: flex; gap: var(--space-2); }
+.trd-full dl:not(.rd-kv) dt { flex: none; width: 48px; color: var(--ink-soft); }
+.trd-full dl:not(.rd-kv) dd { min-width: 0; overflow-wrap: anywhere; }
+/* With the details, a log in the tree opens too. */
+.trp-split .trw-row[role="treeitem"].is-log { cursor: pointer; }

@@ -2,13 +2,14 @@
 
 import { type CSSProperties, type KeyboardEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { moveFocus, visibleWindow } from "@/lib/explore";
-import type { TracePerformanceFinding } from "@/lib/identity";
+import type { LightLog, TracePerformanceFinding } from "@/lib/identity";
 import { levelTone } from "@/lib/request-detail";
 import { findingBadge, traceDuration } from "@/lib/trace";
 import { BAR_ROOM, type GapReason, type TraceTree, type TreeNode, type TreeRow, allOpen, initialOpen, isFailed, placeOf, spanKey, ticks, visibleRows, wayTo, wayToFailures } from "@/lib/trace-tree";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
 import { SpanIcon } from "./span-icon";
+import type { Found } from "./trace-search";
 
 /** Heights in px that the drawn window depends on; trace.css uses the same numbers. */
 const ROW_H = 30;
@@ -25,25 +26,57 @@ const GAP_TEXT: Record<GapReason, string> = {
 };
 
 const union = (a: ReadonlySet<string>, b: ReadonlySet<string>): ReadonlySet<string> => ([...b].every((k) => a.has(k)) ? a : new Set([...a, ...b]));
+/**
+ * `n` tells one request from the next. `key` is the row to focus, "" for the focused one. After
+ * `closing` the details that row may be hidden, and then its nearest parent takes the focus.
+ */
+export interface FocusRequest {
+  n: number;
+  key: string;
+  closing: boolean;
+}
+
 const NONE: ReadonlySet<string> = new Set();
 
 /**
  * The span tree beside its timeline (Figma 641:807). Only the rows in view are in the page, and the
- * tree is one tab stop: the arrow keys move and open, Enter or Space selects. It is mounted anew
- * for each answer, so its open rows belong to one trace as it was read.
+ * tree is one tab stop: the arrow keys move and open, Enter or Space selects, Escape closes the
+ * details. It is mounted anew for each answer, so its open rows belong to one trace as it was read.
  */
 export function Waterfall({
   tree,
   findings,
   selected,
+  selectedLog,
+  byLog,
+  found,
+  search,
+  details,
+  focusRequest,
   onSelect,
+  onSelectLog,
+  onClose,
 }: {
   tree: TraceTree;
   /** Null until the summary has arrived, which may be after the rows are drawn. */
   findings: readonly TracePerformanceFinding[] | null;
   /** The span of the URL, "" for none. It may not be in the tree. */
   selected: string;
+  /** The log the details show without a span, "" for none. */
+  selectedLog: string;
+  /** Whether the span was selected through one of its logs in the tree: the focus stays on that log. */
+  byLog: boolean;
+  /** What the search marks. */
+  found: Found;
+  /** The search field, for the tools row. */
+  search: ReactNode;
+  /** Whether the details are open beside the tree. */
+  details: boolean;
+  /** Each new request brings the browser's focus back to the tree. */
+  focusRequest: FocusRequest;
   onSelect: (spanId: string) => void;
+  onSelectLog: (log: LightLog) => void;
+  onClose: () => void;
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => initialOpen(tree, findings ?? [], selected));
   const [logs, setLogs] = useState(true);
@@ -55,15 +88,15 @@ export function Waterfall({
   const timeline = useRef<HTMLDivElement>(null);
   const frame = useRef(0);
   /**
-   * A row to scroll to, and whether the focused row should take the browser's focus, once they are
-   * drawn. Whoever sets one also calls `redraw`: the rest may not change, and what is left here would
-   * move the page at some later render.
+   * A row to scroll to, and the one to take the browser's focus ("" for the focused row), once they
+   * are drawn. Whoever sets one also calls `redraw`: the rest may not change, and what is left here
+   * would move the page at some later render.
    */
   const reveal = useRef<string | null>(null);
-  const takeFocus = useRef(false);
+  const takeFocus = useRef<string | null>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
 
-  const keep = useMemo(() => new Set(selected ? [selected] : []), [selected]);
+  const keep = useMemo(() => new Set(selected ? [selected, ...found.ids] : found.ids), [selected, found.ids]);
   const rows = useMemo(() => visibleRows(tree, { logs, failedOnly, open, keep }), [tree, logs, failedOnly, open, keep]);
   const indexes = useMemo(() => new Map(rows.map((r, i) => [r.key, i])), [rows]);
   const badges = useMemo(() => {
@@ -89,11 +122,47 @@ export function Waterfall({
   // The span of the URL: its parents open, and its row comes into view.
   useEffect(() => {
     if (!tree.spans.has(selected)) return;
+    setOpen((o) => union(o, wayTo(tree, [selected])));
+    if (byLog) return;
     reveal.current = spanKey(selected);
     setFocusKey(spanKey(selected));
-    setOpen((o) => union(o, wayTo(tree, [selected])));
     redraw();
-  }, [selected, tree]);
+  }, [selected, byLog, tree]);
+
+  // The matches of a search: their parents open, and stay open when the search ends.
+  useEffect(() => {
+    if (found.ids.size > 0) setOpen((o) => union(o, wayTo(tree, found.ids)));
+  }, [found.ids, tree]);
+  useEffect(() => {
+    if (!found.current) return;
+    reveal.current = spanKey(found.current);
+    setFocusKey(spanKey(found.current));
+    redraw();
+  }, [found]);
+
+  // Closing the details, or opening another span in them, gives the focus back to the tree. The row
+  // of a span that opens takes it once the URL has changed and its parents are open.
+  const asked = useRef(focusRequest);
+  const closed = useRef(false);
+  useEffect(() => {
+    if (asked.current === focusRequest) return;
+    asked.current = focusRequest;
+    const { key, closing } = focusRequest;
+    closed.current = closing;
+    takeFocus.current = closing ? "" : key;
+    if (key) setFocusKey(key);
+    if (key && closing) reveal.current = key;
+    redraw();
+  }, [focusRequest]);
+  // Failed only may hide the row of the closed span once the URL has changed.
+  useEffect(() => {
+    const wasClosed = closed.current;
+    closed.current = false;
+    if (selected || !wasClosed) return;
+    if (document.activeElement !== document.body) return;
+    takeFocus.current = "";
+    redraw();
+  }, [selected]);
 
   useLayoutEffect(() => {
     const box = scroller.current;
@@ -128,8 +197,8 @@ export function Waterfall({
       reveal.current = null;
       scrollTo(i, true);
     }
-    if (takeFocus.current) {
-      takeFocus.current = false;
+    if (takeFocus.current === "" || (takeFocus.current !== null && takeFocus.current === rows[focused]?.key)) {
+      takeFocus.current = null;
       scroller.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus({ preventScroll: true });
     }
   });
@@ -152,11 +221,12 @@ export function Waterfall({
   }, []);
   const pick = useCallback((r: TreeRow) => {
     if (r.type === "span") onSelect(r.span.span_id);
-    else if (r.type === "gap") toggle(r.key);
-  }, [onSelect, toggle]);
+    else if (r.type === "log") onSelectLog(r.log);
+    else toggle(r.key);
+  }, [onSelect, onSelectLog, toggle]);
 
   const moveTo = (i: number) => {
-    takeFocus.current = true;
+    takeFocus.current = rows[i].key;
     setFocusKey(rows[i].key);
     redraw();
     scrollTo(i, false);
@@ -167,6 +237,10 @@ export function Waterfall({
     const opens = row.type === "gap" || (row.type === "span" && row.parent);
     const isOpen = row.type !== "log" && row.open;
     if (e.key === "Enter" || e.key === " ") pick(row);
+    else if (e.key === "Escape") {
+      if (!details) return;
+      onClose();
+    }
     else if (e.key === "ArrowRight") {
       if (opens && !isOpen) toggle(row.key);
       else if (rows[focused + 1]?.depth > row.depth) moveTo(focused + 1);
@@ -192,11 +266,12 @@ export function Waterfall({
   // The focused row keeps the browser's focus while it is scrolled away.
   if (rows.length > 0 && (focused < start || focused >= end)) drawn.push(focused);
   const hasSpans = tree.spans.size > 0;
-  const unfailed = failedOnly && (!tree.failures || rows.length === 0);
+  const unfailed = failedOnly && (!tree.failures || rows.length === 0) && found.ids.size === 0;
 
   return (
     <>
       <WaterfallTools
+        search={hasSpans ? search : null}
         logs={logs}
         onLogs={() => {
           if (!logs && failedOnly) setOpen((o) => union(o, wayToFailures(tree, { logs: true, keep })));
@@ -208,7 +283,7 @@ export function Waterfall({
           setFailedOnly((v) => !v);
         }}
         onExpand={hasSpans ? () => setOpen(allOpen(tree)) : undefined}
-        onCollapse={hasSpans ? () => setOpen(NONE) : undefined}
+        onCollapse={hasSpans && !details ? () => setOpen(NONE) : undefined}
       />
       {selected && !tree.spans.has(selected) ? (
         <p className="trw-line" role="status">
@@ -259,7 +334,9 @@ export function Waterfall({
                     index={i}
                     tree={tree}
                     scale={scale}
-                    selected={r.type === "span" && r.span.span_id === selected}
+                    selected={r.type === "span" ? r.span.span_id === selected : r.type === "log" && r.log.id === selectedLog}
+                    match={r.type === "span" && found.ids.has(r.span.span_id)}
+                    current={r.type === "span" && r.span.span_id === found.current}
                     focusable={i === focused}
                     badges={r.type === "span" ? badges.get(r.span.span_id) : undefined}
                     exception={r.type === "span" && r.span.has_exception && !told.has(r.span.span_id)}
@@ -279,6 +356,7 @@ export function Waterfall({
 
 /** The row above the tree: what it shows, and opening or closing all of it. Without handlers the buttons wait for the spans. */
 function WaterfallTools({
+  search,
   logs,
   onLogs,
   failedOnly,
@@ -287,6 +365,7 @@ function WaterfallTools({
   onCollapse,
   loading = false,
 }: {
+  search: ReactNode;
   logs: boolean;
   onLogs?: () => void;
   /** Undefined leaves the button out: a trace without spans has none that failed. */
@@ -298,6 +377,7 @@ function WaterfallTools({
 }) {
   return (
     <div className="trw-tools" role="group" aria-label="Waterfall">
+      {search}
       {failedOnly === undefined ? null : (
         <button type="button" className="trw-toggle" aria-pressed={failedOnly} disabled={loading} onClick={onFailedOnly}>
           Failed only
@@ -311,9 +391,11 @@ function WaterfallTools({
           <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" disabled={loading} onClick={onExpand}>
             Expand all
           </button>
-          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" disabled={loading} onClick={onCollapse}>
-            Collapse all
-          </button>
+          {onCollapse || loading ? (
+            <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" disabled={loading} onClick={onCollapse}>
+              Collapse all
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -345,6 +427,8 @@ const Row = memo(function Row({
   tree,
   scale,
   selected,
+  match,
+  current,
   focusable,
   badges,
   exception,
@@ -358,6 +442,9 @@ const Row = memo(function Row({
   /** The timeline's width in px. */
   scale: number;
   selected: boolean;
+  /** Whether the search found the span, and whether it stands on it. */
+  match: boolean;
+  current: boolean;
   focusable: boolean;
   /** What the findings say about the span. */
   badges?: readonly string[];
@@ -384,7 +471,7 @@ const Row = memo(function Row({
     const takes = traceDuration(s.duration_ms);
     tone = failed ? " is-failed" : "";
     opens = r.parent;
-    label = [s.name, s.service_name, `starts at ${traceDuration(r.offsetMs)}`, `takes ${takes}`, failed && "failed", exception && "has an exception", ...(badges ?? [])].filter(Boolean).join(", ");
+    label = [s.name, s.service_name, `starts at ${traceDuration(r.offsetMs)}`, `takes ${takes}`, failed && "failed", match && "match", exception && "has an exception", ...(badges ?? [])].filter(Boolean).join(", ");
     name = (
       <>
         <SpanIcon span={s} />
@@ -435,7 +522,7 @@ const Row = memo(function Row({
   return (
     <div
       role="treeitem"
-      className={`trw-row${tone}${selected ? " is-selected" : ""}`}
+      className={`trw-row${tone}${selected ? " is-selected" : ""}${match ? " is-match" : ""}${current ? " is-current" : ""}`}
       aria-level={r.depth + 1}
       aria-posinset={r.position}
       aria-setsize={r.siblings}
@@ -478,11 +565,19 @@ const BONES: readonly (readonly [number, number, number, number])[] = [
   [2, 120, 52, 10], [3, 144, 61, 3], [2, 168, 62, 21], [2, 192, 84, 3], [2, 120, 84, 5], [3, 144, 89, 3], [2, 168, 90, 3], [1, 192, 99, 3],
 ];
 
+/** The search field while there is nothing to search. */
+const SearchWaiting = () => (
+  <div className="ah-search trs-field">
+    <Icon name="explore" />
+    <input type="text" role="searchbox" aria-label="Search this trace by name or attribute" placeholder="Search this trace by name or attribute" disabled />
+  </div>
+);
+
 /** The waterfall while the spans load: its tools wait, and grey rows stand where the rows will. */
 export function WaterfallLoading() {
   return (
     <>
-      <WaterfallTools logs failedOnly={false} loading />
+      <WaterfallTools search={<SearchWaiting />} logs failedOnly={false} loading />
       <div className="trw" aria-busy="true" aria-label="Loading spans" role="group">
         <div className="trw-in">
           <div className="trw-head">

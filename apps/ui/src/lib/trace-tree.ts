@@ -90,6 +90,7 @@ export const isFailed = (s: Pick<LightSpan, "status">): boolean => s.status === 
 
 /** The row key of a span. */
 export const spanKey = (id: string): string => `span:${id}`;
+export const logKey = (id: string): string => `log:${id}`;
 const GAP_KEY = "gap";
 
 const countedMs = (s: LightSpan) => Math.min(Math.max(0, s.duration_ms), DAY_MS);
@@ -152,8 +153,8 @@ export function buildTree(trace: Pick<LightTrace, "spans" | "logs" | "spans_trun
   const keys = new Set<string>();
   for (const log of trace.logs) {
     const parent = spans.get(log.span_id) ?? null;
-    let key = `log:${log.id}`;
-    for (let i = 2; keys.has(key); i++) key = `log:${log.id}:${i}`;
+    let key = logKey(log.id);
+    for (let i = 2; keys.has(key); i++) key = `${logKey(log.id)}:${i}`;
     keys.add(key);
     const n: LogNode = { type: "log", key, at: instantMs(log.timestamp), parent, children: [], log };
     (parent?.children ?? roots).push(n);
@@ -244,6 +245,19 @@ export function wayToFailures(tree: TraceTree, view: Pick<TreeView, "logs" | "ke
     if (keptByFilter(n, view)) for (let p = n.parent; p && !out.has(p.key); p = p.parent) if (opens(p)) out.add(p.key);
   });
   return out;
+}
+
+/** The spans of a search's answer that are in the tree, in its order, and the rows to open so that they show. */
+export function matchesInList(tree: Pick<TraceTree, "spans">, spanIds: readonly string[]): { ids: string[]; open: Set<string> } {
+  const ids = spanIds.filter((id) => tree.spans.has(id));
+  return { ids, open: wayTo(tree, ids) };
+}
+
+/** The match `by` steps from `current`, around both ends; "" without a match. */
+export function stepMatch(ids: readonly string[], current: string, by: 1 | -1): string {
+  if (ids.length === 0) return "";
+  const at = ids.indexOf(current);
+  return at < 0 ? ids[by === 1 ? 0 : ids.length - 1] : ids[(at + by + ids.length) % ids.length];
 }
 
 type Finding = Pick<TracePerformanceFinding, "span_id" | "parent_span_id" | "calls">;

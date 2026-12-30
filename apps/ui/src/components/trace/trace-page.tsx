@@ -4,17 +4,19 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { paramsRecord } from "@/lib/explore-query";
-import type { LightTrace, TraceSummary } from "@/lib/identity";
+import type { LightLog, LightTrace, LogDetail, TraceSpan, TraceSummary } from "@/lib/identity";
 import { projectHref, traceHref } from "@/lib/routes";
 import { type TraceAsk, askTrace, needsWholeTrace, onlyRequest, onlyRequestText, parseTraceLink, requestHref, traceApi } from "@/lib/trace";
-import type { LightTraceAnswer, TraceSummaryAnswer } from "@/lib/trace-read";
-import { buildTree } from "@/lib/trace-tree";
+import type { LightTraceAnswer, TraceLogAnswer, TraceSpanAnswer, TraceSummaryAnswer } from "@/lib/trace-read";
+import { buildTree, logKey, spanKey } from "@/lib/trace-tree";
 import { FilterIcon } from "../explore/filter-icons";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
 import { TraceHeader } from "./header";
 import { FindingsNotice, MissingNotice } from "./notices";
-import { Waterfall, WaterfallLoading } from "./waterfall";
+import { type Shown, SpanDrawer, useReads } from "./span-drawer";
+import { type Found, NOTHING_FOUND, TraceSearch } from "./trace-search";
+import { type FocusRequest, Waterfall, WaterfallLoading } from "./waterfall";
 import "./trace.css";
 
 /** One read of the page. "missing" is an answer: nothing is stored. */
@@ -43,10 +45,12 @@ export interface TraceFirst {
 /** The server's answers this tab has had. Back mounts the page anew with the answer it first had. */
 const shownBefore = new Set<string>();
 
+const NO_LOG = { id: "", loose: false, n: 0 };
+
 /**
- * One trace: its header, what is missing or was found, and its waterfall. The summary and the spans
- * are read on their own, so one that is slow or fails leaves the other on screen. The span shown is
- * in the URL, changed with `pushState`, so Back returns to the last one.
+ * One trace: its header, what is missing or was found, its waterfall and the details of one span.
+ * Each is read on its own, so one that is slow or fails leaves the others on screen. The span shown
+ * is in the URL, changed with `pushState`, so Back returns to the last one.
  */
 export function TracePage({
   project,
@@ -141,12 +145,65 @@ export function TracePage({
   const trace = shown?.trace ?? null;
   const tree = useMemo(() => trace && buildTree(trace), [trace]);
 
-  const select = useCallback((span: string) => {
-    if (span !== link.span) window.history.pushState(null, "", traceHref(project, traceId, { start: link.start, span }));
+  // The details: the span of the URL, and the log opened from the tree. A log without a loaded span
+  // has details of its own, which the URL does not name.
+  const [log, setLog] = useState(NO_LOG);
+  /** The span just chosen, until the URL has it: the router brings a new URL to the page a render later. */
+  const [chosen, setChosen] = useState<string | null>(null);
+  useEffect(() => {
+    if (chosen === link.span) setChosen(null);
+  }, [chosen, link.span]);
+  const span = chosen ?? link.span;
+  const [found, setFound] = useState<Found>(NOTHING_FOUND);
+  const [focusRequest, setFocusRequest] = useState<FocusRequest>({ n: 0, key: "", closing: false });
+  const spans = useReads<TraceSpan>();
+  const fullLogs = useReads<LogDetail>();
+  const askSpan = useCallback(async (spanId: string, from: string, signal: AbortSignal): Promise<TraceAsk<TraceSpan>> => {
+    const a = await askTrace<TraceSpanAnswer>(traceApi(project, traceId, `spans/${spanId}`, { start: from }), signal);
+    return a && a !== "missing" ? a.span : a;
+  }, [project, traceId]);
+  const askLog = useCallback(async (logId: string, signal: AbortSignal): Promise<TraceAsk<LogDetail>> => {
+    const a = await askTrace<TraceLogAnswer>(traceApi(project, traceId, `logs/${encodeURIComponent(logId)}`), signal);
+    return a && a !== "missing" ? a.log : a;
+  }, [project, traceId]);
+
+  const go = useCallback((span: string) => {
+    setChosen(span);
+    if (span !== parseTraceLink(paramsRecord(new URLSearchParams(window.location.search))).span) window.history.pushState(null, "", traceHref(project, traceId, { start: link.start, span }));
   }, [project, traceId, link]);
+  const select = useCallback((span: string) => {
+    setLog(NO_LOG);
+    go(span);
+  }, [go]);
+  const selectLog = useCallback((l: LightLog) => {
+    const loose = !tree?.spans.has(l.span_id);
+    setLog((p) => ({ id: l.id, loose, n: p.n + 1 }));
+    if (!loose) go(l.span_id);
+  }, [tree, go]);
+  /** Selects from within the details, whose button goes away: the focus goes to the row. */
+  const follow = useCallback((span: string) => {
+    select(span);
+    setFocusRequest((r) => ({ n: r.n + 1, key: tree?.spans.has(span) ? spanKey(span) : "", closing: false }));
+  }, [select, tree]);
+  /** Closes the details. From within them the focus goes to the row of `key`, else it stays in the tree. */
+  const close = useCallback((key: string) => {
+    select("");
+    setFocusRequest((r) => ({ n: r.n + 1, key, closing: true }));
+  }, [select]);
+  // Back and forward show the span of that entry, not a log opened since.
+  useEffect(() => {
+    const onPop = () => {
+      setLog(NO_LOG);
+      setChosen(null);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const details: Shown | null = log.loose ? { span: "", log: log.id, n: log.n } : span ? { span, log: log.id, n: log.n } : null;
+  const opened = details && (details.span ? (tree?.spans.get(details.span)?.span.name ?? "the linked span") : "a log");
 
   const loadWhole = () => {
-    window.history.replaceState(null, "", traceHref(project, traceId, { span: link.span }));
+    window.history.replaceState(null, "", traceHref(project, traceId, { span }));
     setStart("");
     readSummary("");
     readLight("");
@@ -209,8 +266,44 @@ export function TracePage({
         <>
           <MissingNotice summary={facts} trace={trace} start={start} onLoadWhole={loadWhole} />
           {facts ? <FindingsNotice findings={facts.performance_issues} tree={tree} /> : null}
-          <div className="trp-main">
-            <Waterfall tree={tree} findings={facts?.performance_issues ?? null} selected={link.span} onSelect={select} />
+          <div className={`trp-split${details ? " has-details" : ""}`}>
+            <div className="trp-main">
+              <Waterfall
+                tree={tree}
+                findings={facts?.performance_issues ?? null}
+                selected={log.loose ? "" : span}
+                selectedLog={log.loose ? log.id : ""}
+                byLog={log.id !== "" && !log.loose}
+                found={found}
+                search={<TraceSearch project={project} traceId={traceId} start={shown?.start ?? ""} tree={tree} onFound={setFound} />}
+                details={details !== null}
+                focusRequest={focusRequest}
+                onSelect={select}
+                onSelectLog={selectLog}
+                onClose={() => close("")}
+              />
+            </div>
+            {details ? (
+              <SpanDrawer
+                project={project}
+                traceId={traceId}
+                start={start}
+                tree={tree}
+                logs={trace.logs}
+                cut={trace.spans_truncated}
+                requests={facts?.requests ?? []}
+                shown={details}
+                spans={spans}
+                fullLogs={fullLogs}
+                askSpan={askSpan}
+                askLog={askLog}
+                onSelect={follow}
+                onClose={() => close(details.span ? (tree.spans.has(details.span) ? spanKey(details.span) : "") : logKey(details.log))}
+              />
+            ) : null}
+            <p className="ps-sr" role="status">
+              {opened ? `Details of ${opened} are open.` : ""}
+            </p>
           </div>
         </>
       ) : (

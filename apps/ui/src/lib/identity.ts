@@ -5028,6 +5028,10 @@ export function createClient(config: ClientConfig) {
       request<TraceSummary>("GET", `/traces/${seg(traceId)}/summary`, { ...o, query: { project: projectSlug, start: start || undefined } }),
     lightTrace: (projectSlug: string, traceId: string, start: string | undefined, o: Authed) =>
       request<LightTrace>("GET", `/traces/${seg(traceId)}/spans`, { ...o, query: { project: projectSlug, start: start || undefined } }),
+    traceSpan: (projectSlug: string, traceId: string, spanId: string, start: string | undefined, o: Authed) =>
+      request<TraceSpanRead>("GET", `/traces/${seg(traceId)}/spans/${seg(spanId)}`, { ...o, query: { project: projectSlug, start: start || undefined } }),
+    findTraceSpans: (projectSlug: string, traceId: string, q: string, start: string | undefined, o: Authed) =>
+      request<TraceMatches>("GET", `/traces/${seg(traceId)}/search`, { ...o, query: { project: projectSlug, q, start: start || undefined } }),
     traces: (projectSlug: string, q: TraceFilterParams & { sort?: "latest" | "slowest"; limit?: number; offset?: number; cursor?: string }, o: Authed) =>
       request<Traces>("GET", "/traces", { ...o, query: { project: projectSlug, ...q } }),
     traceHistogram: (projectSlug: string, q: TraceFilterParams, o: Authed) => request<TraceHistogram>("GET", "/traces/histogram", { ...o, query: { project: projectSlug, ...q } }),

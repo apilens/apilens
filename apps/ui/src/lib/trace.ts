@@ -246,3 +246,16 @@ export function findingBadge(f: TracePerformanceFinding, isLoaded: (spanId: stri
   const span = f.parent_span_id && isLoaded(f.parent_span_id) ? f.parent_span_id : f.span_id;
   return { span, text: f.detector === "n_plus_one_query" ? `${count(f.calls)} spans, N+1` : `${count(f.calls)} repeated calls` };
 }
+
+// Search ------------------------------------------------------------------------------------------
+
+/** The length of a search text the API takes, after trimming. */
+export const MIN_FIND = 2;
+export const MAX_FIND = 256;
+
+/** The search's count: `1 of 2`, `1 of 1,000, 3,412 match`. `at` is the current match, from 1; `listed` are in the list. */
+export function matchText(at: number, listed: number, total: number): string {
+  if (total === 0) return "No spans match";
+  if (listed === 0) return `${count(total)} match, past the spans shown`;
+  return `${count(at)} of ${count(listed)}${total > listed ? `, ${count(total)} match` : ""}`;
+}

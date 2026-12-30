@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LightLog, LightSpan, RequestDeps, TracePerformanceFinding, TraceRequest, TraceSummary } from "./identity";
-import { askTrace, findingBadge, findingText, needsWholeTrace, noticeTexts, onlyRequest, onlyRequestText, parseTraceLink, requestHref, traceApi, traceBadge, traceDuration, traceFacts, traceNotices, traceTitle } from "./trace";
+import { askTrace, findingBadge, findingText, matchText, needsWholeTrace, noticeTexts, onlyRequest, onlyRequestText, parseTraceLink, requestHref, traceApi, traceBadge, traceDuration, traceFacts, traceNotices, traceTitle } from "./trace";
 
 const ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 const NOW = Date.parse("2026-12-29T12:00:00Z");
@@ -182,5 +182,11 @@ describe("askTrace", () => {
     stop.abort();
     answer(200, { ok: true });
     expect(await ask(stop.signal)).toBeUndefined();
+  });
+});
+
+describe("the search's count", () => {
+  it("21. counts the matches in the list, and says when there are others", () => {
+    expect([matchText(1, 1, 1), matchText(2, 24, 24), matchText(1, 1000, 3412), matchText(0, 0, 12), matchText(0, 0, 0)]).toEqual(["1 of 1", "2 of 24", "1 of 1,000, 3,412 match", "12 match, past the spans shown", "No spans match"]);
   });
 });

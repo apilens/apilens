@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LightLog, LightSpan } from "./identity";
-import { BAR_ROOM, type TreeRow, type TreeView, allOpen, buildTree, initialOpen, instantMs, isFailed, placeOf, spanKey, ticks, visibleRows, wayTo, wayToFailures } from "./trace-tree";
+import { BAR_ROOM, type TreeRow, type TreeView, allOpen, buildTree, initialOpen, instantMs, isFailed, matchesInList, placeOf, spanKey, ticks, stepMatch, visibleRows, wayTo, wayToFailures } from "./trace-tree";
 
 const T0 = Date.parse("2026-12-27T14:58:13Z");
 const at = (ms: number) => new Date(T0 + ms).toISOString();
@@ -156,5 +156,18 @@ describe("open rows", () => {
     expect(rows(keys("root"))).toEqual([["root", 0, 1, 1], ["a", 1, 1, 2], ["b", 1, 2, 2]]);
     // A row stays as it was under a closed parent.
     expect(rows(keys("a"))).toEqual([["root", 0, 1, 1]]);
+  });
+});
+
+describe("matches", () => {
+  it("31. steps through the matches in the list, around both ends", () => {
+    const t = tree([span("root", "", 0), span("a", "root", 1), span("a1", "a", 2), span("b", "root", 4)]);
+    const { ids, open } = matchesInList(t, ["b", "past", "a1"]);
+    expect(ids).toEqual(["b", "a1"]);
+    expect(open).toEqual(keys("root", "a"));
+    expect([stepMatch(ids, "", 1), stepMatch(ids, "b", 1), stepMatch(ids, "a1", 1), stepMatch(ids, "b", -1)]).toEqual(["b", "a1", "b", "a1"]);
+    expect([stepMatch(["b"], "b", 1), stepMatch(["b"], "b", -1)]).toEqual(["b", "b"]);
+    expect([stepMatch([], "", 1), stepMatch([], "b", -1)]).toEqual(["", ""]);
+    expect(matchesInList(t, ["past"])).toEqual({ ids: [], open: new Set() });
   });
 });
