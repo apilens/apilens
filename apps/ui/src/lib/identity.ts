@@ -1428,6 +1428,8 @@ export interface TraceBrowser {
   browser_name: string;
   browser_version: string;
   os_name: string;
+  /** When the page view began (navigation start for a document load, which vitals count from); null when not received. Absent from older servers. */
+  view_start?: string | null;
   vitals: { name: "LCP" | "INP" | "CLS" | "FCP" | "TTFB"; value: number }[];
 }
 

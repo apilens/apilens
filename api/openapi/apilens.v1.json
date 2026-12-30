@@ -24160,6 +24160,14 @@
             "description": "Path of the page the call was made from.",
             "type": "string"
           },
+          "view_start": {
+            "description": "When the page view began: navigation start for a document load (web vitals are counted from it), the route change otherwise; null when the view's start was not received.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "vitals": {
             "description": "The view's web vitals, the latest value of each (LCP, INP, CLS, FCP, TTFB).",
             "items": {
@@ -24173,6 +24181,7 @@
           "browser_name",
           "browser_version",
           "os_name",
+          "view_start",
           "vitals"
         ],
         "type": "object"

@@ -33,9 +33,10 @@ type summaryRead struct {
 	Release    string    `json:"release"`
 	Client     string    `json:"client"`
 	Browser    *struct {
-		ViewPath       string `json:"view_path"`
-		BrowserName    string `json:"browser_name"`
-		BrowserVersion string `json:"browser_version"`
+		ViewPath       string     `json:"view_path"`
+		BrowserName    string     `json:"browser_name"`
+		BrowserVersion string     `json:"browser_version"`
+		ViewStart      *time.Time `json:"view_start"`
 		Vitals         []struct {
 			Name  string  `json:"name"`
 			Value float64 `json:"value"`
@@ -233,7 +234,8 @@ func TestTraceReads(t *testing.T) {
 	lcpOld.VitalName, lcpOld.VitalValue = "LCP", 9000
 	lcp.VitalName, lcp.VitalValue = "LCP", 2100
 	cls.VitalName, cls.VitalValue = "CLS", 0.05
-	if err := ins.RumEvents(ctx, []pipeline.RumEventRow{fetch, lcpOld, lcp, cls}); err != nil {
+	page := rum("view", "p1", -2*time.Second)
+	if err := ins.RumEvents(ctx, []pipeline.RumEventRow{page, fetch, lcpOld, lcp, cls}); err != nil {
 		t.Fatal(err)
 	}
 	if err := conn.Exec(ctx, `INSERT INTO api_perf_issue_events (project_id, app_id, environment, timestamp, detected_at, detector,
@@ -267,6 +269,8 @@ func TestTraceReads(t *testing.T) {
 		}
 		if b := s.Browser; b == nil || b.ViewPath != "/checkout" || b.BrowserName != "Firefox" || len(b.Vitals) != 2 || b.Vitals[0].Name != "CLS" || b.Vitals[1].Name != "LCP" || b.Vitals[1].Value != 2100 {
 			t.Errorf("browser = %+v", s.Browser)
+		} else if b.ViewStart == nil || !b.ViewStart.Equal(at.Add(-2*time.Second).Truncate(time.Millisecond)) {
+			t.Errorf("view start = %v, want %v", b.ViewStart, at.Add(-2*time.Second))
 		}
 	})
 

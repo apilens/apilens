@@ -241,7 +241,7 @@ export function TracePage({
             />
           ) : (
             <div className="trp-main">
-              <Waterfall tree={tree} findings={facts?.performance_issues ?? null} selected={link.span} onSelect={select} details={{ project, traceId, start }} />
+              <Waterfall tree={tree} findings={facts?.performance_issues ?? null} selected={link.span} onSelect={select} details={{ project, traceId, start }} browser={facts?.browser ?? null} />
             </div>
           )}
         </>

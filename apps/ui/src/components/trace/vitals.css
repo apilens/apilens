@@ -1,0 +1,19 @@
+/* The page load under a browser trace: a muted row above the spans, from navigation start to the
+   trace's end, and the web vitals as dashed lines across the rows with their names on the time axis.
+   Neutral when a vital is good; amber when it needs improvement; red when it is poor. */
+.trw-pageload { display: flex; box-sizing: border-box; height: 30px; border-bottom: 1px solid var(--border); }
+.trw-pageload__name { flex: none; box-sizing: border-box; width: var(--names); overflow: hidden; padding: 0 var(--space-3) 0 20px; color: var(--ink-soft); font: 400 12px/29px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
+.trw-pageload__path { color: var(--ink-muted); }
+.trw-pageload__line { position: relative; flex: 1; min-width: 0; }
+.trw-pageload__bar { position: absolute; top: 9px; height: 12px; border-radius: var(--radius-mark); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.trw-wrap.has-panel .trw-pageload__line { visibility: hidden; }
+
+.trw-vitals { position: absolute; inset: 0 0 0 var(--names); z-index: 1; pointer-events: none; }
+.trw-vital { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--ink-muted); }
+.trw-vital.is-fair { border-left-color: var(--warn); }
+.trw-vital.is-poor { border-left-color: var(--error); }
+.trw-wrap.has-panel .trw-vitals { visibility: hidden; }
+
+.trw-vital-pill { position: absolute; top: 7px; z-index: 1; transform: translateX(-50%); padding: 0 5px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--bg); color: var(--ink-soft); font: 500 10px/16px var(--font-mono); pointer-events: auto; cursor: default; }
+.trw-vital-pill.is-fair { border-color: var(--warn); color: var(--warn); }
+.trw-vital-pill.is-poor { border-color: var(--error); color: var(--error); }

@@ -2,8 +2,9 @@
 
 import { type CSSProperties, type KeyboardEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { moveFocus, visibleWindow } from "@/lib/explore";
-import type { TracePerformanceFinding } from "@/lib/identity";
+import type { TraceBrowser, TracePerformanceFinding } from "@/lib/identity";
 import { spanTitle } from "@/lib/span-title";
+import { type PageLoad, type VitalMark, onPageAxis, pageLoad } from "@/lib/trace-vitals";
 import { levelTone } from "@/lib/request-detail";
 import { askTrace, findingBadge, traceApi, traceDuration } from "@/lib/trace";
 import type { TraceMatchesAnswer } from "@/lib/trace-read";
@@ -32,6 +33,7 @@ import { SpanIcon } from "./span-icon";
 import { serviceColour } from "../traces/trace-table";
 import { SpanPanel } from "./span-panel";
 import "./waterfall-extras.css";
+import "./vitals.css";
 
 /** Heights in px that the drawn window depends on; trace.css uses the same numbers. */
 const ROW_H = 30;
@@ -65,11 +67,12 @@ const union = (a: ReadonlySet<string>, b: ReadonlySet<string>): ReadonlySet<stri
  * ×, Esc or the same row again closes it and the bars come back.
  */
 export function Waterfall({
-  tree,
+  tree: spanTree,
   findings,
   selected,
   onSelect,
   details,
+  browser = null,
 }: {
   tree: TraceTree;
   /** Null until the summary has arrived, which may be after the rows are drawn. */
@@ -80,7 +83,11 @@ export function Waterfall({
   onSelect: (spanId: string, how?: "push" | "replace") => void;
   /** Where the span panel reads a span's details. */
   details: { project: string; traceId: string; start: string };
+  /** The browser page view behind the trace, from its summary: its load and web vitals become the axis' start and lines. */
+  browser?: TraceBrowser | null;
 }) {
+  const load = useMemo(() => pageLoad(browser, spanTree), [browser, spanTree]);
+  const tree = useMemo(() => onPageAxis(spanTree, load), [spanTree, load]);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => initialOpen(tree, findings ?? [], selected));
   // The tree shows every span and its logs; failures are marked in place, so there is nothing to toggle.
   const logs = true;
@@ -412,9 +419,12 @@ export function Waterfall({
                   {t.label}
                 </span>
               ))}
+              {load ? <VitalPills marks={load.marks} view={view} scale={scale} /> : null}
             </div>
           </div>
+          {load ? <PageLoadRow load={load} traceEndMs={spanTree.startMs + spanTree.totalMs - load.originMs} view={view} scale={scale} /> : null}
           <div className="trw-body" style={{ height: rows.length * ROW_H }}>
+            {load ? <VitalLines marks={load.marks} view={view} scale={scale} /> : null}
             <GridLines at={marks.map((t) => t.x)} />
             {drag && Math.abs(drag.x1 - drag.x0) >= 6 ? <span className="trw-zoomsel" style={{ left: `calc(var(--names) + ${Math.max(0, Math.min(drag.x0, drag.x1))}px)`, width: Math.abs(drag.x1 - drag.x0) }} aria-hidden="true" /> : null}
             <div role="tree" aria-label={hasSpans ? "Spans" : "Logs"} onKeyDown={onKeyDown}>
@@ -464,6 +474,58 @@ export function Waterfall({
   );
 }
 
+
+/** Where `ms` (from the axis' origin) sits in px on the timeline in view; null outside it. */
+function xOf(ms: number, view: TimeWindow, scale: number): number | null {
+  const span = view.to - view.from;
+  if (!(span > 0) || ms < view.from || ms > view.to) return null;
+  return ((ms - view.from) / span) * scale;
+}
+
+/** The page load above the spans: navigation start to the end of the trace, not a span to open. */
+function PageLoadRow({ load, traceEndMs, view, scale }: { load: PageLoad; traceEndMs: number; view: TimeWindow; scale: number }) {
+  const span = view.to - view.from;
+  const from = Math.max(view.from, load.startMs);
+  const to = Math.min(view.to, traceEndMs);
+  const left = ((from - view.from) / span) * scale;
+  const width = to > from ? Math.max(3, ((to - from) / span) * scale) : 0;
+  return (
+    <div className="trw-pageload" role="note" aria-label={`Page load of ${load.path || "the page"}`}>
+      <span className="trw-pageload__name" title={load.path}>
+        Page load{load.path ? <span className="trw-pageload__path"> · {load.path}</span> : null}
+      </span>
+      <span className="trw-pageload__line">{width ? <span className="trw-pageload__bar" style={{ left, width }} /> : null}</span>
+    </div>
+  );
+}
+
+/** The web vitals as dashed lines across the rows; they never take a click. */
+function VitalLines({ marks, view, scale }: { marks: readonly VitalMark[]; view: TimeWindow; scale: number }) {
+  return (
+    <div className="trw-vitals" aria-hidden="true">
+      {marks.map((m) => {
+        const x = xOf(m.ms, view, scale);
+        return x === null ? null : <span key={m.name} className={`trw-vital is-${m.rating}`} style={{ left: x }} />;
+      })}
+    </div>
+  );
+}
+
+/** The vitals' names on the time axis, above their lines; the tooltip says the value and its rating. */
+function VitalPills({ marks, view, scale }: { marks: readonly VitalMark[]; view: TimeWindow; scale: number }) {
+  return (
+    <>
+      {marks.map((m) => {
+        const x = xOf(m.ms, view, scale);
+        return x === null ? null : (
+          <span key={m.name} className={`trw-vital-pill is-${m.rating}`} style={{ left: x }} title={m.label} aria-label={m.label} role="img">
+            {m.name}
+          </span>
+        );
+      })}
+    </>
+  );
+}
 
 /** The timeline's vertical lines, behind the rows; `at` in px, or as CSS lengths. */
 function GridLines({ at }: { at: readonly (number | string)[] }) {

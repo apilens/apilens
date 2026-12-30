@@ -51,6 +51,7 @@ type traceBrowser struct {
 	BrowserName    string       `json:"browser_name" doc:"Browser, e.g. Chrome."`
 	BrowserVersion string       `json:"browser_version" doc:"Browser version."`
 	OSName         string       `json:"os_name" doc:"Operating system."`
+	ViewStart      *time.Time   `json:"view_start" doc:"When the page view began: navigation start for a document load (web vitals are counted from it), the route change otherwise; null when the view's start was not received."`
 	Vitals         []traceVital `json:"vitals" nullable:"false" doc:"The view's web vitals, the latest value of each (LCP, INP, CLS, FCP, TTFB)."`
 }
 
@@ -264,6 +265,19 @@ func (s *Service) traceBrowserView(ctx context.Context, project uuid.UUID, trace
 	scope, vargs, err := chsql.Scope(traceDataset, traceSource, project, bounds.from, bounds.to)
 	if err != nil {
 		return nil, internalError("trace browser vitals", err)
+	}
+	var (
+		start time.Time
+		seen  uint64
+	)
+	if err := s.ch.QueryRow(ctx, `
+		SELECT count(), min(timestamp) FROM rum_events
+		WHERE `+strings.Join(scope, " AND ")+` AND view_id = toUUID(?) AND type = 'view'`, append(vargs, viewID)...).Scan(&seen, &start); err != nil {
+		return nil, internalError("trace browser view start", err)
+	}
+	if seen > 0 {
+		at := start.UTC()
+		b.ViewStart = &at
 	}
 	rows, err := s.ch.Query(ctx, `
 		SELECT toString(vital_name), argMax(vital_value, timestamp) FROM rum_events
