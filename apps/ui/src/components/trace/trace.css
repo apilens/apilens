@@ -50,6 +50,39 @@
 /* The waterfall: a 442px name column and the timeline, 30px rows under a 32px header that stays.
    The heights are also in waterfall.tsx, which draws only the rows in view. */
 .trw { --names: 442px; flex: 1; min-height: 0; overflow: auto; }
+/* The waterfall and its span panel: the panel covers the timeline, right of the names (as Apitally's). */
+.trw-wrap { --names: 442px; position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.trw-wrap[hidden] { display: none; }
+.trw-wrap.has-panel .trw-in { min-width: 0; }
+.trw-wrap.has-panel :is(.trw-head__line, .trw-line-cell, .trw-grid) { visibility: hidden; }
+.trw-panel { position: absolute; inset: 0 0 0 var(--names); z-index: 3; display: flex; flex-direction: column; min-width: 0; border-left: 1px solid var(--border); background: var(--bg); }
+.trs { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.trs-head { flex: none; display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--border); }
+.trs-head__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.trs-title { margin: 0; overflow: hidden; color: var(--ink); font: 500 14px/20px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
+.trs-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-4); margin: 0; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); }
+.trs-meta__item { display: inline-flex; align-items: center; gap: 6px; }
+.trs-meta__item .cp-ic { width: 14px; height: 14px; stroke-width: 1.75; color: var(--ink-muted); }
+.trs-close { flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-soft); cursor: pointer; }
+.trs-close:hover { background: var(--surface-2); color: var(--ink); }
+.trs-close:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.trs-close .cp-ic { width: 16px; height: 16px; }
+.trs-body { flex: 1; min-height: 0; overflow: auto; }
+.trs-rows { margin: 0; }
+.trs-row { display: grid; grid-template-columns: minmax(120px, 36%) 1fr; gap: var(--space-4); padding: 8px var(--space-5); border-bottom: 1px solid var(--border); }
+.trs-row dt { min-width: 0; overflow-wrap: anywhere; color: var(--ink-soft); font: 400 12px/18px var(--font-mono); }
+.trs-row dd { min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--accent-ink); font: 400 12px/18px var(--font-mono); }
+.trs-empty { color: var(--ink-muted); font-family: var(--font-sans); }
+.trs-note { margin: 0; padding: var(--space-4) var(--space-5); color: var(--ink-soft); font: 400 13px/20px var(--font-sans); }
+.trs-note.is-error { color: var(--error); }
+.trs-error { padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--border); background: var(--error-tint); }
+.trs-error__head { margin: 0; overflow-wrap: anywhere; color: var(--error); font: 400 13px/20px var(--font-sans); }
+.trs-stack { max-height: 240px; margin: var(--space-2) 0 0; overflow: auto; color: var(--ink-soft); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.trs-sub { margin: 0; padding: var(--space-4) var(--space-5) var(--space-2); color: var(--ink-muted); font: 400 12px/16px var(--font-sans); }
+.trs-events { margin: 0; padding: 0; list-style: none; }
+.trs-event { border-top: 1px solid var(--border); }
+.trs-event__head { display: flex; gap: var(--space-3); margin: 0; padding: 8px var(--space-5); color: var(--ink); font: 400 12px/18px var(--font-mono); }
+.trs-event__at { color: var(--ink-muted); }
 .trw[hidden] { display: none; }
 .trw-in { min-width: calc(var(--names) + 280px); }
 .trw-head { position: sticky; top: 0; z-index: 2; display: flex; box-sizing: border-box; height: 32px; border-bottom: 1px solid var(--border); background: var(--bg); font: 400 12px/31px var(--font-sans); color: var(--ink-soft); }
@@ -94,6 +127,8 @@
 @media (max-width: 860px) {
   .trp-head__row { flex-wrap: wrap; }
   .trw { --names: 280px; min-height: 240px; }
+  .trw-wrap { --names: 280px; }
+  .trw-wrap.has-panel .trw { min-height: 480px; }
   .trw-tools { flex-wrap: wrap; padding-block: var(--space-2); }
 }
 @media (prefers-reduced-motion: reduce) { .trp-bone { animation: none; } }

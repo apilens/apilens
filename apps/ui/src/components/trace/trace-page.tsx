@@ -155,9 +155,10 @@ export function TracePage({
   const trace = shown?.trace ?? null;
   const tree = useMemo(() => trace && buildTree(trace), [trace]);
 
-  const select = useCallback((span: string) => {
+  const select = useCallback((span: string, how: "push" | "replace" = "push") => {
     if (span === link.span) return;
     if (drawer) drawer.go({ start: link.start, span });
+    else if (how === "replace") window.history.replaceState(null, "", traceHref(project, traceId, { start: link.start, span }));
     else window.history.pushState(null, "", traceHref(project, traceId, { start: link.start, span }));
   }, [project, traceId, link, drawer]);
 
@@ -226,7 +227,7 @@ export function TracePage({
           <MissingNotice summary={facts} trace={trace} start={start} onLoadWhole={loadWhole} />
           {facts ? <FindingsNotice findings={facts.performance_issues} tree={tree} /> : null}
           <div className="trp-main">
-            <Waterfall tree={tree} findings={facts?.performance_issues ?? null} selected={link.span} onSelect={select} />
+            <Waterfall tree={tree} findings={facts?.performance_issues ?? null} selected={link.span} onSelect={select} details={{ project, traceId, start }} />
           </div>
         </>
       ) : (

@@ -24,7 +24,7 @@
 .trp--drawer .ob-notice.trp-notice { margin: 10px 16px; }
 .trp--drawer .trw-tools { padding: 0 16px; }
 .trp--drawer .trw-line { padding: var(--space-2) 16px; }
-.trp--drawer .trw { --names: 260px; }
+.trp--drawer :is(.trw, .trw-wrap) { --names: 260px; }
 .trp--drawer .trw-head__name { padding-left: 16px; }
 
 /* The open trace's row, as Explore marks the open request. */
@@ -34,6 +34,7 @@
 @media (max-width: 759px) {
   .trd-main { overflow: visible; }
   .trp--drawer .trw { --names: 200px; overflow: visible; }
+  .trp--drawer .trw-wrap { --names: 200px; }
 }
 @media (max-width: 860px) {
   .trp--drawer .trw-tools { padding-block: var(--space-2); }
