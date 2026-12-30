@@ -143,7 +143,7 @@
 .exp { position: relative; flex: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; height: 28px; padding: 0 8px; }
 .exp-pills:empty { display: none; }
 .exp-pills { display: flex; flex-wrap: nowrap; flex: 0 1 auto; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.exp-pill { flex: none; display: inline-flex; align-items: stretch; max-width: 320px; height: 22px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--surface-2); box-sizing: border-box; }
+.exp-pill { flex: none; display: inline-flex; align-items: stretch; max-width: 320px; height: 26px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--surface-2); box-sizing: border-box; }
 .exp-pill__body { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 100%; padding: 0 6px 0 8px; border: 0; background: none; color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .exp-pill__body:focus-visible, .exp-pill__x:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; border-radius: var(--radius-label); }
 .exp-pill__field { color: var(--ink-muted); }
@@ -152,7 +152,7 @@
 .exp-pill__value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exp-pill__value.is-mono { font-family: var(--font-mono); }
 /* The remove cell (Figma 54:157): 22px wide, a hairline before it, a 12px x. */
-.exp-pill__x { display: grid; place-items: center; flex: none; width: 22px; height: 100%; padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 0 var(--radius-label) var(--radius-label) 0; background: none; color: var(--ink-muted); cursor: pointer; }
+.exp-pill__x { display: grid; place-items: center; flex: none; width: 26px; height: 100%; padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 0 var(--radius-label) var(--radius-label) 0; background: none; color: var(--ink-muted); cursor: pointer; }
 .exp-pill__x:hover { background: var(--border); color: var(--ink); }
 .exp-pill__x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .exp-field { position: relative; flex: 1 1 140px; min-width: 120px; }
