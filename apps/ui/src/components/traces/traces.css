@@ -53,26 +53,10 @@
 .trx-values .exp-menu__note { padding: 6px var(--space-2); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .trx-values .exp-menu__note.is-error { color: var(--error); }
 
-/* The chart (Figma 637:322): a 96px row of 16 columns, each its count, its bar (54px at most) and
-   its label. A selected bar takes the accent, the others the quiet chart tone. */
-.trx-chart { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 10px 16px 6px; border-bottom: 1px solid var(--border); background: var(--bg); }
-.trx-chart__head { min-height: 16px; }
-.trx-chart__head h2 { margin: 0; }
-.trx-swatch { width: 8px; height: 8px; border-radius: var(--radius-mark); background: var(--chart-accent); }
-.trx-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; height: 92px; }
-.trx-bar { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--space-1); min-width: 0; }
-.trx-bar__label { font: 400 12px/16px var(--font-mono); color: var(--ink-muted); white-space: nowrap; }
-.trx-bar__fill { flex: none; width: 100%; height: var(--h); padding: 0; border: 0; border-radius: var(--radius-mark) var(--radius-mark) 0 0; background: var(--chart-accent); opacity: .85; cursor: pointer; }
-.trx-bar__fill::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-label); }
-.trx-bar__fill:disabled { cursor: default; }
-.trx-bar__fill[aria-pressed="true"] { opacity: 1; }
-/* Around a picked range the other bars step back, as the bars outside Explore's brush do. */
-.trx-bars.has-pick .trx-bar__fill:not([aria-pressed="true"]) { opacity: .3; }
-.trx-bars.has-pick .trx-bar__fill:not([aria-pressed="true"]):hover:enabled { opacity: .8; }
-.trx-bar__fill:focus-visible { outline: none; }
-.trx-bar__fill:focus-visible::after { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
-.trx-bar:has(.trx-bar__fill:hover:enabled) .trx-bar__label, .trx-bar:has(.trx-bar__fill[aria-pressed="true"]) .trx-bar__label { color: var(--ink); }
-.trx-bar__fill:hover:enabled:not([aria-pressed="true"]) { opacity: 1; }
+/* The duration chart is Explore's status timeline (explore.css .exc-*, chart-parts.tsx); only its
+   loading bars and its failure are its own. */
+.trx-plot.is-loading { cursor: default; }
+.trx-bone-bar { fill: var(--surface-2); animation: obSk 1.4s ease-in-out infinite; }
 .trx-chart__error { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); height: 80px; color: var(--ink-soft); }
 /* A quiet line under the filter row: what a span search pauses, or what a link left out. */
 .trx-note { flex: none; display: flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: 32px; padding: 6px var(--space-4); border-bottom: 1px solid var(--border); font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
@@ -133,15 +117,13 @@ button.trx-sort:hover { color: var(--ink); }
 .trx-bone { display: block; width: 86%; height: 10px; border-radius: var(--radius-label); background: var(--surface-2); animation: obSk 1.4s ease-in-out infinite; }
 .trx-bone--1 { width: 76%; }
 .trx-bone--2 { width: 58%; }
-.trx-bar__fill.is-bone { display: block; border-radius: var(--radius-label); background: var(--surface-2); animation: obSk 1.4s ease-in-out infinite; }
 
 .trx-foot p { margin: 0; }
 .trx-foot .ah-btn { border-color: var(--control-border); background: var(--bg); }
 .trx-foot .ah-btn:hover { background: var(--surface-2); }
 
-/* Narrower than the 16 labels need: every other one; services, database and HTTP give the name room. */
+/* Narrower: services give the name room. */
 @media (max-width: 1180px) {
-  .trx-bar:nth-child(even) .trx-bar__label { visibility: hidden; }
   .trx-table--traces { min-width: 0; }
   .trx-table--traces :is(th, td):nth-child(5) { display: none; }
 }
@@ -150,7 +132,6 @@ button.trx-sort:hover { color: var(--ink); }
 @media (max-width: 860px) {
   /* Explore drops its scopes here; this page has no facets to fall back on, so they stay. */
   .exr-scopes.trx-scopes { display: flex; }
-  .trx-bars { gap: 2px; }
   .trx-tools { flex-wrap: wrap; height: auto; padding-block: var(--space-2); gap: var(--space-2); }
   .trx-tools .trx-exp { flex-basis: 100%; height: auto; }
   .trx-search { flex: 1 1 100%; }
@@ -163,12 +144,10 @@ button.trx-sort:hover { color: var(--ink); }
   /* A phone keeps when, status, name and duration; the rest is on the trace's page. */
   .trx-table { min-width: 0; }
   .trx-table--traces :is(th, td):nth-child(n+5):nth-child(-n+7) { display: none; }
-        .trx-bar .trx-bar__label { visibility: hidden; }
-  .trx-bar:nth-child(4n+2) .trx-bar__label { visibility: visible; }
   .trx-table--spans :is(th, td):nth-child(n+2):nth-child(-n+7) { display: none; }
   .trx-table--spans th:nth-child(8) { width: 80px; }
 }
-@media (prefers-reduced-motion: reduce) { .trx-bone, .trx-bar__fill.is-bone { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .trx-bone, .trx-bone-bar { animation: none; } }
 .trx-id { font: 400 12px/16px var(--font-mono); color: var(--ink-soft); word-break: break-all; }
 
 /* Trace-first cells: services as coloured names, where the time went, spans with failures, and the
@@ -176,19 +155,19 @@ button.trx-sort:hover { color: var(--ink); }
 .trx-svcs { display: flex; gap: 10px; min-width: 0; overflow: hidden; }
 .trx-svc { display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
 .trx-svc__dot { width: 8px; height: 8px; border-radius: var(--radius-mark); }
-.trx-split { display: flex; gap: 1px; width: 100%; height: 8px; border-radius: var(--radius-mark); overflow: hidden; vertical-align: middle; }
-.trx-split > span { flex-basis: 0; min-width: 2px; }
-.trx-split__code { background: var(--chart-muted); }
-.trx-split__db { background: var(--env-blue); }
-.trx-split__http { background: var(--env-orange); }
+/* A bar in a row (meter.tsx): 6px of the 32px row, a mark's corners, its parts 2px apart as the
+   chart's bars, in the chart's colours. Duration: the accent, against the slowest on the page. */
+.trx-meter { display: block; flex: 1; min-width: 0; height: 6px; }
+.trx-meter__fill { display: flex; gap: 2px; height: 100%; border-radius: var(--radius-mark); overflow: hidden; }
+.trx-meter__part { flex-basis: 0; min-width: 2px; }
+.trx-tone--accent { background: var(--chart-accent); opacity: .85; }
+.trx-tone--neutral { background: var(--chart-neutral); }
+.trx-tone--muted { background: var(--chart-muted); }
+.trx-tone--warn { background: var(--chart-warn); }
+.trx-tone--error { background: var(--chart-error); }
 .trx-spanfail { color: var(--error); }
 .trx-dur { display: flex; align-items: center; gap: 8px; }
-.trx-dur__track { flex: 1; min-width: 0; height: 4px; }
-.trx-dur__bar { display: block; height: 4px; border-radius: var(--radius-mark); background: color-mix(in srgb, var(--chart-accent) 55%, transparent); }
 .trx-dur__n { flex: none; width: 60px; text-align: right; font-variant-numeric: tabular-nums; }
-.trx-mark { position: absolute; top: 0; left: 50%; transform: translateX(-50%); padding: 0 4px; border-radius: var(--radius-label); font: 500 11px/16px var(--font-mono); color: var(--ink-soft); background: var(--surface-2); }
-.trx-mark--p95 { color: var(--ink); }
-.trx-pct { color: var(--ink-soft); }
 .trx-legend { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .trx-legend > :first-child, .trx-legend { margin-right: 2px; }
-.trx-key { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: var(--radius-mark); }
+.trx-key { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; }
