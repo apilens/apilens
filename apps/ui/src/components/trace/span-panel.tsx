@@ -1,14 +1,44 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { windowAround } from "@/lib/explore-detail";
+import { exploreUrl } from "@/lib/explore-query";
 import type { LightLog, LightSpan, LogDetail, TraceSpan } from "@/lib/identity";
-import { attributeRows, eventOffsetMs, otherEvents, spanException, spanKindWords } from "@/lib/span-panel";
+import {
+  type AttrNode,
+  type SpanUsual,
+  type SpanUsualAnswer,
+  attributeRows,
+  attributeTree,
+  eventOffsetMs,
+  filterAttributes,
+  findableAttribute,
+  otherEvents,
+  selfTimeMs,
+  spanException,
+  spanKindWords,
+  usualComparison,
+} from "@/lib/span-panel";
 import { askTrace, traceApi, traceDuration } from "@/lib/trace";
 import type { TraceLogAnswer, TraceSpanAnswer } from "@/lib/trace-read";
 import { isFailed } from "@/lib/trace-tree";
+import { MAX_SEARCH, askRoute, parseTracesQuery, tracesHref } from "@/lib/traces";
+import { CopyAction } from "../copy-action";
+import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
 import { serviceColour } from "../traces/trace-table";
 import { SpanIcon } from "./span-icon";
+import "./span-panel.css";
+
+/** Attribute search shows above this many attributes. */
+const SEARCH_FROM = 8;
+
+/** The Traces list searching span names for `text`, over the day either side of `at`. */
+function spanSearchHref(project: string, text: string, at: string): string {
+  const w = windowAround(at, 24 * 60);
+  return tracesHref(project, { ...parseTracesQuery({}, ""), q: text.slice(0, MAX_SEARCH), ...(w ? { from: w.from, to: w.to } : {}) });
+}
 
 /** How many lines of a long span name show before "Show all". */
 const NAME_LINES = 3;
@@ -31,11 +61,14 @@ function SpanName({ name }: { name: string }) {
       <h2 ref={box} className={`trs-title${all ? " is-all" : ""}`} style={{ WebkitLineClamp: all ? "unset" : NAME_LINES }}>
         {name}
       </h2>
-      {long ? (
-        <button type="button" className="trs-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-          {all ? "Show less" : "Show all"}
-        </button>
-      ) : null}
+      <div className="spd-name-actions">
+        {long ? (
+          <button type="button" className="trs-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+            {all ? "Show less" : "Show all"}
+          </button>
+        ) : null}
+        <CopyAction className="spd-copy" textOnly={false} label="Copy" ariaLabel="Copy the span's name" text={() => name} />
+      </div>
     </div>
   );
 }
@@ -56,6 +89,7 @@ export function SpanPanel({
   logs = [],
   focusLog = null,
   traceStartMs,
+  childSpans = [],
   onClose,
 }: {
   project: string;
@@ -71,6 +105,8 @@ export function SpanPanel({
   focusLog?: string | null;
   /** The trace's first instant (ms), for each log's "at". */
   traceStartMs: number;
+  /** The span's child spans, for its self time. */
+  childSpans?: readonly Pick<LightSpan, "start" | "duration_ms">[];
   onClose: () => void;
 }) {
   const [read, setRead] = useState<Read>({ state: "loading" });
@@ -87,6 +123,21 @@ export function SpanPanel({
     return () => stop.abort();
     // `again` reads it once more.
   }, [project, traceId, id, start, again]);
+
+  // How this span usually runs: the same service and name over the day around it.
+  const [usual, setUsual] = useState<SpanUsual | null | undefined>(undefined);
+  useEffect(() => {
+    const stop = new AbortController();
+    setUsual(undefined);
+    const q = new URLSearchParams({ service: span.service_name, name: span.name, kind: span.kind, at: span.start });
+    askRoute<SpanUsualAnswer>(`/api/projects/${encodeURIComponent(project)}/traces/span-usual?${q}`, stop.signal).then((a) => {
+      if (a !== undefined) setUsual(a ? a.usual : null);
+    });
+    return () => stop.abort();
+  }, [project, span.service_name, span.name, span.kind, span.start]);
+  const compared = usual ? usualComparison(span.duration_ms, usual.avg_ms, usual.samples) : null;
+  const self = useMemo(() => selfTimeMs(span, childSpans), [span, childSpans]);
+  const explore = span.kind === "server" ? exploreUrl(project, { conds: [{ field: "trace_id", op: "eq", value: traceId }], ...(windowAround(span.start, 30) ?? {}) }) : null;
 
   const failed = isFailed(span);
   const full = read.state === "ok" ? read.span : null;
@@ -113,6 +164,45 @@ export function SpanPanel({
               </span>
             ) : null}
             {failed ? <span className="ah-badge ah-badge--error">Failed</span> : null}
+          </p>
+          <dl className="spd-facts">
+            {compared && usual ? (
+              <div className="spd-fact">
+                <dt>Compared with usual</dt>
+                <dd>
+                  <Tip label={`Usual for this span: avg ${traceDuration(usual.avg_ms)}, median ${traceDuration(usual.p50_ms)}, p95 ${traceDuration(usual.p95_ms)}, from ${usual.samples.toLocaleString("en-US")} stored spans`}>
+                    <span className={`spd-usual is-${compared.tone}`}>
+                      {compared.text} <span className="spd-usual__avg">avg {traceDuration(usual.avg_ms)}</span>
+                    </span>
+                  </Tip>
+                </dd>
+              </div>
+            ) : null}
+            {childSpans.length ? (
+              <div className="spd-fact">
+                <dt>Self time</dt>
+                <dd>{traceDuration(self)}</dd>
+              </div>
+            ) : null}
+            <div className="spd-fact">
+              <dt>Span ID</dt>
+              <dd className="spd-id">
+                <span>{span.span_id}</span>
+                <CopyAction className="spd-copy" iconOnly label="Copy" ariaLabel="Copy the span ID" text={() => span.span_id} />
+              </dd>
+            </div>
+          </dl>
+          <p className="spd-links">
+            <Link className="spd-link" href={spanSearchHref(project, span.name, span.start)} prefetch={false}>
+              <Icon name="search" />
+              More samples
+            </Link>
+            {explore ? (
+              <Link className="spd-link" href={explore} prefetch={false}>
+                <Icon name="explore" />
+                Open in Explore
+              </Link>
+            ) : null}
           </p>
         </div>
         <button type="button" className="trs-close" aria-label="Close span details" title="Close (Esc)" onClick={onClose}>
@@ -155,14 +245,7 @@ export function SpanPanel({
               </div>
             ) : null}
             {attrs.length ? (
-              <dl className="trs-rows" aria-label="Attributes">
-                {attrs.map(([k, v]) => (
-                  <div key={k} className="trs-row">
-                    <dt>{k}</dt>
-                    <dd>{v === "" ? <span className="trs-empty">empty</span> : v}</dd>
-                  </div>
-                ))}
-              </dl>
+              <Attributes project={project} rows={attrs} at={span.start} />
             ) : (
               <p className="trs-note">No attributes were stored for this span.</p>
             )}
@@ -276,5 +359,64 @@ function SpanLog({ project, traceId, log, focused, traceStartMs }: { project: st
         </button>
       ) : null}
     </li>
+  );
+}
+
+/**
+ * The span's attributes as a tree grouped by their dotted prefix (db › name), each group folding;
+ * a search over keys and values above SEARCH_FROM of them. Hovering a row offers Copy, and Find
+ * traces for a value that names spans (a statement, a route).
+ */
+function Attributes({ project, rows, at }: { project: string; rows: [string, string][]; at: string }) {
+  const [needle, setNeedle] = useState("");
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const shown = filterAttributes(rows, needle);
+  const tree = useMemo(() => attributeTree(shown), [shown]);
+  const toggle = (path: string) =>
+    setClosed((c) => {
+      const next = new Set(c);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
+  const draw = (nodes: AttrNode[], depth: number): ReactNode =>
+    nodes.map((n) =>
+      n.type === "group" ? (
+        <li key={n.path} className="spd-group">
+          <button type="button" className="spd-group__head" style={{ paddingLeft: depth * 14 }} aria-expanded={!closed.has(n.path) || needle !== ""} onClick={() => toggle(n.path)}>
+            <Icon name={!closed.has(n.path) || needle !== "" ? "chevronDown" : "chevronRight"} />
+            {n.name}
+          </button>
+          {!closed.has(n.path) || needle !== "" ? <ul className="spd-tree">{draw(n.children, depth + 1)}</ul> : null}
+        </li>
+      ) : (
+        <li key={n.path} className="spd-attr">
+          <span className="spd-attr__key" style={{ paddingLeft: depth * 14 + 18 }} title={n.path}>
+            {n.name}
+          </span>
+          <span className="spd-attr__value">{n.value === "" ? <span className="trs-empty">empty</span> : n.value}</span>
+          <span className="spd-attr__actions">
+            <CopyAction className="spd-copy" iconOnly label="Copy" ariaLabel={`Copy ${n.path}`} text={() => n.value} />
+            {findableAttribute(n.path, n.value) ? (
+              <Tip label="Find traces with this">
+                <Link className="spd-copy ex-tbtn--icon" href={spanSearchHref(project, n.value, at)} prefetch={false} aria-label={`Find traces with this ${n.path}`}>
+                  <Icon name="search" />
+                </Link>
+              </Tip>
+            ) : null}
+          </span>
+        </li>
+      ),
+    );
+  return (
+    <section className="spd-attrs" aria-label="Attributes">
+      <h3 className="trs-sub">Attributes</h3>
+      {rows.length > SEARCH_FROM ? (
+        <label className="ah-search spd-search">
+          <Icon name="search" />
+          <input type="search" placeholder="Search attributes" aria-label="Search attributes" value={needle} onChange={(e) => setNeedle(e.target.value)} autoComplete="off" spellCheck={false} />
+        </label>
+      ) : null}
+      {tree.length ? <ul className="spd-tree spd-tree--top">{draw(tree, 0)}</ul> : <p className="trs-note">No attribute matches.</p>}
+    </section>
   );
 }

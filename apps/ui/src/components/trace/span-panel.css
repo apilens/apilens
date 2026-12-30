@@ -1,0 +1,44 @@
+/* The span panel's facts, links and attribute tree. Plain text; colour only for how the span
+   compares with its usual (faster in green, slower in amber, much slower in red). */
+
+/* The name's own actions: Show all, then Copy. */
+.spd-name-actions { display: flex; align-items: center; gap: var(--space-3); }
+.spd-copy { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 2px; border: 0; border-radius: var(--radius-mark); background: none; color: var(--ink-muted); font: 400 12px/16px var(--font-sans); cursor: pointer; text-decoration: none; }
+.spd-copy:hover { color: var(--ink); background: var(--surface-2); }
+.spd-copy:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.spd-copy .cp-ic { width: 13px; height: 13px; }
+.spd-copy.is-copied { color: var(--accent-ink); }
+
+/* Facts under the meta line: label above value, side by side, wrapping. */
+.spd-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin: var(--space-2) 0 0; }
+.spd-fact { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.spd-fact dt { color: var(--ink-muted); font: 400 12px/16px var(--font-sans); }
+.spd-fact dd { margin: 0; color: var(--ink); font: 400 12px/18px var(--font-mono); }
+.spd-id { display: flex; align-items: center; gap: 4px; }
+.spd-usual { font-family: var(--font-sans); }
+.spd-usual.is-good { color: var(--ok); }
+.spd-usual.is-warn { color: var(--warn); }
+.spd-usual.is-bad { color: var(--error); }
+.spd-usual__avg { color: var(--ink-muted); }
+
+/* Links out of the span. */
+.spd-links { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-2) 0 0; }
+.spd-link { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); text-decoration: none; }
+.spd-link:hover { text-decoration: underline; }
+.spd-link .cp-ic { width: 13px; height: 13px; }
+
+/* Attributes as a tree. */
+.spd-attrs { padding-bottom: var(--space-3); }
+.spd-search { margin: 0 var(--space-5) var(--space-2); }
+.spd-tree { margin: 0; padding: 0; list-style: none; }
+.spd-tree--top { padding: 0 var(--space-5); }
+.spd-group__head { display: flex; align-items: center; gap: 4px; width: 100%; height: 28px; padding: 0; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-mono); text-align: left; cursor: pointer; }
+.spd-group__head:hover { color: var(--ink); }
+.spd-group__head:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.spd-group__head .cp-ic { width: 14px; height: 14px; color: var(--ink-muted); }
+.spd-attr { position: relative; display: grid; grid-template-columns: minmax(140px, 38%) 1fr auto; gap: var(--space-3); align-items: start; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.spd-attr__key { min-width: 0; overflow: hidden; color: var(--ink-soft); font: 400 12px/18px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.spd-attr__value { min-width: 0; color: var(--accent-ink); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.spd-attr__actions { display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+.spd-attr:hover .spd-attr__actions, .spd-attr:focus-within .spd-attr__actions { opacity: 1; }
+@media (hover: none) { .spd-attr__actions { opacity: 1; } }
