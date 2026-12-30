@@ -31,7 +31,8 @@ import {
 import { type SearchParams, hrefWithoutPage, parsePage, slicePage } from "@/lib/pagination";
 import { Pagination } from "../pagination/pagination";
 import { TrafficTimeline } from "./timeline";
-import { meetsMetrics, metricText } from "@/lib/traffic-metrics";
+import { type MetricCond, impossibleMetrics, meetsMetrics, metricLabel, metricText } from "@/lib/traffic-metrics";
+import { statusText } from "@/lib/traffic-status";
 import { TrafficToolbar } from "./toolbar";
 import { FieldMenu } from "../explore/field-menu";
 import "./traffic.css";
@@ -178,9 +179,13 @@ export function TrafficView({
                 {/* Only this scrolls (as Supabase's Unified Logs): the toolbar, chart and stats stay put. */}
                 <div className="tr-scroll">
                 {active.length === 0 ? (
-                  <p className="tr-empty" role="status">
-                    {metrics.length ? <>No endpoints in {scope} where {metrics.map(metricText).join(" and ")}.</> : <>No endpoints with requests in {scope}.</>}
-                  </p>
+                  metrics.length ? (
+                    <MetricsHideAll project={project} q={q} metrics={metrics} endpoints={endpoints.length} scope={scope} />
+                  ) : (
+                    <p className="tr-empty" role="status">
+                      No endpoints with requests in {scope}.
+                    </p>
+                  )
                 ) : null}
                 {active.length > 0 ? (
                   <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} />
@@ -193,6 +198,33 @@ export function TrafficView({
           </section>
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * The table when its number conditions (`?m=`) leave no endpoint: how many endpoints the scope has,
+ * which conditions none of them meets, any the Status filter makes impossible (a 5xx count above 0
+ * while only 2xx–3xx are counted), and a link that takes the conditions out. The chart and totals
+ * above don't use these conditions, so they still count the scope's requests.
+ */
+function MetricsHideAll({ project, q, metrics, endpoints, scope }: { project: string; q: TrafficState; metrics: MetricCond[]; endpoints: number; scope: string }) {
+  const impossible = impossibleMetrics(q.status, metrics);
+  const n = `${formatCount(endpoints)} ${endpoints === 1 ? "endpoint has" : "endpoints have"}`;
+  return (
+    <div className="tr-empty tr-empty--box" role="status">
+      <p className="tr-empty__title">
+        {n} requests in {scope}, but none where {metrics.map(metricText).join(" and ")}.
+      </p>
+      {impossible.map((c) => (
+        <p key={c.field} className="tr-empty__why">
+          {metricLabel(c.field)} is always 0 here: Status only counts {statusText(q.status)}.
+        </p>
+      ))}
+      <p className="tr-empty__why">The chart and totals above don’t use these conditions; they only narrow the table.</p>
+      <Link className="tr-empty__link" href={trafficHref(project, { ...q, metrics: [] })}>
+        Show all {formatCount(endpoints)} {endpoints === 1 ? "endpoint" : "endpoints"}
+      </Link>
     </div>
   );
 }
