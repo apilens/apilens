@@ -7,7 +7,6 @@ import { spanTitle } from "@/lib/span-title";
 import { type PageLoad, type VitalMark, onPageAxis, pageLoad } from "@/lib/trace-vitals";
 import { levelTone } from "@/lib/request-detail";
 import { askTrace, findingBadge, traceApi, traceDuration } from "@/lib/trace";
-import type { TraceMatchesAnswer } from "@/lib/trace-read";
 import {
   BAR_ROOM,
   type GapReason,
@@ -18,11 +17,8 @@ import {
   type TreeRow,
   initialOpen,
   isFailed,
-  matchSpans,
-  mergeMatches,
   placeIn,
   spanKey,
-  stepMatch,
   visibleRows,
   wayTo,
   windowTicks,
@@ -49,11 +45,6 @@ const GAP_TEXT: Record<GapReason, string> = {
   "parent-not-shown": "Parent span not shown",
 };
 
-/** How long after the last key the search asks the server (names match at once, on the page). */
-const SEARCH_WAIT_MS = 300;
-/** The server matches attributes and exceptions from this many characters (its own minimum). */
-const SEARCH_MIN = 2;
-const NO_MATCHES: readonly string[] = [];
 
 const union = (a: ReadonlySet<string>, b: ReadonlySet<string>): ReadonlySet<string> => ([...b].every((k) => a.has(k)) ? a : new Set([...a, ...b]));
 
@@ -131,27 +122,6 @@ export function Waterfall({
     return () => document.removeEventListener("keydown", onKey, true);
   }, [panelOpen, closePanel]);
 
-  // Search: names match on the page at once; the server adds attributes and exceptions a moment later.
-  const [text, setText] = useState("");
-  const [found, setFound] = useState<{ q: string; ids: readonly string[] }>({ q: "", ids: NO_MATCHES });
-  const [at, setAt] = useState(-1);
-  const query = text.trim();
-  useEffect(() => {
-    if (query.length < SEARCH_MIN) return;
-    const stop = new AbortController();
-    const t = window.setTimeout(() => {
-      askTrace<TraceMatchesAnswer>(traceApi(details.project, details.traceId, "search", { q: query, start: details.start }), stop.signal).then((a) => {
-        if (a && a !== "missing") setFound({ q: query, ids: a.matches.span_ids });
-      });
-    }, SEARCH_WAIT_MS);
-    return () => {
-      window.clearTimeout(t);
-      stop.abort();
-    };
-  }, [query, details.project, details.traceId, details.start]);
-  const matches = useMemo(() => (query ? mergeMatches(tree, matchSpans(tree, query), found.q === query ? found.ids : NO_MATCHES) : NO_MATCHES), [tree, query, found]);
-  const matchSet = useMemo(() => new Set(matches), [matches]);
-  const current = at >= 0 && at < matches.length ? matches[at] : "";
 
   // Zoom: a window of the timeline, dragged across its time axis; null shows all of it.
   const [win, setWin] = useState<TimeWindow | null>(null);
@@ -159,7 +129,7 @@ export function Waterfall({
   const view = useMemo<TimeWindow>(() => win ?? { from: 0, to: tree.totalMs }, [win, tree]);
 
   const keep = useMemo(() => new Set(selected ? [selected] : []), [selected]);
-  const rows = useMemo(() => visibleRows(tree, { logs, failedOnly, open, keep, group: true, reveal: matchSet }), [tree, logs, failedOnly, open, keep, matchSet]);
+  const rows = useMemo(() => visibleRows(tree, { logs, failedOnly, open, keep, group: true }), [tree, logs, failedOnly, open, keep]);
   const indexes = useMemo(() => new Map(rows.map((r, i) => [r.key, i])), [rows]);
   const badges = useMemo(() => {
     const out = new Map<string, string[]>();
@@ -173,29 +143,6 @@ export function Waterfall({
   /** The spans whose exception is on screen as a log. */
   const told = useMemo(() => new Set(rows.flatMap((r) => (r.type === "log" && r.log.exception ? [r.log.span_id] : []))), [rows]);
 
-  /** Brings match `i` into view and onto the keyboard's row, without opening its panel. */
-  const showMatch = useCallback(
-    (i: number) => {
-      setAt(i);
-      const id = matches[i];
-      if (!id) return;
-      reveal.current = spanKey(id);
-      setFocusKey(spanKey(id));
-      redraw();
-    },
-    [matches],
-  );
-  // New matches open the way to themselves, and the first comes into view.
-  useEffect(() => {
-    if (matches.length === 0) {
-      setAt(-1);
-      return;
-    }
-    setOpen((o) => union(o, wayTo(tree, matches)));
-    showMatch(0);
-    // Only a new list of matches moves to the first; stepping keeps its place.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: as above.
-  }, [matches, tree]);
 
   // Findings that arrive after the rows open the way to their spans, and close nothing.
   const early = useRef(findings !== null);
@@ -325,17 +272,6 @@ export function Waterfall({
   const marks = useMemo(() => windowTicks(view, scale), [view, scale]);
   /** The pointer's x on the time axis, in px from its left edge. */
   const axisX = (clientX: number) => clientX - (timeline.current?.getBoundingClientRect().left ?? 0);
-  const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") {
-      if (!text) return;
-      e.preventDefault();
-      e.stopPropagation();
-      setText("");
-    } else if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      if (matches.length) showMatch(stepMatch(at, matches.length, e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey) ? -1 : 1));
-    }
-  };
   const { start, end } = visibleWindow(scrollTop, size.height, rows.length, ROW_H);
   const drawn = Array.from({ length: end - start }, (_, i) => start + i);
   // The focused row keeps the browser's focus while it is scrolled away.
@@ -344,40 +280,14 @@ export function Waterfall({
 
   return (
     <>
-      <div className="trw-find">
-        <label className="ah-search trw-find__box">
-          <Icon name="search" />
-          <input
-            type="search"
-            aria-label="Search spans"
-            placeholder="Search spans"
-            value={text}
-            maxLength={256}
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={onSearchKey}
-          />
-          {query ? (
-            <>
-              <span className="trw-find__n" role="status">
-                {matches.length ? `${at + 1} of ${matches.length}` : "No matches"}
-              </span>
-              <button type="button" className="trw-find__step" aria-label="Previous match" disabled={!matches.length} onClick={() => showMatch(stepMatch(at, matches.length, -1))}>
-                <Icon name="chevronUp" />
-              </button>
-              <button type="button" className="trw-find__step" aria-label="Next match" disabled={!matches.length} onClick={() => showMatch(stepMatch(at, matches.length, 1))}>
-                <Icon name="chevronDown" />
-              </button>
-            </>
-          ) : null}
-        </label>
-        {win ? (
+      {/* Only while zoomed: the way back to the whole trace. */}
+      {win ? (
+        <div className="trw-zoombar">
           <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => setWin(null)}>
             Reset zoom
           </button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       {selected && !tree.spans.has(selected) ? (
         <p className="trw-line" role="status">
           The linked span isn’t among the spans shown.
@@ -437,7 +347,6 @@ export function Waterfall({
                     index={i}
                     view={view}
                     scale={scale}
-                    match={r.type === "span" && matchSet.has(r.span.span_id) ? (r.span.span_id === current ? "current" : "match") : r.type === "group" && r.spans.some((m) => matchSet.has(m.span_id)) ? "match" : query ? "dim" : "none"}
                     selected={r.type === "span" && r.span.span_id === selected}
                     focusable={i === focused}
                     badges={r.type === "span" ? badges.get(r.span.span_id) : undefined}
@@ -577,7 +486,6 @@ const Row = memo(function Row({
   index,
   view,
   scale,
-  match,
   selected,
   focusable,
   badges,
@@ -592,8 +500,6 @@ const Row = memo(function Row({
   view: TimeWindow;
   /** The timeline's width in px. */
   scale: number;
-  /** How a search sees the row: one of its matches (the current one), or not one while searching. */
-  match: "none" | "match" | "current" | "dim";
   selected: boolean;
   focusable: boolean;
   /** What the findings say about the span. */
@@ -703,7 +609,7 @@ const Row = memo(function Row({
   return (
     <div
       role="treeitem"
-      className={`trw-row${tone}${selected ? " is-selected" : ""}${match === "none" ? "" : ` is-${match}`}`}
+      className={`trw-row${tone}${selected ? " is-selected" : ""}`}
       aria-level={r.depth + 1}
       aria-posinset={r.position}
       aria-setsize={r.siblings}

@@ -130,3 +130,32 @@ export function filterAttributes(rows: readonly [string, string][], needle: stri
   return n ? rows.filter(([k, v]) => k.toLowerCase().includes(n) || v.toLowerCase().includes(n)) : [...rows];
 }
 
+
+// An error log as one card --------------------------------------------------------------------------
+
+/** How many of a stack trace's last lines show before "Show full trace": where it broke. */
+export const STACK_TAIL = 8;
+
+/**
+ * An error log's exception: its type and message from the log's exception attributes, else from a
+ * message written `Type: message` (`main.PaymentGatewayError: payment gateway timed out`).
+ */
+export function errorParts(message: string, attributes: Record<string, string> | null | undefined): { type: string; message: string } {
+  const type = attributes?.["exception.type"]?.trim() ?? "";
+  const text = attributes?.["exception.message"]?.trim() ?? "";
+  if (type || text) return { type, message: text || message.trim() };
+  const m = /^([A-Za-z_$][\w$.]*(?:Error|Exception|Fault|Panic|Failure)):\s*([\s\S]*)$/.exec(message.trim());
+  return m ? { type: m[1], message: m[2].trim() } : { type: "", message: message.trim() };
+}
+
+/** A stack trace's lines split into what shows at first (its last STACK_TAIL) and how many are folded above. */
+export function stackTail(stack: string, tail = STACK_TAIL): { shown: string; folded: number } {
+  const lines = stack.replace(/\s+$/, "").split("\n");
+  if (lines.length <= tail) return { shown: lines.join("\n"), folded: 0 };
+  return { shown: lines.slice(-tail).join("\n"), folded: lines.length - tail };
+}
+
+/** A log's attributes without the exception's own (its type, message and stack show in the card). */
+export function otherLogAttributes(attributes: Record<string, string> | null | undefined): [string, string][] {
+  return attributeRows(attributes ?? undefined).filter(([k]) => !k.startsWith("exception."));
+}

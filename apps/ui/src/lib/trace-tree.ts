@@ -444,28 +444,3 @@ export function windowTicks(view: TimeWindow, width: number): { ms: number; x: n
   for (let ms = Math.ceil(view.from / step) * step; ms <= view.to + step * 1e-9; ms += step) out.push({ ms, x: ((ms - view.from) / span) * width, label: tickLabel(ms) });
   return out;
 }
-
-// Search ----------------------------------------------------------------------------------------
-
-/** The spans whose name or service holds `text`, any case, by time: what the page matches at once. */
-export function matchSpans(tree: Pick<TraceTree, "spans">, text: string): string[] {
-  const needle = text.trim().toLowerCase();
-  if (!needle) return [];
-  return [...tree.spans.values()]
-    .filter((n) => n.span.name.toLowerCase().includes(needle) || n.span.service_name.toLowerCase().includes(needle))
-    .sort(byTime)
-    .map((n) => n.span.span_id);
-}
-
-/** Local and server matches as one list in time order, each span once; ids not in the tree are left out. */
-export function mergeMatches(tree: Pick<TraceTree, "spans">, local: readonly string[], found: readonly string[]): string[] {
-  const ids = new Set([...local, ...found].filter((id) => tree.spans.has(id)));
-  return [...ids].sort((a, b) => (tree.spans.get(a)?.at ?? 0) - (tree.spans.get(b)?.at ?? 0));
-}
-
-/** The match after (or before) `at` among `count`, going round; -1 when there are none. */
-export function stepMatch(at: number, count: number, dir: 1 | -1): number {
-  if (count <= 0) return -1;
-  if (at < 0) return dir === 1 ? 0 : count - 1;
-  return (at + dir + count) % count;
-}

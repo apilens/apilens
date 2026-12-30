@@ -11,12 +11,15 @@ import {
   type SpanUsualAnswer,
   attributeRows,
   attributeTree,
+  errorParts,
   eventOffsetMs,
   filterAttributes,
   otherEvents,
+  otherLogAttributes,
   selfTimeMs,
   spanException,
   spanKindWords,
+  stackTail,
   usualComparison,
 } from "@/lib/span-panel";
 import { askTrace, traceApi, traceDuration } from "@/lib/trace";
@@ -144,6 +147,7 @@ export function SpanPanel({
           <h2 className="trs-short">
             <SpanIcon span={span} />
             <span className="trs-short__text">{spanTitle(span.name).title}</span>
+            {failed ? <span className="ah-badge ah-badge--error">Failed</span> : null}
           </h2>
           {/* One line: what it is, how long, when, whose; self time and "usual" only when they say something. */}
           <p className="trs-meta">
@@ -157,12 +161,12 @@ export function SpanPanel({
               </span>
             ) : null}
             {childSpans.length && self < span.duration_ms ? <span className="trs-meta__item">self {traceDuration(self)}</span> : null}
-            {compared && usual && compared.tone !== "plain" ? (
+            {/* "Faster than usual" says nothing about a span that failed. */}
+            {compared && usual && compared.tone !== "plain" && !failed ? (
               <Tip label={`Usual for this span: avg ${traceDuration(usual.avg_ms)}, median ${traceDuration(usual.p50_ms)}, p95 ${traceDuration(usual.p95_ms)}, from ${usual.samples.toLocaleString("en-US")} stored spans`}>
                 <span className={`trs-meta__item spd-usual is-${compared.tone}`}>{compared.text}</span>
               </Tip>
             ) : null}
-            {failed ? <span className="ah-badge ah-badge--error">Failed</span> : null}
           </p>
         </div>
         <div className="trs-head__actions">
@@ -207,7 +211,7 @@ export function SpanPanel({
         ) : (
           <>
             {logs.length ? <SpanLogs project={project} traceId={traceId} logs={logs} focus={focusLog} traceStartMs={traceStartMs} /> : null}
-            {full?.status_message || exception ? (
+            {(full?.status_message || exception) && !logs.some((l) => l.exception) ? (
               <div className="trs-error" role="group" aria-label="Failure">
                 {exception?.type || exception?.message ? (
                   <p className="trs-error__head">
@@ -223,7 +227,7 @@ export function SpanPanel({
             {attrs.length ? (
               <Attributes project={project} rows={attrs} at={span.start} spanId={span.span_id} />
             ) : (
-              <p className="trs-note">No attributes were stored for this span.</p>
+              null
             )}
             {events.length ? (
               <>
@@ -268,7 +272,7 @@ export function SpanPanel({
 function SpanLogs({ project, traceId, logs, focus, traceStartMs }: { project: string; traceId: string; logs: readonly LightLog[]; focus: string | null; traceStartMs: number }) {
   return (
     <section className="trs-logs" aria-label="Logs">
-      <h3 className="trs-sub">Logs</h3>
+      <h3 className="trs-sub">{logs.every((l) => l.exception || /^(error|critical|fatal)/i.test(l.level)) ? (logs.length === 1 ? "Error" : "Errors") : "Logs"}</h3>
       <ul className="trs-loglist">
         {logs.map((l) => (
           <SpanLog key={l.id} project={project} traceId={traceId} log={l} focused={l.id === focus} traceStartMs={traceStartMs} />
@@ -279,20 +283,21 @@ function SpanLogs({ project, traceId, logs, focus, traceStartMs }: { project: st
 }
 
 function SpanLog({ project, traceId, log, focused, traceStartMs }: { project: string; traceId: string; log: LightLog; focused: boolean; traceStartMs: number }) {
-  const more = log.message_truncated || log.exception;
-  const [open, setOpen] = useState(focused && more);
+  const error = log.exception || /^(error|critical|fatal)/i.test(log.level);
+  // An error reads in full at once (its type and stack are the point); another log only on Show all.
+  const [open, setOpen] = useState(error || (focused && log.message_truncated));
+  const [whole, setWhole] = useState(false);
   const [detail, setDetail] = useState<{ state: "loading" | "failed" } | { state: "ok"; log: LogDetail } | null>(null);
   const item = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    if (focused) {
-      setOpen(more);
-      item.current?.scrollIntoView({ block: "nearest" });
-    }
-  }, [focused, more]);
+    if (!focused) return;
+    setOpen(true);
+    item.current?.scrollIntoView({ block: "nearest" });
+  }, [focused]);
   // Read once, the first time it opens; `asked` keeps marking it loading from cancelling the read.
   const asked = useRef(false);
   useEffect(() => {
-    if (!open || asked.current) return;
+    if (!open || asked.current || !(error || log.message_truncated)) return;
     asked.current = true;
     const stop = new AbortController();
     setDetail({ state: "loading" });
@@ -305,31 +310,60 @@ function SpanLog({ project, traceId, log, focused, traceStartMs }: { project: st
       stop.abort();
       asked.current = false;
     };
-  }, [open, project, traceId, log.id]);
+  }, [open, error, project, traceId, log.id, log.message_truncated]);
   const at = Date.parse(log.timestamp) - traceStartMs;
-  const tone = /^(error|critical|fatal)/i.test(log.level) ? "is-error" : /^warn/i.test(log.level) ? "is-warn" : "";
-  const whole = detail?.state === "ok" ? detail.log : null;
-  const attrs = attributeRows(whole?.attributes ?? undefined);
+  const when = Number.isFinite(at) ? <span className="trs-log__at">at {traceDuration(Math.max(0, at))}</span> : null;
+  const full = detail?.state === "ok" ? detail.log : null;
+  const message = full ? full.log.message : log.message;
+
+  if (error) {
+    // One card: the exception's type and message, then where it broke (the stack's last lines).
+    const parts = errorParts(message, full?.attributes);
+    const stack = full?.payload?.trim() || full?.attributes?.["exception.stacktrace"]?.trim() || "";
+    const tail = stack ? stackTail(stack) : null;
+    const rest = otherLogAttributes(full?.attributes);
+    return (
+      <li ref={item} className={`trs-errcard${focused ? " is-focused" : ""}`}>
+        <div className="trs-errcard__head">
+          <p className="trs-errcard__type">{parts.type || log.level.toUpperCase()}</p>
+          {when}
+        </div>
+        {parts.message ? <p className="trs-errcard__msg">{parts.message}</p> : null}
+        {detail?.state === "loading" ? <p className="trs-note">Loading the stack trace…</p> : null}
+        {detail?.state === "failed" ? <p className="trs-note is-error">Couldn’t load the stack trace.</p> : null}
+        {tail ? (
+          <>
+            {tail.folded > 0 ? (
+              <button type="button" className="trs-more" aria-expanded={whole} onClick={() => setWhole((v) => !v)}>
+                {whole ? "Show where it broke only" : `Show full trace (${tail.folded} more lines)`}
+              </button>
+            ) : null}
+            <pre className="trs-errcard__stack">{whole ? stack : tail.shown}</pre>
+          </>
+        ) : null}
+        {rest.length ? (
+          <dl className="trs-rows trs-errcard__rows">
+            {rest.map(([k, v]) => (
+              <div key={k} className="trs-row">
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+      </li>
+    );
+  }
+
+  const tone = /^warn/i.test(log.level) ? "is-warn" : "";
   return (
     <li ref={item} className={`trs-log${focused ? " is-focused" : ""}`}>
       <p className="trs-log__head">
         <span className={`trs-log__level ${tone}`}>{log.level.toUpperCase()}</span>
-        {Number.isFinite(at) ? <span className="trs-event__at">at {traceDuration(Math.max(0, at))}</span> : null}
+        {when}
       </p>
-      <p className="trs-log__msg">{whole ? whole.log.message : log.message}</p>
-      {open && whole?.payload ? <pre className="trs-stack">{whole.payload}</pre> : null}
-      {open && attrs.length ? (
-        <dl className="trs-rows">
-          {attrs.map(([k, v]) => (
-            <div key={k} className="trs-row">
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {open && detail?.state === "failed" ? <p className="trs-note is-error">Couldn’t load the whole log.</p> : null}
-      {more ? (
+      <p className="trs-log__msg">{message}</p>
+      {log.message_truncated ? (
         <button type="button" className="trs-more" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           {open ? (detail?.state === "loading" ? "Loading…" : "Show less") : "Show all"}
         </button>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LightSpan } from "./identity";
-import { GROUP_MIN, type TreeRow, type TreeView, allOpen, buildTree, groupKey, matchSpans, mergeMatches, placeIn, stepMatch, visibleRows, windowTicks, zoomWindow } from "./trace-tree";
+import { GROUP_MIN, type TreeRow, type TreeView, allOpen, buildTree, groupKey, placeIn, visibleRows, windowTicks, zoomWindow } from "./trace-tree";
 
 const T0 = Date.parse("2026-12-27T14:58:13Z");
 const at = (ms: number) => new Date(T0 + ms).toISOString();
@@ -79,27 +79,5 @@ describe("zoom", () => {
     const zoomed = windowTicks({ from: 1000, to: 1500 }, 764);
     expect(zoomed.map((t) => t.label)).toEqual(["1 s", "1.2 s", "1.4 s"]);
     expect(zoomed[0].x).toBe(0);
-  });
-});
-
-describe("search", () => {
-  const t = tree([span("root", "", 0, { name: "GET /orders", service_name: "shop-orders" }), q("q1", 10), span("x", "root", 5, { name: "POST inventory", service_name: "shop-inventory" })]);
-
-  it("matches names and services on the page, by time", () => {
-    expect(matchSpans(t, "order")).toEqual(["root", "q1"]);
-    expect(matchSpans(t, "INVENTORY")).toEqual(["x"]);
-    expect(matchSpans(t, "  ")).toEqual([]);
-  });
-
-  it("joins the server's matches in time order, each once, only spans on the page", () => {
-    expect(mergeMatches(t, ["q1"], ["x", "q1", "gone"])).toEqual(["x", "q1"]);
-  });
-
-  it("steps through matches and goes round", () => {
-    expect(stepMatch(-1, 3, 1)).toBe(0);
-    expect(stepMatch(-1, 3, -1)).toBe(2);
-    expect(stepMatch(2, 3, 1)).toBe(0);
-    expect(stepMatch(0, 3, -1)).toBe(2);
-    expect(stepMatch(0, 0, 1)).toBe(-1);
   });
 });

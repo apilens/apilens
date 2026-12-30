@@ -14,7 +14,6 @@ import { Icon } from "../icons";
 import { StateBox } from "../states";
 import { TraceFactsColumn, TraceHeader } from "./header";
 import { FindingsNotice, MissingNotice } from "./notices";
-import { TraceLogs, TraceTabs } from "./trace-logs";
 import { Waterfall, WaterfallLoading } from "./waterfall";
 import "./trace.css";
 
@@ -157,7 +156,6 @@ export function TracePage({
   const tree = useMemo(() => trace && buildTree(trace), [trace]);
 
   /** The body's view: the waterfall, or every log of the trace (when it has some). */
-  const [tab, setTab] = useState<"waterfall" | "logs">("waterfall");
   const select = useCallback((span: string, how: "push" | "replace" = "push") => {
     if (span === link.span) return;
     if (drawer) drawer.go({ start: link.start, span });
@@ -229,21 +227,10 @@ export function TracePage({
         <>
           <MissingNotice summary={facts} trace={trace} start={start} onLoadWhole={loadWhole} />
           {facts ? <FindingsNotice findings={facts.performance_issues} tree={tree} /> : null}
-          {trace.logs.length > 0 ? <TraceTabs tab={tab} logs={facts?.logs ?? trace.logs.length} onTab={setTab} /> : null}
-          {tab === "logs" && trace.logs.length > 0 ? (
-            <TraceLogs
-              trace={trace}
-              tree={tree}
-              onOpen={(span) => {
-                setTab("waterfall");
-                select(span);
-              }}
-            />
-          ) : (
-            <div className="trp-main">
-              <Waterfall tree={tree} findings={facts?.performance_issues ?? null} selected={link.span} onSelect={select} details={{ project, traceId, start }} browser={facts?.browser ?? null} />
-            </div>
-          )}
+          {/* One view: logs sit in the tree under their span and in that span's details. */}
+          <div className="trp-main">
+            <Waterfall tree={tree} findings={facts?.performance_issues ?? null} selected={link.span} onSelect={select} details={{ project, traceId, start }} browser={facts?.browser ?? null} />
+          </div>
         </>
       ) : (
         <div className="trp-main">
