@@ -62,7 +62,7 @@ export async function tracesPage({ project }: { project: string }, search: Searc
   const saved = await read(() => session.call((o) => identity().listSavedViews(project, "traces", o)));
   const environments = read(() => session.call((o) => identity().listEnvironments(project, o))).then((e) => (e ? visibleEnvironments(e.environments ?? []).map((v) => v.name) : null));
   return (
-    <AppShell context={context} project={project} view={rows} menu={<TracesMenu project={project} defaultEnvironment={fallback} apps={apps} rows={rows} />}>
+    <AppShell context={context} project={project} view="traces" menu={<TracesMenu project={project} defaultEnvironment={fallback} apps={apps} rows={rows} />}>
       <TracesExplorer project={project} first={first} defaultEnvironment={fallback} knownEnvironments={names} environments={environments}
         apps={apps}
         views={saved ? (saved.views ?? []) : null}

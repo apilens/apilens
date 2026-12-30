@@ -73,19 +73,14 @@ export function ExceptionView({ payload, attributes, index = null, aside, expand
           ))}
         </p>
       ) : null}
-      {expandable && raised && parsed.format !== "raw" ? (
-        // A narrow panel shows the gist; the whole exception opens larger.
-        <Brief block={raised} format={parsed.format} causes={causes.length} onOpen={() => setLarge(true)} />
-      ) : parsed.format === "raw" || !raised ? (
+      {parsed.format === "raw" || !raised ? (
         payload && payload.trim() !== message ? <pre className="xv-raw">{payload}</pre> : null
       ) : (
         <Frames block={raised} format={parsed.format} />
       )}
-      {expandable && raised && parsed.format !== "raw"
-        ? null
-        : causes.map((b, i) => (
-            <Cause key={i} block={b} format={parsed.format} />
-          ))}
+      {causes.map((b, i) => (
+        <Cause key={i} block={b} format={parsed.format} />
+      ))}
       {large ? (
         // The same exception with room to read it: centred, wide, scrolling inside; Esc or a click outside closes it.
         <Dialog onClose={() => setLarge(false)} dismissable className="xv-dialog is-deep">
@@ -101,35 +96,6 @@ export function ExceptionView({ payload, attributes, index = null, aside, expand
         </Dialog>
       ) : null}
     </article>
-  );
-}
-
-/** The gist for a narrow panel: where it was raised in the app's own code, that line on one line, and "Open full exception". */
-function Brief({ block, format, causes, onOpen }: { block: ExceptionBlock; format: StackFormat; causes: number; onOpen: () => void }) {
-  const newest = newestFirst(block.frames, format).filter((f) => !f.note);
-  const f = newest.find((x) => x.inApp) ?? newest[0];
-  const line = f?.context?.find((c) => c.current)?.code ?? f?.code?.split("\n")[0] ?? "";
-  const more = newest.length - 1 + causes;
-  return (
-    <div className="xv-brief">
-      {f ? (
-        <p className="xv-brief__at" title={frameLocation(f)}>
-          {shortFile(f)}
-          {f.fn ? ` in ${f.fn}` : ""}
-        </p>
-      ) : null}
-      {line ? (
-        <p className="xv-brief__line">
-          {f?.line !== null && f?.line !== undefined ? <span className="xv-brief__ln">{f.line}</span> : null}
-          <code className="xv-brief__code" title={line.trim()}>
-            {line.trim()}
-          </code>
-        </p>
-      ) : null}
-      <button type="button" className="xv-link xv-brief__open" onClick={onOpen}>
-        Open full exception{more > 0 ? ` (${more} more ${more === 1 ? "frame" : "frames"})` : ""}
-      </button>
-    </div>
   );
 }
 

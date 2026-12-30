@@ -88,11 +88,3 @@
 .xv-dialog .xv-code { overflow-x: auto; }
 .xv-dialog .xv-code__row { min-width: max-content; }
 .xv-dialog__body { padding-top: var(--space-3); }
-
-/* Compact (a narrow panel): the frame that raised it, its line on one line, and the way to the rest. */
-.xv-brief { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
-.xv-brief__at { overflow: hidden; color: var(--ink-soft); font: 400 12px/18px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
-.xv-brief__line { display: flex; gap: 10px; overflow: hidden; color: var(--ink); font: 400 12px/18px var(--font-mono); white-space: nowrap; }
-.xv-brief__ln { flex: none; color: var(--ink-muted); }
-.xv-brief__code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.xv-brief__open { align-self: flex-start; margin-top: 2px; }
