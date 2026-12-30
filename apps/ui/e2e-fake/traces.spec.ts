@@ -43,6 +43,9 @@ const REFUND: FakeTrace = { trace_id: id(5), start: minutesAgo(25), duration_ms:
 const OLD: FakeTrace = { trace_id: id(6), start: minutesAgo(3 * 24 * 60), duration_ms: 0.4, root_status_code: 200, method: "GET", path: "/v1/invoices", services: ["payments-api"], app_ids: [SHOP] };
 const ROWS = [CHARGE, CUSTOMER, JOB, LOOSE, REFUND, OLD];
 
+/** The title of the page of a trace that has no name, such as one the fake server does not hold. */
+const unnamed = (traceId: string) => `Trace ${traceId.slice(0, 8)}…${traceId.slice(-6)}`;
+
 /** `n` traces of one endpoint, a second apart, each a millisecond shorter than the one before it. */
 const many = (n: number): FakeTrace[] => Array.from({ length: n }, (_, i) => ({ trace_id: id(1000 + i), start: new Date(Date.now() - 60_000 - i * 1000).toISOString(), duration_ms: 900 - i, root_status_code: 200, method: "GET", path: `/items/${i}`, stored_spans: [{ name: "SELECT items", duration_ms: 500 - i }] }));
 
@@ -491,7 +494,7 @@ test("13. a trace row and a search row open the trace, and a malformed id is not
   await page.mouse.click(spans.x + spans.width / 2, spans.y + spans.height / 2);
   await page.waitForURL((url) => url.pathname === `${PAGE}/${id(1)}`);
   expect(param(page, "start")).toBe(CHARGE.start);
-  await expect(page.getByRole("heading", { level: 1, name: id(1) })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: unnamed(id(1)) })).toBeVisible();
 
   await open(page, `env=all&q=payment`);
   await matches(page).first().click();
@@ -743,7 +746,7 @@ test("22. an expired access token is renewed without losing the address", async 
   await signIn(page, `${PAGE}?env=all`, { expires_in: 3 });
   await page.waitForTimeout(3500);
   await page.goto(`${PAGE}/${id(1)}?start=2026-12-27T14%3A58%3A13Z&span=00000000000000a1`);
-  await expect(page.getByRole("heading", { level: 1, name: id(1) })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: unnamed(id(1)) })).toBeVisible();
   expect([param(page, "start"), param(page, "span")]).toEqual(["2026-12-27T14:58:13Z", "00000000000000a1"]);
 });
 
