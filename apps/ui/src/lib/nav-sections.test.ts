@@ -61,14 +61,9 @@ describe("navTree", () => {
     const t = navTree({ rum: false }, "traffic");
     expect(t.main).toEqual([
       { kind: "area", id: "api", label: "API", icon: "api", pages: [{ slug: "explore", label: "Explore" }, { slug: "traffic", label: "Traffic" }] },
-      // Dependencies is only a title so far, so Traces lists one page, still drawn as an area like API.
-      { kind: "area", id: "traces", label: "Traces", icon: "traces", pages: [{ slug: "traces", label: "Explorer" }] },
+      { kind: "area", id: "traces", label: "Traces", icon: "traces", pages: [{ slug: "traces", label: "Explorer" }, { slug: "dependencies", label: "Dependencies" }] },
     ]);
     expect(t.foot.map((f) => f.label)).toEqual(["Access", "Project settings"]);
-  });
-  it("lists Dependencies while it is the page shown, under Traces' Explorer", () => {
-    const t = navTree({ rum: false }, "dependencies");
-    expect(t.main[1]).toEqual({ kind: "area", id: "traces", label: "Traces", icon: "traces", pages: [{ slug: "traces", label: "Explorer" }, { slug: "dependencies", label: "Dependencies" }] });
   });
   it("orders plain rows, areas and Real users as the design does", () => {
     const t = navTree(data, "traffic", all);

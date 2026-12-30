@@ -121,14 +121,15 @@ test.afterEach(async () => {
   await post("/__fake/facets-down", { project: "shop", down: false });
 });
 
-test("1. the sidebar has Traces as one row while Dependencies is only a title", async ({ page }) => {
+test("1. the sidebar has Traces as an area, with its Explorer and Dependencies", async ({ page }) => {
   await signIn(page, "/project/shop/traffic?env=all");
   const nav = page.getByRole("navigation", { name: "Pages" });
-  await nav.getByRole("link", { name: "Traces", exact: true }).click();
+  await nav.getByRole("button", { name: "Traces", exact: true }).click();
+  await nav.getByRole("link", { name: "Explorer", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Traces" })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Traces", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Explorer", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(names(page)).toHaveText(ALL_NAMES);
-  await expect(nav.getByRole("link", { name: "Dependencies" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Dependencies", exact: true })).toBeVisible();
 });
 
 test("2. a slow first load shows the frame with loading rows, then the traces", async ({ page }) => {

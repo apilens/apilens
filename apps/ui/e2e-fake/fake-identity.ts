@@ -214,6 +214,13 @@
 //                                                  test hook: those traces; which reads fail or wait; `apps_down`
 //                                                  makes GET /api/v1/project answer 503. An omitted field is empty,
 //                                                  so {} resets. GET answers the reads since then
+//   GET  /api/v1/dependencies[/spans]?project=     what the requests called, and stored calls to one
+//                                                  dependency, from what /__fake/dependencies seeded
+//                                                  (e2e-fake/fake-dependencies.ts)
+//   POST /__fake/dependencies {requests?, groups?, calls?, fail?, delay_ms?}
+//                                                  test hook: those numbers and calls; which reads fail or
+//                                                  wait. An omitted field is empty, so {} resets. GET answers
+//                                                  the reads since then
 //   GET  /api/v1/traces/{trace_id}/{summary|spans|spans/{span_id}|search}, /api/v1/logs/{id}?project=
 //                                                  the reads of one trace, from what /__fake/trace seeded
 //                                                  (e2e-fake/fake-trace.ts)
@@ -388,6 +395,7 @@
 // `node --experimental-strip-types e2e-fake/fake-identity.ts` (Playwright starts it).
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
+import { dependenciesAnswer, dependencyReads, seedDependencies } from "./fake-dependencies.ts";
 import { traceAnswer, oneTraceReads, seedTrace } from "./fake-trace.ts";
 import { seedTraces, traceAppsDown, traceReads, tracesAnswer } from "./fake-traces.ts";
 
@@ -4103,6 +4111,19 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (!user) return problem(res, 401, "unauthenticated");
     if (url.searchParams.get("project") !== PROJECT) return problem(res, 404, "not_found");
     const answer = await tracesAnswer(path, url.searchParams);
+    return answer.status === 200 ? send(res, 200, answer.body) : problem(res, answer.status, answer.code);
+  }
+  // The dependencies (e2e-fake/fake-dependencies.ts); same access rules again.
+  if (path === "/__fake/dependencies") {
+    if (req.method === "GET") return send(res, 200, { reads: dependencyReads() });
+    seedDependencies(await readBody(req));
+    return send(res, 204);
+  }
+  if (req.method === "GET" && /^\/api\/v1\/dependencies(\/spans)?$/.test(path)) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if (url.searchParams.get("project") !== PROJECT) return problem(res, 404, "not_found");
+    const answer = await dependenciesAnswer(path, url.searchParams);
     return answer.status === 200 ? send(res, 200, answer.body) : problem(res, answer.status, answer.code);
   }
   // One trace, for its page (e2e-fake/fake-trace.ts); same access rules.

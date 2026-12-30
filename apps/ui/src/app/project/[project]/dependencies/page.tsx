@@ -1,23 +1,46 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
-import { PageHeader } from "@/components/page-header";
-import { getProjectContext } from "@/lib/auth/server";
+import { type DependenciesFirst, DependenciesView } from "@/components/dependencies/dependencies";
+import { getProjectContext, getSession } from "@/lib/auth/server";
+import { dependenciesHref, isGrouped, parseDependenciesQuery } from "@/lib/dependencies";
+import { readCalls, readDependencies, readSummary } from "@/lib/dependencies-read";
+import { visibleEnvironments } from "@/lib/environments";
+import { identity } from "@/lib/identity";
 import { findProject } from "@/lib/scope";
+import { defaultEnv } from "@/lib/scope-defaults";
+import { streamedRead } from "@/lib/traces-read";
 
 export const metadata: Metadata = { title: "Dependencies" };
 
-// What the project's requests call. Only the page's frame for now: the content comes with task
-// 04-trace-dependencies.
-export default async function DependenciesPage({ params }: { params: Promise<{ project: string }> }) {
+type SearchParams = Record<string, string | string[] | undefined>;
+
+// What the project's requests call and wait for, with stored example calls of one dependency, all of
+// it in the URL. The page is sent at once with loading rows. Its reads begin here and are not
+// awaited: each streams to the browser when it is done, so a slow or failed one holds up no other.
+// From then on the browser reads.
+export default async function DependenciesPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<SearchParams> }) {
   const { project } = await params;
   const context = await getProjectContext(project);
-  if (!findProject(context, project)) notFound();
+  const found = findProject(context, project);
+  if (!found) notFound();
+  const names = found.project.environments ?? [];
+  const fallback = defaultEnv(names);
+  const q = parseDependenciesQuery(await searchParams, fallback);
+  const { open } = q;
+  const session = await getSession();
+  const first: DependenciesFirst = {
+    key: dependenciesHref(project, q),
+    id: crypto.randomUUID(),
+    table: streamedRead(() => readDependencies(session, project, q), "dependencies"),
+    ...(q.dep ? { summary: streamedRead(() => readSummary(session, project, q), "dependencies/summary") } : {}),
+    ...(open && !isGrouped(open) ? { calls: streamedRead(() => readCalls(session, project, { ...q, open }), "dependencies/calls") } : {}),
+  };
+  const apps = streamedRead(() => session.call((o) => identity().projectApps(project, o))).then((a) => (a ? (a.apps ?? []) : null));
+  const environments = streamedRead(() => session.call((o) => identity().listEnvironments(project, o))).then((e) => (e ? visibleEnvironments(e.environments ?? []).map((v) => v.name) : null));
   return (
     <AppShell context={context} project={project} view="dependencies">
-      <div className="page">
-        <PageHeader title="Dependencies" />
-      </div>
+      <DependenciesView project={project} first={first} defaultEnvironment={fallback} knownEnvironments={names} environments={environments} apps={apps} />
     </AppShell>
   );
 }

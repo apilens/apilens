@@ -1,6 +1,7 @@
 // The Traces page's reads on the dashboard server, shared by the page and its route handlers: the
-// list with its "is anything stored?" check, and the log line of a failed read. Client components
-// import only the answer types, with `import type`.
+// list with its "is anything stored?" check, the log line of a failed read, and a read for a page
+// that is already streaming (also the Dependencies page's). Client components import only the answer
+// types, with `import type`.
 import "server-only";
 import { type IdentityClient, type SpanAttributes, type SpanSearchRow, type TraceRow, type SpanList, type SpanTimeline, type TraceShape, type TraceTimeline, identity, isApiError } from "./identity";
 import { type ServerSession, isSessionExpired } from "./server-session";
@@ -64,4 +65,21 @@ export async function readTraces(session: Session, project: string, q: TracesQue
 export function logReadFailure(read: string, err: unknown): void {
   if (!isApiError(err)) return;
   console.error(`trace read failed: ${read} status=${err.status} code=${err.code} request_id=${err.requestId ?? "-"}`);
+}
+
+/**
+ * A page's read, for a page that is already streaming: null when the API could not give it,
+ * undefined when the session ended since the page's own check. Nothing can redirect any more; the
+ * browser then asks a route handler, which renews the session or leads to sign-in. `name` puts a
+ * failure in the log.
+ */
+export async function streamedRead<T>(read: () => Promise<T>, name?: string): Promise<T | null | undefined> {
+  try {
+    return await read();
+  } catch (err) {
+    if (isSessionExpired(err)) return undefined;
+    if (!isApiError(err)) throw err;
+    if (name) logReadFailure(name, err);
+    return null;
+  }
 }

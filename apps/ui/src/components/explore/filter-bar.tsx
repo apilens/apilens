@@ -131,6 +131,12 @@ export function FilterBar({
     else router.push(href);
   };
 
+  /** From a button that goes away with its filter: the input takes the focus, its menu closed. */
+  const goFromBar = (href: string) => {
+    input.current?.focus();
+    go(href);
+  };
+
   // `/` or ⇧F focuses the bar, as in Explore; not while typing elsewhere.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -268,7 +274,7 @@ export function FilterBar({
                   </button>
                 </Tip>
                 <Tip label="Remove filter">
-                  <button type="button" className="exp-pill__x" aria-label={`Remove filter: ${words}`} onClick={() => go(f.without)}>
+                  <button type="button" className="exp-pill__x" aria-label={`Remove filter: ${words}`} onClick={() => goFromBar(f.without)}>
                     <svg viewBox="0 0 16 16" aria-hidden="true">
                       <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
                     </svg>
@@ -382,7 +388,7 @@ export function FilterBar({
       </div>
       {pills.length ? (
         <Tip label="Clear added filters">
-          <button type="button" className="exp-clear" onClick={() => go(clear)}>
+          <button type="button" className="exp-clear" onClick={() => goFromBar(clear)}>
             Clear
           </button>
         </Tip>

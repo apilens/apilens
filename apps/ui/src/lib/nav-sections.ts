@@ -25,8 +25,6 @@ export function viewOffered(slug: string, data: ViewData, current: string): bool
   if (slug === current) return true;
   if (slug === "rum") return data.rum;
   if (slug === "logs") return data.logs === true;
-  // Only a title so far: listed again when its content ships (task 04-trace-dependencies).
-  if (slug === "dependencies") return false;
   return true;
 }
 

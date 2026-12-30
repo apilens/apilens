@@ -1,0 +1,99 @@
+/* The Dependencies page (Figma 645:1020, its drawer 645:2158 and the states 647:5943 to 647:6836).
+   Tokens from tokens.css only; the column widths are the frame's. The title row, the filter row,
+   the drawer's sheet and the footer are Explore's (explore.css), the table's type and rows the
+   Traces explorer's (traces.css). */
+.dpx h1:focus { outline: none; }
+.dpx h1:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-label); }
+
+/* The no-match sentence names the endpoint in full; a long path breaks inside the box. */
+.dpx .ps-box__text { max-width: 100%; overflow-wrap: anywhere; }
+
+/* A long endpoint gives way inside its pill; the remove button keeps its width. */
+.dpx .exp-pill { max-width: min(320px, 100%); }
+.dpx .exp-pill > .ex-tipw:last-child { flex: none; }
+
+/* The kinds, and the drawer's choices. */
+.dpx-kinds { flex: none; display: flex; align-items: center; min-height: 28px; gap: var(--space-2); margin-left: auto; }
+.dpx-chip { flex: none; box-sizing: border-box; height: 26px; padding: 0 var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius-label); background: var(--bg); color: var(--ink-soft); font: 400 12px/16px var(--font-sans); white-space: nowrap; cursor: pointer; }
+.dpx-chip:hover { background: var(--surface-2); color: var(--ink); }
+.dpx-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.dpx-chip:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+
+/* The time summary (645:1451): 91px with its hairline, the columns 40px apart; they wrap when there
+   is no room, so none is out of reach. */
+.dpx-time { flex: none; display: flex; flex-wrap: wrap; gap: var(--space-3) 40px; box-sizing: border-box; min-height: 91px; margin: 0; padding: var(--space-4); border-bottom: 1px solid var(--border); }
+.dpx-time > div { flex: none; display: flex; flex-direction: column; gap: 2px; }
+.dpx-time.is-loading > div { width: 90px; }
+.dpx-time dt, .dpx-time dd { margin: 0; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); white-space: nowrap; }
+.dpx-time .dpx-time__value { font: var(--font-display-weight) 16px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
+.dpx-time__bone { width: 100%; }
+.dpx-time__bone:first-child { width: 72px; height: 16px; margin: 4px 0 7px; }
+.dpx-time--failed { align-items: center; gap: var(--space-3); color: var(--ink-soft); }
+
+/* The table (645:1476): the explorer's rows with the frame's columns and the gaps between them. */
+.trx-table.trx-table--dependencies { min-width: 1080px; }
+.trx-table--dependencies :is(th, td):first-child { padding-left: var(--space-4); }
+.trx-table--dependencies th:nth-child(2) { width: 102px; }
+.trx-table--dependencies th:nth-child(3) { width: 96px; }
+.trx-table--dependencies th:nth-child(4) { width: 76px; }
+.trx-table--dependencies th:nth-child(5) { width: 100px; }
+.trx-table--dependencies th:nth-child(6) { width: 92px; }
+.trx-table--dependencies th:nth-child(7) { width: 92px; }
+.trx-table--dependencies th:nth-child(8) { width: 124px; }
+.trx-table--dependencies th:nth-child(9) { width: 116px; }
+/* Loading rows hold nothing to focus, so the keyboard could not scroll them. */
+.trx-scroll:has(> .trx-table--dependencies[aria-busy="true"]) { overflow: hidden; }
+.trx-table.trx-table--dependencies tbody tr[aria-current="true"] { background: var(--accent-soft); }
+
+/* The drawer (645:2158): Explore's sheet at the frame's width. */
+.exd-sheet.exd-sheet.dpx-drawer { width: min(440px, 100vw); }
+.dpx-drawer :is(h2, h3, p, dl, dd, ul) { margin: 0; padding: 0; }
+.dpx-drawer h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/20px var(--font-mono); color: var(--ink); }
+.dpx-drawer h2:focus { outline: none; }
+.dpx-drawer h2:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; border-radius: var(--radius-label); }
+.dpx-drawer .dpx-facts { flex: none; display: flex; flex-wrap: wrap; gap: var(--space-2) 28px; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+.dpx-facts dt { font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.dpx-facts dd { margin-top: 2px; font: 500 13px/16px var(--font-sans); color: var(--ink); }
+.dpx-facts dd.is-failed { color: var(--error); }
+.dpx-drawer__body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px var(--space-4) var(--space-5); }
+.dpx-calls__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 26px; }
+.dpx-calls__head h3 { flex: 1; font: 600 13px/20px var(--font-sans); color: var(--ink); white-space: nowrap; }
+.dpx-calls__sort { display: flex; gap: var(--space-2); }
+.dpx-note, .dpx-none { font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.dpx-drawer .dpx-note { margin-top: var(--space-2); }
+.dpx-drawer .dpx-none { margin-top: var(--space-5); }
+.dpx-drawer .dpx-calls { margin-top: var(--space-2); list-style: none; }
+.dpx-call { position: relative; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.dpx-call:has(.dpx-call__title:hover, .dpx-call__by:hover) .dpx-call__title { text-decoration: underline; text-underline-offset: 3px; }
+.dpx-call:has(.dpx-call__title:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: -1px; border-radius: var(--radius-label); }
+.dpx-call > .trx-bone + .trx-bone { margin-top: var(--space-3); }
+.dpx-call__top { display: flex; align-items: center; gap: var(--space-2); }
+.dpx-call__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/16px var(--font-mono); color: var(--ink); text-decoration: none; }
+.dpx-call__title::after { content: ""; position: absolute; inset: 0; }
+.dpx-call__title:focus-visible { outline: none; }
+.dpx-call__ms { flex: none; margin-left: auto; font: 400 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+.dpx-call__by { position: relative; z-index: 1; display: block; width: fit-content; max-width: 100%; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); text-decoration: none; }
+.dpx-problem { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-4); font: 400 13px/20px var(--font-sans); color: var(--ink-soft); }
+
+/* No narrow layout is designed: the kinds take their own line under the filters. Without a facet
+   menu to fall back on, the page filters stay on a phone, with the filter bar under them. */
+@media (max-width: 1220px) {
+  .dpx .exr-tools { flex-wrap: wrap; }
+  .dpx .exr-filter { flex-basis: 100%; }
+  .dpx-kinds { flex-wrap: wrap; margin-left: 0; }
+}
+@media (max-width: 1320px) {
+  .dpx .exr-tools:has(.exp-pill:not(.is-draft)) { flex-wrap: wrap; }
+  .dpx .exr-tools:has(.exp-pill:not(.is-draft)) .exr-filter { flex-basis: 100%; }
+  .dpx .exr-tools:has(.exp-pill:not(.is-draft)) .dpx-kinds { margin-left: 0; }
+}
+@media (max-width: 860px) {
+  .dpx .exr-filter { flex-wrap: wrap; gap: var(--space-2) 0; }
+  .dpx .exr-scopes { display: flex; }
+  .dpx .exr-filter > .exp { flex-basis: 100%; padding-inline: 0; }
+}
+/* A phone keeps the name, the operation and the total time, as the explorer's keeps few; the drawer has most of the rest. */
+@media (max-width: 640px) {
+  .trx-table.trx-table--dependencies { min-width: 0; }
+  .trx-table--dependencies :is(th, td):nth-child(n+3):nth-child(-n+8) { display: none; }
+}

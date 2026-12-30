@@ -52,9 +52,9 @@ describe("the header", () => {
     const head = (s: TraceSummary) => [traceTitle(ID, s), traceBadge(s)?.text ?? null];
     expect(head(summary())).toEqual(["POST /v1/charges", "500"]);
     expect(head(summary({ root_status_code: 0 }))).toEqual(["POST /v1/charges", "500"]);
-    expect(head(JOB)).toEqual(["send-invoices", "OK"]);
-    expect(head({ ...JOB, errors: 1 })).toEqual(["send-invoices", "Failed"]);
-    expect(head(summary({ requests: [], root_name: "", root_status_code: 0, errors: 0, attribution: LOGS_ONLY.attribution }))).toEqual(["Trace 4bf92f35…0e4736", "OK"]);
+    expect(head(JOB)).toEqual(["send-invoices", "–"]);
+    expect(head({ ...JOB, errors: 1 })).toEqual(["send-invoices", "Error"]);
+    expect(head(summary({ requests: [], root_name: "", root_status_code: 0, errors: 0, attribution: LOGS_ONLY.attribution }))).toEqual(["Trace 4bf92f35…0e4736", "–"]);
     expect(head(summary({ has_root: false }))).toEqual(["POST /v1/charges", null]);
     expect(head(SAMPLED)).toEqual(["POST /v1/charges", "200"]);
     expect(head({ ...SAMPLED, logs: 3 })).toEqual(["POST /v1/charges", "200"]);

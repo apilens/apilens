@@ -82,6 +82,8 @@ export function RowText({ href, text, mono = false, onOpen }: { href: string; te
 /** Failed spans: red when any failed, a quiet zero otherwise, as Explore colours only what is wrong. */
 export const Failed = ({ n }: { n: number }) => <td className={`trx-num ${n > 0 ? "is-failed" : "is-quiet"}`}>{n > 0 ? n.toLocaleString("en-US") : "–"}</td>;
 
+type TableKind = "traces" | "spans" | "dependencies";
+
 /** The table of the list and of the search: only its rows scroll. `rows` null draws loading ones. */
 export function TableFrame({
   label,
@@ -93,7 +95,7 @@ export function TableFrame({
   hide,
 }: {
   label: string;
-  /** Its column widths in traces.css. */ kind: "traces" | "spans";
+  /** Its column widths, in traces.css or dependencies.css. */ kind: TableKind;
   columns: number;
   head: ReactNode;
   rows: ReactNode[] | null;
