@@ -1576,6 +1576,16 @@ export interface TraceHistogramBucket {
   traces: number;
 }
 
+/** A field of the trace list's facet panel. */
+export type TraceFacetField = "status" | "kind" | "app" | "endpoint";
+
+/** `GET /traces/facets`: one field's values among the stored traces of a filter (its own filter aside), most traces first. */
+export interface TraceFacet {
+  field: TraceFacetField;
+  values: { value: string; traces: number }[];
+  has_more: boolean;
+}
+
 /** `GET /traces/histogram`: the stored traces of a filter per duration bucket (its duration bounds aside). Sampled, like the list. */
 export interface TraceHistogram {
   range: string;
@@ -5031,6 +5041,8 @@ export function createClient(config: ClientConfig) {
     traces: (projectSlug: string, q: TraceFilterParams & { sort?: "latest" | "slowest"; limit?: number; offset?: number; cursor?: string }, o: Authed) =>
       request<Traces>("GET", "/traces", { ...o, query: { project: projectSlug, ...q } }),
     traceHistogram: (projectSlug: string, q: TraceFilterParams, o: Authed) => request<TraceHistogram>("GET", "/traces/histogram", { ...o, query: { project: projectSlug, ...q } }),
+    traceFacet: (projectSlug: string, q: TraceFilterParams & { field: TraceFacetField; q?: string; limit?: number }, o: Authed) =>
+      request<TraceFacet>("GET", "/traces/facets", { ...o, query: { project: projectSlug, ...q } }),
     spanSearch: (
       projectSlug: string,
       q: {
