@@ -1422,6 +1422,15 @@ export interface TraceAttribution {
 }
 
 /** `GET /traces/{trace_id}/summary` (ADR 0028): what one trace is, in numbers. Real counts, not cut at the limits of the light trace. */
+/** The page view whose fetch or XHR call carried the trace (real user monitoring), with its web vitals. */
+export interface TraceBrowser {
+  view_path: string;
+  browser_name: string;
+  browser_version: string;
+  os_name: string;
+  vitals: { name: "LCP" | "INP" | "CLS" | "FCP" | "TTFB"; value: number }[];
+}
+
 export interface TraceSummary {
   trace_id: string;
   start: string;
@@ -1431,6 +1440,14 @@ export interface TraceSummary {
   spans: number;
   errors: number;
   logs: number;
+  /** Distinct error groups among the trace's error logs (by fingerprint). Absent from older servers. */
+  issues?: number;
+  /** The release the spans (else the first request) were recorded with; "" when none. Absent from older servers. */
+  release?: string;
+  /** The user agent of the first API request; "" without requests. Absent from older servers. */
+  client?: string;
+  /** The browser page whose call made the trace, when real user monitoring linked one. Absent from older servers. */
+  browser?: TraceBrowser | null;
   has_root: boolean;
   root_name: string;
   root_status_code: number;

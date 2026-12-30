@@ -10,6 +10,7 @@ import { CopyAction } from "../copy-action";
 import { type DrawerFact, DrawerFacts } from "../explore/drawer-facts";
 import { Tip } from "../explore/tip";
 import { RailIcon } from "../shell/rail-icons";
+import { TraceChips } from "./trace-chips";
 
 /**
  * The trace's title and facts (Figma 641:597): the way back to the list, what the trace is called
@@ -74,6 +75,7 @@ export function TraceHeader({
           {actions}
         </div>
       </div>
+      {summary && facts === "shown" ? <TraceChips summary={summary} /> : null}
       {facts === "none" || actions ? null : facts === "failed" ? (
         <p className="trp-head__error" role="alert">
           Couldn’t load the summary.{" "}
@@ -108,7 +110,7 @@ export function TraceHeader({
 }
 
 /** The facts that read in mono in the drawer's column, as Explore's (numbers, times, ids). */
-const MONO_FACTS: ReadonlySet<string> = new Set(["Duration", "Spans", "Failed spans", "Database", "HTTP", "Started", "Trace ID"]);
+const MONO_FACTS: ReadonlySet<string> = new Set(["Duration", "Spans", "Failed spans", "Logs", "Issues", "Database", "HTTP", "Started", "Trace ID"]);
 
 /** The trace's facts as the drawer's facts column lists them: Explore's, with Trace ID wrapping and its copy button. */
 export function drawerFacts(summary: TraceSummary, tz: string, copy: ReactNode): DrawerFact[] {

@@ -118,7 +118,7 @@ export function traceBadge(s: Pick<TraceSummary, "spans" | "errors" | "has_root"
 }
 
 export interface TraceFact {
-  label: "Duration" | "Spans" | "Failed spans" | "Database" | "HTTP" | "Services" | "Consumer" | "Environment" | "Started" | "Trace ID";
+  label: "Duration" | "Spans" | "Failed spans" | "Logs" | "Issues" | "Database" | "HTTP" | "Services" | "Consumer" | "Environment" | "Started" | "Trace ID";
   value: string;
   /** The full value, when `value` may be cut. */
   title?: string;
@@ -151,6 +151,8 @@ export function traceFacts(s: TraceSummary, tz: string): TraceFact[] {
     known && { label: "Duration", value: `${spans && !s.has_root ? "≥ " : ""}${traceDuration(s.duration_ms)}` },
     spans && { label: "Spans", value: count(s.spans) },
     spans && { label: "Failed spans", value: count(s.errors), ...(s.errors > 0 ? { tone: "error" } : {}) },
+    s.logs > 0 && { label: "Logs", value: count(s.logs) },
+    (s.issues ?? 0) > 0 && { label: "Issues", value: count(s.issues ?? 0), tone: "error" },
     known && { label: "Database", value: spans ? callsText(s.db_calls, s.db_ms) : countedCalls(s.requests, "db") },
     known && { label: "HTTP", value: spans ? callsText(s.http_calls, s.http_ms) : countedCalls(s.requests, "http") },
     { label: "Services", value: s.services.join(", "), title: s.services.join(", ") },
