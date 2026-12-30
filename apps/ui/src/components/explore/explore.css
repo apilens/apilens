@@ -110,20 +110,21 @@
 
 /* The filter row (Figma 5.1 Final · Explore, 219:6911): 48px under a hairline, 16px sides, 8px
    gaps: the 26px sidebar toggle (16px panel icon), a 20px hairline, then the filter bar. */
-.exr-tools { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
-.exr-side { flex: none; display: flex; align-items: center; }
-.exr-divider { flex: none; width: 1px; height: 20px; background: var(--border); }
+.exr-tools { flex: none; display: flex; align-items: flex-start; gap: 8px; box-sizing: border-box; min-height: 48px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.exr-side { flex: none; display: flex; align-items: center; height: 28px; }
+.exr-divider { flex: none; width: 1px; height: 20px; margin-top: 4px; background: var(--border); }
 .exr-sidebtn { position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-soft); cursor: pointer; }
 .exr-sidebtn:hover { background: var(--surface-2); color: var(--ink); }
 .exr-sidebtn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .exr-sidebtn .cp-ic { width: 16px; height: 16px; stroke-width: 1.5; }
 .exr-sidebtn__n { position: absolute; top: -2px; right: -4px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: var(--radius-label); background: var(--accent); color: var(--on-accent); font: 500 10px/14px var(--font-mono); }
-.exr-filter { flex: 1 1 0; min-width: 0; display: flex; align-items: center; height: 100%; }
+/* Many filters wrap onto more lines and the row grows with them, so none is ever hidden. */
+.exr-filter { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-start; min-height: 28px; }
 /* Narrow: the filter box takes its own line under the page filters, which share theirs. */
 @media (max-width: 1100px) {
-  .exr-tools { flex-wrap: wrap; height: auto; min-height: 48px; padding-block: 10px; }
+  .exr-tools { flex-wrap: wrap; }
   .exr-tools .exr-scopes { flex: 0 1 auto; min-width: 0; margin-right: 0; }
-  .exr-tools .exr-filter.exr-filter { flex: 1 1 100%; height: 28px; }
+  .exr-tools .exr-filter.exr-filter { flex: 1 1 100%; }
 }
 @media (max-width: 560px) {
   .exr-tools .exr-scopes { flex: 1 1 0; }
@@ -146,9 +147,9 @@
 
 /* The filter box (Figma 3.31 Filter bar, Filter field): its own 28px control beside the page
    filters; a filter icon, the 22px condition pills and "Add filter…" 6px apart, Clear at the end. */
-.exp { position: relative; flex: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; height: 28px; padding: 0 8px; }
+.exp { position: relative; flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; box-sizing: border-box; min-width: 0; min-height: 28px; padding: 1px 8px; }
 .exp-pills:empty { display: none; }
-.exp-pills { display: flex; flex-wrap: nowrap; flex: 0 1 auto; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.exp-pills { display: flex; flex-wrap: wrap; flex: 0 1 auto; gap: 4px 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .exp-pill { flex: none; display: inline-flex; align-items: stretch; max-width: 320px; height: 26px; border: 1px solid var(--border); border-radius: var(--radius-label); background: var(--surface-2); box-sizing: border-box; }
 .exp-pill__body { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 100%; padding: 0 6px 0 8px; border: 0; background: none; color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .exp-pill__body:focus-visible, .exp-pill__x:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; border-radius: var(--radius-label); }
@@ -161,7 +162,7 @@
 .exp-pill__x { display: grid; place-items: center; flex: none; width: 26px; height: 100%; padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 0 var(--radius-label) var(--radius-label) 0; background: none; color: var(--ink-muted); cursor: pointer; }
 .exp-pill__x:hover { background: var(--border); color: var(--ink); }
 .exp-pill__x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-.exp-field { position: relative; flex: 1 1 140px; min-width: 120px; }
+.exp-field { position: relative; flex: 1 1 72px; min-width: 72px; }
 .exp-input { width: 100%; height: 22px; padding: 0; border: 0; background: transparent; color: var(--ink); font: 400 12px/16px var(--font-sans); outline: none; }
 .exp-input::placeholder { color: var(--ink-muted); }
 .exp-clear { flex: none; margin-left: auto; height: 22px; padding: 0 6px; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; }

@@ -137,6 +137,12 @@ th[aria-sort="descending"] .tr-sort::after { content: "↓" / ""; }
 .tr-ep__link code { font: 400 13px/20px var(--font-mono); }
 .tr-row:hover .tr-ep__link code { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 .tr-empty { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.tr-sec--table .tr-empty { padding: var(--space-4); }
+.tr-empty--box { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.tr-empty__title { margin: 0; color: var(--ink-soft); }
+.tr-empty__why { margin: 0; }
+.tr-empty__link { margin-top: 4px; color: var(--ink-soft); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.tr-empty__link:hover { color: var(--ink); text-decoration-color: currentColor; }
 /* A paged table card: the shared Pagination sits under the rows, on the card's hairline. */
 .tr-card--table > .pg, .tr-card--table > nav.pg { border-top: 1px solid var(--border); }
 .tr-cap { margin: 0; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
@@ -254,7 +260,7 @@ a.tr-kpi__link:focus-visible { outline: 2px solid var(--accent-ink); outline-off
    Neutral shades from ink, except status, whose colours mean something. */
 
 /* The filter bar takes the filter row's room after the sidebar toggle. */
-.tr-tools__scope { height: 100%; overflow: visible; }
+.tr-tools__scope { overflow: visible; }
 
 @media (max-width: 1279px) {
 }
@@ -416,7 +422,7 @@ a.exf-reset { display: inline-flex; align-items: center; text-decoration: none; 
 
 /* The header (toolbar.tsx): Explore's two 48px rows, edge to edge at the top of the page. */
 .tr-head { margin: calc(-1 * var(--page-gutter)) calc(-1 * var(--page-gutter)) 0; }
-.tr-head .tr-tools__scope { height: 100%; overflow: visible; }
+.tr-head .tr-tools__scope { overflow: visible; }
 /* The bar chart is Explore's, edge to edge right under the header, with Explore's own padding
    (explore.css .exc), so switching pages doesn't move it. */
 .tr-over .exc { margin: 0 calc(-1 * var(--page-gutter)); }

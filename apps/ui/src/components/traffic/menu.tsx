@@ -47,7 +47,7 @@ export function TrafficMenu({
   const any = Object.values(current).some(Boolean) || (q.metrics ?? []).length > 0;
   const hrefFor = (f: Field, v: string) => trafficHref(project, { ...q, [f]: current[f] === v ? "" : v });
   const onlyFor = (f: Field, v: string) => trafficHref(project, { ...q, [f]: v });
-  const reset = trafficHref(project, { range: q.range, env: "", app: "", method: "", path: "", consumer: "", status: "", metrics: [], from: q.from, to: q.to });
+  const reset = trafficHref(project, { range: q.range, last: q.last, env: "", app: "", method: "", path: "", consumer: "", status: "", metrics: [], from: q.from, to: q.to });
   // A level's count: the requests of its codes (the codes are counted under the other filters).
   const codes = (statuses ?? []).filter((v) => /^\d{3}$/.test(v.value));
   const levelCount = (cls: string) => codes.filter((c) => cls.split(",").some((k) => c.value[0] === k[0])).reduce((n, c) => n + c.count, 0);

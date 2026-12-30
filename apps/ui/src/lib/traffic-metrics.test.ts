@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EndpointTraffic } from "./identity";
-import { meetsMetrics, metricParam, metricText, parseMetricInput, parseMetricParams } from "./traffic-metrics";
+import { type MetricCond, impossibleMetrics, meetsMetrics, metricParam, metricText, parseMetricInput, parseMetricParams } from "./traffic-metrics";
 
 const ep = (o: Partial<EndpointTraffic>): EndpointTraffic =>
   ({ app_id: "", method: "GET", path: "/x", requests: 1000, client_errors: 30, server_errors: 5, error_rate: 0.035, p50_ms: 40, p95_ms: 520, apdex: 0.9, ...o }) as EndpointTraffic;
@@ -75,5 +75,18 @@ describe("meetsMetrics", () => {
       ]),
     ).toBe(false);
     expect(meetsMetrics(ep({ requests: 0, client_errors: 0 }), [{ field: "client_errors", op: "eq", value: 0, pct: true }])).toBe(true);
+  });
+});
+
+describe("impossibleMetrics", () => {
+  const m = (field: MetricCond["field"], op: MetricCond["op"], value: number): MetricCond => ({ field, op, value, pct: false });
+  it("names error counts the Status filter keeps at 0", () => {
+    expect(impossibleMetrics("2xx,3xx", [m("requests", "gt", 10), m("server_errors", "gt", 10)])).toEqual([m("server_errors", "gt", 10)]);
+    expect(impossibleMetrics("2xx", [m("client_errors", "eq", 3)])).toEqual([m("client_errors", "eq", 3)]);
+  });
+  it("leaves conditions alone that can still be met", () => {
+    expect(impossibleMetrics("", [m("server_errors", "gt", 10)])).toEqual([]);
+    expect(impossibleMetrics("2xx,500", [m("server_errors", "gt", 10)])).toEqual([]);
+    expect(impossibleMetrics("2xx", [m("server_errors", "lt", 5), m("server_errors", "eq", 0)])).toEqual([]);
   });
 });

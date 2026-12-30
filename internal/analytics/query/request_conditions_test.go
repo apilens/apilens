@@ -101,7 +101,7 @@ func TestFacetQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"SELECT consumer_id AS v, any(consumer_name) AS l, count() AS n", "consumer_id != ''", "(consumer_id ILIKE ? OR consumer_name ILIKE ?)", "GROUP BY v ORDER BY n DESC, v LIMIT ?"} {
+	for _, part := range []string{"SELECT consumer_id AS v, argMaxIf(consumer_name, timestamp, consumer_name != '') AS l, count() AS n", "consumer_id != ''", "(consumer_id ILIKE ? OR consumer_name ILIKE ?)", "GROUP BY v ORDER BY n DESC, v LIMIT ?"} {
 		if !strings.Contains(q, part) {
 			t.Errorf("query lacks %q:\n%s", part, q)
 		}

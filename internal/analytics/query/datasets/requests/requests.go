@@ -121,7 +121,7 @@ var requestFields = []schema.Field{
 		Key: "consumer", Label: "Consumer", Description: "The consumer the SDK identified: its id or its name.",
 		Synonyms: []string{"customer", "client", "user", "consumer_id"}, Type: schema.TypeString, Ops: textOps, Match: schema.MatchTextAny,
 		Columns: []string{"consumer_id", "consumer_name"}, Group: "consumer_id", Select: "consumer_id",
-		Facet: &schema.Facet{Value: "consumer_id", Label: "any(consumer_name)", NonEmpty: "consumer_id != ''", Search: "(consumer_id ILIKE ? OR consumer_name ILIKE ?)"},
+		Facet: &schema.Facet{Value: "consumer_id", Label: "argMaxIf(consumer_name, timestamp, consumer_name != '')", NonEmpty: "consumer_id != ''", Search: "(consumer_id ILIKE ? OR consumer_name ILIKE ?)"},
 	},
 	{Key: "consumer_name", Label: "Consumer name", Description: "The consumer's name the SDK reported.", Type: schema.TypeString, Select: "consumer_name"},
 	{
