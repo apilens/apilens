@@ -208,8 +208,9 @@
 //                                                  `environments` sets shop's in the context (#975)
 //   GET  /api/v1/requests/{id}?project=            one request (#588): the seeded row with that `id`, merged with
 //                                                  its `detail` ({request?, spans?, logs?}); 404 for any other id
-//   GET  /api/v1/traces[/histogram|/spans]?project=  stored traces, their durations and the span search, from
-//                                                  what /__fake/traces seeded (e2e-fake/fake-traces.ts)
+//   GET  /api/v1/traces[/timeline|/shapes|/facets]?project=, /api/v1/spans[/timeline]?project=
+//                                                  stored traces and spans, their charts, the list's small timelines
+//                                                  and its facets, from what /__fake/traces seeded (e2e-fake/fake-traces.ts)
 //   POST /__fake/traces {rows?, fail?, delay_ms?, apps_down?}
 //                                                  test hook: those traces; which reads fail or wait; `apps_down`
 //                                                  makes GET /api/v1/project answer 503. An omitted field is empty,
@@ -4106,7 +4107,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     seedTraces(await readBody(req));
     return send(res, 204);
   }
-  if (req.method === "GET" && /^\/api\/v1\/traces(\/histogram|\/spans)?$/.test(path)) {
+  if (req.method === "GET" && /^\/api\/v1\/(traces(\/timeline|\/shapes|\/facets)?|spans(\/timeline)?)$/.test(path)) {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated");
     if (url.searchParams.get("project") !== PROJECT) return problem(res, 404, "not_found");

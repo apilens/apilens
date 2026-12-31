@@ -1,6 +1,6 @@
 // One trace's page against the fake identity (e2e-fake/fake-identity.ts), whose traces are in
 // e2e-fake/fake-trace.ts: `/__fake/trace` seeds them, makes a read fail or wait, and lists the reads
-// it answered. The span details and the search are in trace-details.spec.ts. No email is sent here.
+// it answered. The details of a span and of a log are in trace-details.spec.ts. No email is sent here.
 import AxeBuilder from "@axe-core/playwright";
 import { type Locator, type Page, expect, test } from "@playwright/test";
 import { type FakeOneTrace, type FakeTraceSpan, type OneTraceRead, type OneTraceSeed, SPAN, TRACE_ID, TRACE_START, after, chargeTrace, sid } from "./fake-trace.ts";
@@ -43,13 +43,18 @@ const bones = (page: Page) => page.getByRole("group", { name: "Loading spans" })
 const box = (page: Page) => page.locator(".ps-box");
 const notice = (page: Page) => page.locator(".trp-notice.ob-notice--info");
 const found = (page: Page) => page.locator(".trp-notice.ob-notice--warn");
+/** Opens or closes a row. */
+const toggle = (at: Locator) => at.locator(".trw-open").click();
+/** Picks a row by its name: an open panel covers the rest of it. */
+const pick = (at: Locator) => at.click({ position: { x: 200, y: 15 } });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const explore = (page: Page) => page.getByRole("link", { name: "Open request in Explore" });
 const param = (page: Page, key: string) => new URL(page.url()).searchParams.get(key);
 
+/** The rows of the charge as it opens. A query is named by its verb and table; its row's label keeps the full name. */
 const TREE = [
-  "POST /v1/charges", "auth.verify_token", "customer.load_methods", "ledger.reserve_funds", "POST ledger.internal/v1/holds", "POST /v1/holds", "INSERT INTO holds", "charges.create", "POST api.stripe.com/v1/charges",
-  "ERROR CardDeclinedError: card_declined", "UPDATE holds SET status", "SET idempotency", "INSERT INTO charges", "INFO charge ch_3Qx saved as declined", "publish charges.settle", "respond",
+  "POST /v1/charges", "auth.verify_token", "customer.load_methods", "ledger.reserve_funds", "POST ledger.internal/v1/holds", "POST /v1/holds", "INSERT holds", "charges.create", "POST api.stripe.com/v1/charges",
+  "ERROR CardDeclinedError: card_declined", "UPDATE holds", "SET idempotency", "INSERT charges", "INFO charge ch_3Qx saved as declined", "publish charges.settle", "respond",
 ];
 
 // The size of the design's frames: the details stand beside the waterfall, not over it.
@@ -68,8 +73,6 @@ test("1. each part of the page shows as soon as it is known", async ({ page }) =
   await expect(title(page)).toHaveText(UNNAMED);
   await expect(page.locator(".trp-facts")).toHaveAttribute("aria-busy", "true");
   await expect(bones(page)).toBeVisible();
-  await expect(button(page, "Expand all")).toBeDisabled();
-  await expect(button(page, "Logs")).toBeDisabled();
 
   await expect(title(page)).toHaveText("POST /v1/charges");
   await expect(bones(page)).toBeVisible();
@@ -77,12 +80,12 @@ test("1. each part of the page shows as soon as it is known", async ({ page }) =
   await expect(bones(page)).toHaveCount(0);
   await expect(badge(page)).toHaveText("500");
   expect(await facts(page)).toEqual({
-    Duration: "2.41 s", Spans: "38", "Failed spans": "3", Database: "1.29 s, 27 calls", HTTP: "895 ms, 2 calls", Services: "ledger, payments-api", Consumer: "acme-mobile", Environment: "production", Started: "27 Dec 14:58:13", "Trace ID": "4bf92f35…0e4736",
+    Duration: "2.41 s", Spans: "38", "Failed spans": "3", Logs: "2", Database: "1.29 s, 27 calls", HTTP: "895 ms, 2 calls", Services: "ledger, payments-api", Consumer: "acme-mobile", Environment: "production", Started: "27 Dec 14:58:13", "Trace ID": "4bf92f35…0e4736",
   });
   await expect(page.locator(".trw-head__line span")).toHaveText(["0", "500 ms", "1 s", "1.5 s", "2 s"]);
   await expect(row(page, /^POST \/v1\/charges, payments-api, starts at 0 ms, takes 2.41 s, failed$/)).toHaveAttribute("aria-level", "1");
-  await expect(row(page, /^POST \/v1\/holds,/).locator(".trw-service")).toHaveText("ledger");
-  await expect(row(page, /^INSERT INTO holds,/).locator(".trw-service")).toHaveCount(0);
+  // The row shows the short name; its label and its tooltip have the full one and the service.
+  await expect(row(page, /^INSERT INTO holds, ledger,/).locator(".trw-text")).toHaveAttribute("title", "INSERT INTO holds · ledger");
   await expect(row(page, /^charges.create,/).locator(".ah-badge")).toHaveText("Failed");
   // Its exception is right below it as a log, so no badge repeats it.
   await expect(row(page, /^POST api.stripe.com/).locator(".ah-badge")).toHaveText("Failed");
@@ -114,12 +117,13 @@ test("2. a job and a trace of neither kind have their own title, and no request 
   await one({ spans: [span("run")], attribution: { kind: "job", job_name: "send-invoices" } });
   await open(page);
   await expect(title(page)).toHaveText("send-invoices");
-  await expect(badge(page)).toHaveText("OK");
+  // Only a request has a status code, and nothing failed.
+  await expect(badge(page)).toHaveText("–");
   await expect(explore(page)).toHaveCount(0);
   await one({ spans: [span("poll queue", "error")] });
   await open(page);
   await expect(title(page)).toHaveText("poll queue");
-  await expect(badge(page)).toHaveText("Failed");
+  await expect(badge(page)).toHaveText("Error");
   await expect(explore(page)).toHaveCount(0);
 });
 
@@ -134,7 +138,7 @@ test("3. a failed part leaves the other on screen, and only both together empty 
   await seed({ traces: [CHARGE], fail: ["spans"] });
   await open(page);
   await expect(box(page)).toContainText("Couldn’t load the spans");
-  await expect(box(page)).toContainText("The summary above is still correct. Try again in a moment.");
+  await expect(box(page)).toContainText("The trace’s summary is still correct. Try again in a moment.");
   await expect(title(page)).toHaveText("POST /v1/charges");
 
   await seed({ traces: [CHARGE], fail: ["summary", "spans"] });
@@ -251,9 +255,8 @@ test("7. a trace without its first span, and one of logs only, show what there i
   await expect(notice(page)).toHaveText("No spans were stored for this trace. Its logs are listed below.");
   await expect(names(page)).toHaveText(["INFO queue empty", "WARNING slow consumer"]);
   await expect(page.locator(".trw-bar")).toHaveCount(0);
-  await expect(button(page, "Failed only")).toHaveCount(0);
   await expect(page.getByRole("searchbox")).toHaveCount(0);
-  expect(await facts(page)).toEqual({ Environment: "production", Started: "27 Dec 14:58:13", "Trace ID": "4bf92f35…0e4736" });
+  expect(await facts(page)).toEqual({ Logs: "2", Environment: "production", Started: "27 Dec 14:58:13", "Trace ID": "4bf92f35…0e4736" });
 
   await one({ logs: [{ id: "YQ", timestamp: after(0), message: "queue empty" }], requests: [{ ...CHARGE.requests[0], sampled: false }] });
   await open(page);
@@ -294,13 +297,14 @@ test("8. a start time never hides a part of the trace without saying so", async 
   await seed({ traces: [CHARGE], fail: ["summary"] });
   await open(page, START);
   await expect(rows(page).first()).toBeVisible();
-  await button(page, "Logs").click();
+  await toggle(row(page, /^charges.create,/));
+  await expect(row(page, /^charges.create,/)).toHaveAttribute("aria-expanded", "false");
   await seed({ traces: [CHARGE], delay_ms: { summary: 1000 } });
   await button(page, "Try again").click();
   await expect(page.locator(".trp-facts")).toHaveAttribute("aria-busy", "true");
   await expect(rows(page).first()).toBeVisible();
   await expect(title(page)).toHaveText("POST /v1/charges");
-  await expect(button(page, "Logs")).toHaveAttribute("aria-pressed", "false");
+  await expect(row(page, /^charges.create,/)).toHaveAttribute("aria-expanded", "false");
   await expect(notice(page)).toHaveCount(0);
 
   // Unless it counts more spans: then the whole trace is read, and opens like any other.
@@ -356,9 +360,11 @@ test("10. a link opens and marks its span, and Back and a reload keep it", async
   await open(page, `${START}&span=${sid(120)}`);
   await expect(marked).toHaveCount(1);
   await expect(marked).toBeInViewport();
-  await expect(marked).toHaveAttribute("aria-level", "3");
+  // One of the 24 queries in a row of repeats, which opens for it.
+  await expect(marked).toHaveAttribute("aria-level", "4");
   await page.locator(".trw").evaluate((el) => el.scrollTo(0, 0));
   await expect(row(page, /^customer.load_methods,/)).toHaveAttribute("aria-expanded", "true");
+  await expect(row(page, /^24 × SELECT payment_methods/)).toHaveAttribute("aria-expanded", "true");
 
   await open(page, "span=00000000deadbeef");
   await expect(names(page)).toHaveText(TREE);
@@ -369,10 +375,10 @@ test("10. a link opens and marks its span, and Back and a reload keep it", async
   await expect(page.locator(".trw-line")).toHaveCount(0);
 
   await open(page, START);
-  await row(page, /^auth.verify_token,/).click();
+  await pick(row(page, /^auth.verify_token,/));
   await expect(marked).toContainText("auth.verify_token");
   await expect.poll(() => [param(page, "start"), param(page, "span")]).toEqual([TRACE_START, SPAN.auth]);
-  await row(page, /^respond,/).click();
+  await pick(row(page, /^respond,/));
   await expect(marked).toContainText("respond");
   await page.goBack();
   await expect(marked).toContainText("auth.verify_token");
@@ -407,61 +413,51 @@ test("11. rows open and close without a read", async ({ page }) => {
   await open(page);
   await expect(names(page)).toHaveText(TREE);
   await seed({ traces: [CHARGE] });
-  await row(page, /^customer.load_methods,/).locator(".trw-open").click();
-  await expect(row(page, /^SELECT payment_methods/).first()).toBeVisible();
-  await row(page, /^customer.load_methods,/).locator(".trw-open").click();
+  const queries = row(page, /^24 × SELECT payment_methods/);
+  const query = row(page, /^SELECT payment_methods/);
+  await toggle(row(page, /^customer.load_methods,/));
+  // Repeats side by side are one row, which opens to each of them.
+  await expect(queries.locator(".trw-count")).toHaveText("×24");
+  await expect(query).toHaveCount(0);
+  await toggle(queries);
+  await expect(query.first()).toBeVisible();
+  await toggle(queries);
+  await expect(query).toHaveCount(0);
+  await toggle(row(page, /^customer.load_methods,/));
   await expect(names(page)).toHaveText(TREE);
-  await button(page, "Collapse all").click();
+  // The first row closes the whole trace, and opens it as it was.
+  await toggle(row(page, /^POST \/v1\/charges,/));
   await expect(names(page)).toHaveText(["POST /v1/charges"]);
-  await button(page, "Expand all").click();
-  await expect(row(page, /^customer.load_methods,/)).toHaveAttribute("aria-expanded", "true");
-  await expect(row(page, /^SELECT payment_methods/).first()).toBeVisible();
+  await toggle(row(page, /^POST \/v1\/charges,/));
+  await expect(names(page)).toHaveText(TREE);
   expect([await reads("summary"), await reads("spans")]).toEqual([[], []]);
   expect(param(page, "span")).toBeNull();
 });
 
-test("12. Failed only and Logs change the rows", async ({ page }) => {
+test("12. a log stands under its span, and a span whose exception has no log says so itself", async ({ page }) => {
   await signIn(page);
   await open(page);
   await expect(names(page)).toHaveText(TREE);
-  await button(page, "Failed only").click();
-  await expect(button(page, "Failed only")).toHaveAttribute("aria-pressed", "true");
-  await expect(names(page)).toHaveText(["POST /v1/charges", "charges.create", "POST api.stripe.com/v1/charges", "ERROR CardDeclinedError: card_declined"]);
-  await button(page, "Logs").click();
-  await expect(names(page)).toHaveText(["POST /v1/charges", "charges.create", "POST api.stripe.com/v1/charges"]);
-  // Its log is hidden, so the span says that it has an exception.
-  await expect(row(page, /^POST api.stripe.com/).locator(".ah-badge")).toHaveText(["Failed", "Exception"]);
-  await button(page, "Failed only").click();
+  const call = row(page, /^POST api.stripe.com/);
+  const log = row(page, /^Log, ERROR CardDeclinedError/);
+  // The call has no spans of its own to open, so its log always shows.
+  await expect(call).not.toHaveAttribute("aria-expanded", /./);
+  await expect(log).toHaveAttribute("aria-level", "4");
+  await expect(call.locator(".ah-badge")).toHaveText(["Failed"]);
+  // Closing the span above takes both away.
+  await toggle(row(page, /^charges.create,/));
+  await expect(call).toHaveCount(0);
+  await expect(log).toHaveCount(0);
+
+  await one({ ...CHARGE, logs: [] });
+  await open(page);
   await expect(names(page)).toHaveText(TREE.filter((n) => !/^(ERROR|INFO)/.test(n)));
+  await expect(call.locator(".ah-badge")).toHaveText(["Failed", "Exception"]);
 
-  await one({ ...CHARGE, spans: CHARGE.spans.map((s) => ({ ...s, status: "ok", events: [] })), logs: [] });
+  // A log whose span is not stored stands beside the spans.
+  await one({ ...CHARGE, logs: [{ ...CHARGE.logs[0], span_id: sid(999) }] });
   await open(page);
-  await expect(rows(page).first()).toBeVisible();
-  await button(page, "Failed only").click();
-  await expect(box(page)).toContainText("No failed spans");
-  await expect(box(page)).toContainText("None of the spans shown failed.");
-  await button(page, "Show all spans").click();
-  await expect(names(page)).toHaveText(TREE.filter((n) => !/^(ERROR|INFO)/.test(n)));
-
-  // An exception whose span is not stored is a failure too, as long as Logs shows it.
-  await one({ ...CHARGE, spans: CHARGE.spans.map((s) => ({ ...s, status: "ok", events: [] })), logs: [{ ...CHARGE.logs[0], span_id: sid(999) }] });
-  await open(page);
-  await expect(rows(page).first()).toBeVisible();
-  await button(page, "Failed only").click();
-  await expect(names(page)).toHaveText(["ERROR CardDeclinedError: card_declined"]);
-  await button(page, "Logs").click();
-  await expect(box(page)).toContainText("No failed spans");
-
-  // An error log under closed rows shows when Logs is turned on after Failed only.
-  await one({ ...CHARGE, logs: [{ ...CHARGE.logs[0], span_id: SPAN.insertHold, exception: false }] });
-  await open(page);
-  await expect(rows(page).first()).toBeVisible();
-  await button(page, "Collapse all").click();
-  await button(page, "Logs").click();
-  await button(page, "Failed only").click();
-  await expect(row(page, /^Log, ERROR/)).toHaveCount(0);
-  await button(page, "Logs").click();
-  await expect(row(page, /^Log, ERROR/)).toBeVisible();
+  await expect(log).toHaveAttribute("aria-level", "1");
 });
 
 test("13. findings are told in a notice and marked on their spans", async ({ page }) => {
@@ -499,11 +495,11 @@ test("14. the link and the trace id can be copied, and the request opens in Expl
   await post("/__fake/requests", { project: "shop", rows: [{ id: "cmVxLTE", timestamp: TRACE_START, method: "POST", path: "/v1/charges", raw_path: "/v1/charges", status_code: 500, response_time_ms: 2410, environment: "production", consumer_id: "acme-mobile", consumer_name: "", trace_id: TRACE_ID }] });
   await signIn(page);
   await open(page, START);
-  await row(page, /^respond,/).click();
+  await pick(row(page, /^respond,/));
   await expect.poll(() => param(page, "span")).toBe(SPAN.respond);
   const copied = () => page.evaluate(() => navigator.clipboard.readText());
   await page.getByRole("button", { name: "Copy link to this trace" }).click();
-  await expect(page.locator(".trp-head__end")).toContainText("Copied");
+  await expect(page.getByRole("button", { name: "Copy link to this trace: copied" })).toBeVisible();
   const link = await copied();
   await page.getByRole("button", { name: "Copy the trace ID" }).click();
   await expect.poll(copied).toBe(TRACE_ID);
@@ -520,7 +516,7 @@ test("15. the keyboard moves, opens, closes and selects, with one tab stop", asy
   await signIn(page);
   await open(page);
   await expect(names(page)).toHaveText(TREE);
-  await button(page, "Collapse all").focus();
+  await button(page, "Copy the trace ID").focus();
   await page.keyboard.press("Tab");
   const now = page.locator('[role="treeitem"]:focus');
   await expect(now).toContainText("POST /v1/charges");
@@ -545,9 +541,14 @@ test("15. the keyboard moves, opens, closes and selects, with one tab stop", asy
   await page.keyboard.press("Enter");
   await expect(now).toHaveAttribute("aria-selected", "true");
   await expect.poll(() => param(page, "span")).toBe(SPAN.auth);
+  // With the details open, the arrows show each span moved to; the same row again closes them.
   await press("ArrowDown", "customer.load_methods");
-  await page.keyboard.press("Space");
   await expect.poll(() => param(page, "span")).toBe(SPAN.load);
+  const panel = page.getByRole("region", { name: "Span customer.load_methods" });
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(panel).toHaveCount(0);
+  await expect(now).toContainText("customer.load_methods");
 });
 
 test("16. HTML in names, services and messages is text", async ({ page }) => {
@@ -570,6 +571,8 @@ test("17. no serious accessibility problem in the trace and its states, light an
   test.setTimeout(120_000);
   const check = async (what: string, ready: Locator) => {
     await expect(ready).toBeVisible();
+    // The details fade in, and half-faded text has too little contrast.
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished)));
     const { violations } = await new AxeBuilder({ page }).include("main").analyze();
     const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
     expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`), what).toEqual([]);

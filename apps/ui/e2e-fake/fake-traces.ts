@@ -1,8 +1,9 @@
-// The query role's stored traces for the fake server: `GET /traces`, `/traces/histogram` and
-// `/traces/spans` over seeded rows, with the API's filters, order, cursor and limits
-// (internal/analytics/query/traces.go and trace_search.go). `fake-identity.ts` checks the user and
-// the project first. Types only are imported, because Node runs this file as it is.
-import type { SpanSearchRow, TraceHistogram, TraceRow } from "../src/lib/identity.ts";
+// The query role's stored traces for the fake server: `GET /traces`, `/traces/timeline`,
+// `/traces/shapes` and `/traces/facets`, and `GET /spans` and `/spans/timeline`, over seeded rows,
+// with the API's filters, order, cursor and limits (internal/analytics/query/traces.go,
+// trace_timeline.go, trace_shapes.go, trace_facets.go and span_list.go). `fake-identity.ts` checks
+// the user and the project first. Types only are imported, because Node runs this file as it is.
+import type { SpanList, SpanListRow, SpanTimeline, TraceFacet, TraceRow, TraceShape, TraceTimeline } from "../src/lib/identity.ts";
 
 /** One stored span of a seeded trace; what it leaves out is empty. */
 export interface FakeSpan {
@@ -13,15 +14,13 @@ export interface FakeSpan {
   duration_ms?: number;
   status?: "ok" | "error" | "unset";
   dep_kind?: string;
-  dep_system?: string;
-  dep_target?: string;
 }
 
 /** A seeded trace: the list's row, plus the apps and spans the filters look at. */
 export type FakeTrace = Partial<TraceRow> & { trace_id: string; app_ids?: string[]; stored_spans?: FakeSpan[] };
 
 /** The reads a test can make fail or wait: `more` is the list with a cursor, `check` its 7-day check. */
-export type TraceReadName = "list" | "more" | "check" | "histogram" | "spans";
+export type TraceReadName = "list" | "more" | "check" | "timeline" | "shapes" | "facets" | "spans" | "spanTimeline";
 
 export interface TraceSeed {
   rows?: FakeTrace[];
@@ -46,7 +45,23 @@ export const traceAppsDown = () => seed.apps_down === true;
 type Answer = { status: 200; body: unknown } | { status: 422 | 503; code: string };
 
 const RANGE_MS: Record<string, number> = { "1h": 3_600_000, "6h": 21_600_000, "24h": 86_400_000, "7d": 604_800_000 };
-const BOUNDS = [0, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10_000, 30_000, 60_000];
+/** The bucket widths of a timeline in seconds, finest first; one is picked that draws at most 100 bars. */
+const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10_800, 21_600, 43_200, 86_400];
+
+/** The buckets from `from` to `to`, each with what of `items` started in it, and the totals. */
+function overTime(items: readonly { at: number; failed: boolean; ms: number }[], from: number, to: number) {
+  const bucket_seconds = STEPS.find((n) => (to - from) / 1000 <= n * 100) ?? 86_400;
+  const step = bucket_seconds * 1000;
+  const buckets: { ts: string; n: number; ok: number; failed: number }[] = [];
+  for (let t = Math.floor(from / step) * step; t < to; t += step) {
+    const here = items.filter((x) => x.at >= t && x.at < t + step);
+    const failed = here.filter((x) => x.failed).length;
+    buckets.push({ ts: new Date(t).toISOString(), n: here.length, ok: here.length - failed, failed });
+  }
+  const ms = items.map((x) => x.ms).sort((a, b) => a - b);
+  const quantile = (q: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * q))] ?? 0;
+  return { bucket_seconds, buckets, total: items.length, failed: items.filter((x) => x.failed).length, p50_ms: quantile(0.5), p95_ms: quantile(0.95) };
+}
 
 const rowOf = ({ app_ids: _apps, stored_spans: spans = [], ...r }: FakeTrace): TraceRow => ({
   start: new Date().toISOString(),
@@ -71,12 +86,55 @@ const rowOf = ({ app_ids: _apps, stored_spans: spans = [], ...r }: FakeTrace): T
   ...r,
 });
 
-const encode = (sort: string, r: TraceRow) => Buffer.from(`${sort}:${r.duration_ms}:${Date.parse(r.start)}:${r.trace_id}`).toString("base64url");
+/** The stored spans of a trace, a millisecond after one another. */
+const spansOf = (t: FakeTrace): SpanListRow[] => {
+  const r = rowOf(t);
+  return (t.stored_spans ?? []).map((s, i) => ({
+    span_id: s.span_id ?? `${r.trace_id.slice(-12)}${(i + 1).toString(16).padStart(4, "0")}`,
+    trace_id: r.trace_id,
+    parent_span_id: "",
+    start: new Date(Date.parse(r.start) + i).toISOString(),
+    duration_ms: s.duration_ms ?? 0,
+    name: s.name,
+    service: s.service_name ?? r.services[0] ?? "",
+    kind: s.kind ?? "internal",
+    dep_kind: s.dep_kind ?? "",
+    error: s.status === "error",
+    root_method: r.method,
+    root_path: r.path,
+    environment: r.environment,
+  }));
+};
+
+type Sorted = { duration_ms: number; start: string };
+const encode = (sort: string, r: Sorted, id: string) => Buffer.from(`${sort}:${r.duration_ms}:${Date.parse(r.start)}:${id}`).toString("base64url");
+
+/** One page of `all` in the asked order; null when the cursor is not one of its rows. */
+function pageOf<T extends Sorted>(all: T[], idOf: (row: T) => string, p: URLSearchParams): { page: T[]; next_cursor: string } | null {
+  const sort = p.get("sort") || "latest";
+  const latest = (a: T, b: T) => Date.parse(b.start) - Date.parse(a.start) || idOf(a).localeCompare(idOf(b));
+  const listed = [...all].sort((a, b) => (sort === "slowest" ? b.duration_ms - a.duration_ms : 0) || latest(a, b));
+  const cursor = p.get("cursor");
+  const skip = cursor ? listed.findIndex((r) => encode(sort, r, idOf(r)) === cursor) + 1 : 0;
+  if (cursor && !skip) return null;
+  const limit = Number(p.get("limit") || 50);
+  const page = listed.slice(skip, skip + limit);
+  return { page, next_cursor: skip + limit < listed.length ? encode(sort, page[page.length - 1], idOf(page[page.length - 1])) : "" };
+}
+
+const nameOfRead = (path: string, p: URLSearchParams): TraceReadName => {
+  if (path.endsWith("/spans/timeline")) return "spanTimeline";
+  if (path.endsWith("/spans")) return "spans";
+  if (path.endsWith("/timeline")) return "timeline";
+  if (path.endsWith("/shapes")) return "shapes";
+  if (path.endsWith("/facets")) return "facets";
+  return p.get("cursor") ? "more" : p.get("limit") === "1" ? "check" : "list";
+};
 
 export async function tracesAnswer(path: string, p: URLSearchParams): Promise<Answer> {
   const { rows = [], fail = [], delay_ms: delays = {} } = seed;
   const get = (key: string) => p.get(key) ?? "";
-  const read: TraceReadName = path.endsWith("/histogram") ? "histogram" : path.endsWith("/spans") ? "spans" : get("cursor") ? "more" : get("limit") === "1" ? "check" : "list";
+  const read = nameOfRead(path, p);
   reads.push({ read, query: Object.fromEntries([...p].filter(([k]) => k !== "project")) });
   // Taken before the wait, so a test can change what the next read does while this one waits.
   const wait = delays[read] ?? 0;
@@ -85,83 +143,98 @@ export async function tracesAnswer(path: string, p: URLSearchParams): Promise<An
 
   const to = Date.parse(get("to")) || Date.now() + 1000;
   const from = Date.parse(get("from")) || to - (RANGE_MS[get("range")] ?? RANGE_MS["24h"]);
-  const inScope = (t: FakeTrace, r: TraceRow) => {
-    const at = Date.parse(r.start);
-    return at >= from && at < to && (!get("env") || r.environment === get("env")) && (!get("app") || (t.app_ids ?? []).includes(get("app")));
-  };
-  const isSpan = (s: FakeSpan) => (!get("span_kind") || s.kind === get("span_kind")) && (!get("dep_kind") || s.dep_kind === get("dep_kind"));
   const window = { range: get("range") || "24h", from: new Date(from).toISOString(), to: new Date(to).toISOString() };
-
-  if (read === "spans") {
-    const name = get("name").trim().toLowerCase();
-    if (!name && !get("span_kind") && !get("dep_kind")) return { status: 422, code: "validation_failed" };
-    const limit = Number(get("limit") || 50);
-    const found = rows.flatMap((t): SpanSearchRow[] => {
-      const r = rowOf(t);
-      if (!inScope(t, r)) return [];
-      const hits = (t.stored_spans ?? []).filter((s) => isSpan(s) && s.name.toLowerCase().includes(name) && (!get("status") || (s.status === "error") === (get("status") === "error")));
-      if (!hits.length) return [];
-      const ms = (s: FakeSpan) => s.duration_ms ?? 0;
-      const slowest = hits.reduce((a, b) => (ms(b) > ms(a) ? b : a));
-      return [
-        {
-          trace_id: r.trace_id,
-          matches: hits.length,
-          errors: hits.filter((s) => s.status === "error").length,
-          first: r.start,
-          total_ms: hits.reduce((n, s) => n + ms(s), 0),
-          method: r.method,
-          path: r.path,
-          span_id: slowest.span_id ?? "00f067aa0ba902b7",
-          name: slowest.name,
-          kind: slowest.kind ?? "internal",
-          service_name: slowest.service_name ?? r.services[0] ?? "",
-          duration_ms: ms(slowest),
-          status: slowest.status ?? "ok",
-          dep_kind: slowest.dep_kind ?? "",
-          dep_system: slowest.dep_system ?? "",
-          dep_target: slowest.dep_target ?? "",
-          dep_operation: "",
-        },
-      ];
-    });
-    found.sort((a, b) => b.duration_ms - a.duration_ms || a.trace_id.localeCompare(b.trace_id));
-    return { status: 200, body: { ...window, searched: "stored_spans", traces: found.slice(0, limit), more: found.length > limit } };
-  }
-
-  const matching = rows.flatMap((t) => {
-    const r = rowOf(t);
-    const ok =
-      inScope(t, r) &&
-      (!get("method") || r.method === get("method").toUpperCase()) &&
-      (!get("path") || r.path === get("path")) &&
-      (!get("consumer") || r.consumer_id === get("consumer")) &&
-      (!get("kind") || r.kind === get("kind")) &&
-      (!get("status") || r.errors > 0 === (get("status") === "error")) &&
-      ((!get("span_kind") && !get("dep_kind")) || (t.stored_spans ?? []).some(isSpan));
-    return ok ? [r] : [];
-  });
-  if (read === "histogram") {
-    const buckets = BOUNDS.map((min_ms, i) => {
-      const max_ms = BOUNDS[i + 1] ?? null;
-      return { min_ms, max_ms, traces: matching.filter((r) => r.duration_ms >= min_ms && (max_ms === null || r.duration_ms < max_ms)).length };
-    });
-    return { status: 200, body: { ...window, total: matching.length, buckets } satisfies TraceHistogram };
-  }
-
   const min = Number(get("min_duration_ms"));
   const max = Number(get("max_duration_ms"));
   if (max > 0 && max <= min) return { status: 422, code: "validation_failed" };
-  const sort = get("sort") || "latest";
-  const latest = (a: TraceRow, b: TraceRow) => Date.parse(b.start) - Date.parse(a.start) || a.trace_id.localeCompare(b.trace_id);
-  const listed = matching.filter((r) => r.duration_ms >= min && (!max || r.duration_ms < max)).sort((a, b) => (sort === "slowest" ? b.duration_ms - a.duration_ms : 0) || latest(a, b));
-  let skip = 0;
-  if (get("cursor")) {
-    skip = listed.findIndex((r) => encode(sort, r) === get("cursor")) + 1;
-    if (!skip) return { status: 422, code: "validation_failed" };
+  const lasts = (ms: number) => ms >= min && (!max || ms < max);
+  const holds = (text: string, part: string) => text.toLowerCase().includes(part.trim().toLowerCase());
+
+  if (read === "shapes") {
+    const ids = p.getAll("trace_id");
+    const traces = rows.filter((t) => ids.includes(t.trace_id)).map((t): TraceShape => {
+      const r = rowOf(t);
+      const spans = spansOf(t).map((s, i) => ({ span_id: s.span_id, parent_id: "", service: s.service, app_id: t.app_ids?.[0] ?? "", kind: s.kind, dep_kind: s.dep_kind, name: s.name, start_ms: i, duration_ms: s.duration_ms, error: s.error }));
+      return { trace_id: r.trace_id, start: r.start, duration_ms: r.duration_ms, spans, truncated: false };
+    });
+    return { status: 200, body: { traces } };
   }
-  const limit = Number(get("limit") || 50);
-  const page = listed.slice(skip, skip + limit);
-  const next_cursor = skip + limit < listed.length ? encode(sort, page[page.length - 1]) : "";
-  return { status: 200, body: { ...window, total: listed.length, traces: page, next_cursor } };
+
+  /** The rows in the window that every filter but those of `without` lets through. */
+  const matching = (without: readonly string[] = []) => {
+    const ask = (key: string) => (without.includes(key) ? "" : get(key));
+    return rows.filter((t) => {
+      const r = rowOf(t);
+      const at = Date.parse(r.start);
+      // One stored span meets all the span conditions together.
+      const isSpan = (s: SpanListRow) =>
+        (!get("span_kind") || s.kind === get("span_kind")) && (!get("dep_kind") || s.dep_kind === get("dep_kind")) && holds(s.name, get("span_name")) && (!get("span_service") || s.service === get("span_service"));
+      const bySpan = ["span_kind", "dep_kind", "span_name", "span_service"].some((key) => get(key));
+      return (
+        at >= from && at < to &&
+        (!get("env") || r.environment === get("env")) &&
+        (!ask("app") || (t.app_ids ?? []).includes(ask("app"))) &&
+        (!ask("method") || r.method === ask("method").toUpperCase()) &&
+        (!ask("path") || r.path === ask("path")) &&
+        (!get("consumer") || r.consumer_id === get("consumer")) &&
+        (!ask("kind") || r.kind === ask("kind")) &&
+        (!ask("status") || r.errors > 0 === (ask("status") === "error")) &&
+        lasts(r.duration_ms) &&
+        (!bySpan || spansOf(t).some(isSpan))
+      );
+    });
+  };
+
+  if (read === "spans" || read === "spanTimeline") {
+    const found = rows
+      .filter((t) => !get("app") || (t.app_ids ?? []).includes(get("app")))
+      .flatMap(spansOf)
+      .filter((s) => {
+        const at = Date.parse(s.start);
+        return (
+          at >= from && at < to &&
+          (!get("env") || s.environment === get("env")) &&
+          (!get("service") || s.service === get("service")) &&
+          holds(s.name, get("name")) &&
+          (!get("span_kind") || s.kind === get("span_kind")) &&
+          (!get("dep_kind") || s.dep_kind === get("dep_kind")) &&
+          (!get("status") || s.error === (get("status") === "error")) &&
+          (!get("method") || s.root_method === get("method")) &&
+          (!get("path") || s.root_path === get("path")) &&
+          lasts(s.duration_ms)
+        );
+      });
+    if (read === "spanTimeline") {
+      const { buckets, ...totals } = overTime(found.map((s) => ({ at: Date.parse(s.start), failed: s.error, ms: s.duration_ms })), from, to);
+      return { status: 200, body: { ...window, ...totals, buckets: buckets.map(({ n, ...b }) => ({ ...b, spans: n })) } satisfies SpanTimeline };
+    }
+    const listed = pageOf(found, (s) => s.span_id, p);
+    if (!listed) return { status: 422, code: "validation_failed" };
+    return { status: 200, body: { ...window, total: found.length, spans: listed.page, next_cursor: listed.next_cursor } satisfies SpanList };
+  }
+
+  if (read === "facets") {
+    const field = get("field") as TraceFacet["field"];
+    // The field's own filter is left out, so its other values keep their counts.
+    const own = { status: ["status"], kind: ["kind"], app: ["app"], endpoint: ["method", "path"] }[field];
+    if (!own) return { status: 422, code: "validation_failed" };
+    const counts = new Map<string, number>();
+    for (const t of matching(own)) {
+      const r = rowOf(t);
+      const values = field === "status" ? [r.errors > 0 ? "error" : "ok"] : field === "kind" ? [r.kind] : field === "app" ? (t.app_ids ?? []) : [r.path && `${r.method} ${r.path}`];
+      for (const v of values) if (v && holds(v, get("q"))) counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+    const limit = Number(get("limit") || 10);
+    const all = [...counts].map(([value, traces]) => ({ value, traces })).sort((a, b) => b.traces - a.traces || a.value.localeCompare(b.value));
+    return { status: 200, body: { ...window, field, values: all.slice(0, limit), has_more: all.length > limit } satisfies TraceFacet & typeof window };
+  }
+
+  const found = matching().map(rowOf);
+  if (read === "timeline") {
+    const { buckets, ...totals } = overTime(found.map((r) => ({ at: Date.parse(r.start), failed: r.errors > 0, ms: r.duration_ms })), from, to);
+    return { status: 200, body: { ...window, ...totals, buckets: buckets.map(({ n, ...b }) => ({ ...b, traces: n })) } satisfies TraceTimeline };
+  }
+  const listed = pageOf(found, (r) => r.trace_id, p);
+  if (!listed) return { status: 422, code: "validation_failed" };
+  return { status: 200, body: { ...window, total: found.length, traces: listed.page, next_cursor: listed.next_cursor } };
 }
