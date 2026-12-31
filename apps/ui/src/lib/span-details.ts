@@ -34,16 +34,35 @@ export function exceptionAbove(tree: LoadedSpans, spanId: string): { id: string;
   return n?.type === "span" ? { id: n.span.span_id, name: n.span.name } : null;
 }
 
-/** When a log was written, by what, and where in the code; what is not known is left out. */
-export function logFacts({ log, code }: Pick<LogDetail, "log" | "code">, tz: string): [label: "Time" | "Logger" | "Code", value: string][] {
+export type LogFact = "Time" | "Logger" | "Code" | "Release";
+
+/** When a log was written, by what, where in the code, and in which release; what is not known is left out. */
+export function logFacts({ log, code, release }: Pick<LogDetail, "log" | "code" | "release">, tz: string): [label: LogFact, value: string][] {
   const file = code?.file ? (code.line > 0 ? `${code.file}:${code.line}` : code.file) : "";
-  const all: [label: "Time" | "Logger" | "Code", value: string][] = [
+  const all: [label: LogFact, value: string][] = [
     ["Time", formatExact(log.timestamp, tz)],
     ["Logger", log.logger_name],
     ["Code", [file, code?.function].filter(Boolean).join(" in ")],
+    ["Release", release],
   ];
   return all.filter(([, value]) => value !== "");
 }
+
+/**
+ * What an error log says that the exception view does not: the words written with the exception
+ * (SDKs keep them as `log.message`), or a message its payload replaces. "" when it is all there.
+ */
+export function errorWords({ log, attributes, payload }: Pick<LogDetail, "log" | "attributes" | "payload">): string {
+  const words = (attributes?.["log.message"] || log.message).trim();
+  const type = attributes?.["exception.type"] ?? "";
+  const message = attributes?.["exception.message"] ?? "";
+  const shown = [`${type}: ${message}`, message, payload || attributes?.["exception.stacktrace"] || log.message];
+  return shown.some((text) => text.includes(words)) ? "" : words;
+}
+
+/** The attributes of an error log that neither the exception view nor `errorWords` shows. */
+export const otherAttributes = (attributes: Record<string, string> | null): Record<string, string> =>
+  Object.fromEntries(Object.entries(attributes ?? {}).filter(([key]) => key !== "log.message" && !key.startsWith("exception.")));
 
 /** Why a log of the list stands under no span. */
 export const looseReason = (log: Pick<LightLog, "span_id">): string =>

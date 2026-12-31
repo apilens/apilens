@@ -117,7 +117,7 @@ test("2. a log picked in the tree is open and marked in its span's panel", async
   await expect(button(entry(page, "charge declined"), "Show details")).toBeVisible();
   await expect.poll(() => [param(page, "span")]).toEqual([S.publish]);
   // Read, not only asked for.
-  await expect(entry(page, "published")).toContainText("Nothing more is stored for this log.");
+  await expect(entry(page, "published")).toContainText("No other details for this log.");
   expect([await logReads(LOG.bare), await logReads(LOG.full)]).toEqual([1, 0]);
   // Hidden, and picked again: it opens again, from what was read.
   await button(entry(page, "published"), "Hide details").click();
@@ -138,12 +138,13 @@ test("3. a log that fails, is gone or has nothing more says so, and the rest sta
   await expect(page.getByRole("heading", { name: "Links" })).toBeVisible();
   await seed();
   await button(log, "Try again").click();
+  await expect(log).toBeFocused();
   await expect(log.locator(".trs-row")).toHaveCount(5);
   await expect(log.getByRole("alert")).toHaveCount(0);
 
   const bare = entry(page, "published");
   await button(bare, "Show details").click();
-  await expect(bare).toContainText("Nothing more is stored for this log.");
+  await expect(bare).toContainText("No other details for this log.");
   expect(await details(bare)).toEqual(["Time: Dec 27, 2026, 14:58:13.402 UTC"]);
 
   await open(page, S.publish);
@@ -201,6 +202,58 @@ async function looseLogs(page: Page) {
   await pick(twice.nth(1));
   await expect(logPanel(page)).toHaveCount(0);
 }
+
+test("3b. an error log shows what its exception view leaves out", async ({ page }) => {
+  await post("/__fake/trace", {
+    traces: [{
+      ...TRACE,
+      logs: [
+        { id: "ZXJyMQ", span_id: S.publish, timestamp: after(401), level: "ERROR", message: "CardDeclinedError: card_declined", exception: true, logger_name: "apilens.exception", release: "v2.4.0", attributes: { "exception.type": "CardDeclinedError", "exception.message": "card_declined", "log.message": "could not charge card 42", "log.logger": "charges", charge: "ch_1" }, payload: STACK },
+        { id: "ZXJyMg", span_id: S.publish, timestamp: after(402), level: "ERROR", message: "settle failed", logger_name: "settle", payload: '{"batch":7}', code: { file: "/app/settle.py", line: 9, function: "run" } },
+      ],
+    }],
+  });
+  await signIn(page);
+  await open(page, S.publish);
+  const [raised, plain] = [page.locator(".trs-errcard").nth(0), page.locator(".trs-errcard").nth(1)];
+  await expect(raised).toContainText("could not charge card 42");
+  await expect(raised).toContainText("stripe_client.py:142");
+  await expect(raised.locator(".trs-row")).toHaveCount(0);
+  await button(raised, "Show details").click();
+  expect(await details(raised)).toEqual(["Time: Dec 27, 2026, 14:58:13.401 UTC", "Logger: apilens.exception", "Release: v2.4.0", "charge: ch_1", "log.logger: charges"]);
+  await expect(plain).toContainText("settle failed");
+  await expect(plain).toContainText('{"batch":7}');
+  await button(plain, "Show details").click();
+  expect(await details(plain)).toEqual(["Time: Dec 27, 2026, 14:58:13.402 UTC", "Logger: settle", "Code: /app/settle.py:9 in run"]);
+});
+
+test("3c. a span with hundreds of errors reads its details first, and an error when it is about to be seen", async ({ page }) => {
+  await post("/__fake/trace", {
+    traces: [{ ...TRACE, logs: Array.from({ length: 300 }, (_, i) => ({ id: `ZXJy${i}`, span_id: S.publish, timestamp: after(401 + i), level: "ERROR", message: `failure ${i}.` })) }],
+  });
+  await signIn(page);
+  await open(page, S.publish);
+  await expect(page.getByRole("heading", { name: "Links" })).toBeAttached();
+  const all = (await (await fetch(`${IDENTITY}/__fake/trace`)).json()) as { reads: { read: string }[] };
+  const order = all.reads.map((r) => r.read).filter((r) => r === "span" || r === "log");
+  expect(order[0]).toBe("span");
+  expect(order.filter((r) => r === "log").length).toBeLessThan(40);
+  const list = page.locator(".trs-loglist > li");
+  await expect(list).toHaveCount(50);
+  await button(page, "Show all 300 logs").click();
+  await expect(list).toHaveCount(300);
+  await expect(list.nth(50)).toBeFocused();
+  expect(await logReads()).toBeLessThan(80);
+
+  // One past the first 50, picked in the tree, is in the list.
+  await open(page, S.publish);
+  await expect(list).toHaveCount(50);
+  await row(page, /^Log, ERROR failure 0\./).focus();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".trs-errcard.is-focused")).toContainText("failure 299.");
+  await expect(page.locator(".trs-errcard.is-focused")).toBeInViewport();
+});
 
 test("4. a log that stands under no span opens in the panel's place, and the link lets go of the span", async ({ page }) => {
   await signIn(page);
@@ -328,9 +381,18 @@ test("6. a span's links lead to spans of this trace and to other traces", async 
   await page.waitForURL((url) => url.pathname === `/project/shop/traces/${OTHER}` && url.searchParams.get("span") === sid(7));
   await open(page, S.query);
   await expect(page.getByRole("heading", { name: "Links" })).toHaveCount(0);
+
+  // The linked span is a child of one of several repeats, which are folded in one row.
+  const messages = [0, 1, 2].flatMap((n) => [span(sid(20 + n), "process message", 100 + n * 10, 8), span(sid(30 + n), `SELECT job ${n}`, 101 + n * 10, 2, { parent_span_id: sid(20 + n) })]);
+  await post("/__fake/trace", { traces: [{ ...TRACE, logs: [], spans: [span(S.root, "POST /v1/charges", 0, 900, { parent_span_id: "", links: [{ trace_id: TRACE_ID, span_id: sid(31) }] }), ...messages] }] });
+  await open(page, S.root);
+  await expect(row(page, /^3 × process message/)).toBeVisible();
+  await button(page.getByRole("region", { name: "Links" }), "SELECT job 1").click();
+  await expect(marked(page)).toContainText("SELECT job 1");
+  await expect(marked(page)).toBeFocused();
 });
 
-const POINTER = "The exception is stored on POST /v1/charges.";
+const POINTER = "An exception is stored on POST /v1/charges.";
 /** Scenario 7 once the details are read, on the page and in the drawer. */
 async function toTheException(page: Page) {
   await expect(spanPanel(page).getByText(POINTER)).toBeVisible();
@@ -349,12 +411,23 @@ test("7. a failed span points to the span above it that holds the exception", as
     await button(log, "Show details").click();
     await expect(log).toContainText("Logger");
   };
-  await seed({ delay_ms: { span: 4000 } });
+  // The read of the span waits until the test lets it go.
+  let letGo = () => {};
+  const held = new Promise<void>((done) => {
+    letGo = done;
+  });
+  await page.route(`**/spans/${S.query}*`, async (route) => {
+    await held;
+    await route.continue();
+  });
   await open(page, S.query);
   await expect(page.getByLabel("Loading span details")).toBeVisible();
   await expect(spanPanel(page).getByText(POINTER)).toBeVisible();
   await own();
   await expect(page.getByLabel("Loading span details")).toBeVisible();
+  letGo();
+  await expect(page.getByLabel("Loading span details")).toHaveCount(0);
+  await page.unroute(`**/spans/${S.query}*`);
   await seed({ fail: ["span"] });
   await open(page, S.query);
   await expect(spanPanel(page).getByRole("alert")).toContainText("Couldn’t load this span’s details.");
@@ -368,7 +441,7 @@ test("7. a failed span points to the span above it that holds the exception", as
     await pick(row(page, name));
     await expect(spanPanel(page)).toBeVisible();
     await expect(page.getByLabel("Loading span details")).toHaveCount(0);
-    await expect(page.getByText("The exception is stored on")).toHaveCount(0);
+    await expect(page.getByText("An exception is stored on")).toHaveCount(0);
   }
 });
 

@@ -107,7 +107,15 @@ export function Waterfall({
   /** The open log that stands under no span, by the key of its row: the API can list one id twice. */
   const [loose, setLoose] = useState<string | null>(null);
   const looseLog = useMemo(() => tree.roots.flatMap((n) => (n.type === "log" && n.key === loose ? [n.log] : []))[0], [tree, loose]);
-  const panelSpan = panel && !looseLog ? tree.spans.get(selected) : undefined;
+  /** The span shown after such a log, until the link names it: the panel does not close in between. */
+  const [next, setNext] = useState<string | null>(null);
+  useEffect(() => {
+    if (next === selected) setNext(null);
+  }, [next, selected]);
+  const current = next ?? selected;
+  const panelSpan = panel && !looseLog ? tree.spans.get(current) : undefined;
+  /** Kept between renders, because the panel renders again only when what it is given changes. */
+  const panelLogs = useMemo(() => (panelSpan?.children ?? []).flatMap((c) => (c.type === "log" ? [{ key: c.key, log: c.log }] : [])), [panelSpan]);
   const panelOpen = looseLog !== undefined || panelSpan !== undefined;
   const closePanel = useCallback(() => {
     setPanel(false);
@@ -119,14 +127,15 @@ export function Waterfall({
   // Back or Forward from such a log: it gives way to what the link then names. The link itself cannot
   // tell, because it is read a moment later, and may name the same span as before the log.
   useEffect(() => {
-    if (loose === null) return;
+    if (loose === null && next === null) return;
     const onMove = () => {
       setLoose(null);
+      setNext(null);
       setPanel(true);
     };
     window.addEventListener("popstate", onMove);
     return () => window.removeEventListener("popstate", onMove);
-  }, [loose]);
+  }, [loose, next]);
   // Esc closes the panel before anything else takes it (the drawer's own Esc reads `defaultPrevented`).
   useEffect(() => {
     if (!panelOpen) return;
@@ -149,7 +158,12 @@ export function Waterfall({
   const [drag, setDrag] = useState<{ x0: number; x1: number } | null>(null);
   const view = useMemo<TimeWindow>(() => win ?? { from: 0, to: tree.totalMs }, [win, tree]);
 
-  const keep = useMemo(() => new Set(selected ? [selected] : []), [selected]);
+  /** The span shown and those above it: a group of repeats that holds one of them stays open. */
+  const keep = useMemo(() => {
+    const out = new Set<string>();
+    for (let n: TreeNode | null | undefined = tree.spans.get(current); n; n = n.parent) if (n.type === "span") out.add(n.span.span_id);
+    return out;
+  }, [tree, current]);
   const rows = useMemo(() => visibleRows(tree, { logs, failedOnly, open, keep, group: true }), [tree, logs, failedOnly, open, keep]);
   const indexes = useMemo(() => new Map(rows.map((r, i) => [r.key, i])), [rows]);
   const badges = useMemo(() => {
@@ -253,36 +267,35 @@ export function Waterfall({
   /** Opens a log that stands under no span, and takes the span out of the link. */
   const showLoose = useCallback((key: string, how?: "replace") => {
     setLoose(key);
+    setNext(null);
     setPanel(false);
     onSelect("", how);
   }, [onSelect]);
+  const showSpan = useCallback((id: string, how?: "replace") => {
+    if (loose !== null || next !== null) setNext(id);
+    setLoose(null);
+    setPanel(true);
+    onSelect(id, how);
+  }, [onSelect, loose, next]);
   const pick = useCallback((r: TreeRow) => {
     if (r.type === "span") {
       setFocusLog(null);
       // The open row again closes its panel; any other span opens (or switches) it.
-      if (panelSpan && r.span.span_id === selected) setPanel(false);
-      else {
-        setLoose(null);
-        setPanel(true);
-        onSelect(r.span.span_id);
-      }
+      if (panelSpan && r.span.span_id === current) setPanel(false);
+      else showSpan(r.span.span_id);
     } else if (r.type === "log" && tree.spans.has(r.log.span_id)) {
-      const { id } = r.log;
-      setFocusLog((last) => ({ id, n: (last?.n ?? 0) + 1 }));
-      setLoose(null);
-      setPanel(true);
-      onSelect(r.log.span_id);
+      const { key } = r;
+      setFocusLog((last) => ({ key, n: (last?.n ?? 0) + 1 }));
+      showSpan(r.log.span_id);
     } else if (r.type === "log") {
       if (r.key === loose) closePanel();
       else showLoose(r.key);
     } else toggle(r.key);
-  }, [onSelect, toggle, panelSpan, selected, tree, loose, closePanel, showLoose]);
+  }, [toggle, panelSpan, current, tree, loose, closePanel, showLoose, showSpan]);
   /** Shows another span from the panel: its row comes into view and takes the focus. */
   const choose = useCallback((spanId: string) => {
     setFocusLog(null);
-    setLoose(null);
-    setPanel(true);
-    if (spanId === selected) {
+    if (spanId === selected && next === null) {
       // The link does not change, so the effect that follows it has nothing to do.
       reveal.current = spanKey(spanId);
       setFocusKey(spanKey(spanId));
@@ -292,8 +305,8 @@ export function Waterfall({
       return;
     }
     chosen.current = spanId;
-    onSelect(spanId);
-  }, [onSelect, selected, tree]);
+    showSpan(spanId);
+  }, [showSpan, selected, next, tree]);
 
   const moveTo = (i: number) => {
     takeFocus.current = true;
@@ -303,11 +316,8 @@ export function Waterfall({
     // With a panel open the arrows walk it: the span, or the log under no span, moved to is shown.
     const r = rows[i];
     if (!panelOpen) return;
-    if (r.type === "span") {
-      setLoose(null);
-      setPanel(true);
-      onSelect(r.span.span_id, "replace");
-    } else if (r.type === "log" && !tree.spans.has(r.log.span_id)) showLoose(r.key, "replace");
+    if (r.type === "span") showSpan(r.span.span_id, "replace");
+    else if (r.type === "log" && !tree.spans.has(r.log.span_id)) showLoose(r.key, "replace");
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const row = rows[focused];
@@ -413,7 +423,7 @@ export function Waterfall({
                     index={i}
                     view={view}
                     scale={scale}
-                    selected={looseLog ? r.key === loose : r.type === "span" && r.span.span_id === selected}
+                    selected={looseLog ? r.key === loose : r.type === "span" && r.span.span_id === current}
                     focusable={i === focused}
                     badges={r.type === "span" ? badges.get(r.span.span_id) : undefined}
                     exception={r.type === "span" && r.span.has_exception && !told.has(r.span.span_id)}
@@ -440,11 +450,9 @@ export function Waterfall({
             traceId={details.traceId}
             start={details.start}
             span={panelSpan.span}
-            offsetMs={panelSpan.at - tree.startMs}
-            logs={panelSpan.children.flatMap((c) => (c.type === "log" ? [c.log] : []))}
+            logs={panelLogs}
             focusLog={focusLog}
             traceStartMs={tree.startMs}
-            childSpans={panelSpan.children.flatMap((c) => (c.type === "span" ? [c.span] : []))}
             tree={tree}
             onSelect={choose}
             onClose={closePanel}

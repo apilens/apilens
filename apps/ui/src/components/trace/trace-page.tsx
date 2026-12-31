@@ -161,7 +161,8 @@ export function TracePage({
 
   /** Shows a span, or "" for none, such as for a log that stands under no span. */
   const select = useCallback((span: string, how: "push" | "replace" = "push") => {
-    if (span === link.span) return;
+    // The address itself: `link` follows it a moment later, and keys can come faster.
+    if (span === parseTraceLink(paramsRecord(new URLSearchParams(window.location.search))).span) return;
     if (drawer) drawer.go({ start: link.start, span });
     else if (how === "replace") window.history.replaceState(null, "", traceHref(project, traceId, { start: link.start, span }));
     else window.history.pushState(null, "", traceHref(project, traceId, { start: link.start, span }));

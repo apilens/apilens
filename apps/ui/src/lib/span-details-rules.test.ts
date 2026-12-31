@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LightLog, LightSpan, LogDetail, LogRow } from "./identity";
-import { exceptionAbove, linkTarget, logFacts, looseReason } from "./span-details";
+import { errorWords, exceptionAbove, linkTarget, logFacts, looseReason, otherAttributes } from "./span-details";
 import { buildTree } from "./trace-tree";
 
 const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
@@ -48,13 +48,26 @@ describe("exceptionAbove", () => {
 
 describe("a log", () => {
   it("6. lists the facts it has", () => {
-    const facts = (code: LogDetail["code"], logger_name = "") => logFacts({ log: { timestamp: "2026-12-27T14:58:15.15Z", logger_name } as LogRow, code }, "UTC");
+    const facts = (code: LogDetail["code"], logger_name = "", release = "") => logFacts({ log: { timestamp: "2026-12-27T14:58:15.15Z", logger_name } as LogRow, code, release }, "UTC");
     const time = ["Time", "Dec 27, 2026, 14:58:15.150 UTC"];
-    expect(facts({ file: "/app/charges.py", line: 71, function: "create" }, "charges")).toEqual([time, ["Logger", "charges"], ["Code", "/app/charges.py:71 in create"]]);
+    expect(facts({ file: "/app/charges.py", line: 71, function: "create" }, "charges", "v2.4.0")).toEqual([time, ["Logger", "charges"], ["Code", "/app/charges.py:71 in create"], ["Release", "v2.4.0"]]);
     expect(facts(null)).toEqual([time]);
     expect(facts({ file: "/app/charges.py", line: 0, function: "create" })).toEqual([time, ["Code", "/app/charges.py in create"]]);
     expect(facts({ file: "/app/charges.py", line: 71, function: "" })).toEqual([time, ["Code", "/app/charges.py:71"]]);
     expect(facts({ file: "", line: 0, function: "create" })).toEqual([time, ["Code", "create"]]);
+  });
+
+  it("6b. says what an exception view leaves out of an error log", () => {
+    const words = (message: string, attributes: Record<string, string> | null, payload = "") => errorWords({ log: { message } as LogRow, attributes, payload });
+    const raised = { "exception.type": "CardError", "exception.message": "declined" };
+    expect(words("CardError: declined", raised, "Traceback\nCardError: declined")).toBe("");
+    expect(words("CardError: declined", raised)).toBe("");
+    expect(words("CardError: declined", { ...raised, "log.message": "could not charge card 42" }, "Traceback\nCardError: declined")).toBe("could not charge card 42");
+    // Without a payload the view shows the message; another payload takes its place.
+    expect(words("charge failed", null)).toBe("");
+    expect(words("charge failed", {}, '{"charge":"ch_1"}')).toBe("charge failed");
+    expect(otherAttributes({ ...raised, "log.message": "x", "log.logger": "charges", charge: "ch_1" })).toEqual({ "log.logger": "charges", charge: "ch_1" });
+    expect(otherAttributes(null)).toEqual({});
   });
 
   it("7. says why it stands under no span", () => {
