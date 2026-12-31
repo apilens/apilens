@@ -1,6 +1,7 @@
 // GET /api/projects/{slug}/traces/{trace id}/logs/{log id}: one log of the trace in full (its whole
 // message, payload and attributes), from `GET /logs/{id}` as the signed-in user, for the span panel's
-// Logs. Answers `{ok: true, log}` or `{ok: false, code}` (`session_expired` with 401).
+// Logs. Answers `{ok: true, log}` or `{ok: false, code}` (`not_found` when it is not stored or belongs
+// to another trace; `session_expired` with 401).
 import { type NextRequest, NextResponse } from "next/server";
 import { isProjectSlug } from "@/lib/api-keys";
 import { InputError, ROUTE_ERROR_CODES, checkRequest, fromError } from "@/lib/auth-routes";
@@ -19,6 +20,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ proj
       checkTraceIds(traceId);
       if (!LOG_ID.test(logId)) throw new InputError(404, "not_found", "log not found");
       const log = await session.call((o) => identity().getLog(project, logId, o));
+      if (log.log.trace_id !== traceId) throw new InputError(404, "not_found", "log not found");
       return NextResponse.json({ ok: true, log } satisfies TraceLogAnswer, { headers: { "Cache-Control": "no-store" } });
     } catch (err) {
       if (isSessionExpired(err)) throw err;

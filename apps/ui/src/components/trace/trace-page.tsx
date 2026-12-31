@@ -159,9 +159,10 @@ export function TracePage({
   const rooted = useMemo(() => (trace ? withBrowserRoot(trace, facts?.browser) : null), [trace, facts?.browser]);
   const tree = useMemo(() => rooted && buildTree(rooted.trace), [rooted]);
 
-  /** The body's view: the waterfall, or every log of the trace (when it has some). */
+  /** Shows a span, or "" for none, such as for a log that stands under no span. */
   const select = useCallback((span: string, how: "push" | "replace" = "push") => {
-    if (span === link.span) return;
+    // The address itself: `link` follows it a moment later, and keys can come faster.
+    if (span === parseTraceLink(paramsRecord(new URLSearchParams(window.location.search))).span) return;
     if (drawer) drawer.go({ start: link.start, span });
     else if (how === "replace") window.history.replaceState(null, "", traceHref(project, traceId, { start: link.start, span }));
     else window.history.pushState(null, "", traceHref(project, traceId, { start: link.start, span }));
