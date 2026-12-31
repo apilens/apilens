@@ -401,6 +401,30 @@ test("5b. keys pressed faster than the link follows leave the focus where they e
   }
 });
 
+test("5c. a span opened from the panel takes the focus, also after keys that came back to where they started", async ({ page }) => {
+  await signIn(page);
+  await open(page, S.query);
+  const pointer = button(page, "Open that span");
+  for (let round = 0; round < 6; round++) {
+    await row(page, /^SELECT id FROM cards/).focus();
+    await expect(pointer).toBeVisible();
+    // Up and down before the link is drawn: it never names the row in between.
+    await page.evaluate(async (ms) => {
+      for (const key of ["ArrowUp", "ArrowDown"]) {
+        document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+        await new Promise((done) => setTimeout(done, ms));
+      }
+    }, round % 3);
+    await expect.poll(() => param(page, "span")).toBe(S.query);
+    await pointer.click();
+    await expect.poll(() => param(page, "span")).toBe(S.root);
+    await expect(marked(page)).toContainText("POST /v1/charges");
+    await expect(marked(page)).toBeFocused();
+    await page.goBack();
+    await expect.poll(() => param(page, "span")).toBe(S.query);
+  }
+});
+
 test("6. a span's links lead to spans of this trace and to other traces", async ({ page }) => {
   await signIn(page);
   await open(page, S.publish);

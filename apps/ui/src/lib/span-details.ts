@@ -66,8 +66,10 @@ export function errorWords(detail: Pick<LogDetail, "log" | "attributes" | "paylo
   const raised = parsed.blocks[0];
   const type = attributes?.["exception.type"]?.trim() || raised?.type || "";
   const message = attributes?.["exception.message"]?.trim() || raised?.message || "";
-  const shown = (words: string) =>
-    words === type || words === message || words === `${type}: ${message}` || (parsed.format === "raw" && payload.trim().startsWith(words));
+  // Line breaks and spaces may differ: the view trims what it shows.
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  const view = [type, message, `${type}: ${message}`].map(flat);
+  const shown = (words: string) => view.includes(flat(words)) || (parsed.format === "raw" && flat(payload).startsWith(flat(words)));
   const said = [attributes?.["log.message"] ?? "", log.message].map((words) => words.trim());
   return [...new Set(said)].filter((words) => words && !shown(words)).join("\n");
 }

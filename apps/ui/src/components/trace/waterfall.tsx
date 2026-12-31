@@ -140,6 +140,14 @@ export function Waterfall({
     window.addEventListener("popstate", onMove);
     return () => window.removeEventListener("popstate", onMove);
   }, [loose, next]);
+  // Back or Forward is not the keyboard's walk: the focus goes with it.
+  useEffect(() => {
+    const onMove = () => {
+      walked.current = [];
+    };
+    window.addEventListener("popstate", onMove);
+    return () => window.removeEventListener("popstate", onMove);
+  }, []);
   // Esc closes the panel before anything else takes it (the drawer's own Esc reads `defaultPrevented`).
   useEffect(() => {
     if (!panelOpen) return;
@@ -285,6 +293,7 @@ export function Waterfall({
     onSelect(id, how);
   }, [onSelect, loose, next]);
   const pick = useCallback((r: TreeRow) => {
+    walked.current = [];
     if (r.type === "span") {
       setFocusLog(null);
       // The open row again closes its panel; any other span opens (or switches) it.
@@ -301,6 +310,7 @@ export function Waterfall({
   }, [toggle, panelSpan, current, tree, loose, closePanel, showLoose, showSpan]);
   /** Shows another span from the panel: its row comes into view and takes the focus. */
   const choose = useCallback((spanId: string) => {
+    walked.current = [];
     setFocusLog(null);
     if (spanId === selected && next === null) {
       // The link does not change, so the effect that follows it has nothing to do.

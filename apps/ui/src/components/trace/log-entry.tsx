@@ -63,9 +63,12 @@ export function LogEntry({
       body?.removeEventListener("scroll", onScroll);
     };
     // A screen reader scrolls without a key or a pointer. The browser scrolls too, when what is above
-    // grows: the height tells the two apart, and `show` follows.
+    // grows: the height, which then differs, tells the two apart.
     const onScroll = () => {
-      if (body && body.scrollHeight === height && Math.abs(body.scrollTop - top) > 1) stop();
+      if (!body) return;
+      if (body.scrollHeight === height && Math.abs(body.scrollTop - top) > 1) return stop();
+      top = body.scrollTop;
+      height = body.scrollHeight;
     };
     show();
     grown.observe(entry.parentElement);

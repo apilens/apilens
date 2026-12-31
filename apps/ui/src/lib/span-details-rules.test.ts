@@ -71,6 +71,7 @@ describe("a log", () => {
     expect(words("CardError: declined", { ...raised, "log.message": "refund" }, trace)).toBe("refund");
     expect(words("CardError: declined", raised, trace)).toBe("");
     expect(words("CardError: declined", null, trace)).toBe("");
+    expect(words("CardError: \nInvalid call:\n\nno card", { "exception.type": "CardError", "exception.message": "\nInvalid call:\n\nno card" }, trace)).toBe("");
     // The attribute holds only the start of a long message.
     const long = "x".repeat(900);
     expect(words(`CardError: ${long}`, { "exception.type": "CardError", "exception.message": long.slice(0, 512) }, trace)).toBe(`CardError: ${long}`);
