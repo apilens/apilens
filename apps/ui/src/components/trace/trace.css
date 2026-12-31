@@ -54,6 +54,8 @@
 .trs-head__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .trs-more { padding: 0; border: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .trs-more:hover { text-decoration: underline; }
+a.trs-more { text-decoration: none; }
+a.trs-more:hover { text-decoration: underline; }
 .trs-more:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
 .trs-service-dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-mark); }
 .trs-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-4); margin: 0; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); }
@@ -127,7 +129,7 @@
   .trw-wrap.has-panel .trw { min-height: 480px; }
 }
 @media (prefers-reduced-motion: reduce) { .trp-bone { animation: none; } }
-/* The span's logs, first in its details: level, when, the message wrapping; Show all reads the rest. */
+/* The span's logs, first in its details: level, when, the message wrapping; Show details reads the rest. */
 .trs-logs { padding-bottom: var(--space-2); border-bottom: 1px solid var(--border); }
 .trs-loglist { display: flex; flex-direction: column; margin: 0; padding: 0 var(--space-5) var(--space-3); list-style: none; }
 .trs-log { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
@@ -144,3 +146,7 @@
 .trs-log .trs-rows { padding: 0; }
 .trs-log .trs-row { grid-template-columns: minmax(150px, 40%) 1fr; padding-inline: 0; }
 .trs-log .trs-row dt { overflow-wrap: normal; word-break: normal; }
+/* Where the exception of a failed span is stored. */
+.trs-above { margin: 0; padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; color: var(--ink-soft); font: 400 13px/20px var(--font-sans); }
+.trs-links { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin: 0; padding: 0 var(--space-5) var(--space-4); overflow-wrap: anywhere; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); list-style: none; }
+.trs-links .trs-more { text-align: left; }
