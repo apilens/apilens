@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LightLog, LogDetail } from "@/lib/identity";
-import { errorWords, logFacts, otherAttributes } from "@/lib/span-details";
+import { errorPayload, errorWords, logFacts, otherAttributes } from "@/lib/span-details";
 import { attributeRows } from "@/lib/span-panel";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { askTrace, traceApi, traceDuration } from "@/lib/trace";
@@ -49,10 +49,27 @@ export function LogEntry({
     const entry = item.current;
     if (!entry?.parentElement) return;
     // The errors around it grow as they are read: it stays in view until the reader does something.
-    const grown = new ResizeObserver(() => entry.scrollIntoView({ block: "nearest" }));
-    const stop = () => grown.disconnect();
-    entry.scrollIntoView({ block: "nearest" });
+    const body = entry.closest(".trs-body");
+    let top = 0;
+    let height = 0;
+    const show = () => {
+      entry.scrollIntoView({ block: "nearest" });
+      top = body?.scrollTop ?? 0;
+      height = body?.scrollHeight ?? 0;
+    };
+    const grown = new ResizeObserver(show);
+    const stop = () => {
+      grown.disconnect();
+      body?.removeEventListener("scroll", onScroll);
+    };
+    // A screen reader scrolls without a key or a pointer. The browser scrolls too, when what is above
+    // grows: the height tells the two apart, and `show` follows.
+    const onScroll = () => {
+      if (body && body.scrollHeight === height && Math.abs(body.scrollTop - top) > 1) stop();
+    };
+    show();
     grown.observe(entry.parentElement);
+    body?.addEventListener("scroll", onScroll, { passive: true });
     const acts = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
     acts.forEach((act) => window.addEventListener(act, stop, { capture: true, passive: true }));
     return () => {
@@ -64,7 +81,7 @@ export function LogEntry({
   const [near, setNear] = useState(false);
   useEffect(() => {
     if (!error || !item.current) return;
-    const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setNear(true), { rootMargin: "200px 0px" });
+    const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setNear(true), { root: item.current.closest(".trs-body"), rootMargin: "200px 0px" });
     seen.observe(item.current);
     return () => seen.disconnect();
   }, [error]);
@@ -110,7 +127,7 @@ export function LogEntry({
 
   if (error) {
     // The shared exception view: type and message, tags, the app's own frames with their code.
-    const stack = full?.payload?.trim() || full?.attributes?.["exception.stacktrace"]?.trim() || message;
+    const stack = full ? errorPayload(full) : message;
     const words = full ? errorWords(full) : "";
     return (
       <li ref={item} tabIndex={-1} className={`trs-errcard${focused ? " is-focused" : ""}`}>
@@ -131,7 +148,7 @@ export function LogEntry({
         ) : full ? (
           <div className="trs-log">
             {toggle}
-            {open ? <LogDetails log={{ ...full, attributes: otherAttributes(full.attributes), payload: "" }} cut={false} /> : null}
+            {open ? <LogDetails log={{ ...full, attributes: otherAttributes(full), payload: "" }} cut={false} /> : null}
           </div>
         ) : null}
       </li>

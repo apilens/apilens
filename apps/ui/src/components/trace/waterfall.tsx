@@ -102,6 +102,10 @@ export function Waterfall({
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   /** The span chosen in the panel, until the link names it. */
   const chosen = useRef<string | null>(null);
+  /** The spans the keyboard walked over ("" for a log under none) that the link has yet to name, in order. */
+  const walked = useRef<string[]>([]);
+  /** The row the keyboard moved to last, by its key. */
+  const reached = useRef("");
   /** The span panel shows over the timeline: open for a linked span, and whenever a span is picked. */
   const [panel, setPanel] = useState(() => tree.spans.has(selected));
   /** The open log that stands under no span, by the key of its row: the API can list one id twice. */
@@ -189,12 +193,15 @@ export function Waterfall({
 
   // The span of the URL: its parents open, and its row comes into view.
   useEffect(() => {
-    if (!tree.spans.has(selected)) return;
-    reveal.current = spanKey(selected);
+    // The link follows the keys a moment later, when the focus may be further on: it stays there.
+    const at = walked.current.lastIndexOf(selected);
+    walked.current = at < 0 ? [] : walked.current.slice(at + 1);
+    if (walked.current.length || !tree.spans.has(selected)) return;
+    reveal.current = at < 0 ? spanKey(selected) : reached.current;
     // Chosen in the panel, whose button is gone: its row takes the focus, now that it can be drawn.
     if (chosen.current === selected) takeFocus.current = true;
     chosen.current = null;
-    setFocusKey(spanKey(selected));
+    if (at < 0) setFocusKey(spanKey(selected));
     setOpen((o) => union(o, wayTo(tree, [selected])));
     redraw();
   }, [selected, tree]);
@@ -310,14 +317,20 @@ export function Waterfall({
 
   const moveTo = (i: number) => {
     takeFocus.current = true;
+    reached.current = rows[i].key;
     setFocusKey(rows[i].key);
     redraw();
     scrollTo(i, false);
     // With a panel open the arrows walk it: the span, or the log under no span, moved to is shown.
     const r = rows[i];
     if (!panelOpen) return;
-    if (r.type === "span") showSpan(r.span.span_id, "replace");
-    else if (r.type === "log" && !tree.spans.has(r.log.span_id)) showLoose(r.key, "replace");
+    if (r.type === "span") {
+      walked.current.push(r.span.span_id);
+      showSpan(r.span.span_id, "replace");
+    } else if (r.type === "log" && !tree.spans.has(r.log.span_id)) {
+      walked.current.push("");
+      showLoose(r.key, "replace");
+    }
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const row = rows[focused];

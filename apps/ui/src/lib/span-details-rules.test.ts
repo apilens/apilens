@@ -66,8 +66,20 @@ describe("a log", () => {
     // Without a payload the view shows the message; another payload takes its place.
     expect(words("charge failed", null)).toBe("");
     expect(words("charge failed", {}, '{"charge":"ch_1"}')).toBe("charge failed");
-    expect(otherAttributes({ ...raised, "log.message": "x", "log.logger": "charges", charge: "ch_1" })).toEqual({ "log.logger": "charges", charge: "ch_1" });
-    expect(otherAttributes(null)).toEqual({});
+    // A stack trace names files and functions: a word found there is not the message.
+    const trace = 'Traceback (most recent call last):\n  File "/app/refund.py", line 9, in refund\n    pay()\nCardError: declined';
+    expect(words("CardError: declined", { ...raised, "log.message": "refund" }, trace)).toBe("refund");
+    expect(words("CardError: declined", raised, trace)).toBe("");
+    expect(words("CardError: declined", null, trace)).toBe("");
+    // The attribute holds only the start of a long message.
+    const long = "x".repeat(900);
+    expect(words(`CardError: ${long}`, { "exception.type": "CardError", "exception.message": long.slice(0, 512) }, trace)).toBe(`CardError: ${long}`);
+
+    const other = (attributes: Record<string, string> | null, payload = trace) => otherAttributes({ attributes, payload });
+    expect(other({ ...raised, "exception.mechanism": "logging", "exception.handled": "true", "exception.chain_depth": "2", "log.message": "x", "log.logger": "charges", charge: "ch_1" })).toEqual({ "exception.chain_depth": "2", "log.logger": "charges", charge: "ch_1" });
+    expect(other({ "exception.handled": "true", "exception.escaped": "false", "exception.stacktrace": "s" })).toEqual({ "exception.escaped": "false", "exception.stacktrace": "s" });
+    expect(other({ "exception.escaped": "false", "exception.stacktrace": "s" }, "")).toEqual({});
+    expect(other(null)).toEqual({});
   });
 
   it("7. says why it stands under no span", () => {

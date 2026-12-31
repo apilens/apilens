@@ -208,7 +208,7 @@ test("3b. an error log shows what its exception view leaves out", async ({ page 
     traces: [{
       ...TRACE,
       logs: [
-        { id: "ZXJyMQ", span_id: S.publish, timestamp: after(401), level: "ERROR", message: "CardDeclinedError: card_declined", exception: true, logger_name: "apilens.exception", release: "v2.4.0", attributes: { "exception.type": "CardDeclinedError", "exception.message": "card_declined", "log.message": "could not charge card 42", "log.logger": "charges", charge: "ch_1" }, payload: STACK },
+        { id: "ZXJyMQ", span_id: S.publish, timestamp: after(401), level: "ERROR", message: "CardDeclinedError: card_declined", exception: true, logger_name: "apilens.exception", release: "v2.4.0", attributes: { "exception.type": "CardDeclinedError", "exception.message": "card_declined", "exception.chain_depth": "2", "log.message": "could not charge card 42", "log.logger": "charges", charge: "ch_1" }, payload: STACK },
         { id: "ZXJyMg", span_id: S.publish, timestamp: after(402), level: "ERROR", message: "settle failed", logger_name: "settle", payload: '{"batch":7}', code: { file: "/app/settle.py", line: 9, function: "run" } },
       ],
     }],
@@ -220,7 +220,7 @@ test("3b. an error log shows what its exception view leaves out", async ({ page 
   await expect(raised).toContainText("stripe_client.py:142");
   await expect(raised.locator(".trs-row")).toHaveCount(0);
   await button(raised, "Show details").click();
-  expect(await details(raised)).toEqual(["Time: Dec 27, 2026, 14:58:13.401 UTC", "Logger: apilens.exception", "Release: v2.4.0", "charge: ch_1", "log.logger: charges"]);
+  expect(await details(raised)).toEqual(["Time: Dec 27, 2026, 14:58:13.401 UTC", "Logger: apilens.exception", "Release: v2.4.0", "charge: ch_1", "exception.chain_depth: 2", "log.logger: charges"]);
   await expect(plain).toContainText("settle failed");
   await expect(plain).toContainText('{"batch":7}');
   await button(plain, "Show details").click();
@@ -370,6 +370,36 @@ async function spanLinks(page: Page) {
   await expect(marked(page)).toBeFocused();
   await expect(marked(page)).toBeInViewport();
 }
+
+test("5b. keys pressed faster than the link follows leave the focus where they end", async ({ page }) => {
+  await signIn(page);
+  await open(page);
+  const now = page.locator('[role="treeitem"]:focus');
+  await outside(page).focus();
+  await page.keyboard.press("Enter");
+  // Each key is drawn before the next one; the link is not always.
+  const press = (keys: string[], wait: number) =>
+    page.evaluate(
+      async ([all, ms]) => {
+        for (const key of all) {
+          document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+          await new Promise((done) => setTimeout(done, ms));
+        }
+      },
+      [keys, wait] as const,
+    );
+  for (let round = 0; round < 12; round++) {
+    await expect(logPanel(page)).toContainText("worker started");
+    await expect.poll(() => param(page, "span")).toBeNull();
+    // Up to the span, and at once back to its log, which shows nothing of its own.
+    await press(["ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowDown"], round % 4);
+    await expect.poll(() => param(page, "span")).toBe(S.publish);
+    await page.waitForTimeout(100);
+    await expect(now).toContainText("charge declined");
+    await press(["ArrowDown", "ArrowDown", "ArrowDown"], 0);
+    await expect(now).toContainText("worker started");
+  }
+});
 
 test("6. a span's links lead to spans of this trace and to other traces", async ({ page }) => {
   await signIn(page);
