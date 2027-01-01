@@ -95,15 +95,15 @@ func TestSSOConnectionCRUD(t *testing.T) {
 		t.Fatalf("delete before create: %d %s", resp.Code, resp.Body)
 	}
 	// A new connection needs a secret.
+	f.verifyDomains(t, "acme", "example.com", "example.org")
 	if resp := f.api.Put(path, as(owner), ssoBody("https://idp.example.com", nil, false, "example.com")); resp.Code != http.StatusBadRequest || decode[problem](t, resp).Code != "invalid_request" {
 		t.Fatalf("put without secret: %d %s", resp.Code, resp.Body)
 	}
 
 	// A domain must be verified by DNS first, even the owner's own.
-	if resp := f.api.Put(path, as(owner), ssoBody("https://idp.example.com", ptr("s3cret-one"), false, "example.com")); resp.Code != http.StatusUnprocessableEntity || decode[problem](t, resp).Code != "domain_not_owned" {
+	if resp := f.api.Put(path, as(owner), ssoBody("https://idp.example.com", ptr("s3cret-one"), false, "example.com", "sso-owner.example")); resp.Code != http.StatusUnprocessableEntity || decode[problem](t, resp).Code != "domain_not_owned" {
 		t.Fatalf("put with an unverified domain: %d %s", resp.Code, resp.Body)
 	}
-	f.verifyDomains(t, "acme", "example.com", "example.org")
 
 	resp := f.api.Put(path, as(owner), ssoBody("https://idp.example.com", ptr("s3cret-one"), false, "example.com", "example.org", "example.com"))
 	if resp.Code != http.StatusOK {
@@ -357,6 +357,7 @@ func TestSSOConnectionTest(t *testing.T) {
 	}
 
 	// Without an issuer the saved connection is tested.
+	f.verifyDomains(t, "acme", "acme.example")
 	if resp := f.api.Put(OrgsPath+"/acme/sso", as(owner), ssoBody(idp.URL, ptr("s"), false, "acme.example")); resp.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", resp.Code, resp.Body)
 	}
