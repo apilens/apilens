@@ -44,6 +44,10 @@ export const SIGN_IN_NOTICES: Record<string, Omit<SignInNotice, "code">> = {
     tone: "info",
     text: "Your organization requires single sign-on. Sign in through your company’s identity provider.",
   },
+  sso_account_not_linked: {
+    tone: "error",
+    text: "Your account isn’t part of this organization yet. Sign in another way, then ask an owner to invite you.",
+  },
 };
 
 /** Shown for an `?error=` code this page does not know. */

@@ -808,9 +808,23 @@ export interface Org {
   name: string;
   role: OrgRole;
   allowed_domains?: string[];
+  /** `allowed_domains` in order with their DNS verification (#1278). */
+  domains?: OrgDomain[];
   project_count?: number;
   member_count?: number;
   created_at?: string;
+}
+
+/**
+ * A listed email domain and its DNS proof. Only a verified domain can be used for SSO or keeps
+ * other organizations from listing it.
+ */
+export interface OrgDomain {
+  domain: string;
+  verified: boolean;
+  verified_at?: string;
+  /** The TXT record value to add on the domain itself (`apilens-verification=…`). */
+  txt_record?: string;
 }
 
 /** `PATCH /orgs/{slug}` (#279): omitted fields are left unchanged. */
@@ -4756,6 +4770,9 @@ export function createClient(config: ClientConfig) {
     updateOrg: (slug: string, body: UpdateOrgRequest, o: Authed) =>
       request<Org>("PATCH", `/orgs/${seg(slug)}`, { ...o, body }),
     deleteOrg: (slug: string, o: Authed) => request<void>("DELETE", `/orgs/${seg(slug)}`, o),
+    // Looks up the domain's TXT record: `domain_txt_not_found` until it shows up, `domain_taken` when another org verified it.
+    verifyOrgDomain: (slug: string, domain: string, o: Authed) =>
+      request<Org>("POST", `/orgs/${seg(slug)}/domains/${seg(domain)}/verify`, o),
     createOrg: (body: CreateOrgRequest, o: Authed) =>
       request<Org>("POST", "/orgs", { ...o, body }),
     restoreOrg: (slug: string, o: Authed) => request<Org>("POST", `/orgs/${seg(slug)}/restore`, o),

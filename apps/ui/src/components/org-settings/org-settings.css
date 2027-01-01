@@ -38,6 +38,19 @@
 .os-empty { padding: 0 4px; font: 400 13px/28px var(--font-sans); color: var(--ink-muted); }
 .os-help { margin: 8px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 
+/* Domain verification: one row per saved domain, its state and the TXT record to add. */
+.os-proofs { margin: var(--space-3) 0 0; padding: 0; list-style: none; }
+.os-proofs li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--border); }
+.os-proofs .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.os-proofs .t b { font: 400 13px/20px var(--font-mono); color: var(--ink); }
+.os-proofs .rec { font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.os-proofs code { font: 400 12px/18px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; user-select: all; }
+.os-proofs .st { flex: none; font: 500 12px/18px var(--font-sans); color: var(--ink-muted); }
+.os-proofs .st.ok { color: var(--ok); }
+.os-proofs + .os-status { display: block; margin-top: var(--space-2); font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.os-proofs + .os-status.ok { color: var(--ok); }
+.os-proofs + .os-status.err { color: var(--error); }
+
 /* Toggle row: a label and its explanation on the left, the switch on the right. */
 .os-toggle { display: flex; align-items: flex-start; gap: var(--space-4); width: 100%; margin-top: var(--space-6); padding: 0; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .os-toggle:disabled { cursor: not-allowed; }

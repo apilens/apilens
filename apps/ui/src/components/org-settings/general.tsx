@@ -1,8 +1,8 @@
 "use client";
 
 import { type ClipboardEvent, type FormEvent, type KeyboardEvent, useRef, useState, useTransition } from "react";
-import { type OrgActionResult, deleteOrganization, saveOrgDomains, saveOrgName } from "@/app/org/[org]/(settings)/general/actions";
-import type { DeletedProject, Org } from "@/lib/identity";
+import { type OrgActionResult, deleteOrganization, saveOrgDomains, saveOrgName, verifyOrgDomain } from "@/app/org/[org]/(settings)/general/actions";
+import type { DeletedProject, Org, OrgDomain } from "@/lib/identity";
 import { addDomains, canDeleteOrg, canManageOrg, checkOrgName, deleteConfirmed, MAX_ORG_NAME } from "@/lib/org-settings";
 import { roleLabel } from "@/lib/scope";
 import { ConfirmDialog } from "../confirm-dialog";
@@ -158,6 +158,7 @@ function GeneralCard({ org, manage }: { org: Org; manage: boolean }) {
 function DomainsCard({ org, manage }: { org: Org; manage: boolean }) {
   const initial = { domains: org.allowed_domains ?? [] };
   const [saved, setSaved] = useState(initial);
+  const [proofs, setProofs] = useState<OrgDomain[]>(org.domains ?? []);
   const [domains, setDomains] = useState(initial.domains);
   const [draft, setDraft] = useState("");
   const [entryError, setEntryError] = useState<string | null>(null);
@@ -224,6 +225,7 @@ function DomainsCard({ org, manage }: { org: Org; manage: boolean }) {
         const next = { domains: result.org.allowed_domains ?? [] };
         setSaved(next);
         setDomains(next.domains);
+        setProofs(result.org.domains ?? []);
       }
     });
   };
@@ -292,8 +294,8 @@ function DomainsCard({ org, manage }: { org: Org; manage: boolean }) {
             </p>
           )}
         </div>
-
-              </div>
+        {proofs.length ? <DomainProofs org={org.slug} proofs={proofs} manage={manage} onVerified={setProofs} /> : null}
+      </div>
       {manage ? (
         <div className="os-card__foot">
           <StatusLine status={status} id="os-domains-status" />
@@ -312,6 +314,87 @@ function DomainsCard({ org, manage }: { org: Org; manage: boolean }) {
         </div>
       ) : null}
     </form>
+  );
+}
+
+/**
+ * Each saved domain's DNS proof (#1278): verified, or the TXT record to add and a Verify button.
+ * Only a verified domain can be used for single sign-on or keeps other organizations from
+ * listing it.
+ */
+function DomainProofs({
+  org,
+  proofs,
+  manage,
+  onVerified,
+}: {
+  org: string;
+  proofs: OrgDomain[];
+  manage: boolean;
+  onVerified: (proofs: OrgDomain[]) => void;
+}) {
+  const [checking, setChecking] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status>(null);
+  const [pending, start] = useTransition();
+
+  const verify = (domain: string) => {
+    if (pending) return;
+    setChecking(domain);
+    setStatus(null);
+    start(async () => {
+      const result = await verifyOrgDomain(org, domain);
+      setStatus(statusOf(result, `${domain} is verified.`));
+      if (result.ok) onVerified(result.org.domains ?? []);
+      setChecking(null);
+    });
+  };
+
+  return (
+    <div className="ob-f">
+      <span className="ob-l" id="os-proofs-l">
+        Verification
+      </span>
+      <p className="os-help">
+        To verify a domain, add a TXT record with the value shown to the domain’s DNS, then press Verify. Until then it can’t be
+        used for single sign-on.
+      </p>
+      <ul className="os-proofs" aria-labelledby="os-proofs-l">
+        {proofs.map((p) => (
+          <li key={p.domain}>
+            <div className="t">
+              <b>{p.domain}</b>
+              {p.verified ? null : p.txt_record ? (
+                <span className="rec">
+                  TXT <code>{p.txt_record}</code>
+                </span>
+              ) : null}
+            </div>
+            <span className={`st${p.verified ? " ok" : ""}`}>{p.verified ? "Verified" : "Not verified"}</span>
+            {!p.verified && manage ? (
+              <>
+                {p.txt_record ? (
+                  <CopyAction
+                    className="ah-btn ah-btn--ghost ah-btn--sm"
+                    ariaLabel={`Copy the TXT record for ${p.domain}`}
+                    text={() => p.txt_record ?? ""}
+                    onResult={(ok) => ok || setStatus({ tone: "err", text: "Couldn’t copy. Select the value and copy it instead." })}
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  className={`ah-btn ah-btn--sm${pending && checking === p.domain ? " is-loading" : ""}`}
+                  onClick={() => verify(p.domain)}
+                  disabled={pending}
+                >
+                  Verify
+                </button>
+              </>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <StatusLine status={status} id="os-proofs-status" />
+    </div>
   );
 }
 

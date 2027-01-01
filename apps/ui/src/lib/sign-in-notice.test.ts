@@ -14,6 +14,7 @@ describe("signInNotice", () => {
         "session_expired",
         "signed_out",
         "sso_required",
+        "sso_account_not_linked",
       ].sort(),
     );
   });

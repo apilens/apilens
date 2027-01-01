@@ -45,7 +45,7 @@ Organization settings have three sections: **General**, **SSO** and **Audit log*
 ### General
 
 - **Name and address**: how the organization appears to its members and in links. The address is used in links and the CLI, and can't be changed yet.
-- **Email domains**: the domains the organization claims, for setting up single sign-on. Listing a domain doesn't let anyone join on its own.
+- **Email domains**: the domains the organization claims, for setting up single sign-on. Listing a domain doesn't let anyone join on its own. Each domain needs a DNS TXT record (shown next to it) and **Verify** before it can be used for single sign-on.
 - **Deleted projects**: deleted projects can be restored with their members, API keys, apps and settings until their data is removed for good. See [Deleting and restoring a project](/platform/deleting-a-project).
 - **Danger zone**: **Delete organization** (owners only). Its projects, API keys and data stop being available to every member, and the address becomes free. You confirm by typing the organization's address.
 
