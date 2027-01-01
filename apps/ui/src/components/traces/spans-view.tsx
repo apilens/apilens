@@ -24,13 +24,15 @@ const EMPTY_TIMELINE = { from: "", to: "", bucket_seconds: 60, buckets: [] };
 /**
  * The Traces page's Spans view: the stored spans of the page's filters one by one, newest or
  * slowest first, with Explore's chart over them. A row opens its trace at the span (in the drawer;
- * Cmd/Ctrl-click opens the trace's page). `refresh` reads the view again; `onLinks` tells the page
+ * Cmd/Ctrl-click opens the trace's page). A new `refresh` reads the view again, with its rows on
+ * screen until the answer is there, and `onRead` follows when that is done; `onLinks` tells the page
  * the rows on screen, which the drawer's previous / next walk.
  */
 export function SpansView({
   project,
   query: q,
   refresh,
+  onRead,
   openId,
   onOpen,
   onLinks,
@@ -39,6 +41,7 @@ export function SpansView({
   project: string;
   query: TracesQuery;
   refresh: number;
+  onRead: () => void;
   openId: string | null;
   onOpen: (href: string, e: MouseEvent<HTMLAnchorElement>) => void;
   onLinks: (links: string[]) => void;
@@ -46,29 +49,38 @@ export function SpansView({
 }) {
   const tz = useTimeZone();
   const [again, setAgain] = useState(0);
-  const key = `${tracesHref(project, q)}#${refresh}.${again}`;
+  const key = tracesHref(project, q);
   const [list, setList] = useState<Read<SpanList>>({ key: "", state: "loading" });
   const [chart, setChart] = useState<Read<SpanTimeline>>({ key: "", state: "loading" });
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
-  const stop = useRef<AbortController | null>(null);
+  /** Stops the reads of the view, its next page among them, once newer ones take their place. */
+  const stop = useRef(new AbortController());
+  /** The list's first page is being read. */
+  const reading = useRef(false);
 
   useEffect(() => {
-    stop.current?.abort();
     const ctl = new AbortController();
     stop.current = ctl;
+    reading.current = true;
     setMore("idle");
-    setList((l) => (l.key === key ? l : { key, state: "loading" }));
-    setChart((c) => (c.key === key ? c : { key, state: "loading" }));
-    askRoute<SpanListAnswer>(spansApi(project, q), ctl.signal).then((a) => {
-      if (a !== undefined) setList(a ? { key, state: "ok", data: a } : { key, state: "failed" });
+    // Read again, a view keeps what it shows; only an error makes way at once.
+    setList((l) => (l.key === key && l.state === "ok" ? l : { key, state: "loading" }));
+    setChart((c) => (c.key === key && c.state === "ok" ? c : { key, state: "loading" }));
+    const listRead = askRoute<SpanListAnswer>(spansApi(project, q), ctl.signal).then((a) => {
+      if (a === undefined) return;
+      reading.current = false;
+      setList(a ? { key, state: "ok", data: a } : { key, state: "failed" });
     });
-    askRoute<SpanTimelineAnswer>(spansApi(project, q, "timeline"), ctl.signal).then((a) => {
+    const chartRead = askRoute<SpanTimelineAnswer>(spansApi(project, q, "timeline"), ctl.signal).then((a) => {
       if (a !== undefined) setChart(a ? { key, state: "ok", data: a.timeline } : { key, state: "failed" });
     });
+    Promise.all([listRead, chartRead]).then(() => {
+      if (!ctl.signal.aborted) onRead();
+    });
     return () => ctl.abort();
-    // `key` names the filters and the refresh; `q` is read through it.
+    // `key` names the filters, and `q` is read through it; `refresh` and `again` ask for the same view once more.
     // biome-ignore lint/correctness/useExhaustiveDependencies: as above.
-  }, [key, project]);
+  }, [key, project, refresh, again, onRead]);
 
   const rows = list.key === key && list.state === "ok" ? list.data.spans : null;
   useEffect(() => {
@@ -76,10 +88,10 @@ export function SpansView({
   }, [rows, project, onLinks]);
 
   const loadMore = useCallback(async () => {
-    if (list.state !== "ok" || !list.data.next_cursor || more === "loading") return;
+    // A refresh is about to replace the list, and this page would not follow the new one.
+    if (list.state !== "ok" || !list.data.next_cursor || more === "loading" || reading.current) return;
     setMore("loading");
-    const ctl = new AbortController();
-    const a = await askRoute<SpanListAnswer>(spansApi(project, q, "", list.data.next_cursor), ctl.signal);
+    const a = await askRoute<SpanListAnswer>(spansApi(project, q, "", list.data.next_cursor), stop.current.signal);
     if (a === undefined) return;
     setMore(a ? "idle" : "failed");
     if (!a) return;
