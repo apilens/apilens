@@ -47,6 +47,10 @@ const (
 	InvalidateChannel = "apilens:apikeys:invalidate"
 
 	maxKeyLen = 256
+
+	// lookupTimeout bounds one shared key lookup. It runs detached from the
+	// caller that started it, so it needs a deadline of its own.
+	lookupTimeout = 5 * time.Second
 )
 
 // ErrInvalidKey is returned for unknown, revoked, expired or malformed keys.
@@ -267,9 +271,15 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Principal, error) {
 	}
 	v.misses.Inc()
 
-	res, err, _ := v.group.Do(hash, func() (any, error) {
+	// The lookup is shared by every caller of the same key: it must not run
+	// under the context of whichever came first, or that caller hanging up
+	// would fail all the others. Each caller still stops waiting when its
+	// own context ends.
+	ch := v.group.DoChan(hash, func() (any, error) {
+		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lookupTimeout)
+		defer cancel()
 		gen := v.gen.Load()
-		row, err := v.lookup.GetActiveAPIKeyByHash(ctx, hash)
+		row, err := v.lookup.GetActiveAPIKeyByHash(lctx, hash)
 		fresh := v.gen.Load() == gen
 		if errors.Is(err, pgx.ErrNoRows) {
 			if fresh {
@@ -301,6 +311,14 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Principal, error) {
 		}
 		return e, nil
 	})
+	var res any
+	var err error
+	select {
+	case r := <-ch:
+		res, err = r.Val, r.Err
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
 	if err != nil {
 		// Datastore trouble is not the caller's fault: surface it so the
 		// edge answers 503 (retryable) rather than 401.
