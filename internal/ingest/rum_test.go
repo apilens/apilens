@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +152,7 @@ func TestRumHappyPath(t *testing.T) {
 	resource.TraceID, resource.SpanID = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
 	failure.Type, failure.EventID, failure.ErrorType, failure.Message = "error", "e4", "TypeError", "x is undefined"
 	failure.Stack, failure.Attributes = "TypeError: x is undefined\n    at cart.js:1:2", map[string]string{"component": "cart", "n": "3"}
+	failure.AttrNumber = map[string]float64{"n": 3}
 	for i, want := range []pipeline.RumEventRow{view, vital, resource, failure} {
 		got := sink.rum[i]
 		if got.Timestamp.Equal(want.Timestamp) {
@@ -502,6 +504,25 @@ func TestRumErrorsAreRedacted(t *testing.T) {
 	}
 	if !strings.HasPrefix(row.Message, "login failed for [redacted]") || row.Attributes["component"] != "login" {
 		t.Errorf("message %q, attributes %v", row.Message, row.Attributes)
+	}
+}
+
+// A browser error's numeric attributes are numbers in attr_number too, and
+// an attribute the policy masks loses its number.
+func TestRumErrorNumericAttributes(t *testing.T) {
+	sink := &fakeSink{}
+	e, h := newRumEdge(t, rumVerifier{}, sink)
+	e.WithPrivacy(fakePolicies{byApp: map[uuid.UUID]privacy.Policy{testApp: {BodyFields: []string{"^pin$"}}}})
+	ev := rumEventJSON("error", "e1", `"error_type":"Error","message":"boom","attributes":{"cart.items":3,"cart.total":19.5,"pin":1234,"plan":"2"}`)
+	if rec := postRum(t, h, rumTestKey, rumBatch(ev), nil); rec.Code != http.StatusOK || len(sink.rum) != 1 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	row := sink.rum[0]
+	if want := map[string]float64{"cart.items": 3, "cart.total": 19.5}; !reflect.DeepEqual(row.AttrNumber, want) {
+		t.Errorf("attr_number = %v, want %v", row.AttrNumber, want)
+	}
+	if row.Attributes["cart.total"] != "19.5" || row.Attributes["pin"] != privacy.Redacted || row.Attributes["plan"] != "2" {
+		t.Errorf("attributes = %v", row.Attributes)
 	}
 }
 

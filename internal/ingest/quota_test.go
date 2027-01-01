@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -218,5 +219,66 @@ func TestKeyRateLimitIs429LikeTheProjectQuota(t *testing.T) {
 	}
 	if got := promtest.ToFloat64(e.rejected.WithLabelValues(ReasonKeyRecordsPerMinute)); got != 1 {
 		t.Fatalf("apilens_ingest_rejected_total{reason=key_records_per_minute} = %v, want 1", got)
+	}
+}
+
+func ptr64(n int64) *int64 { return &n }
+
+// TestChargeBucketsResolveProjectLimits: a project's own limit replaces the
+// default, 0 turns that limit off for the project, nil keeps the default.
+func TestChargeBucketsResolveProjectLimits(t *testing.T) {
+	defaults := config.QuotaConfig{RecordsPerMinute: 6000, BytesPerDay: 1 << 30}
+	type limit struct {
+		reason   string
+		capacity int64
+	}
+	for _, c := range []struct {
+		name   string
+		charge Charge
+		want   []limit
+	}{
+		{"defaults", Charge{}, []limit{{ReasonRecordsPerMinute, 6000}, {ReasonBytesPerDay, 1 << 30}}},
+		{"own records limit", Charge{ProjectRecordsPerMinute: ptr64(50000)}, []limit{{ReasonRecordsPerMinute, 50000}, {ReasonBytesPerDay, 1 << 30}}},
+		{"unlimited bytes", Charge{ProjectBytesPerDay: ptr64(0)}, []limit{{ReasonRecordsPerMinute, 6000}}},
+		{"both unlimited, key limit stays", Charge{ProjectRecordsPerMinute: ptr64(0), ProjectBytesPerDay: ptr64(0), KeyRecordsPerMinute: 10}, []limit{{ReasonKeyRecordsPerMinute, 10}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var got []limit
+			for _, b := range chargeBuckets(defaults, c.charge) {
+				got = append(got, limit{b.reason, b.capacity})
+			}
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("buckets = %v, want %v", got, c.want)
+			}
+		})
+	}
+	// A project may set a limit the install does not have.
+	if got := chargeBuckets(config.QuotaConfig{}, Charge{ProjectRecordsPerMinute: ptr64(100)}); len(got) != 1 || got[0].capacity != 100 {
+		t.Fatalf("buckets without defaults = %+v", got)
+	}
+}
+
+// quotaVerifier answers testKey as a key of a project with its own quotas.
+type quotaVerifier struct{ records, bytes *int64 }
+
+func (v quotaVerifier) Verify(ctx context.Context, raw string) (apikeys.Principal, error) {
+	p, err := fakeVerifier{}.Verify(ctx, raw)
+	p.QuotaRecordsPerMinute, p.QuotaBytesPerDay = v.records, v.bytes
+	return p, err
+}
+
+func TestQuotaChargesTheProjectsOwnLimits(t *testing.T) {
+	q := &fakeQuota{decision: QuotaDecision{Allowed: true}}
+	records, perDay := ptr64(0), ptr64(5<<30)
+	cfg := config.IngestConfig{MaxBodyBytes: 1 << 20, MaxRecordsPerRequest: 1000}
+	e := New(quotaVerifier{records, perDay}, fakeApps{}, &fakeSink{}, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil).WithQuota(q)
+	e.now = func() time.Time { return fixedNow }
+	mux := http.NewServeMux()
+	e.Register(mux)
+	if rec := post(t, mux, "/v1/requests", validRequest, nil); rec.Code != http.StatusOK {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	if len(q.charges) != 1 || q.charges[0].ProjectRecordsPerMinute != records || q.charges[0].ProjectBytesPerDay != perDay {
+		t.Fatalf("charges = %+v, want the project's limits", q.charges)
 	}
 }

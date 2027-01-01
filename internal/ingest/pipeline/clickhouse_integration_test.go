@@ -54,6 +54,7 @@ func TestDirectSinkWritesAllTablesAndRollups(t *testing.T) {
 			Method: "GET", Path: "/orders/{id}", StatusCode: code, ResponseTimeMs: float64(10 * (i + 1)),
 		})
 	}
+	reqs[0].Attributes, reqs[0].AttrNumber = map[string]string{"n": "3"}, map[string]float64{"n": 3}
 	attrs := map[string]string{"k": "v"}
 	steps := []func() error{
 		func() error { return sink.SubmitRequests(ctx, reqs) },
@@ -61,7 +62,7 @@ func TestDirectSinkWritesAllTablesAndRollups(t *testing.T) {
 			return sink.SubmitLogs(ctx, []pipeline.LogRow{{ProjectID: project, AppID: app, Environment: "production", Timestamp: minute, Level: "ERROR", Message: "boom", Attributes: attrs}})
 		},
 		func() error {
-			return sink.SubmitSpans(ctx, []pipeline.SpanRow{{ProjectID: project, AppID: app, Environment: "production", Timestamp: minute, TraceID: "4bf92f3577b34da6a3ce929d0e0e4736", SpanID: "00f067aa0ba902b7", Kind: "server", Status: "ok", Attributes: attrs}})
+			return sink.SubmitSpans(ctx, []pipeline.SpanRow{{ProjectID: project, AppID: app, Environment: "production", Timestamp: minute, TraceID: "4bf92f3577b34da6a3ce929d0e0e4736", SpanID: "00f067aa0ba902b7", Kind: "server", Status: "ok", Attributes: attrs, AttrNumber: map[string]float64{"db.rows": 12}}})
 		},
 		func() error {
 			return sink.SubmitDeploys(ctx, []pipeline.DeployRow{{ProjectID: project, Environment: "production", Release: "v2", DeployedAt: minute}})
@@ -87,6 +88,16 @@ func TestDirectSinkWritesAllTablesAndRollups(t *testing.T) {
 	for table, want := range map[string]uint64{"api_logs": 1, "api_spans": 1, "api_deploys": 1} {
 		if n := count("SELECT count() FROM " + table + " WHERE project_id = ?"); n != want {
 			t.Errorf("%s = %d, want %d", table, n, want)
+		}
+	}
+
+	for q, want := range map[string]float64{
+		"SELECT sum(attr_number['n']) FROM api_requests WHERE project_id = ?":    3,
+		"SELECT sum(attr_number['db.rows']) FROM api_spans WHERE project_id = ?": 12,
+	} {
+		var got float64
+		if err := conn.QueryRow(ctx, q, project).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %v, %v; want %v", q, got, err, want)
 		}
 	}
 

@@ -98,6 +98,7 @@ func TestProjectOperationsFailClosedWithoutGuard(t *testing.T) {
 	NewAPIKeys(nil, nil, logger).Register(api)
 	NewPrivacy(nil, nil, logger).Register(api)
 	NewInboundFilters(nil, nil, logger).Register(api)
+	NewIngestQuotas(nil, nil, IngestQuotaSettings{}, logger).Register(api)
 
 	shop := ProjectsPath + "/shop"
 	for name, resp := range map[string]*httptest.ResponseRecorder{
@@ -116,6 +117,8 @@ func TestProjectOperationsFailClosedWithoutGuard(t *testing.T) {
 		"put-privacy-policy":  api.Put(shop+"/privacy-policy", map[string]any{}),
 		"get-inbound-filters": api.Get(shop + "/inbound-filters"),
 		"put-inbound-filters": api.Put(shop+"/inbound-filters", map[string]any{"health_checks": true, "bots": true, "localhost": false}),
+		"get-ingest-quotas":   api.Get(shop + "/ingest-quotas"),
+		"put-ingest-quotas":   api.Put(shop+"/ingest-quotas", map[string]any{"records_per_minute": 5000}),
 	} {
 		r := resp.Result()
 		var p struct {

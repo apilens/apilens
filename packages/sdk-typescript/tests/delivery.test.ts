@@ -316,6 +316,59 @@ describe("retry policy", () => {
     expect(sleeps).toEqual([7000]);
   });
 
+  it("sends an Idempotency-Key, the same on every retry of one batch", async () => {
+    const { client, calls } = makeClient(
+      { maxRetries: 3 },
+      (attempt) => new Response(null, { status: attempt < 3 ? 503 : 202 }),
+    );
+    client.captureRecord(record());
+    expect(await client.flushOnce()).toBe(1);
+    expect(calls).toHaveLength(3);
+    const keys = calls.map((c) => c.headers["Idempotency-Key"]);
+    expect(keys[0]).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it("gives each batch its own Idempotency-Key", async () => {
+    const { client, calls } = makeClient();
+    client.captureRecord(record());
+    await client.flushOnce();
+    client.captureRecord(record());
+    await client.flushOnce();
+    expect(calls).toHaveLength(2);
+    expect(calls[0].headers["Idempotency-Key"]).toBeTruthy();
+    expect(calls[0].headers["Idempotency-Key"]).not.toBe(calls[1].headers["Idempotency-Key"]);
+  });
+
+  it("retries 409 idempotency_conflict honouring Retry-After, same key", async () => {
+    const { client, calls, sleeps } = makeClient(
+      { maxRetries: 2 },
+      (attempt) => attempt === 1
+        ? new Response('{"error":"idempotency_conflict"}', {
+          status: 409,
+          headers: { "Retry-After": "1", "Content-Type": "application/json" },
+        })
+        : new Response(null, { status: 202 }),
+    );
+    client.captureRecord(record());
+    expect(await client.flushOnce()).toBe(1);
+    expect(calls).toHaveLength(2);
+    expect(sleeps).toEqual([1000]);
+    expect(calls[1].headers["Idempotency-Key"]).toBe(calls[0].headers["Idempotency-Key"]);
+    expect(client.dropCounts().non_retryable).toBe(0);
+  });
+
+  it("still drops any other 409 as non_retryable", async () => {
+    const { client, calls } = makeClient(
+      { maxRetries: 2 },
+      () => new Response('{"error":"other"}', { status: 409 }),
+    );
+    client.captureRecord(record());
+    await client.flushOnce();
+    expect(calls).toHaveLength(1);
+    expect(client.dropCounts().non_retryable).toBe(1);
+  });
+
   it("honours an HTTP-date Retry-After and caps it at 60 s", async () => {
     const now = Date.parse("2026-11-05T10:00:00Z");
     expect(parseRetryAfter("Thu, 05 Nov 2026 10:00:30 GMT", now)).toBe(30_000);

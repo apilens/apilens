@@ -75,8 +75,9 @@ func Extracted(key string) bool {
 const LevelExpr = "multiIf(status_code >= 500, 'error', status_code >= 400, 'warning', 'success')"
 
 // Dataset returns the requests dataset. catalog lists the extracted fields
-// (api_request_fields); nil accepts them without listing them.
-func Dataset(catalog schema.Catalog) schema.Dataset {
+// (api_request_fields), attrs the custom request attributes (attr.<key>);
+// nil accepts them without listing them.
+func Dataset(catalog, attrs schema.Catalog) schema.Dataset {
 	return schema.Dataset{
 		Name:        Name,
 		Label:       "API requests",
@@ -100,7 +101,7 @@ func Dataset(catalog schema.Catalog) schema.Dataset {
 			Ops:         extractedOps,
 			Match:       schema.MatchExtracted,
 			Catalog:     catalog,
-		}},
+		}, schema.AttributePattern(attrs)},
 	}
 }
 

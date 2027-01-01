@@ -18,7 +18,7 @@ var now = time.Date(2026, 12, 26, 12, 7, 0, 0, time.UTC)
 
 func newEngine() *Engine {
 	reg := schema.NewRegistry()
-	reg.MustRegister(requests.Dataset(nil))
+	reg.MustRegister(requests.Dataset(nil, nil))
 	return New(reg, nil).WithClock(func() time.Time { return now })
 }
 

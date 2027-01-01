@@ -1230,12 +1230,14 @@ public class ApiLensClient implements AutoCloseable {
     // Retried with backoff until maxRetryDuration has passed since the first attempt (D7), or
     // until the shutdown deadline, whichever comes first.
     long windowEnd = nanoClock.getAsLong() + config.maxRetryDuration().toNanos();
+    // One key per batch, reused on every retry of it.
+    String idempotencyKey = Delivery.newIdempotencyKey();
     String reason = DROP_RETRIES_EXHAUSTED;
     Exception lastFailure = null;
     for (int attempt = 0; ; attempt += 1) {
       Duration retryAfter = null;
       try {
-        byte[] answer = post(queue.path.get(), body, gzipped, true);
+        byte[] answer = post(queue.path.get(), body, gzipped, true, idempotencyKey);
         accepted(queue, batch.count, answer);
         return true;
       } catch (ApiLensHttpException ex) {
@@ -1396,8 +1398,17 @@ public class ApiLensClient implements AutoCloseable {
     post(path, body, gzipped, false);
   }
 
-  /** POSTs {@code body}; returns the response body on success when {@code readResponse}, else empty. */
   private byte[] post(String path, byte[] body, boolean gzipped, boolean readResponse)
+      throws IOException, InterruptedException {
+    return post(path, body, gzipped, readResponse, null);
+  }
+
+  /**
+   * POSTs {@code body}; returns the response body on success when {@code readResponse}, else
+   * empty. A non-null {@code idempotencyKey} is sent as {@code Idempotency-Key}.
+   */
+  private byte[] post(
+      String path, byte[] body, boolean gzipped, boolean readResponse, String idempotencyKey)
       throws IOException, InterruptedException {
     URI endpoint = resolveEndpoint(path);
     Duration timeout = config.timeout();
@@ -1414,6 +1425,9 @@ public class ApiLensClient implements AutoCloseable {
     if (gzipped) {
       builder.header("Content-Encoding", "gzip");
     }
+    if (idempotencyKey != null) {
+      builder.header(Delivery.IDEMPOTENCY_HEADER, idempotencyKey);
+    }
     HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
 
     HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
@@ -1428,8 +1442,17 @@ public class ApiLensClient implements AutoCloseable {
         throw new ApiLensHttpException(
             "API Lens ingest returned status=" + status, null, true, status, retryAfter, "");
       }
+      String errorBody = readErrorBody(in);
+      if (Delivery.isIdempotencyConflict(status, errorBody)) {
+        // The first attempt with this key is still in flight: retry like a 503.
+        Duration retryAfter = Delivery.parseRetryAfter(
+            response.headers().firstValue("Retry-After").orElse(null), Instant.now());
+        throw new ApiLensHttpException(
+            "API Lens ingest returned status=409 (idempotency_conflict)",
+            null, true, status, retryAfter, errorBody);
+      }
       throw new ApiLensHttpException(
-          "API Lens ingest returned status=" + status, null, false, status, null, readErrorBody(in));
+          "API Lens ingest returned status=" + status, null, false, status, null, errorBody);
     }
   }
 

@@ -56,6 +56,8 @@ x-apilens-env: &apilens-env
   APILENS_VALKEY__ADDR: valkey:6379
   APILENS_VALKEY__PASSWORD: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
   APILENS_SINK__MODE: direct
+  # Batches ClickHouse cannot take wait here and are replayed once it is back.
+  APILENS_SINK__SPOOL_DIR: /var/lib/apilens/spool
   APILENS_OTEL__ENDPOINT: ${APILENS_OTEL_ENDPOINT:-}
   # Identity (see .env.example). public_ui_url and the default WebAuthn origin
   # follow the dashboard URL.
@@ -295,6 +297,8 @@ services:
       <<: *apilens-env
     ports:
       - "${APILENS_INGEST_PORT:-8080}:8080"
+    volumes:
+      - apilens-spool:/var/lib/apilens/spool
     tmpfs:
       - /tmp:size=64m
     depends_on:
@@ -353,6 +357,7 @@ services:
     logging: *logging
 
 volumes:
+  apilens-spool:
   postgres-data:
   clickhouse-data:
   clickhouse-logs:

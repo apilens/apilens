@@ -26,7 +26,7 @@ apiLens integrates through a lightweight middleware provided by our SDKs. There 
 
 The client is deliberately boring about failure, and loses nothing silently:
 
-- **Retries**: a batch that fails with a network error, 408, 429 or 5xx is retried with jittered exponential backoff (0.25 s up to 5 s, or the server's `Retry-After`) for up to **5 minutes** (`max_retry_seconds`). Other client errors are not retried.
+- **Retries**: a batch that fails with a network error, 408, 429 or 5xx is retried with jittered exponential backoff (0.25 s up to 5 s, or the server's `Retry-After`) for up to **5 minutes** (`max_retry_seconds`). Other client errors are not retried. Each batch carries an `Idempotency-Key` that stays the same across its retries, so a retry after a lost answer is never stored twice.
 - **Partial accept**: ingest validates each record on its own. One bad record is refused and counted; the rest of its batch is stored.
 - **Backpressure**: each queue holds at most 10,000 records and the three share 64 MB; when full, the *oldest* record is dropped and counted. Memory use is bounded.
 - **Drop reporting**: every dropped record is counted by signal and reason and reported in the next heartbeat, so **Project settings → Stats** (**Per app**) shows what was lost and why.

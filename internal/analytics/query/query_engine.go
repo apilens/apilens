@@ -6,11 +6,15 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
+	"github.com/apilens/apilens/internal/analytics/query/datasets/logs"
 	"github.com/apilens/apilens/internal/analytics/query/datasets/requests"
+	"github.com/apilens/apilens/internal/analytics/query/datasets/rum"
+	"github.com/apilens/apilens/internal/analytics/query/datasets/spans"
 	"github.com/apilens/apilens/internal/analytics/query/engine"
 	"github.com/apilens/apilens/internal/analytics/query/exec"
 	"github.com/apilens/apilens/internal/analytics/query/frame"
@@ -30,13 +34,16 @@ type engineState struct {
 	eng  *engine.Engine
 }
 
-// queryEngine is the Service's engine: the core requests dataset with its
-// field catalog, plus every dataset a module registered through
-// pkg/apilens/query.
+// queryEngine is the Service's engine: the core datasets (requests, logs,
+// spans, rum) with their field catalogs, plus every dataset a module
+// registered through pkg/apilens/query.
 func (s *Service) queryEngine() *engine.Engine {
 	s.engine.once.Do(func() {
 		reg := schema.NewRegistry()
-		reg.MustRegister(requests.Dataset(requestCatalog{s}))
+		reg.MustRegister(requests.Dataset(requestCatalog{s}, attrCatalog{s: s, table: "api_requests"}))
+		reg.MustRegister(logs.Dataset(logAttrCatalog{s}))
+		reg.MustRegister(spans.Dataset(attrCatalog{s: s, table: "api_spans"}))
+		reg.MustRegister(rum.Dataset(attrCatalog{s: s, table: "rum_events"}))
 		for _, d := range schema.Default.List() {
 			if _, core := reg.Get(d.Name); !core {
 				reg.MustRegister(*d)
@@ -83,6 +90,82 @@ func (c requestCatalog) DynamicFields(ctx context.Context, project uuid.UUID, se
 		}
 		f.Type = schema.TypeString
 		if numeric > 0 && numeric == f.Seen {
+			f.Type = schema.TypeNumber
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// attrCatalogWindow is how far back attrCatalog looks for attribute keys.
+const attrCatalogWindow = 24 * time.Hour
+
+// logAttrCatalog lists the log attribute keys of a project as attr.<key>,
+// from api_log_fields, the catalog behind GET /logs/fields.
+type logAttrCatalog struct{ s *Service }
+
+func (c logAttrCatalog) DynamicFields(ctx context.Context, project uuid.UUID, search string, limit int) ([]schema.DynamicField, error) {
+	if c.s.ch == nil {
+		return nil, nil
+	}
+	clauses, args := []string{"project_id = ?"}, []any{project}
+	if q := strings.TrimPrefix(strings.TrimSpace(search), schema.AttrPrefix); q != "" {
+		clauses = append(clauses, "positionCaseInsensitive(field, ?) > 0")
+		args = append(args, q)
+	}
+	return c.s.attrFields(ctx, project, `SELECT field, sum(seen) AS n, sum(numeric_seen) AS num FROM api_log_fields WHERE `+
+		strings.Join(clauses, " AND ")+` GROUP BY field ORDER BY n DESC, field LIMIT ?`, append(args, min(max(limit, 1), maxFieldsListed)))
+}
+
+// attrCatalog lists the attribute keys a signal table's rows of the last
+// attrCatalogWindow carried, as attr.<key>. Tables without a catalog table
+// of their own (requests, spans, browser events) read their raw rows, under
+// the executor's limits.
+type attrCatalog struct {
+	s     *Service
+	table string // a signal table under the attribute convention; a constant, never input
+}
+
+func (c attrCatalog) DynamicFields(ctx context.Context, project uuid.UUID, search string, limit int) ([]schema.DynamicField, error) {
+	if c.s.ch == nil {
+		return nil, nil
+	}
+	clauses, args := []string{"project_id = ?", "timestamp >= ?"}, []any{project, c.s.now().Add(-attrCatalogWindow)}
+	if q := strings.TrimPrefix(strings.TrimSpace(search), schema.AttrPrefix); q != "" {
+		clauses = append(clauses, "positionCaseInsensitive(field, ?) > 0")
+		args = append(args, q)
+	}
+	return c.s.attrFields(ctx, project, `SELECT field, count() AS n, countIf(mapContains(attr_number, field)) AS num FROM `+c.table+
+		` ARRAY JOIN mapKeys(attributes) AS field WHERE `+strings.Join(clauses, " AND ")+` GROUP BY field ORDER BY n DESC, field LIMIT ?`,
+		append(args, min(max(limit, 1), maxFieldsListed)))
+}
+
+// attrFields runs a catalog read of (key, seen, numeric seen) rows and
+// lists the keys a query can name as attr.<key>: numeric when every row
+// that carried the key carried a number.
+func (s *Service) attrFields(ctx context.Context, project uuid.UUID, q string, args []any) ([]schema.DynamicField, error) {
+	qctx, cancel, _ := exec.Context(ctx, exec.Tags{Project: project, Surface: "datasets", Workload: exec.Interactive})
+	defer cancel()
+	rows, err := s.ch.Query(qctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []schema.DynamicField
+	for rows.Next() {
+		var (
+			key     string
+			seen    uint64
+			numeric uint64
+		)
+		if err := rows.Scan(&key, &seen, &numeric); err != nil {
+			return nil, err
+		}
+		f := schema.DynamicField{Key: schema.AttrPrefix + key, Type: schema.TypeString, Seen: seen}
+		if _, ok := schema.AttrKey(f.Key); !ok {
+			continue // a key the query grammar cannot name
+		}
+		if numeric > 0 && numeric == seen {
 			f.Type = schema.TypeNumber
 		}
 		out = append(out, f)
@@ -165,8 +248,8 @@ type FieldInfo struct {
 	Groupable   bool     `json:"groupable" doc:"Whether group_by takes it."`
 	Selectable  bool     `json:"selectable" doc:"Whether a raw read can select it."`
 	Rollup      bool     `json:"rollup" doc:"Whether the rollups keep it: filtering or grouping only by such fields reads the faster rollups."`
-	Dynamic     bool     `json:"dynamic" doc:"A field found in the data (body., response., query.), not declared."`
-	Seen        uint64   `json:"seen,omitempty" doc:"For a dynamic field: requests that carried it in the last 30 days."`
+	Dynamic     bool     `json:"dynamic" doc:"A field found in the data (body., response., query., attr.), not declared."`
+	Seen        uint64   `json:"seen,omitempty" doc:"For a dynamic field: records that carried it recently (30 days for body. and log attributes, 24 hours for other attributes)."`
 }
 
 // MeasureInfo is one measure of a dataset.
@@ -190,7 +273,7 @@ type fieldsInput struct {
 	ProjectInput
 	Dataset string `path:"dataset" maxLength:"64" doc:"The dataset's name."`
 	Search  string `query:"search" maxLength:"256" doc:"Only fields whose key, label or synonyms contain this text, ignoring case."`
-	Dynamic bool   `query:"dynamic" default:"true" doc:"Also list the fields found in the project's data (body., response., query.)."`
+	Dynamic bool   `query:"dynamic" default:"true" doc:"Also list the fields found in the project's data (body., response., query., attr.)."`
 	Limit   int    `query:"limit" minimum:"1" maximum:"200" default:"100" doc:"Most dynamic fields to list."`
 }
 
@@ -207,7 +290,7 @@ type fieldsOutput struct {
 type fieldValuesInput struct {
 	ProjectInput
 	Dataset string   `path:"dataset" maxLength:"64" doc:"The dataset's name."`
-	Field   string   `path:"field" maxLength:"256" doc:"A facet field, or a dynamic one (body.customer.id)."`
+	Field   string   `path:"field" maxLength:"256" doc:"A facet field, or a dynamic one (body.customer.id, attr.tenant)."`
 	Range   string   `query:"range" maxLength:"8" default:"24h" doc:"A range ending now: 15m, 1h, 6h, 24h, 7d, 30d."`
 	Search  string   `query:"search" maxLength:"256" doc:"Only values containing this text, ignoring case."`
 	Filter  []string `query:"filter,explode" maxItems:"50" doc:"field:op:value conditions the values are counted under."`
@@ -229,12 +312,13 @@ func registerQueryEngine(api huma.API, s *Service) {
 		"Resolves and plans the query as run-query would and says what it would read: the dataset, the table and why, the window, "+
 			"the filter as one expression and the result columns. estimate=true also asks ClickHouse how many rows it would scan."), s.validateQuery)
 	huma.Register(api, op("list-datasets", http.MethodGet, "/api/v1/datasets", "List the datasets a query can read",
-		"Every dataset of the query engine with its measures and tables."), s.listDatasets)
+		"Every dataset of the query engine with its measures and tables: requests (API requests), logs (application logs), "+
+			"spans (trace spans) and rum (browser events), plus any a module registered."), s.listDatasets)
 	huma.Register(api, op("list-dataset-fields", http.MethodGet, "/api/v1/datasets/{dataset}/fields", "List a dataset's fields and measures",
 		"The fields a query can filter, group and select by, with types, units, operators and descriptions; the named measures; and "+
-			"the fields found in the project's data (body., response., query.), most seen first."), s.listDatasetFields)
+			"the fields found in the project's data (body., response., query., and attributes as attr.<key>), most seen first."), s.listDatasetFields)
 	huma.Register(api, op("list-field-values", http.MethodGet, "/api/v1/datasets/{dataset}/fields/{field}/values", "List the values of a field",
-		"The values of one field with their request counts, most first, under the filter conditions given: what a filter on the "+
+		"The values of one field with their counts (weighted on sampled datasets), most first, under the filter conditions given: what a filter on the "+
 			"field can name. A facet query of the engine."), s.listFieldValues)
 }
 

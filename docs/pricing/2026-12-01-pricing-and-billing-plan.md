@@ -127,6 +127,11 @@ A cap never breaks the customer's app and never stops metrics: when an org runs 
 
 Why not 429: the Python SDK retries 429 with backoff for up to 300 seconds and then drops the batch, base records included. Answering 429 for billing would lose metrics and start retry storms. The existing per-project 429 quotas (`records_per_minute`, `bytes_per_day`) stay, for abuse only.
 
+**Built so far (ingest foundation)**
+
+- Per-project abuse quotas: `projects.quota_records_per_minute` and `projects.quota_bytes_per_day` (NULL uses `ingest.quota.*`, 0 means unlimited) replace the install default for one project. The edge reads them with the API key, so they ride the key cache (60 s, or at once through the Valkey invalidation a change sends). Project admins read and set them at `GET`/`PUT /api/v1/projects/{slug}/ingest-quotas`; project usage and ingest status report the limits that apply.
+- Spike protection, the first capture-limited reason: while a project's accepted records in the current minute exceed `max(ingest.spike.floor_per_minute, ingest.spike.multiplier × baseline)` (defaults 1000 and 3; the baseline is the average accepted records per minute over the last 7 complete UTC days, none before a full day of history), successful requests (status below 400) are stored as base records (headers and bodies dropped, `sampled` false) and the answer carries `X-APILens-Capture: limited` and `X-APILens-Capture-Reason: spike`. Errors, logs and spans keep full detail. Stripped records count in `apilens_ingest_capture_limited_total{reason="spike"}` and in the per-app usage field `limited:spike`. Without Valkey there is no spike protection (fail open). The billing reasons (`plan_limit`, `budget`, `restricted`) reuse the same path.
+
 **Caps and budgets**
 
 | Plan | Included use | Past it | Customer control |

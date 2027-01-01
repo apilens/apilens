@@ -178,7 +178,8 @@ type Querier interface {
 	// match; a key of a deleted project matches with project_deleted set, and
 	// the verifier refuses it (ingest answers project_deleted). project_paused:
 	// ingest is paused for the project (the edge refuses the key, the query
-	// role does not).
+	// role does not). The project's ingest quotas (NULL: the install default)
+	// ride along so the edge's key cache holds them too.
 	GetActiveAPIKeyByHash(ctx context.Context, keyHash string) (GetActiveAPIKeyByHashRow, error)
 	GetActiveAppBySlug(ctx context.Context, arg GetActiveAppBySlugParams) (GetActiveAppBySlugRow, error)
 	// An active project of an active organization by id; no row when either is
@@ -299,6 +300,10 @@ type Querier interface {
 	// another project.
 	GetProjectApp(ctx context.Context, arg GetProjectAppParams) (GetProjectAppRow, error)
 	GetProjectDefaultAccess(ctx context.Context, id uuid.UUID) (string, error)
+	// Per-project ingest quotas (projects.quota_*). NULL uses the install
+	// default (ingest.quota.*), 0 means unlimited. The ingest edge reads them
+	// with the API key (GetActiveAPIKeyByHash).
+	GetProjectIngestQuotas(ctx context.Context, id uuid.UUID) (GetProjectIngestQuotasRow, error)
 	GetProjectMember(ctx context.Context, arg GetProjectMemberParams) (ProjectMember, error)
 	GetProjectReleaseOrdering(ctx context.Context, id uuid.UUID) (string, error)
 	GetProjectWithOrg(ctx context.Context, id uuid.UUID) (GetProjectWithOrgRow, error)
@@ -875,6 +880,7 @@ type Querier interface {
 	// A person's title: generated titles never replace it afterwards.
 	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
 	SetProjectDefaultAccess(ctx context.Context, arg SetProjectDefaultAccessParams) (string, error)
+	SetProjectIngestQuotas(ctx context.Context, arg SetProjectIngestQuotasParams) error
 	// Records that every step before step is done.
 	SetProjectPurgeStep(ctx context.Context, arg SetProjectPurgeStepParams) error
 	// Renames the project and moves updated_at to now. Fails on

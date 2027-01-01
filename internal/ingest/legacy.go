@@ -164,7 +164,7 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
@@ -206,12 +206,16 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 	}
 	apps := batch.apps
 	e.capRequests(r.Context(), apps, recs, t)
+	// During a traffic spike successful requests are stored as base records
+	// (spike.go): capture is limited, nothing is refused.
+	limited := e.spikeLimited(r.Context(), w, p.ProjectID, len(recs))
 
 	rows := make([]pipeline.RequestRow, 0, len(recs))
 	for _, rec := range recs {
 		method := strings.ToUpper(strings.TrimSpace(rec.Method))
 		path := short(templatePath(canonicalRoute(rec.Path)))
 		appID := apps[strings.TrimSpace(rec.AppID)]
+		attrs := attributesN(rec.Attributes, maxRequestAttributes)
 		deps, folded := normalizeDeps(rec.Deps)
 		if folded {
 			e.truncated.WithLabelValues(FieldDeps).Inc()
@@ -244,13 +248,17 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 			Release:          release(rec.Release),
 			Commit:           commit(rec.Commit),
 			Sampled:          sampled(rec.Sampled),
-			Attributes:       attributesN(rec.Attributes, maxRequestAttributes),
+			Attributes:       attrs,
+			AttrNumber:       attributeNumbers(rec.Attributes, attrs),
 			ValidationErrors: requestValidationErrors(rec.StatusCode, rec.ValidationErrors, rec.ResponsePayload),
 			InstanceID:       truncate(strings.TrimSpace(rec.InstanceID), maxInstanceIDChars),
 			Deps:             deps,
 		})
 	}
 	stampResponseFingerprints(rows)
+	if limited {
+		e.limitRequestRows(rows, t)
+	}
 	if err := e.sink.SubmitRequests(r.Context(), rows); err != nil {
 		e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 		for _, row := range rows {
@@ -296,7 +304,7 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
@@ -407,7 +415,7 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
@@ -463,6 +471,7 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 		}
 		attrs := attributes(rec.Attributes)
 		dk, ds, dt, dop := spanDependency(kind, attrs, rec.Name)
+		nums := attributeNumbers(rec.Attributes, attrs)
 		rows = append(rows, pipeline.SpanRow{
 			ProjectID:     p.ProjectID,
 			AppID:         appID,
@@ -478,6 +487,7 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 			Status:        status,
 			StatusCode:    clampStatus(rec.StatusCode),
 			Attributes:    attrs,
+			AttrNumber:    nums,
 			Release:       release(rec.Release),
 			Commit:        commit(rec.Commit),
 			StatusMessage: truncate(strings.TrimSpace(rec.StatusMessage), maxSpanStatusMessageChars),
@@ -529,7 +539,7 @@ func (e *Edge) handleDeploys(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -368,6 +370,20 @@ func (a *App) initCatalog(context.Context) (modules.Service, error) {
 
 func (a *App) initSink(context.Context) (modules.Service, error) {
 	a.sink = pipeline.NewDirectSink(a.cfg.Sink, pipeline.ClickHouseInserters(a.chConn), a.logger, pipeline.NewMetrics(a.registry))
+	if a.cfg.Sink.SpoolMaxBytes > 0 {
+		dir := a.cfg.Sink.SpoolDir
+		if dir == "" {
+			dir = filepath.Join(os.TempDir(), "apilens-spool")
+		}
+		spool, err := pipeline.OpenSpool(dir, a.cfg.Sink.SpoolMaxBytes)
+		if err != nil {
+			return nil, err
+		}
+		if err := a.sink.WithSpool(spool); err != nil {
+			return nil, err
+		}
+		a.logger.Info("sink spool ready", "dir", dir, "max_bytes", a.cfg.Sink.SpoolMaxBytes, "spooled_bytes", spool.Bytes())
+	}
 	return a.sink, nil
 }
 
@@ -621,10 +637,20 @@ func (a *App) initEdge(ctx context.Context) (modules.Service, error) {
 	if a.valkey != nil {
 		stats := ingest.NewValkeyStats(a.valkey)
 		edge.WithStats(stats).WithAppRejections(stats)
+		// Spike protection reads those counters, so it needs Valkey too.
+		if a.cfg.Ingest.Spike.Enabled {
+			edge.WithSpikes(ingest.NewValkeySpikes(a.valkey, a.cfg.Ingest.Spike))
+		}
+		// Batch keys (Idempotency-Key) need a store shared by every edge
+		// replica; without Valkey they are ignored.
+		edge.WithIdempotency(ingest.NewValkeyIdempotency(a.valkey))
 	}
+	// Outcomes go to ClickHouse through the sink, with or without Valkey.
+	outcomes := ingest.NewOutcomes(a.sink, a.logger)
+	edge.WithOutcomes(outcomes)
 	edge.Register(a.server.Mux())
 	ingest.RegisterOpenAPI(a.server.API())
-	return nil, nil
+	return outcomes, nil
 }
 
 func (a *App) initQuery(ctx context.Context) (modules.Service, error) {
@@ -720,6 +746,7 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 		appRejections = ingest.NewValkeyStats(a.valkey)
 		filterService.WithCounter(ingest.NewValkeyStats(a.valkey), a.logger)
 	}
+	projectService := projects.New(a.pool).WithAudit(audit.New(a.pool)).WithAnyRepositoryHost(a.cfg.Integrations.AllowAnyRepositoryHost).WithDataRetention(time.Duration(a.cfg.Retention.Longest())*24*time.Hour).WithDeletion(a.cfg.Project.DeletionGrace, a.invalidateAPIKey, a.logger).WithNotifier(notify.New(a.jobs))
 	controlplaneapi.Register(a.server.API(), controlplaneapi.Deps{
 		Orgs:           orgService,
 		Members:        orgService,
@@ -727,17 +754,21 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 		AppRejections:  appRejections,
 		Access:         access.New(a.pool).WithAudit(audit.New(a.pool)).WithMaxDirectMembers(a.cfg.Access.MaxDirectMembersPerProject).WithNotifier(notify.New(a.jobs)),
 		Audit:          auditlog.New(a.pool, a.checker()),
-		Projects:       projects.New(a.pool).WithAudit(audit.New(a.pool)).WithAnyRepositoryHost(a.cfg.Integrations.AllowAnyRepositoryHost).WithDataRetention(time.Duration(a.cfg.Retention.Longest())*24*time.Hour).WithDeletion(a.cfg.Project.DeletionGrace, a.invalidateAPIKey, a.logger).WithNotifier(notify.New(a.jobs)),
+		Projects:       projectService,
 		APIKeys:        apikeys.NewService(a.pool, audit.New(a.pool), a.invalidateAPIKey, a.logger).WithMaxKeys(a.cfg.Ingest.MaxKeysPerProject).WithNotifier(notify.New(a.jobs)),
 		Privacy:        privacy.NewService(a.pool).WithAudit(audit.New(a.pool)),
 		InboundFilters: filterService,
-		Capture:        capture.NewService(a.pool, audit.New(a.pool)).WithLimit(int(a.cfg.Ingest.MaxPayloadBytesLimit)),
-		Context:        usercontext.New(a.pool, a.checker()),
-		Guard:          a.guard(),
-		Roles:          a.checker(),
-		Limiter:        limiter,
-		Limits:         a.cfg.Identity.RateLimits,
-		Logger:         a.logger,
+
+		IngestQuotas:        projectService,
+		IngestQuotaSettings: controlplaneapi.IngestQuotaSettingsFrom(a.cfg),
+
+		Capture: capture.NewService(a.pool, audit.New(a.pool)).WithLimit(int(a.cfg.Ingest.MaxPayloadBytesLimit)),
+		Context: usercontext.New(a.pool, a.checker()),
+		Guard:   a.guard(),
+		Roles:   a.checker(),
+		Limiter: limiter,
+		Limits:  a.cfg.Identity.RateLimits,
+		Logger:  a.logger,
 
 		SensitiveActionMaxAge: a.cfg.Identity.SensitiveActionMaxAge,
 		AuditRetentionDays:    a.cfg.Audit.Retention,

@@ -68,7 +68,7 @@ func TestProjectUsage(t *testing.T) {
 		if err := stats.Add(ctx, day, counts); err != nil {
 			t.Fatal(err)
 		}
-		if err := stats.AddUsage(ctx, day, project, bytes, b); err != nil {
+		if err := stats.AddUsage(ctx, day, project, ingest.ProjectDelta{Bytes: bytes}, b); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -171,6 +171,25 @@ func TestProjectUsage(t *testing.T) {
 	if q := u.Quota; q.RecordsPerMinute != 6000 || q.BytesPerDay != 3000 || q.BytesToday != 1500 || q.RejectedToday != 6 ||
 		q.BytesTodayRatio == nil || *q.BytesTodayRatio != 0.5 {
 		t.Errorf("quota = %+v", q)
+	}
+
+	// The project's own limits replace the defaults (0: unlimited), and
+	// records stored capture-limited during a spike show as limited today.
+	if _, err := pool.Exec(ctx, `UPDATE projects SET quota_records_per_minute = 0, quota_bytes_per_day = 6000 WHERE id = $1`, shop.ProjectID); err != nil {
+		t.Fatal(err)
+	}
+	if err := stats.AddUsage(ctx, today, shop.ProjectID, ingest.ProjectDelta{}, map[uuid.UUID]ingest.Breakdown{shop.AppID: {LimitedBy: map[string]int64{ingest.ReasonSpike: 4}}}); err != nil {
+		t.Fatal(err)
+	}
+	var own query.ProjectUsage
+	if code := get(ts, testUserHeader, user, "/api/v1/projects/shop/usage?days=7", &own); code != http.StatusOK {
+		t.Fatalf("usage with own limits = %d", code)
+	}
+	if q := own.Quota; q.RecordsPerMinute != 0 || q.BytesPerDay != 6000 || q.BytesTodayRatio == nil || *q.BytesTodayRatio != 0.25 || q.LimitedToday != 4 {
+		t.Errorf("quota with own limits = %+v", q)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE projects SET quota_records_per_minute = NULL, quota_bytes_per_day = NULL WHERE id = $1`, shop.ProjectID); err != nil {
+		t.Fatal(err)
 	}
 
 	// The project totals equal the sum of every app's ingest-stats for the

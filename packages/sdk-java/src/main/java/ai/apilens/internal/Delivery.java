@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPOutputStream;
 
@@ -17,13 +18,34 @@ public final class Delivery {
   /** gzip level for ingest bodies: a good size/CPU trade-off for JSON batches. */
   public static final int GZIP_LEVEL = 5;
 
+  /**
+   * Idempotent ingest: every batch POST carries this header, one random key per batch, the same
+   * on every retry of it, so a batch whose response was lost is not stored twice.
+   */
+  public static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
+
   private static final Pattern DELTA_SECONDS = Pattern.compile("\\d+(\\.\\d+)?");
+  private static final Pattern IDEMPOTENCY_CONFLICT =
+      Pattern.compile("\"error\"\\s*:\\s*\"idempotency_conflict\"");
 
   private Delivery() {}
 
   /** 408, 429 and 5xx are worth retrying; any other 4xx cannot succeed. */
   public static boolean isRetryableStatus(int status) {
     return status == 408 || status == 429 || status >= 500;
+  }
+
+  /** A fresh {@code Idempotency-Key} for one batch: 32 hex chars (UUIDv4). */
+  public static String newIdempotencyKey() {
+    return UUID.randomUUID().toString().replace("-", "");
+  }
+
+  /**
+   * 409 {@code {"error":"idempotency_conflict"}}: the first attempt with this key is still in
+   * flight at ingest, so retry later (like a 503, honouring {@code Retry-After}).
+   */
+  public static boolean isIdempotencyConflict(int status, String body) {
+    return status == 409 && body != null && IDEMPOTENCY_CONFLICT.matcher(body).find();
   }
 
   /**
