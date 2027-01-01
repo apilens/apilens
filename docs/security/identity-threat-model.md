@@ -115,10 +115,12 @@ Tests: `internal/controlplane/identity/http_test.go`.
 | Threat | Control |
 |---|---|
 | Brute-forcing a 6-digit code (A1) | 15 min TTL; at most 5 attempts per token, then `too_many_attempts`; 10 verifies per email per 15 min (#249, #239) |
+| Parallel guesses racing the attempt counter | The attempt check runs in the same `UPDATE` as the wrong-guess increment and as the code consume, so concurrent guesses get no more than 5 tries between them (#1278 L2) |
 | Using a code issued for a different email | The code is bound to the email; verification looks up by `(email, code hash)` |
 | Replay | Single use, consumed in the same transaction as session creation; a new token invalidates older unconsumed ones |
 | Biased or predictable codes | `crypto/rand` with rejection sampling (no modulo bias); stored as SHA-256 |
 | Email bombing or using us to spam (A1) | 30 s cooldown; 5 starts per 15 min per email and 20 per IP (#250, #239) |
+| Moving the account to another address from a hijacked session | Starting an email change needs a sign-in in the last 10 min (`reauth_required`); start is limited per user and per new address, confirm per user and per pending address (shared with code verify); the old address gets a `security_change` alert (#274, #1278 M1) |
 | SSO bypass | Domains with SSO enforced get `sso_required` instead of a code (#299) |
 
 ### 4.2 Magic link
@@ -146,14 +148,14 @@ still protect organization SSO — single-use Valkey `state`, PKCE S256, `nonce`
 | Phishing | Origin binding: `rp_id` must be a registrable suffix of every configured origin (#262) |
 | Challenge replay | Challenges live in Valkey for 5 min, single use, keyed by a random challenge id (#262, #264) |
 | Cloned authenticator | Reject when the sign count goes backwards and is above 0; audit it (#264) |
-| Registering a passkey on someone else's account | Registration needs an authenticated session (#263) |
+| Registering a passkey on someone else's account, or adding one from a hijacked session to keep access past TOTP and "sign out everywhere" | Registration needs an authenticated session signed in within `identity.sensitive_action_max_age` (10 min), `reauth_required` otherwise, like enabling TOTP (#263, #1278 H2) |
 | Treating a passkey as the second factor | A passkey counts as multi-factor (`amr` = `passkey`) and skips TOTP. User verification is `preferred`. Review before GA whether to require UV (§10) |
 
 ### 4.5 TOTP and backup codes
 
 | Threat | Control |
 |---|---|
-| Brute-forcing the code | ±1 step skew; pre-auth token allows 5 attempts and is then deleted; 10 per 15 min per user (#269, #239) |
+| Brute-forcing the code | ±1 step skew; pre-auth token allows 5 attempts and is then deleted; 10 per 15 min per user across all of the user's pre-auth tokens, so minting fresh tokens does not reset it (#269, #239, #1278 M2) |
 | Reusing a code inside its window | Remember the last accepted step per user and reject it again (open item, §10) |
 | Secret disclosure from a DB dump (A7) | Secret encrypted under the KEK; backup codes hashed; ten codes shown once (#267) |
 | Enabling 2FA from a hijacked session | Enable needs a sign-in in the last 10 min (or re-verification); audit plus a `security_change` email (#267) |
@@ -245,7 +247,8 @@ Shared across replicas in Valkey with a sliding window (#239). They answer
 | Email start | 5 / 15 min per email, 20 / 15 min per IP |
 | Code verify | 10 / 15 min per email |
 | Refresh | 60 / min per IP |
-| Passkey and 2FA verify | 10 / 15 min per user |
+| Passkey and 2FA verify, sign-in 2FA exchange | 10 / 15 min per user |
+| Email change start and confirm | 10 / 15 min per user each; start also 5 / 15 min per new address, confirm 10 / 15 min per pending address (the code verify bucket) |
 | SSO lookup | 60 / 15 min per IP |
 | Slug availability | 60 / min per user |
 | Passkey login options and verify | 60 / 15 min per IP, each |
