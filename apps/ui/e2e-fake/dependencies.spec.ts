@@ -507,8 +507,11 @@ test("10. nothing counted, nothing matching and nothing lately each say so", asy
   await expect(page.getByRole("button", { name: "Environment: All environments" })).toBeVisible();
   await expect(refresh(page)).toBeVisible();
   expect((await reads()).check).toHaveLength(1);
-  await box(page).getByRole("link", { name: "Set up tracing" }).click();
-  await page.waitForURL((url) => url.pathname === "/project/shop/settings/sdk");
+  // The SDK tracing guide on the configured docs site, in a new tab.
+  const setup = box(page).getByRole("link", { name: "Set up tracing" });
+  await expect(setup).toHaveAttribute("href", "https://docs.apilens.ai/sdk-reference/tracing");
+  await expect(setup).toHaveAttribute("target", "_blank");
+  await expect(setup).toHaveAttribute("rel", "noreferrer");
 
   for (const [query, title, text] of [
     ["dep=queue", "No queue calls", "Your requests in staging didn’t call a queue in the last 24 hours."],
