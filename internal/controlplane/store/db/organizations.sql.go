@@ -444,28 +444,6 @@ func (q *Queries) LockOrganizationBySlug(ctx context.Context, slug string) (Orga
 	return i, err
 }
 
-const organizationClaimingDomain = `-- name: OrganizationClaimingDomain :one
-SELECT id FROM organizations
-WHERE $1::text = ANY (allowed_domains)
-  AND deleted_at IS NULL
-  AND id <> $2
-LIMIT 1
-`
-
-type OrganizationClaimingDomainParams struct {
-	Domain string
-	OrgID  uuid.UUID
-}
-
-// The active organization other than @org_id that already allows joining
-// with a domain (lower-case, no "@"). Returns pgx.ErrNoRows when it is free.
-func (q *Queries) OrganizationClaimingDomain(ctx context.Context, arg OrganizationClaimingDomainParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, organizationClaimingDomain, arg.Domain, arg.OrgID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
 const organizationHasMemberAtDomain = `-- name: OrganizationHasMemberAtDomain :one
 SELECT EXISTS (
     SELECT 1 FROM organizations o
@@ -489,6 +467,31 @@ func (q *Queries) OrganizationHasMemberAtDomain(ctx context.Context, arg Organiz
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const organizationOwningDomain = `-- name: OrganizationOwningDomain :one
+SELECT o.id FROM organizations o
+JOIN org_domain_verifications v ON v.org_id = o.id
+WHERE v.domain = $1::text
+  AND v.verified_at IS NOT NULL
+  AND o.deleted_at IS NULL
+  AND o.id <> $2
+LIMIT 1
+`
+
+type OrganizationOwningDomainParams struct {
+	Domain string
+	OrgID  uuid.UUID
+}
+
+// The active organization other than @org_id that has verified a domain
+// (lower-case, no "@") by DNS. Another organization merely listing it does
+// not count. Returns pgx.ErrNoRows when nobody else owns it.
+func (q *Queries) OrganizationOwningDomain(ctx context.Context, arg OrganizationOwningDomainParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, organizationOwningDomain, arg.Domain, arg.OrgID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const organizationSlugTaken = `-- name: OrganizationSlugTaken :one

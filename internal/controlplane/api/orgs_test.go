@@ -29,6 +29,8 @@ type fakeOrgs struct {
 	sugg      []string
 	err       error // returned by List, Get, Update and Delete
 	update    orgs.Update
+	verifyErr error
+	verified  string // the domain VerifyDomain was asked for
 }
 
 func (f *fakeOrgs) Create(_ context.Context, owner uuid.UUID, name, slug string) (orgs.Org, error) {
@@ -65,6 +67,22 @@ func (f *fakeOrgs) Update(ctx context.Context, user uuid.UUID, slug string, u or
 }
 
 func (f *fakeOrgs) Delete(context.Context, uuid.UUID, string) error { return f.err }
+
+func (f *fakeOrgs) VerifyDomain(_ context.Context, _ uuid.UUID, slug, domain string) (orgs.Detail, error) {
+	f.verified = domain
+	if f.verifyErr != nil {
+		return orgs.Detail{}, f.verifyErr
+	}
+	at := time.Date(2027, 1, 2, 10, 0, 0, 0, time.UTC)
+	return orgs.Detail{
+		Org:            orgs.Org{ID: uuid.New(), Slug: slug, Name: "Acme", Role: orgs.RoleAdmin, CreatedAt: time.Now()},
+		AllowedDomains: []string{"acme.dev", "acme.io"},
+		Domains: []orgs.DomainStatus{
+			{Domain: "acme.dev", Token: "t1", VerifiedAt: &at},
+			{Domain: "acme.io", Token: "t2"},
+		},
+	}, nil
+}
 
 func newOrgsAPI(t *testing.T, svc OrgService, user uuid.UUID) humatest.TestAPI {
 	t.Helper()
@@ -156,6 +174,7 @@ func TestOrgErrors(t *testing.T) {
 		{&orgs.DomainNotAllowedError{Domain: "gmail.com"}, http.StatusBadRequest, "domain_not_allowed"},
 		{&orgs.DomainNotVerifiedError{Domain: "globex.com"}, http.StatusUnprocessableEntity, "domain_not_verified"},
 		{&orgs.DomainTakenError{Domain: "acme.dev"}, http.StatusConflict, "domain_taken"},
+		{&orgs.DomainInUseError{Domain: "acme.dev"}, http.StatusConflict, "domain_in_use"},
 		{orgs.ErrInvalid, http.StatusBadRequest, "invalid_request"},
 		{errors.New("boom"), http.StatusInternalServerError, "internal_error"},
 	} {
@@ -197,6 +216,60 @@ func TestUpdateOrgPassesOnlySetFields(t *testing.T) {
 	var d OrgDetail
 	if err := json.Unmarshal(resp.Body.Bytes(), &d); err != nil || d.AllowedDomains == nil {
 		t.Fatalf("detail = %+v (%v): %s", d, err, resp.Body)
+	}
+}
+
+func TestVerifyOrgDomain(t *testing.T) {
+	svc := &fakeOrgs{}
+	resp := newOrgsAPI(t, svc, uuid.New()).Post(OrgsPath+"/acme/domains/Acme.IO/verify")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", resp.Code, resp.Body)
+	}
+	if svc.verified != "acme.io" {
+		t.Fatalf("verified %q, want the lower-cased domain", svc.verified)
+	}
+	var d OrgDetail
+	if err := json.Unmarshal(resp.Body.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	want := []OrgDomain{
+		{Domain: "acme.dev", Verified: true, TXTRecord: "apilens-verification=t1"},
+		{Domain: "acme.io", Verified: false, TXTRecord: "apilens-verification=t2"},
+	}
+	if len(d.Domains) != 2 || d.Domains[0].VerifiedAt == nil || d.Domains[1].VerifiedAt != nil {
+		t.Fatalf("domains = %+v", d.Domains)
+	}
+	for i := range want {
+		got := d.Domains[i]
+		got.VerifiedAt = nil
+		if got != want[i] {
+			t.Errorf("domain %d = %+v, want %+v", i, got, want[i])
+		}
+	}
+}
+
+func TestVerifyOrgDomainErrors(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{orgs.ErrDomainTXTNotFound, http.StatusUnprocessableEntity, "domain_txt_not_found"},
+		{&orgs.DomainTakenError{Domain: "acme.dev"}, http.StatusConflict, "domain_taken"},
+		{orgs.ErrNotFound, http.StatusNotFound, "not_found"},
+		{orgs.ErrForbidden, http.StatusForbidden, "forbidden"},
+	} {
+		resp := newOrgsAPI(t, &fakeOrgs{verifyErr: tc.err}, uuid.New()).Post(OrgsPath+"/acme/domains/acme.dev/verify")
+		var p struct {
+			Code string `json:"code"`
+		}
+		_ = json.Unmarshal(resp.Body.Bytes(), &p)
+		if resp.Code != tc.status || p.Code != tc.code {
+			t.Errorf("%v: %d %s", tc.err, resp.Code, resp.Body)
+		}
+	}
+	if resp := newOrgsAPI(t, &fakeOrgs{}, uuid.Nil).Post(OrgsPath+"/acme/domains/acme.dev/verify"); resp.Code != http.StatusUnauthorized {
+		t.Errorf("signed out: %d", resp.Code)
 	}
 }
 

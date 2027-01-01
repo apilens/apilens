@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -23,6 +24,8 @@ const (
 	OrgsPath          = server.APIPrefix + "/orgs"
 	SlugAvailablePath = OrgsPath + "/slug-available"
 	OrgPath           = OrgsPath + "/{slug}"
+	// VerifyDomainPath checks one listed domain's DNS TXT record.
+	VerifyDomainPath = OrgPath + "/domains/{domain}/verify"
 )
 
 // OrgService creates, reads, updates and deletes organizations and checks
@@ -35,6 +38,7 @@ type OrgService interface {
 	Get(ctx context.Context, user uuid.UUID, slug string) (orgs.Detail, error)
 	Update(ctx context.Context, user uuid.UUID, slug string, u orgs.Update) (orgs.Detail, error)
 	Delete(ctx context.Context, user uuid.UUID, slug string) error
+	VerifyDomain(ctx context.Context, user uuid.UUID, slug, domain string) (orgs.Detail, error)
 }
 
 // Org is an organization as seen by the signed-in user.
@@ -53,10 +57,20 @@ type OrgSummary struct {
 	MemberCount  int64 `json:"member_count" minimum:"1" doc:"Members of the organization."`
 }
 
+// OrgDomain is a listed email domain and whether the organization proved it
+// controls it.
+type OrgDomain struct {
+	Domain     string     `json:"domain"`
+	Verified   bool       `json:"verified" doc:"Whether the organization proved control of the domain with a DNS TXT record. Only a verified domain can be used for SSO or keeps other organizations from listing it."`
+	VerifiedAt *time.Time `json:"verified_at,omitempty"`
+	TXTRecord  string     `json:"txt_record,omitempty" doc:"The value of the TXT record to add on the domain itself to verify it (apilens-verification=…). Empty only when the domain has no verification yet; verifying starts one."`
+}
+
 // OrgDetail is an organization with its settings.
 type OrgDetail struct {
 	Org
-	AllowedDomains   []string `json:"allowed_domains" doc:"Email domains (lower-case hostnames) the organization has claimed, used by SSO. They do not let anyone join on their own."`
+	AllowedDomains   []string    `json:"allowed_domains" doc:"Email domains (lower-case hostnames) the organization has claimed, used by SSO. They do not let anyone join on their own."`
+	Domains          []OrgDomain `json:"domains" doc:"allowed_domains in the same order, each with its DNS verification."`
 	RequireTwoFactor bool     `json:"require_two_factor" doc:"Whether members must have two-factor authentication (an authenticator app or a passkey). A member without it signs in to a session that can only set it up, and nobody can turn it off or remove their last factor."`
 }
 
@@ -88,6 +102,13 @@ type UpdateOrgInput struct {
 		AllowedDomains   *[]string `json:"allowed_domains,omitempty" maxItems:"50" doc:"Replaces the claimed email domains, used by SSO: lower-case hostnames, not public email providers (domain_not_allowed). Duplicates are dropped."`
 		RequireTwoFactor *bool     `json:"require_two_factor,omitempty" doc:"Require two-factor authentication of every member. Members without it can only set it up after signing in, until they do."`
 	}
+}
+
+// VerifyDomainInput is the request of POST
+// /api/v1/orgs/{slug}/domains/{domain}/verify.
+type VerifyDomainInput struct {
+	OrgSlugInput
+	Domain string `path:"domain" maxLength:"253" doc:"A domain the organization lists (allowed_domains)."`
 }
 
 // CreateOrgInput is the request of POST /api/v1/orgs.
@@ -208,12 +229,30 @@ func (o *Orgs) Register(api huma.API) {
 		Path:        OrgPath,
 		Summary:     "Update an organization",
 		Description: "Changes the name, claimed email domains or two-factor requirement of the organization. Needs `manage` (owners and admins; 403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). " +
-			"A public email domain answers `domain_not_allowed`; a slug other than the current one answers `slug_immutable`. Audited as `org.updated`.",
+			"A public email domain answers `domain_not_allowed`; a domain added that is not the caller's own email domain answers `domain_not_verified`; a domain another organization verified answers `domain_taken`; removing a domain the SSO connection lists answers `domain_in_use`. " +
+			"A newly listed domain starts unverified, with a `txt_record` to add (see verify-org-domain). A slug other than the current one answers `slug_immutable`. Audited as `org.updated`.",
 		Tags:        []string{server.TagOrganizations},
 		Security:    security,
 		Middlewares: huma.Middlewares{o.guard.RequireOrg(api, authz.OrgManage)},
-	}, identity.CodeInvalidRequest, identity.CodeDomainNotAllowed, identity.CodeUnauthenticated, identity.CodeForbidden,
-		identity.CodeNotFound, identity.CodeSlugImmutable, identity.CodeAuthzUnavailable, identity.CodeInternal), o.update)
+	}, identity.CodeInvalidRequest, identity.CodeDomainNotAllowed, identity.CodeDomainNotVerified, identity.CodeDomainTaken, identity.CodeDomainInUse,
+		identity.CodeUnauthenticated, identity.CodeForbidden, identity.CodeNotFound, identity.CodeSlugImmutable, identity.CodeAuthzUnavailable, identity.CodeInternal), o.update)
+
+	huma.Register(api, identity.Operation(api, huma.Operation{
+		OperationID: "verify-org-domain",
+		Method:      http.MethodPost,
+		Path:        VerifyDomainPath,
+		Summary:     "Verify an organization's email domain",
+		Description: "Looks up the TXT records of `domain`, which the organization lists, and marks it verified when one equals its `txt_record`. Needs `manage` (owners and admins). " +
+			"No matching record answers `domain_txt_not_found`; a domain another organization verified answers `domain_taken`; a domain the organization does not list answers `not_found`. " +
+			"Verifying takes the domain off other organizations that only listed it, and off their SSO connections. Rate-limited per user. Audited as `org.domain_verified`.",
+		Tags:     []string{server.TagOrganizations},
+		Security: security,
+		Middlewares: huma.Middlewares{
+			o.guard.RequireOrg(api, authz.OrgManage),
+			o.limiter.Limit(api, "org_domain_verify", ratelimit.Rate{}, ratelimit.Key{Rate: o.slugCheck, From: userKey}),
+		},
+	}, identity.CodeUnauthenticated, identity.CodeForbidden, identity.CodeNotFound, identity.CodeDomainTXTNotFound, identity.CodeDomainTaken,
+		identity.CodeRateLimited, identity.CodeAuthzUnavailable, identity.CodeInternal), o.verifyDomain)
 
 	huma.Register(api, identity.Operation(api, huma.Operation{
 		OperationID:   "delete-org",
@@ -297,7 +336,19 @@ func toDetail(d orgs.Detail) OrgDetail {
 	if domains == nil {
 		domains = []string{}
 	}
-	return OrgDetail{Org: toOrg(d.Org), AllowedDomains: domains, RequireTwoFactor: d.RequireTwoFactor}
+	list := make([]OrgDomain, 0, len(d.Domains))
+	for _, st := range d.Domains {
+		od := OrgDomain{Domain: st.Domain, Verified: st.VerifiedAt != nil}
+		if st.VerifiedAt != nil {
+			at := st.VerifiedAt.UTC()
+			od.VerifiedAt = &at
+		}
+		if st.Token != "" {
+			od.TXTRecord = st.TXTRecord()
+		}
+		list = append(list, od)
+	}
+	return OrgDetail{Org: toOrg(d.Org), AllowedDomains: domains, Domains: list, RequireTwoFactor: d.RequireTwoFactor}
 }
 
 // signedInUser returns the signed-in user, or the unauthenticated problem.
@@ -314,7 +365,12 @@ func (o *Orgs) orgProblem(ctx context.Context, op string, err error) error {
 	var notAllowed *orgs.DomainNotAllowedError
 	var notVerified *orgs.DomainNotVerifiedError
 	var taken *orgs.DomainTakenError
+	var inUse *orgs.DomainInUseError
 	switch {
+	case errors.As(err, &inUse):
+		return identity.Err(identity.CodeDomainInUse)
+	case errors.Is(err, orgs.ErrDomainTXTNotFound):
+		return identity.Err(identity.CodeDomainTXTNotFound)
 	case errors.As(err, &notVerified):
 		return identity.Err(identity.CodeDomainNotVerified)
 	case errors.As(err, &taken):
@@ -378,6 +434,18 @@ func (o *Orgs) update(ctx context.Context, in *UpdateOrgInput) (*OrgOutput, erro
 	})
 	if err != nil {
 		return nil, o.orgProblem(ctx, "update organization", err)
+	}
+	return &OrgOutput{Body: toDetail(d)}, nil
+}
+
+func (o *Orgs) verifyDomain(ctx context.Context, in *VerifyDomainInput) (*OrgOutput, error) {
+	uid, err := signedInUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	d, err := o.svc.VerifyDomain(ctx, uid, in.Slug, strings.ToLower(in.Domain))
+	if err != nil {
+		return nil, o.orgProblem(ctx, "verify organization domain", err)
 	}
 	return &OrgOutput{Body: toDetail(d)}, nil
 }

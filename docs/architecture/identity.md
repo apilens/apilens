@@ -346,10 +346,15 @@ and `login_hint` (forwarded to the provider), is rate-limited per IP
 connection. The callback decrypts the client secret (AES-GCM under the
 identity key-encryption key, bound to the org id), verifies the `id_token`
 (signature, issuer, audience = client ID, expiry, nonce) and reads `email`:
-an explicit `email_verified: false` is `oauth_email_unverified`, and an email
-outside the connection's `domains` (or at a public mailbox provider) is
-`forbidden`. The user is found by email or created (`source: sso`) and joins
-the org with `default_role` if not already a member (just-in-time; the
+`email_verified` must be `true` (false or absent is `oauth_email_unverified`),
+and an email outside the connection's `domains` that the organization has
+verified by DNS (or at a public mailbox provider) is `forbidden`. The user is
+found by email or created (`source: sso`). An account that already exists is
+only signed in when it is a member of the connection's organization;
+otherwise the callback redirects with `sso_account_not_linked` and the
+account is left untouched, so an organization's provider cannot take over an
+account made some other way (#1278). A new user joins the org with
+`default_role` (just-in-time; the
 membership and its `membership.upserted` outbox row commit together). The
 session has `amr: ["sso"]` (or the sign-in answers `2fa_required`), the
 connection's `last_login_at` is set, and `login.succeeded` is audited with
@@ -367,7 +372,22 @@ Reads also return the `redirect_uri` to register with the provider and the
 the connection since it was created (a `login.succeeded` with `method: sso`
 and the org's `org_id`, also after a second factor) or it answers
 `sso_untested`; a domain another organization already enforces answers
-`sso_domain_taken`. `POST …/sso/test` runs discovery on a given `issuer` (or
+`sso_domain_taken`. A domain newly listed on the connection must be verified
+by DNS first (`domain_not_owned`); domains listed before verification existed
+stay, but the sign-in, the SSO lookup and enforcement ignore them until they
+are verified.
+
+**Domain verification.** An organization's email domains
+(`allowed_domains`, Organization settings) start pending, each with a random
+token. An owner or admin adds a TXT record `apilens-verification=<token>` on
+the domain itself and calls `POST /api/v1/orgs/{slug}/domains/{domain}/verify`,
+which looks the record up (5 s timeout, rate-limited per user) and marks the
+domain verified (`org_domain_verifications`, migration 00092). At most one
+organization holds a domain verified; verifying takes it off the lists and
+SSO connections of organizations that only claimed it (audited as
+`org.domain_verified` with `released_from`). Only a verified domain can be
+used for SSO or keeps another organization from listing it
+(`domain_taken`). `POST …/sso/test` runs discovery on a given `issuer` (or
 the saved one) and reports the provider's metadata, or `ok: false` with
 `unreachable`, `bad_status`, `invalid_document`, `issuer_mismatch` or
 `missing_endpoints`. Changes are audited as `sso.updated` / `sso.deleted`.
@@ -995,7 +1015,10 @@ Rules:
 | `slug_immutable` | 409 Conflict | This URL can't be changed yet. |
 | `domain_not_allowed` | 400 Bad Request | Public email domains like gmail.com can't be added. Use your company's domain. |
 | `domain_not_verified` | 422 Unprocessable Entity | A domain can only be added by a member whose own verified email is at it. |
-| `domain_taken` | 409 Conflict | Another active organization already allows joining with this domain. |
+| `domain_taken` | 409 Conflict | Another organization has already verified this domain. |
+| `domain_not_owned` | 422 Unprocessable Entity | Verify the domain with a DNS TXT record in Organization settings before using it for single sign-on. |
+| `domain_txt_not_found` | 422 Unprocessable Entity | The domain has no TXT record with this organization's verification value yet. DNS changes can take a while to show up. |
+| `domain_in_use` | 409 Conflict | Single sign-on uses this domain. Remove it from the connection first. |
 | `last_owner` | 409 Conflict | An organization needs at least one owner. Make someone else an owner first. |
 | `member_gone` | 410 Gone | This person is no longer a member. Refresh the page. |
 | `api_key_gone` | 410 Gone | This API key no longer exists. Refresh the page. |
@@ -1009,6 +1032,7 @@ Rules:
 | `sso_not_configured` | 409 Conflict | Single sign-on isn't set up for this organization yet. |
 | `sso_untested` | 409 Conflict | Sign in through single sign-on at least once before you enforce it, so nobody gets locked out. |
 | `sso_domain_taken` | 409 Conflict | Another organization already requires single sign-on for this domain. |
+| `sso_account_not_linked` | 403 Forbidden | The account with this email isn't a member of this organization, so single sign-on can't open it. Sign in another way, then ask an owner to invite you. |
 | `forbidden` | 403 Forbidden | You don't have permission to do that. |
 | `not_found` | 404 Not Found | We couldn't find that, or you don't have access to it. |
 | `authz_unavailable` | 503 Service Unavailable | We couldn't check your permissions. Try again in {retry_after} seconds. |
@@ -1038,3 +1062,4 @@ an unknown `?reason=` shows nothing. The copy lives in
 | `?error=account_deleting` | Sign-in to an account in its deletion grace period | This account is scheduled for deletion, so it can't sign in. Contact support to restore it. |
 | `?error=oauth_denied` | Google callback, consent declined | Google sign-in was cancelled. Try again, or use another way to sign in. |
 | `?error=sso_required` | Email or Google sign-in on an SSO-enforced domain | Your organization requires single sign-on. Sign in through your company's identity provider. |
+| `?error=sso_account_not_linked` | SSO callback for an existing account outside the organization | Your account isn't part of this organization yet. Sign in another way, then ask an owner to invite you. |

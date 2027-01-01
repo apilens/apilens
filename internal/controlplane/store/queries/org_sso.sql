@@ -45,12 +45,15 @@ SELECT EXISTS (
 
 -- name: SSODomainsOfOtherOrgs :many
 -- The domains among @domains that another active organization's SSO
--- connection lists, enforcing or not. A connection signs in anyone at its
--- domains, so a domain belongs to one organization.
+-- connection lists and that organization has verified, enforcing or not. A
+-- connection signs in anyone at its domains, so a domain belongs to one
+-- organization; a listing left unverified signs nobody in and does not count.
 SELECT DISTINCT d.domain::text AS domain
 FROM org_sso_connections c
 JOIN organizations o ON o.id = c.org_id
 CROSS JOIN LATERAL unnest(c.domains) AS d(domain)
+JOIN org_domain_verifications v
+  ON v.org_id = c.org_id AND v.domain = d.domain AND v.verified_at IS NOT NULL
 WHERE c.org_id <> @org_id
   AND o.deleted_at IS NULL
   AND d.domain = ANY(@domains::text[])

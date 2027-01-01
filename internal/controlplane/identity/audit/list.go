@@ -236,6 +236,7 @@ var labels = map[Kind]string{
 	OrgUpdated:           "Organization updated",
 	OrgDeleted:           "Organization deleted",
 	OrgRestored:          "Organization restored",
+	OrgDomainVerified:    "Domain verified",
 	MemberAdded:          "Member added",
 	MemberRoleChanged:    "Member role changed",
 	MemberRemoved:        "Member removed",

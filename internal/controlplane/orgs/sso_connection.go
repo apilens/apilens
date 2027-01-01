@@ -294,7 +294,7 @@ func (s *SSOConnections) Put(ctx context.Context, user uuid.UUID, slug string, s
 	if err := q.LockSSOEnforcement(ctx); err != nil {
 		return SSOConnection{}, false, fmt.Errorf("orgs: lock sso enforcement: %w", err)
 	}
-	if err := checkSSODomains(ctx, q, user, org, member.AllowedDomains, cur.Domains, domains); err != nil {
+	if err := checkSSODomains(ctx, q, org, cur.Domains, domains); err != nil {
 		return SSOConnection{}, false, err
 	}
 

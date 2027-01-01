@@ -61,6 +61,8 @@ type Summary struct {
 type Detail struct {
 	Org
 	AllowedDomains []string
+	// Domains are AllowedDomains, in order, with their ownership proofs.
+	Domains []DomainStatus
 	// RequireTwoFactor reports whether members must have two-factor
 	// authentication (a confirmed authenticator app or a passkey).
 	RequireTwoFactor bool
@@ -110,14 +112,15 @@ func (s *Service) List(ctx context.Context, user uuid.UUID) ([]Summary, error) {
 // Get returns the active organization slug as seen by user, who must be a
 // member (ErrNotFound otherwise).
 func (s *Service) Get(ctx context.Context, user uuid.UUID, slug string) (Detail, error) {
-	r, err := db.New(s.pool).GetMemberOrganization(ctx, db.GetMemberOrganizationParams{UserID: user, Slug: slug})
+	q := db.New(s.pool)
+	r, err := q.GetMemberOrganization(ctx, db.GetMemberOrganizationParams{UserID: user, Slug: slug})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Detail{}, ErrNotFound
 	}
 	if err != nil {
 		return Detail{}, fmt.Errorf("orgs: get: %w", err)
 	}
-	return detail(db.LockMemberOrganizationRow(r)), nil
+	return detail(ctx, q, db.LockMemberOrganizationRow(r))
 }
 
 // Update applies u to the organization slug on behalf of user, who must be
@@ -158,6 +161,11 @@ func (s *Service) Update(ctx context.Context, user uuid.UUID, slug string, u Upd
 	if err != nil {
 		return Detail{}, fmt.Errorf("orgs: update: %w", err)
 	}
+	if u.AllowedDomains != nil {
+		if err := syncDomainVerifications(ctx, q, o.ID, cur.AllowedDomains, o.AllowedDomains); err != nil {
+			return Detail{}, err
+		}
+	}
 	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
 		User:   &user,
 		Actor:  &user,
@@ -177,13 +185,17 @@ func (s *Service) Update(ctx context.Context, user uuid.UUID, slug string, u Upd
 			return Detail{}, err
 		}
 	}
+	d, err := detail(ctx, q, db.LockMemberOrganizationRow{
+		ID: o.ID, Slug: o.Slug, Name: o.Name, CreatedAt: o.CreatedAt,
+		AllowedDomains: o.AllowedDomains, Role: cur.Role, RequireTwoFactor: o.RequireTwoFactor,
+	})
+	if err != nil {
+		return Detail{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Detail{}, fmt.Errorf("orgs: commit: %w", err)
 	}
-	return detail(db.LockMemberOrganizationRow{
-		ID: o.ID, Slug: o.Slug, Name: o.Name, CreatedAt: o.CreatedAt,
-		AllowedDomains: o.AllowedDomains, Role: cur.Role, RequireTwoFactor: o.RequireTwoFactor,
-	}), nil
+	return d, nil
 }
 
 // Delete soft-deletes the organization slug on behalf of user, who must be
@@ -303,16 +315,21 @@ func lockMember(ctx context.Context, q *db.Queries, user uuid.UUID, slug string)
 	return r, nil
 }
 
-func detail(r db.LockMemberOrganizationRow) Detail {
+func detail(ctx context.Context, q *db.Queries, r db.LockMemberOrganizationRow) (Detail, error) {
 	domains := r.AllowedDomains
 	if domains == nil {
 		domains = []string{}
 	}
+	statuses, err := domainStatuses(ctx, q, r.ID, domains)
+	if err != nil {
+		return Detail{}, err
+	}
 	return Detail{
 		Org:              Org{ID: r.ID, Slug: r.Slug, Name: r.Name, Role: r.Role, CreatedAt: r.CreatedAt},
 		AllowedDomains:   domains,
+		Domains:          statuses,
 		RequireTwoFactor: r.RequireTwoFactor,
-	}
+	}, nil
 }
 
 // twoFactorEmailPeriod is how often a member can get the
