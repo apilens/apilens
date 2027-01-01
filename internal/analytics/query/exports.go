@@ -52,7 +52,7 @@ import (
 // the "[redacted]" markers are written as stored.
 //
 // An export belongs to the user who asked for it, who must still be able to
-// view the project to read, cancel or link to it.
+// view the project to read, cancel, link to or download it.
 
 // Paths of the export operations.
 const (
@@ -300,8 +300,8 @@ func registerExports(api huma.API, s *Service, guard *authz.Guard) {
 		Method:      http.MethodGet,
 		Path:        ExportDownloadPath,
 		Summary:     "Download a request log export",
-		Description: "The gzip-compressed CSV of a completed export. Authorized by the link's signature (download_url of GET /api/v1/exports/{id}), not by a session: " +
-			"403 for a bad or expired link, 410 once the export expired.",
+		Description: "The gzip-compressed CSV of a completed export. Authorized by the link's signature (download_url of GET /api/v1/exports/{id}, valid 5 minutes), not by a session, " +
+			"and only while the user who asked for the export can still view its project: 403 for a bad or expired link or a creator who lost access, 410 once the export expired.",
 		Tags: []string{server.TagProjects},
 		Responses: map[string]*huma.Response{
 			"200": {
@@ -309,7 +309,9 @@ func registerExports(api huma.API, s *Service, guard *authz.Guard) {
 				Content:     map[string]*huma.MediaType{"application/gzip": {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}},
 			},
 		},
-	}, s.downloadExport)
+	}, func(ctx context.Context, in *exportDownloadInput) (*huma.StreamResponse, error) {
+		return s.downloadExport(ctx, guard, in)
+	})
 }
 
 func (s *Service) exportDeps() (*exportDeps, error) {
@@ -437,26 +439,48 @@ func (s *Service) ownExport(ctx context.Context, projects ProjectAuthorizer, raw
 	if row.CreatedBy == nil || *row.CreatedBy != p.UserID {
 		return db.RequestExport{}, notFound
 	}
+	switch err := s.creatorCanView(ctx, projects, row); {
+	case err == nil:
+		return row, nil
+	case errors.Is(err, errExportHidden):
+		return db.RequestExport{}, notFound
+	default:
+		return db.RequestExport{}, err
+	}
+}
+
+// errExportHidden: the export's creator is gone or can no longer view its
+// project.
+var errExportHidden = errors.New("export hidden")
+
+// creatorCanView checks that the user who asked for the export can still
+// view its project. It returns errExportHidden when not, a 503 when
+// authorization cannot answer.
+func (s *Service) creatorCanView(ctx context.Context, projects ProjectAuthorizer, row db.RequestExport) error {
+	if row.CreatedBy == nil {
+		return errExportHidden
+	}
 	project, err := s.catalog.GetProjectWithOrg(ctx, row.ProjectID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return db.RequestExport{}, notFound
+		return errExportHidden
 	}
 	if err != nil {
-		return db.RequestExport{}, internalError("project lookup", err)
+		return internalError("project lookup", err)
 	}
 	if projects == nil {
-		return db.RequestExport{}, huma.Error503ServiceUnavailable("authorization backend unavailable, retry later")
+		return huma.Error503ServiceUnavailable("authorization backend unavailable, retry later")
 	}
-	t, err := projects.AuthorizeProject(ctx, p, project.Slug, authz.ProjectView)
+	creator := authn.Principal{Kind: authn.KindUser, UserID: *row.CreatedBy}
+	t, err := projects.AuthorizeProject(ctx, creator, project.Slug, authz.ProjectView)
 	switch {
 	case err == nil && t.ProjectID == row.ProjectID:
-		return row, nil
+		return nil
 	case err == nil, errors.Is(err, authz.ErrNoResource), errors.Is(err, authz.ErrForbidden):
-		return db.RequestExport{}, notFound
+		return errExportHidden
 	case errors.Is(err, authz.ErrUnavailable):
-		return db.RequestExport{}, huma.Error503ServiceUnavailable("authorization backend unavailable, retry later")
+		return huma.Error503ServiceUnavailable("authorization backend unavailable, retry later")
 	default:
-		return db.RequestExport{}, internalError("authorization", err)
+		return internalError("authorization", err)
 	}
 }
 
@@ -478,7 +502,7 @@ func (s *Service) cancelExport(ctx context.Context, projects ProjectAuthorizer, 
 	return &exportOutput{Body: toRequestExport(row, s.now())}, nil
 }
 
-func (s *Service) downloadExport(ctx context.Context, in *exportDownloadInput) (*huma.StreamResponse, error) {
+func (s *Service) downloadExport(ctx context.Context, projects ProjectAuthorizer, in *exportDownloadInput) (*huma.StreamResponse, error) {
 	deps, err := s.exportDeps()
 	if err != nil {
 		return nil, err
@@ -499,6 +523,13 @@ func (s *Service) downloadExport(ctx context.Context, in *exportDownloadInput) (
 	if !hmac.Equal([]byte(in.Signature), []byte(exportSignature(row.SigningKey, row.ID, in.Expires))) || now.Unix() > in.Expires {
 		return nil, bad
 	}
+	// The link is a bearer URL, so its creator must still be able to view
+	// the project when it is used, not only when it was signed.
+	if err := s.creatorCanView(ctx, projects, row); errors.Is(err, errExportHidden) {
+		return nil, bad
+	} else if err != nil {
+		return nil, err
+	}
 	if row.Status != ExportCompleted || row.FileKey == nil || row.ExpiresAt == nil || !now.Before(*row.ExpiresAt) {
 		return nil, huma.Error410Gone("the export expired")
 	}
@@ -513,6 +544,7 @@ func (s *Service) downloadExport(ctx context.Context, in *exportDownloadInput) (
 		hctx.SetHeader("Content-Disposition", `attachment; filename="`+name+`"`)
 		hctx.SetHeader("Content-Length", strconv.FormatInt(size, 10))
 		hctx.SetHeader("Cache-Control", "private, no-store")
+		hctx.SetHeader("Referrer-Policy", "no-referrer")
 		_, _ = io.Copy(hctx.BodyWriter(), file)
 	}}, nil
 }

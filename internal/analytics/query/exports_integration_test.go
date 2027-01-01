@@ -326,7 +326,7 @@ func TestRequestExports(t *testing.T) {
 	if left := time.Until(*done.ExpiresAt); left < 23*time.Hour || left > 25*time.Hour {
 		t.Fatalf("expires in %v, want 24h", left)
 	}
-	if left := time.Until(*done.DownloadURLExpiresAt); left <= 0 || left > 16*time.Minute {
+	if left := time.Until(*done.DownloadURLExpiresAt); left <= 0 || left > 6*time.Minute {
 		t.Fatalf("download link expires in %v", left)
 	}
 
@@ -482,5 +482,35 @@ func TestRequestExports(t *testing.T) {
 	}
 	if _, _, err := store.Open(ctx, smallDone.ID+".csv.gz"); err != nil {
 		t.Fatalf("the cleanup job removed a live export: %v", err)
+	}
+
+	// A signed link stops working once its creator can no longer view the
+	// project, even before it expires.
+	download := func(url string) int {
+		t.Helper()
+		resp, err := http.Get(ts.URL + url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	link := *get(smallDone.ID).DownloadURL
+	if code := download(link); code != http.StatusOK {
+		t.Fatalf("download as member: %d", code)
+	}
+	removeAlice := touch("organization", mine.OrgID.String(), "member", "user", alice.String())
+	removeAlice.Operation = v1.RelationshipUpdate_OPERATION_DELETE
+	if _, err := client.WriteRelationships(ctx, mine.OrgID.String(), []*v1.RelationshipUpdate{removeAlice}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		code := download(link)
+		if code == http.StatusForbidden {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("download after the creator left: %d, want 403", code)
+		}
 	}
 }
