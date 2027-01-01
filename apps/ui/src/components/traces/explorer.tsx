@@ -109,6 +109,7 @@ export function TracesExplorer({
   /** Spans view: the rows on screen (as their trace links), and a count that reads it again. */
   const [spanLinks, setSpanLinks] = useState<string[]>([]);
   const [spanTick, setSpanTick] = useState(0);
+  const onSpansRead = useCallback(() => setRefreshing(false), []);
   const opened = useMemo(() => parseOpenTrace(paramsRecord(new URLSearchParams(params))), [params]);
   // Always names the environment, so two URLs for one view are one key.
   const key = tracesHref(project, q);
@@ -267,8 +268,8 @@ export function TracesExplorer({
     setRefreshing(true);
     window.dispatchEvent(new Event(TRACES_REFRESH_EVENT));
     if (spansView) {
+      // SpansView reads, and says when it is done.
       setSpanTick((n) => n + 1);
-      setRefreshing(false);
       return;
     }
     const again = <T,>(p: Part<T>): Part<T> => (p.state === "failed" ? { key, state: "loading" } : p);
@@ -354,7 +355,7 @@ export function TracesExplorer({
     // biome-ignore lint/correctness/useExhaustiveDependencies: as above.
   }, [missingKey, hidden, project]);
   const extendedRef = useRef(false);
-  extendedRef.current = rows.state === "ok" && rows.data.traces.length > PAGE_SIZE;
+  extendedRef.current = (spansView ? spanLinks.length : rows.state === "ok" ? rows.data.traces.length : 0) > PAGE_SIZE;
   const bars = at(chart);
 
   const loadMore = async () => {
@@ -496,7 +497,7 @@ export function TracesExplorer({
           </p>
         ) : null}
         {spansView ? (
-          <SpansView project={project} query={q} refresh={spanTick} openId={openId} onOpen={onRowOpen} onLinks={setSpanLinks} go={go} />
+          <SpansView project={project} query={q} refresh={spanTick} onRead={onSpansRead} openId={openId} onOpen={onRowOpen} onLinks={setSpanLinks} go={go} />
         ) : empty ? (
           noneLately ? (
             // Older traces may still be kept, so this does not say that none was ever sent.

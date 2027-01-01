@@ -501,6 +501,70 @@ test("10b. Live reads the newest traces by itself, until it is paused", async ({
   await expect(names(page).first()).toHaveText("close-month");
 });
 
+test("10c. the Spans view keeps its rows while Refresh reads them again", async ({ page }) => {
+  await signIn(page, `${SPANS}?env=all&dep=db`);
+  await expect(spanNames(page)).toHaveText(["SELECT payment_methods", "SELECT payment_methods"]);
+  await expect(chart(page, "Spans")).toContainText("2 spans");
+  const newest = { ...JOB, trace_id: id(7), start: minutesAgo(0), stored_spans: [{ name: "SELECT months", kind: "db", duration_ms: 7, dep_kind: "db" }] };
+  await seed({ rows: [newest, ...ROWS], delay_ms: { spans: 1500, spanTimeline: 1500 } });
+  await refresh(page).click();
+  await expect(refresh(page)).toHaveAttribute("aria-busy", "true");
+  await expect.poll(async () => (await reads("spans")).length).toBe(1);
+  // Looked at once, not waited for: nothing may have gone meanwhile.
+  expect([await spanNames(page).count(), await page.locator(".trx-bone").count()]).toEqual([2, 0]);
+  expect(await chart(page, "Spans").textContent()).toContain("2 spans");
+  await expect(spanNames(page)).toHaveText(["SELECT months", "SELECT payment_methods", "SELECT payment_methods"]);
+  await expect(chart(page, "Spans")).toContainText("3 spans");
+  await expect(refresh(page)).not.toHaveAttribute("aria-busy", /./);
+
+  // A refresh that fails says so, and Try again repairs it.
+  await seed({ rows: ROWS, fail: ["spans"] });
+  await refresh(page).click();
+  await expect(box(page)).toContainText("Couldn’t load spans");
+  await expect(refresh(page)).not.toHaveAttribute("aria-busy", /./);
+  await seed({ rows: ROWS });
+  await box(page).getByRole("button", { name: "Try again" }).click();
+  await expect(spanNames(page)).toHaveCount(2);
+});
+
+test("10d. Live brings new spans, and leaves the rows read further down alone", async ({ page }) => {
+  test.setTimeout(60_000);
+  const rows = many(120);
+  await seed({ rows });
+  await signIn(page, `${SPANS}?env=all`);
+  await expect(footer(page)).toHaveText("Showing 50 of 120 stored spans");
+  const newest = { ...JOB, trace_id: id(7), start: minutesAgo(0) };
+  await seed({ rows: [newest, ...rows], delay_ms: { spans: 1000 } });
+  await expect.poll(async () => (await reads("spans")).length, { timeout: 13_000 }).toBe(1);
+  expect([await spanNames(page).count(), await page.locator(".trx-bone").count()]).toEqual([50, 0]);
+  await expect(spanNames(page).first()).toHaveText("publish invoices");
+
+  await seed({ rows: [newest, ...rows] });
+  await toEnd(page);
+  await expect(footer(page)).toHaveText("Showing 100 of 121 stored spans");
+  await seed({ rows });
+  await page.waitForTimeout(11_500);
+  expect(await reads("spans")).toEqual([]);
+  await expect(spanNames(page)).toHaveCount(100);
+});
+
+test("10e. a next page of spans that a refresh overtakes is not added to the new list", async ({ page }) => {
+  const rows = many(60);
+  await seed({ rows });
+  await signIn(page, `${SPANS}?env=all`);
+  await expect(footer(page)).toHaveText("Showing 50 of 60 stored spans");
+  await seed({ rows, delay_ms: { spans: 1500 } });
+  await toEnd(page);
+  await expect.poll(async () => (await reads("spans")).length).toBe(1);
+  await seed({ rows: [{ ...JOB, trace_id: id(7), start: minutesAgo(0) }, ...rows], delay_ms: { spans: 2500 } });
+  await refresh(page).click();
+  await page.waitForTimeout(2000);
+  expect(await spanNames(page).count()).toBe(50);
+  await expect(spanNames(page).first()).toHaveText("publish invoices");
+  await toEnd(page);
+  await expect(footer(page)).toHaveText("Showing 61 of 61 stored spans");
+});
+
 test("11. nothing stored and nothing matching each say so", async ({ page }) => {
   await seed({});
   await signIn(page);
