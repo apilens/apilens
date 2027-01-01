@@ -597,3 +597,51 @@ func TestRumSampleRateIsBounded(t *testing.T) {
 		}
 	}
 }
+
+// Browser data is charged to the client IP (ingest.rum.events_per_ip_per_minute)
+// and, for a key without a rate limit of its own, to the default browser key
+// limit (ingest.rum.key_events_per_minute); a key's own limit wins.
+func TestRumClientAndDefaultKeyLimits(t *testing.T) {
+	newEdge := func(v Verifier) (*fakeQuota, *fakeSink, http.Handler) {
+		cfg := config.IngestConfig{MaxBodyBytes: 1 << 20, MaxRecordsPerRequest: 1000,
+			RUM: config.RUMLimitsConfig{EventsPerIPPerMinute: 600, KeyEventsPerMinute: 6000}}
+		q, sink := &fakeQuota{decision: QuotaDecision{Allowed: true}}, &fakeSink{}
+		e := New(v, fakeApps{}, sink, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil).WithQuota(q)
+		e.now = func() time.Time { return fixedNow }
+		mux := http.NewServeMux()
+		e.Register(mux)
+		return q, sink, mux
+	}
+	q, _, h := newEdge(rumVerifier{})
+	if rec := postRum(t, h, rumTestKey, rumBatch(rumViewEvent, rumVitalEvent), nil); rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := postReplay(t, h, rumTestKey, replayBody(replayHeader(t, nil), gzipBytes(t, []byte(replayEvents))), nil); rec.Code != http.StatusOK {
+		t.Fatalf("replay status %d: %s", rec.Code, rec.Body.String())
+	}
+	for i, c := range q.charges {
+		if c.KeyRecordsPerMinute != 6000 || c.IPRecordsPerMinute != 600 || c.IP != "203.0.113.9" {
+			t.Fatalf("charge %d = %+v, want the default key limit and the client IP", i, c)
+		}
+	}
+	if len(q.charges) != 2 {
+		t.Fatalf("charges = %+v", q.charges)
+	}
+
+	q, _, h = newEdge(rumVerifier{limit: 120})
+	postRum(t, h, rumTestKey, rumBatch(rumViewEvent), nil)
+	if len(q.charges) != 1 || q.charges[0].KeyRecordsPerMinute != 120 {
+		t.Fatalf("a key's own limit must win: %+v", q.charges)
+	}
+
+	q, sink, h := newEdge(rumVerifier{})
+	q.decision = QuotaDecision{Reason: ReasonIPRecordsPerMinute, RetryAfter: 1500 * time.Millisecond}
+	rec := postRum(t, h, rumTestKey, rumBatch(rumViewEvent), nil)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "2" ||
+		!strings.Contains(rec.Body.String(), "Too many events from this address (ip_records_per_minute)") || len(sink.rum) != 0 {
+		t.Fatalf("over the client limit: %d %q %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
+	}
+	if rec.Header().Get("Access-Control-Allow-Origin") != rumTestOrigin {
+		t.Error("the page must be able to read the 429")
+	}
+}

@@ -39,6 +39,46 @@ func TestIngestQuota(t *testing.T) {
 	}
 }
 
+func TestIngestAuthFailuresPerIP(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Ingest.AuthFailuresPerIP; got != (RateLimit{Limit: 60, Window: time.Minute}) {
+		t.Fatalf("default = %+v", got)
+	}
+	cfg, err = Load("", []string{kekEnv, "APILENS_INGEST__AUTH_FAILURES_PER_IP__LIMIT=0"}, nil)
+	if err != nil || cfg.Ingest.AuthFailuresPerIP.Limit != 0 {
+		t.Fatalf("0 must disable the limit: %+v %v", cfg.Ingest.AuthFailuresPerIP, err)
+	}
+	for _, env := range []string{"APILENS_INGEST__AUTH_FAILURES_PER_IP__LIMIT=-1", "APILENS_INGEST__AUTH_FAILURES_PER_IP__WINDOW=0s"} {
+		if _, err := Load("", []string{kekEnv, env}, nil); err == nil || !strings.Contains(err.Error(), "ingest.auth_failures_per_ip") {
+			t.Errorf("%s: err = %v", env, err)
+		}
+	}
+}
+
+func TestIngestBodyLimits(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Ingest.RUM; got != (RUMLimitsConfig{EventsPerIPPerMinute: 1200, KeyEventsPerMinute: 60_000}) {
+		t.Fatalf("rum defaults = %+v", got)
+	}
+	if _, err := Load("", []string{kekEnv, "APILENS_INGEST__RUM__KEY_EVENTS_PER_MINUTE=-1"}, nil); err == nil || !strings.Contains(err.Error(), "ingest.rum") {
+		t.Errorf("negative rum limit: err = %v", err)
+	}
+	if cfg.Ingest.MaxJSONObjects != 262_144 || cfg.Ingest.MaxConcurrentBodies != 256 {
+		t.Fatalf("defaults: max_json_objects=%d max_concurrent_bodies=%d", cfg.Ingest.MaxJSONObjects, cfg.Ingest.MaxConcurrentBodies)
+	}
+	for _, env := range []string{"APILENS_INGEST__MAX_JSON_OBJECTS=-1", "APILENS_INGEST__MAX_CONCURRENT_BODIES=-1"} {
+		if _, err := Load("", []string{kekEnv, env}, nil); err == nil || !strings.Contains(err.Error(), "must be >= 0") {
+			t.Errorf("%s: err = %v", env, err)
+		}
+	}
+}
+
 func TestIngestQuotaValidation(t *testing.T) {
 	const valkey = "APILENS_VALKEY__ADDR=localhost:6379"
 	tests := []struct {

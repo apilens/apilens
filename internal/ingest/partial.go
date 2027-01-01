@@ -1,9 +1,9 @@
 package ingest
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -43,21 +43,31 @@ func (v *invalidRecords) add(i int, ident, reason string) {
 	}
 }
 
-// decodeBatch reads a batch body into v. A body that is not JSON of the
+// decodeBatch reads a batch body, {"<field>": [record, ...]}, and returns
+// its records and decompressed size. A body that is not JSON of the
 // expected shape answers 400; the records themselves are left raw so that
-// each one is validated on its own.
-func (e *Edge) decodeBatch(w http.ResponseWriter, r *http.Request, v any) (int, *apiError) {
+// each one is validated on its own. The decode stops past
+// ingest.max_records_per_request (422), so a body of millions of tiny
+// records costs no more than the cap (bodylimit.go).
+func (e *Edge) decodeBatch(w http.ResponseWriter, r *http.Request, field string) ([]json.RawMessage, int, *apiError) {
 	if mt := mediaType(r); mt != "" && mt != "application/json" {
-		return 0, &apiError{status: http.StatusUnsupportedMediaType, Code: "unsupported_media_type", Detail: "Content-Type must be application/json"}
+		return nil, 0, &apiError{status: http.StatusUnsupportedMediaType, Code: "unsupported_media_type", Detail: "Content-Type must be application/json"}
 	}
 	body, aerr := e.readBody(w, r)
 	if aerr != nil {
-		return 0, aerr
+		return nil, 0, aerr
 	}
-	if err := json.NewDecoder(bytes.NewReader(body)).Decode(v); err != nil {
-		return 0, &apiError{status: http.StatusBadRequest, Code: "invalid_body", Detail: fmt.Sprintf("invalid JSON: %v", err)}
+	if aerr := e.checkJSONObjects(body); aerr != nil {
+		return nil, 0, aerr
 	}
-	return len(body), nil
+	recs, err := decodeRecords(body, field, e.cfg.MaxRecordsPerRequest)
+	switch {
+	case errors.Is(err, errTooManyRecords):
+		return nil, 0, errValidation("at most %d records per request", e.cfg.MaxRecordsPerRequest)
+	case err != nil:
+		return nil, 0, &apiError{status: http.StatusBadRequest, Code: "invalid_body", Detail: fmt.Sprintf("invalid JSON: %v", err)}
+	}
+	return recs, len(body), nil
 }
 
 // parseRecords decodes every raw record of field and checks it with check,

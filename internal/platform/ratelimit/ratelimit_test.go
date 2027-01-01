@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
@@ -151,6 +152,14 @@ func TestClientIP(t *testing.T) {
 			got := l.ClientIP(fakeCtx{remote: tt.remote, headers: tt.headers})
 			if got != netip.MustParseAddr(tt.want) {
 				t.Fatalf("ClientIP = %v, want %s", got, tt.want)
+			}
+			r := httptest.NewRequest(http.MethodPost, "/", nil)
+			r.RemoteAddr = tt.remote
+			for _, h := range tt.headers {
+				r.Header.Add(h[0], h[1])
+			}
+			if got := l.RequestIP(r); got != netip.MustParseAddr(tt.want) {
+				t.Fatalf("RequestIP = %v, want %s", got, tt.want)
 			}
 		})
 	}

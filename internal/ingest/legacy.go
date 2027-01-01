@@ -136,12 +136,11 @@ type accepted struct {
 	Errors   []recordError `json:"errors,omitempty"`
 }
 
+// checkCount refuses an empty batch; decodeBatch already refused one over
+// ingest.max_records_per_request.
 func (e *Edge) checkCount(n int) *apiError {
 	if n == 0 {
 		return errValidation("at least one record is required")
-	}
-	if n > e.cfg.MaxRecordsPerRequest {
-		return errValidation("at most %d records per request (got %d)", e.cfg.MaxRecordsPerRequest, n)
 	}
 	return nil
 }
@@ -153,12 +152,9 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	var body struct {
-		Requests []json.RawMessage `json:"requests"`
-	}
-	size, aerr := e.decodeBatch(w, r, &body)
+	raw, size, aerr := e.decodeBatch(w, r, "requests")
 	if aerr == nil {
-		aerr = e.checkCount(len(body.Requests))
+		aerr = e.checkCount(len(raw))
 	}
 	if aerr != nil {
 		e.fail(w, signal, aerr)
@@ -168,7 +164,7 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
-	recs := parseRecords(body.Requests, "requests", func(rec requestRecord) string { return rec.AppID }, func(rec requestRecord) string {
+	recs := parseRecords(raw, "requests", func(rec requestRecord) string { return rec.AppID }, func(rec requestRecord) string {
 		if !validTimestamp(rec.Timestamp.Time, now) {
 			return ".timestamp is missing or out of range"
 		}
@@ -285,12 +281,9 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	var body struct {
-		Logs []json.RawMessage `json:"logs"`
-	}
-	size, aerr := e.decodeBatch(w, r, &body)
+	raw, size, aerr := e.decodeBatch(w, r, "logs")
 	if aerr == nil {
-		aerr = e.checkCount(len(body.Logs))
+		aerr = e.checkCount(len(raw))
 	}
 	if aerr != nil {
 		e.fail(w, signal, aerr)
@@ -300,7 +293,7 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
-	recs := parseRecords(body.Logs, "logs", func(rec logRecord) string { return rec.AppID }, func(rec logRecord) string {
+	recs := parseRecords(raw, "logs", func(rec logRecord) string { return rec.AppID }, func(rec logRecord) string {
 		if !validTimestamp(rec.Timestamp.Time, now) {
 			return ".timestamp is missing or out of range"
 		}
@@ -396,12 +389,9 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	var body struct {
-		Spans []json.RawMessage `json:"spans"`
-	}
-	size, aerr := e.decodeBatch(w, r, &body)
+	raw, size, aerr := e.decodeBatch(w, r, "spans")
 	if aerr == nil {
-		aerr = e.checkCount(len(body.Spans))
+		aerr = e.checkCount(len(raw))
 	}
 	if aerr != nil {
 		e.fail(w, signal, aerr)
@@ -411,7 +401,7 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
-	recs := parseRecords(body.Spans, "spans", func(rec spanRecord) string { return rec.AppID }, func(rec spanRecord) string {
+	recs := parseRecords(raw, "spans", func(rec spanRecord) string { return rec.AppID }, func(rec spanRecord) string {
 		if hexID(rec.TraceID, traceIDHexLen) == "" || hexID(rec.SpanID, spanIDHexLen) == "" {
 			return ": trace_id and span_id must be W3C hex ids"
 		}
@@ -518,12 +508,9 @@ func (e *Edge) handleDeploys(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	var body struct {
-		Deploys []json.RawMessage `json:"deploys"`
-	}
-	size, aerr := e.decodeBatch(w, r, &body)
+	raw, size, aerr := e.decodeBatch(w, r, "deploys")
 	if aerr == nil {
-		aerr = e.checkCount(len(body.Deploys))
+		aerr = e.checkCount(len(raw))
 	}
 	if aerr != nil {
 		e.fail(w, signal, aerr)
@@ -533,7 +520,7 @@ func (e *Edge) handleDeploys(w http.ResponseWriter, r *http.Request) {
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
-	recs := parseRecords(body.Deploys, "deploys", func(rec deployRecord) string { return rec.AppID }, func(rec deployRecord) string {
+	recs := parseRecords(raw, "deploys", func(rec deployRecord) string { return rec.AppID }, func(rec deployRecord) string {
 		if release(rec.Release) == "" {
 			return ".release is required"
 		}

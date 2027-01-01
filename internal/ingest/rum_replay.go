@@ -259,7 +259,7 @@ func (e *Edge) handleRumReplay(w http.ResponseWriter, r *http.Request) {
 		invalid(aerr)
 		return
 	}
-	if aerr := e.admit(r.Context(), p, 1, size, t); aerr != nil {
+	if aerr := e.admitRum(r, p, 1, size, t); aerr != nil {
 		e.rejectRecords(r.Context(), p.ProjectID, signal, idents, t)
 		e.fail(w, signal, aerr)
 		return
@@ -379,7 +379,7 @@ func addRumReplayOperation(oapi *huma.OpenAPI, errBody *huma.Schema) {
 			"413": errResp("Request over 4 MiB, or events over 20 MiB uncompressed"),
 			"415": errResp("Content-Type is not text/plain or application/octet-stream, or Content-Encoding is set"),
 			"422": errResp("A header field is invalid, or the payload is not a JSON array"),
-			"429": errResp("Project quota or key rate limit exceeded; retry after Retry-After"),
+			"429": errResp("Project quota, key rate limit or client IP rate limit exceeded, or too many invalid keys from this address; retry after Retry-After"),
 			"503": errResp("Temporarily unavailable; retry after Retry-After"),
 		},
 	})

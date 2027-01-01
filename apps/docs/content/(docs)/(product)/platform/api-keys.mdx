@@ -77,6 +77,7 @@ Environments are picked when you create the key. To change them later, use `PUT 
 
 - A project has at most **50 active keys**. One more answers `409 key_limit_reached`; revoke a key you no longer use first. Self-hosted installs change the cap with `ingest.max_keys_per_project` (`APILENS_INGEST__MAX_KEYS_PER_PROJECT`, `0` for no cap).
 - A key can have its own **rate limit** in records per minute (`rate_limit_per_minute`, `0` removes it), on top of the project quota. Over it, ingest answers `429 quota_exceeded` with `Retry-After`, which every SDK honours. See [Key limits](/platform/projects-apps-keys#key-limits).
+- A browser key without a rate limit of its own is held to 60,000 events a minute (`ingest.rum.key_events_per_minute`), and each visitor's address to 1,200 (`ingest.rum.events_per_ip_per_minute`): the key is public, so these stop a copied key from using up the project's quota. Give the key its own limit to raise the first.
 
 ## Revoke a key
 
