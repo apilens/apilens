@@ -390,7 +390,7 @@ func (e *Edge) handleRum(w http.ResponseWriter, r *http.Request) {
 	for i := range recs {
 		idents[i], envs[i] = ident, env
 	}
-	if aerr := e.admit(r.Context(), p, len(recs), len(raw), t); aerr != nil {
+	if aerr := e.admitRum(r, p, len(recs), len(raw), t); aerr != nil {
 		e.rejectRecords(r.Context(), p.ProjectID, signal, idents, t)
 		e.fail(w, signal, aerr)
 		return
@@ -570,7 +570,7 @@ func addRumOperation(oapi *huma.OpenAPI, errBody *huma.Schema) {
 			"413": errResp("Body over 256 KiB"),
 			"415": errResp("Content-Type is not text/plain or application/json, or the body is compressed"),
 			"422": errResp("session_id is not a UUID, or more than 200 events"),
-			"429": errResp("Project quota or key rate limit exceeded; retry after Retry-After"),
+			"429": errResp("Project quota, key rate limit or client IP rate limit exceeded, or too many invalid keys from this address; retry after Retry-After"),
 			"503": errResp("Temporarily unavailable; retry after Retry-After"),
 		},
 	})

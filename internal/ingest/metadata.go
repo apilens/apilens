@@ -116,6 +116,7 @@ func RegisterOpenAPI(api huma.API) {
 			"403": errResp("API key lacks the ingest scope, may not create the app it names, is limited to other apps, or is pinned to other environments (environment_not_allowed)"),
 			"409": errResp("The app was deleted less than 30 days ago; restore it from Apps"),
 			"422": errResp("Invalid payload, an app limit reached, or an api_key field"),
+			"429": errResp("Too many invalid API keys from this address; retry after Retry-After"),
 			"503": errResp("Temporarily unavailable; retry after Retry-After"),
 		},
 	})

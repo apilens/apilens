@@ -193,6 +193,24 @@ type IngestConfig struct {
 	// once by one process; a call over it gets 503 with Retry-After at once.
 	// 0 disables it.
 	MaxConcurrentBodies int `koanf:"max_concurrent_bodies"`
+	// RUM bounds browser data, which is sent with public keys.
+	RUM RUMLimitsConfig `koanf:"rum"`
+}
+
+// RUMLimitsConfig bounds browser data (POST /v1/rum and /v1/rum/replay): a
+// browser key sits in the page source and its Origin check is only as good
+// as the client sending it. Both limits are token buckets in Valkey shared
+// by every edge replica, charged with the project quota; without Valkey they
+// are not enforced, as per-key rate limits are not. Over a limit a call gets
+// 429 with Retry-After. Zero disables a limit.
+type RUMLimitsConfig struct {
+	// EventsPerIPPerMinute bounds the events (and replay segments) one
+	// client IP may send per minute, for all projects. The client IP
+	// honours identity.rate_limits.trusted_proxies.
+	EventsPerIPPerMinute int64 `koanf:"events_per_ip_per_minute"`
+	// KeyEventsPerMinute is the rate limit of a browser key that has no
+	// rate_limit_per_minute of its own.
+	KeyEventsPerMinute int64 `koanf:"key_events_per_minute"`
 }
 
 // QuotaConfig caps how much one project may ingest. Each limit is a token
@@ -607,10 +625,12 @@ func Defaults() map[string]any {
 
 		"access.max_direct_members_per_project": 500,
 
-		"ingest.auth_failures_per_ip.limit":  60,
-		"ingest.auth_failures_per_ip.window": "1m",
-		"ingest.max_json_objects":            262_144,
-		"ingest.max_concurrent_bodies":       256,
+		"ingest.auth_failures_per_ip.limit":   60,
+		"ingest.auth_failures_per_ip.window":  "1m",
+		"ingest.max_json_objects":             262_144,
+		"ingest.max_concurrent_bodies":        256,
+		"ingest.rum.events_per_ip_per_minute": 1200,
+		"ingest.rum.key_events_per_minute":    60_000,
 
 		"integrations.allow_any_repository_host": false,
 
@@ -793,6 +813,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Ingest.MaxJSONObjects < 0 || c.Ingest.MaxConcurrentBodies < 0 {
 		errs = append(errs, errors.New("ingest.max_json_objects and ingest.max_concurrent_bodies must be >= 0 (0 disables)"))
+	}
+	if c.Ingest.RUM.EventsPerIPPerMinute < 0 || c.Ingest.RUM.KeyEventsPerMinute < 0 {
+		errs = append(errs, errors.New("ingest.rum.events_per_ip_per_minute and ingest.rum.key_events_per_minute must be >= 0 (0 disables)"))
 	}
 	if c.Access.MaxDirectMembersPerProject < 0 {
 		errs = append(errs, errors.New("access.max_direct_members_per_project must be >= 0 (0 disables)"))

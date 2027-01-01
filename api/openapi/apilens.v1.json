@@ -55912,7 +55912,7 @@
                 }
               }
             },
-            "description": "Heartbeat of this instance less than 10 seconds after the previous one; retry after Retry-After"
+            "description": "Heartbeat of this instance less than 10 seconds after the previous one, or too many invalid API keys from this address; retry after Retry-After"
           },
           "503": {
             "content": {
@@ -56010,6 +56010,16 @@
               }
             },
             "description": "Invalid payload, an app limit reached, or an api_key field"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Too many invalid API keys from this address; retry after Retry-After"
           },
           "503": {
             "content": {
@@ -56334,7 +56344,7 @@
                 }
               }
             },
-            "description": "Project quota or key rate limit exceeded; retry after Retry-After"
+            "description": "Project quota, key rate limit or client IP rate limit exceeded, or too many invalid keys from this address; retry after Retry-After"
           },
           "503": {
             "content": {
@@ -56462,7 +56472,7 @@
                 }
               }
             },
-            "description": "Project quota or key rate limit exceeded; retry after Retry-After"
+            "description": "Project quota, key rate limit or client IP rate limit exceeded, or too many invalid keys from this address; retry after Retry-After"
           },
           "503": {
             "content": {

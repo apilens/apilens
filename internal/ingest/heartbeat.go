@@ -446,7 +446,7 @@ func addHeartbeatOperation(oapi *huma.OpenAPI, errBody *huma.Schema) {
 			"409": errResp("The app was deleted less than 30 days ago; restore it from Apps"),
 			"413": errResp("Body too large"),
 			"422": errResp("Invalid payload or an app limit reached"),
-			"429": errResp("Heartbeat of this instance less than 10 seconds after the previous one; retry after Retry-After"),
+			"429": errResp("Heartbeat of this instance less than 10 seconds after the previous one, or too many invalid API keys from this address; retry after Retry-After"),
 			"503": errResp("Temporarily unavailable; retry after Retry-After"),
 		},
 	})

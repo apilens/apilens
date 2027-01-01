@@ -63,6 +63,12 @@ func TestIngestBodyLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got := cfg.Ingest.RUM; got != (RUMLimitsConfig{EventsPerIPPerMinute: 1200, KeyEventsPerMinute: 60_000}) {
+		t.Fatalf("rum defaults = %+v", got)
+	}
+	if _, err := Load("", []string{kekEnv, "APILENS_INGEST__RUM__KEY_EVENTS_PER_MINUTE=-1"}, nil); err == nil || !strings.Contains(err.Error(), "ingest.rum") {
+		t.Errorf("negative rum limit: err = %v", err)
+	}
 	if cfg.Ingest.MaxJSONObjects != 262_144 || cfg.Ingest.MaxConcurrentBodies != 256 {
 		t.Fatalf("defaults: max_json_objects=%d max_concurrent_bodies=%d", cfg.Ingest.MaxJSONObjects, cfg.Ingest.MaxConcurrentBodies)
 	}
