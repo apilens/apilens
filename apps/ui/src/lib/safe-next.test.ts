@@ -12,6 +12,7 @@ describe("safeNext", () => {
     "/search?q=a b",
     "/path/with//double/inside",
     "/redirect?to=https://evil.com",
+    "/invite/abc?next=%2Fprojects",
     `/${"a".repeat(SAFE_NEXT_MAX_LENGTH - 1)}`,
   ];
 
@@ -27,6 +28,11 @@ describe("safeNext", () => {
     ["backslash-slash", "\\/evil.com"],
     ["double backslash", "\\\\evil.com"],
     ["backslash later in path", "/projects\\..\\evil"],
+    ["encoded backslash", "/%5Cevil.com"],
+    ["encoded backslash, lower case", "/%5cevil.com"],
+    ["encoded backslash later in path", "/projects/%5C..%5Cevil"],
+    ["encoded slash after the leading slash", "/%2Fevil.com"],
+    ["encoded slash after the leading slash, lower case", "/%2fevil.com"],
     ["javascript scheme", "javascript:alert(1)"],
     ["javascript scheme, mixed case", "JaVaScRiPt:alert(1)"],
     ["data scheme", "data:text/html,<script>alert(1)</script>"],
