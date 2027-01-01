@@ -205,6 +205,32 @@ func attributesMapped(in map[string]json.RawMessage, limit int, mapValue func(st
 	return out
 }
 
+// attributeNumbers is the numeric subset of kept, the attributes
+// attributesMapped kept from in: each key whose value was a finite JSON
+// number and was kept as that same text (a value a redaction changed is no
+// number). Its keys are always keys of kept, so the attribute caps bound
+// both maps.
+func attributeNumbers(in map[string]json.RawMessage, kept map[string]string) map[string]float64 {
+	var out map[string]float64
+	for k, raw := range in {
+		key := truncate(strings.TrimSpace(k), maxAttributeKeyChars)
+		raw = json.RawMessage(strings.TrimSpace(string(raw)))
+		text, ok := kept[key]
+		if !ok || text != string(raw) {
+			continue
+		}
+		f, ok := jsonNumber(raw)
+		if !ok {
+			continue
+		}
+		if out == nil {
+			out = map[string]float64{}
+		}
+		out[key] = f
+	}
+	return out
+}
+
 // sampled reads the optional SDK sampling flag: absent or null (older SDKs)
 // means the request was sampled in.
 func sampled(b *bool) bool { return b == nil || *b }

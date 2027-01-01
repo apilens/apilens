@@ -70,9 +70,11 @@ func (s *Service) mcp(ctx context.Context, in *mcpInput) (*mcpOutput, error) {
 func (s *Service) mcpServer() *mcp.Server {
 	return &mcp.Server{
 		Name: "apilens", Title: "apiLens", Version: buildinfo.Version,
-		Instructions: "apiLens monitors HTTP APIs. Start with describe_fields (dataset requests) to learn the fields and measures, " +
-			"then run_query. Errors are 5xx (error_rate); 4xx are client errors. Prefer request_type scalar or timeseries over raw rows " +
-			"for questions about totals and trends. Every result says which table it read and whether it was cut.",
+		Instructions: "apiLens monitors HTTP APIs. Datasets: requests (every API request), logs (application logs), spans (trace spans) " +
+			"and rum (browser events). Start with describe_fields for the dataset to learn its fields and measures, then run_query. " +
+			"On requests, errors are 5xx (error_rate); 4xx are client errors. Every dataset takes attributes as attr.<key>. Spans and rum " +
+			"are sampled: their counts are weighted estimates. Prefer request_type scalar or timeseries over raw rows for questions about " +
+			"totals and trends. Every result says which table it read and whether it was cut.",
 		Tools:     s.mcpTools(),
 		Resources: []mcp.Resource{{URI: "apilens://guide/query", Name: "query-guide", Title: "How to write an apiLens query", Description: "The query document, the filter syntaxes and worked examples.", MimeType: "text/markdown", Text: func(context.Context) (string, error) { return queryGuide, nil }}},
 	}
@@ -120,7 +122,8 @@ func (s *Service) mcpTools() []mcp.Tool {
 	return []mcp.Tool{
 		{
 			Name: "list_datasets", Title: "List datasets", ReadOnly: true,
-			Description: "Lists the datasets a query can read (requests: every API request), with their measures.",
+			Description: "Lists the datasets a query can read (requests: every API request; logs: application logs; spans: trace spans; " +
+				"rum: browser events), with their measures.",
 			InputSchema: object(map[string]any{}),
 			Handler: func(ctx context.Context, _ json.RawMessage) mcp.Result {
 				ds := DescribeDatasets(s.queryEngine().Registry())
@@ -129,8 +132,8 @@ func (s *Service) mcpTools() []mcp.Tool {
 		},
 		{
 			Name: "describe_fields", Title: "Describe a dataset's fields", ReadOnly: true,
-			Description: "Lists a dataset's fields (key, type, unit, operators, description), its named measures, and the request " +
-				"body/response/query fields seen in this project's data. Call it before writing filters.",
+			Description: "Lists a dataset's fields (key, type, unit, operators, description), its named measures, and the dynamic " +
+				"fields seen in this project's data: request body/response/query fields and attributes (attr.<key>). Call it before writing filters.",
 			InputSchema: object(map[string]any{
 				"dataset": map[string]any{"type": "string", "description": "Dataset name; requests when omitted."},
 				"search":  map[string]any{"type": "string", "description": "Only fields whose key, label or synonyms contain this text."},
@@ -139,11 +142,11 @@ func (s *Service) mcpTools() []mcp.Tool {
 		},
 		{
 			Name: "get_field_values", Title: "Get a field's values", ReadOnly: true,
-			Description: "Lists the values of one field with their request counts, most first: what a filter on the field can name " +
-				"(status codes, endpoints, consumers, environments, or a body field such as body.customer.id).",
+			Description: "Lists the values of one field with their counts, most first: what a filter on the field can name " +
+				"(status codes, endpoints, consumers, environments, log levels, span names, a body field such as body.customer.id, or an attribute such as attr.tenant).",
 			InputSchema: object(map[string]any{
 				"dataset": map[string]any{"type": "string", "description": "Dataset name; requests when omitted."},
-				"field":   map[string]any{"type": "string", "description": "The field, e.g. path, status, consumer, env, body.customer.id."},
+				"field":   map[string]any{"type": "string", "description": "The field, e.g. path, status, consumer, env, body.customer.id, attr.tenant."},
 				"range":   map[string]any{"type": "string", "enum": []string{"15m", "1h", "6h", "24h", "7d", "30d"}, "description": "Window ending now; 24h when omitted."},
 				"filters": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "field:op:value conditions to count under."},
 				"search":  map[string]any{"type": "string", "description": "Only values containing this text."},
@@ -156,9 +159,10 @@ func (s *Service) mcpTools() []mcp.Tool {
 			Description: "Runs one query and returns a frame: typed columns plus how it was read. request_type: raw (rows, newest " +
 				"first), timeseries (measures per bucket), scalar (measures over the window, per group with group_by), facet (values " +
 				"of one field with counts). filters: [\"status:eq:5xx\", \"latency:gt:500\"] (gt and lt mean at least and at most); " +
-				"where: an expression with AND, OR, NOT, parentheses, = != > >= < <= CONTAINS IN BETWEEN EXISTS. Measures include " +
-				"requests, error_rate (5xx share), client_error_rate, p50/p95/p99_latency_ms, avg_latency_ms, consumers. Read " +
-				"apilens://guide/query for examples.",
+				"where: an expression with AND, OR, NOT, parentheses, = != > >= < <= CONTAINS IN BETWEEN EXISTS. Measures of requests " +
+				"include requests, error_rate (5xx share), client_error_rate, p50/p95/p99_latency_ms, avg_latency_ms, consumers; logs: " +
+				"logs, errors, error_rate; spans: spans (weighted), stored_spans, error_rate, p95_duration_ms; rum: events, views, errors, " +
+				"sessions. Attributes are attr.<key> on every dataset. Read apilens://guide/query for examples.",
 			InputSchema:  runInput,
 			OutputSchema: runOutput,
 			Handler:      s.toolRunQuery,
@@ -426,8 +430,22 @@ const queryGuide = "# apiLens query guide\n\n" +
 	"## measures (requests)\n\nrequests, client_errors (4xx), server_errors (5xx), error_rate (5xx share, 0-1), client_error_rate, " +
 	"p50_latency_ms, p75_latency_ms, p90_latency_ms, p95_latency_ms, p99_latency_ms, avg_latency_ms, max_latency_ms, time_spent_ms, " +
 	"request_bytes, response_bytes, consumers (unique, raw rows only).\n\n" +
+	"## other datasets\n\n" +
+	"- `logs`: every application log. Fields level (TRACE..CRITICAL), severity (1-24; `severity >= 13` is warning and up), message, " +
+	"template, logger, path, status, consumer, trace_id, log_id. Measures logs, errors (ERROR and CRITICAL), warnings, error_rate, traces.\n" +
+	"- `spans`: every stored span. Fields name, kind, service, duration (ms), status (ok, error), status_code, root, root_path, " +
+	"dep_kind, dep_system, dep_target, trace_id. Spans are sampled: spans, errors, avg_duration_ms, time_spent_ms and the p50/p95/p99 " +
+	"duration are estimates weighted by sampling_weight; stored_spans and traces count what is stored.\n" +
+	"- `rum`: every browser event. Fields type (view, vital, resource, error), page, session, vital, vital_value, url_path, status, " +
+	"duration, error_type, message, browser, os, device. Measures events, views, errors, resources, failed_calls, sessions (weighted).\n\n" +
+	"## attributes\n\nEvery dataset takes its attributes as `attr.<key>`: `attr.tenant:eq:acme`, `attr.cart.items > 2`, " +
+	"`attr.region EXISTS`; select, group and facet by them too. Text operators read the text value, > < and BETWEEN the numeric one " +
+	"(attributes sent as numbers).\n\n" +
 	"## examples\n\n" +
 	"Slowest endpoints today: `{\"dataset\":\"requests\",\"request_type\":\"scalar\",\"aggregations\":[{\"measure\":\"p95_latency_ms\"},{\"measure\":\"requests\"}],\"group_by\":[\"method\",\"path\"],\"limit\":10}`\n\n" +
 	"Error rate per hour this week: `{\"dataset\":\"requests\",\"request_type\":\"timeseries\",\"time\":{\"range\":\"7d\"},\"step\":\"1h\",\"aggregations\":[{\"measure\":\"error_rate\"}]}`\n\n" +
 	"Latest failing requests of one consumer: `{\"dataset\":\"requests\",\"request_type\":\"raw\",\"filters\":[\"consumer:eq:acme\",\"status:eq:5xx\"],\"limit\":20}`\n\n" +
-	"Which status codes: `{\"dataset\":\"requests\",\"request_type\":\"facet\",\"group_by\":[\"status\"]}`\n"
+	"Which status codes: `{\"dataset\":\"requests\",\"request_type\":\"facet\",\"group_by\":[\"status\"]}`\n\n" +
+	"Error logs per tenant: `{\"dataset\":\"logs\",\"request_type\":\"scalar\",\"where\":\"severity >= 17\",\"group_by\":[\"attr.tenant\"]}`\n\n" +
+	"Slowest database calls: `{\"dataset\":\"spans\",\"request_type\":\"scalar\",\"filters\":[\"dep_kind:eq:db\"],\"aggregations\":[{\"measure\":\"p95_duration_ms\"},{\"measure\":\"spans\"}],\"group_by\":[\"dep_target\"]}`\n\n" +
+	"Browser errors per page: `{\"dataset\":\"rum\",\"request_type\":\"scalar\",\"filters\":[\"type:eq:error\"],\"aggregations\":[{\"measure\":\"errors\"}],\"group_by\":[\"page\"]}`\n"

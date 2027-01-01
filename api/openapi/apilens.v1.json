@@ -9838,7 +9838,7 @@
             "type": "string"
           },
           "dynamic": {
-            "description": "A field found in the data (body., response., query.), not declared.",
+            "description": "A field found in the data (body., response., query., attr.), not declared.",
             "type": "boolean"
           },
           "enum": {
@@ -9882,7 +9882,7 @@
             "type": "boolean"
           },
           "seen": {
-            "description": "For a dynamic field: requests that carried it in the last 30 days.",
+            "description": "For a dynamic field: records that carried it recently (30 days for body. and log attributes, 24 hours for other attributes).",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -31444,7 +31444,7 @@
     },
     "/api/v1/datasets": {
       "get": {
-        "description": "Every dataset of the query engine with its measures and tables. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "Every dataset of the query engine with its measures and tables: requests (API requests), logs (application logs), spans (trace spans) and rum (browser events), plus any a module registered. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-datasets",
         "parameters": [
           {
@@ -31500,7 +31500,7 @@
     },
     "/api/v1/datasets/{dataset}/fields": {
       "get": {
-        "description": "The fields a query can filter, group and select by, with types, units, operators and descriptions; the named measures; and the fields found in the project's data (body., response., query.), most seen first. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The fields a query can filter, group and select by, with types, units, operators and descriptions; the named measures; and the fields found in the project's data (body., response., query., and attributes as attr.\u003ckey\u003e), most seen first. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-dataset-fields",
         "parameters": [
           {
@@ -31540,13 +31540,13 @@
             }
           },
           {
-            "description": "Also list the fields found in the project's data (body., response., query.).",
+            "description": "Also list the fields found in the project's data (body., response., query., attr.).",
             "explode": false,
             "in": "query",
             "name": "dynamic",
             "schema": {
               "default": true,
-              "description": "Also list the fields found in the project's data (body., response., query.).",
+              "description": "Also list the fields found in the project's data (body., response., query., attr.).",
               "type": "boolean"
             }
           },
@@ -31603,7 +31603,7 @@
     },
     "/api/v1/datasets/{dataset}/fields/{field}/values": {
       "get": {
-        "description": "The values of one field with their request counts, most first, under the filter conditions given: what a filter on the field can name. A facet query of the engine. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The values of one field with their counts (weighted on sampled datasets), most first, under the filter conditions given: what a filter on the field can name. A facet query of the engine. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-field-values",
         "parameters": [
           {
@@ -31632,12 +31632,12 @@
             }
           },
           {
-            "description": "A facet field, or a dynamic one (body.customer.id).",
+            "description": "A facet field, or a dynamic one (body.customer.id, attr.tenant).",
             "in": "path",
             "name": "field",
             "required": true,
             "schema": {
-              "description": "A facet field, or a dynamic one (body.customer.id).",
+              "description": "A facet field, or a dynamic one (body.customer.id, attr.tenant).",
               "maxLength": 256,
               "type": "string"
             }

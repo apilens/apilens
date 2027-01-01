@@ -215,6 +215,7 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 		method := strings.ToUpper(strings.TrimSpace(rec.Method))
 		path := short(templatePath(canonicalRoute(rec.Path)))
 		appID := apps[strings.TrimSpace(rec.AppID)]
+		attrs := attributesN(rec.Attributes, maxRequestAttributes)
 		deps, folded := normalizeDeps(rec.Deps)
 		if folded {
 			e.truncated.WithLabelValues(FieldDeps).Inc()
@@ -247,7 +248,8 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 			Release:          release(rec.Release),
 			Commit:           commit(rec.Commit),
 			Sampled:          sampled(rec.Sampled),
-			Attributes:       attributesN(rec.Attributes, maxRequestAttributes),
+			Attributes:       attrs,
+			AttrNumber:       attributeNumbers(rec.Attributes, attrs),
 			ValidationErrors: requestValidationErrors(rec.StatusCode, rec.ValidationErrors, rec.ResponsePayload),
 			InstanceID:       truncate(strings.TrimSpace(rec.InstanceID), maxInstanceIDChars),
 			Deps:             deps,
@@ -469,6 +471,7 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 		}
 		attrs := attributes(rec.Attributes)
 		dk, ds, dt, dop := spanDependency(kind, attrs, rec.Name)
+		nums := attributeNumbers(rec.Attributes, attrs)
 		rows = append(rows, pipeline.SpanRow{
 			ProjectID:     p.ProjectID,
 			AppID:         appID,
@@ -484,6 +487,7 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 			Status:        status,
 			StatusCode:    clampStatus(rec.StatusCode),
 			Attributes:    attrs,
+			AttrNumber:    nums,
 			Release:       release(rec.Release),
 			Commit:        commit(rec.Commit),
 			StatusMessage: truncate(strings.TrimSpace(rec.StatusMessage), maxSpanStatusMessageChars),
