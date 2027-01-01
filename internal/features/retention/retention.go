@@ -76,6 +76,8 @@ var Signals = []Signal{
 		Label: "Release metrics", Covers: "Per-minute traffic, error, latency and Issue occurrences of each release, behind release health and adoption."},
 	{Key: "deploys", Table: "api_deploys", TimeExpr: "toDateTime(deployed_at)", FixedDays: 400,
 		Label: "Deploys", Covers: "Deploy markers on charts and the deploy comparison."},
+	{Key: "outcomes", Table: "ingest_outcomes", TimeExpr: "bucket", FixedDays: 400,
+		Label: "Ingest outcomes", Covers: "What happened to every record sent: accepted, filtered, rate limited or refused, per minute."},
 	{Key: "bodies", Table: "api_requests", TimeExpr: "toDateTime(timestamp)", Configurable: true, Columns: BodyColumns,
 		Label: "Bodies and headers", Covers: "Request and response bodies and headers, and the body, response and query fields searched in them; the request itself stays for the Requests period."},
 }

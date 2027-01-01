@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -368,6 +370,20 @@ func (a *App) initCatalog(context.Context) (modules.Service, error) {
 
 func (a *App) initSink(context.Context) (modules.Service, error) {
 	a.sink = pipeline.NewDirectSink(a.cfg.Sink, pipeline.ClickHouseInserters(a.chConn), a.logger, pipeline.NewMetrics(a.registry))
+	if a.cfg.Sink.SpoolMaxBytes > 0 {
+		dir := a.cfg.Sink.SpoolDir
+		if dir == "" {
+			dir = filepath.Join(os.TempDir(), "apilens-spool")
+		}
+		spool, err := pipeline.OpenSpool(dir, a.cfg.Sink.SpoolMaxBytes)
+		if err != nil {
+			return nil, err
+		}
+		if err := a.sink.WithSpool(spool); err != nil {
+			return nil, err
+		}
+		a.logger.Info("sink spool ready", "dir", dir, "max_bytes", a.cfg.Sink.SpoolMaxBytes, "spooled_bytes", spool.Bytes())
+	}
 	return a.sink, nil
 }
 
@@ -621,10 +637,16 @@ func (a *App) initEdge(ctx context.Context) (modules.Service, error) {
 	if a.valkey != nil {
 		stats := ingest.NewValkeyStats(a.valkey)
 		edge.WithStats(stats).WithAppRejections(stats)
+		// Batch keys (Idempotency-Key) need a store shared by every edge
+		// replica; without Valkey they are ignored.
+		edge.WithIdempotency(ingest.NewValkeyIdempotency(a.valkey))
 	}
+	// Outcomes go to ClickHouse through the sink, with or without Valkey.
+	outcomes := ingest.NewOutcomes(a.sink, a.logger)
+	edge.WithOutcomes(outcomes)
 	edge.Register(a.server.Mux())
 	ingest.RegisterOpenAPI(a.server.API())
-	return nil, nil
+	return outcomes, nil
 }
 
 func (a *App) initQuery(ctx context.Context) (modules.Service, error) {

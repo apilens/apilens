@@ -219,7 +219,7 @@ func (e *Edge) handleRumReplay(w http.ResponseWriter, r *http.Request) {
 	appID := p.AppIDs[0]
 	idents, envs := []string{appID.String()}, []string{environment(head.Environment)}
 	env := envs[0]
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	invalid := func(aerr *apiError) {
 		e.rejectRecordsFor(r.Context(), p.ProjectID, signal, idents, ReasonInvalid, t)

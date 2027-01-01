@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/analytics/fields"
 )
@@ -71,6 +73,11 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 					r.BrowserName, r.BrowserVersion, r.OSName, r.DeviceType, StoredSamplingWeight(r.SamplingWeight))
 			})
 		},
+		Outcomes: func(ctx context.Context, rows []OutcomeRow) error {
+			return insertBatch(ctx, conn, insertOutcomes, rows, func(b driver.Batch, r OutcomeRow) error {
+				return b.Append(r.ProjectID, r.AppID, r.Bucket, r.Category, r.Outcome, r.Reason, r.Quantity, r.Bytes)
+			})
+		},
 		RumReplaySegments: func(ctx context.Context, rows []RumReplaySegmentRow) error {
 			return insertBatch(ctx, conn, insertRumReplaySegments, rows, func(b driver.Batch, r RumReplaySegmentRow) error {
 				clickAt, clickTarget, clickText := make([]time.Time, len(r.Clicks)), make([]string, len(r.Clicks)), make([]string, len(r.Clicks))
@@ -120,7 +127,20 @@ const (
 		click_text, console_at, console_level, console_message)`
 )
 
+const insertOutcomes = `INSERT INTO ingest_outcomes (project_id, app_id, bucket, category, outcome, reason, quantity, bytes)`
+
 func insertBatch[T any](ctx context.Context, conn driver.Conn, query string, rows []T, appendRow func(driver.Batch, T) error) error {
+	// A retried or replayed batch carries the token of its first attempt, so
+	// ClickHouse skips it if that attempt was stored (migration 00028). A
+	// batch without a token gets a fresh one: with the deduplication window
+	// on, ClickHouse would otherwise drop a block identical to a recent one,
+	// such as two equal outcome sums (insert_deduplicate=0 does not stop
+	// that on a non-replicated table).
+	token := DedupToken(ctx)
+	if token == "" {
+		token = uuid.NewString()
+	}
+	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{"insert_deduplication_token": token}))
 	batch, err := conn.PrepareBatch(ctx, query)
 	if err != nil {
 		return fmt.Errorf("prepare: %w", err)

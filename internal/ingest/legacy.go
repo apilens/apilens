@@ -164,7 +164,7 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
@@ -296,7 +296,7 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
@@ -407,7 +407,7 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
@@ -529,7 +529,7 @@ func (e *Edge) handleDeploys(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}

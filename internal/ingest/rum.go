@@ -364,7 +364,7 @@ func (e *Edge) handleRum(w http.ResponseWriter, r *http.Request) {
 	ident := appID.String()
 	e.flushSDKDrops(r.Context(), appID, rumDrops(body.Dropped))
 
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}

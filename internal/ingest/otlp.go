@@ -265,7 +265,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 		e.otlpFail(w, c, signal, &apiError{status: http.StatusRequestEntityTooLarge, Detail: fmt.Sprintf("at most %d spans per export", maxOTLPRecords)})
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	if aerr := e.admit(r.Context(), p, total, size, t); aerr != nil {
 		e.rejectRecords(r.Context(), p.ProjectID, signal, resourceIdents(resources), t)
@@ -626,7 +626,7 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 		e.otlpFail(w, c, signal, &apiError{status: http.StatusRequestEntityTooLarge, Detail: fmt.Sprintf("at most %d log records per export", maxOTLPRecords)})
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	if aerr := e.admit(r.Context(), p, total, size, t); aerr != nil {
 		e.rejectRecords(r.Context(), p.ProjectID, signal, resourceIdents(resources), t)

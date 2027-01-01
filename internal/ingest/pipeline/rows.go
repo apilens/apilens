@@ -280,6 +280,20 @@ type DeployRow struct {
 	DeployedAt  time.Time
 }
 
+// OutcomeRow is what the edge did with some records of one project, app,
+// minute and signal (table ingest_outcomes). AppID is the zero UUID on the
+// project-level row that carries a call's admitted Bytes.
+type OutcomeRow struct {
+	ProjectID uuid.UUID
+	AppID     uuid.UUID
+	Bucket    time.Time // the minute
+	Category  string    // the signal
+	Outcome   string
+	Reason    string
+	Quantity  uint64 // records
+	Bytes     uint64
+}
+
 // RumReplaySegmentRow is one segment of a session replay (table
 // rum_replay_segments, ADR 0020): a few seconds of one browser session's
 // recording. Payload is the recorder's events, a JSON array, as the SDK sent

@@ -114,6 +114,9 @@ func (t tally) entry(appID uuid.UUID) *appTally {
 // observability, never a reason to refuse telemetry, and an outage is logged
 // at most once a minute.
 func (e *Edge) flushStats(ctx context.Context, t tally) {
+	if call := t[uuid.Nil]; call != nil {
+		e.outcomes.record(call.signal, t)
+	}
 	if e.stats == nil || len(t) == 0 {
 		return
 	}

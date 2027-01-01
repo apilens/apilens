@@ -81,6 +81,15 @@ type appTally struct {
 	project uuid.UUID
 	bytes   int64
 	reason  string // the quota limit that refused the call
+	signal  string // the edge signal of the call, for its outcomes
+}
+
+// newTally returns the tally of one ingest call of signal for projectID.
+func newTally(signal string, projectID uuid.UUID) tally {
+	t := tally{}
+	c := t.call()
+	c.signal, c.project = signal, projectID
+	return t
 }
 
 // call returns the call-level entry of t.

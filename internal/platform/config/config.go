@@ -206,6 +206,14 @@ type SinkConfig struct {
 	// RetryWindow is how long a failing insert is retried with exponential
 	// backoff before its submitters get 503 (D7: never drop silently).
 	RetryWindow time.Duration `koanf:"retry_window"`
+	// SpoolDir is where batches that still fail after RetryWindow are kept
+	// on local disk and replayed from once ClickHouse is back, instead of
+	// being answered 503; empty means apilens-spool under the OS temp
+	// directory. Give it a persistent volume so a restart keeps the batches.
+	SpoolDir string `koanf:"spool_dir"`
+	// SpoolMaxBytes bounds the spool; past it, batches fail with 503 as
+	// without a spool. 0 turns the spool off.
+	SpoolMaxBytes int64 `koanf:"spool_max_bytes"`
 }
 
 // OTelConfig configures APILens's own tracing. An empty Endpoint disables it.
@@ -544,6 +552,8 @@ func Defaults() map[string]any {
 		"sink.queue_size":                  4096,
 		"sink.insert_timeout":              "10s",
 		"sink.retry_window":                "30s",
+		"sink.spool_dir":                   "",
+		"sink.spool_max_bytes":             1 << 30,
 		"otel.endpoint":                    "",
 		"otel.insecure":                    false,
 		"otel.service_name":                "apilens",
@@ -791,6 +801,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Sink.RetryWindow < 0 {
 		errs = append(errs, errors.New("sink.retry_window must be >= 0"))
+	}
+	if c.Sink.SpoolMaxBytes < 0 {
+		errs = append(errs, errors.New("sink.spool_max_bytes must be >= 0 (0 turns the spool off)"))
 	}
 	if c.Sink.Ack == "flush" && c.Server.WriteTimeout > 0 && c.Sink.RetryWindow+c.Sink.FlushInterval >= c.Server.WriteTimeout {
 		errs = append(errs, errors.New("sink.retry_window + sink.flush_interval must be < server.write_timeout with sink.ack=flush, or a failed insert cannot be answered with 503"))
