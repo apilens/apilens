@@ -167,10 +167,13 @@ type Querier interface {
 	// organization's display name, for the SSO start and callback
 	// (/auth/sso/{org}/…). client_secret_enc is ciphertext, decrypt it with the
 	// identity key-encryption key. Returns pgx.ErrNoRows when there is no such
-	// active organization or it has no connection.
+	// active organization or it has no connection. verified_domains are the
+	// connection's domains the organization has verified by DNS: the only ones
+	// the callback accepts an address at.
 	GetOrgSSOConnectionBySlug(ctx context.Context, slug string) (GetOrgSSOConnectionBySlugRow, error)
 	// The connection of an active organization that lists an email domain
-	// (lower-case, no "@"), for the SSO lookup at sign-in. An enforcing
+	// (lower-case, no "@") and has verified it by DNS, for the SSO lookup at
+	// sign-in; a domain only claimed is ignored (migration 00092). An enforcing
 	// connection wins over non-enforcing ones; the service layer keeps a domain
 	// enforced by at most one organization. Returns pgx.ErrNoRows when no
 	// organization uses SSO for the domain.
@@ -224,6 +227,9 @@ type Querier interface {
 	// Retires every outstanding row of one intent issued for a user, e.g. an
 	// older pending email change when a new one is requested.
 	InvalidateEmailTokensForUser(ctx context.Context, arg InvalidateEmailTokensForUserParams) (int64, error)
+	// Whether user is a member of the organization, for the SSO sign-in of an
+	// existing account.
+	IsOrgMember(ctx context.Context, arg IsOrgMemberParams) (bool, error)
 	// The settings "Sessions" list: live rows only (one per family), most
 	// recently used first.
 	ListActiveSessionsForUser(ctx context.Context, userID uuid.UUID) ([]Session, error)
@@ -274,8 +280,9 @@ type Querier interface {
 	// lock_id is derived from the user id (twofactor.Policy.LockFactors).
 	LockSecondFactors(ctx context.Context, lockID int64) error
 	// What the public SSO lookup at sign-in may reveal about the active
-	// organization that uses SSO for an email domain (lower-case, no "@"): its
-	// slug (for the start URL), display name and whether SSO is enforced. Same
+	// organization that uses SSO for an email domain (lower-case, no "@") it has
+	// verified by DNS: its slug (for the start URL), display name and whether SSO
+	// is enforced. Same
 	// precedence as GetOrgSSOConnectionForDomain. Returns pgx.ErrNoRows when no
 	// organization uses SSO for the domain.
 	LookupOrgSSOForDomain(ctx context.Context, domain string) (LookupOrgSSOForDomainRow, error)

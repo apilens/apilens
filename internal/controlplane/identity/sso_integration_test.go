@@ -98,6 +98,11 @@ func TestSSOIntegration(t *testing.T) {
 		VALUES ($1, $2, 'g-id', $3, '{acme.example.com}', true, 'viewer')`, org, idp.srv.URL, secret); err != nil {
 		t.Fatal(err)
 	}
+	// Acme proved it controls acme.example.com (DNS TXT, migration 00092).
+	if _, err := pool.Exec(ctx, `INSERT INTO org_domain_verifications (org_id, domain, token, verified_at)
+		SELECT org_id, d, md5(random()::text), now() FROM org_sso_connections, unnest(domains) AS d WHERE org_id = $1`, org); err != nil {
+		t.Fatal(err)
+	}
 
 	cfg := config.IdentityConfig{Issuer: "https://id.example.com", PublicUIURL: testUIURL}
 	s := NewSSO(cfg, NewValkeyOAuthStateStore(vk), SSODeps{
@@ -277,6 +282,50 @@ func TestSSOIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("an existing account outside the org cannot be taken over", func(t *testing.T) {
+		// The CEO signed up by email code and never joined Acme.
+		ceo, err := q.CreateUser(ctx, db.CreateUserParams{ID: uuid.New(), Email: "ceo@acme.example.com"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := begin(t, "")
+		idp.Grant("t1", ssoGrant(f, "ceo@acme.example.com"))
+		wantSignInError(t, callback(t, url.Values{"code": {"t1"}, "state": {f.state}}), "sso_account_not_linked")
+		if r := role(ceo.ID); r != "" {
+			t.Fatalf("joined as %q", r)
+		}
+		var sessions int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM sessions WHERE user_id = $1`, ceo.ID).Scan(&sessions); err != nil || sessions != 0 {
+			t.Fatalf("sessions = %d (%v)", sessions, err)
+		}
+		if u, err := q.GetUserByEmail(ctx, "ceo@acme.example.com"); err != nil || u.EmailVerifiedAt != nil {
+			t.Fatalf("account touched: %+v (%v)", u, err)
+		}
+	})
+
+	t.Run("a listed domain without DNS proof signs nobody in", func(t *testing.T) {
+		if _, err := pool.Exec(ctx, `UPDATE org_sso_connections SET domains = '{acme.example.com,claimed.example.com}' WHERE org_id = $1`, org); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_, _ = pool.Exec(ctx, `UPDATE org_sso_connections SET domains = '{acme.example.com}' WHERE org_id = $1`, org)
+		})
+		f := begin(t, "")
+		idp.Grant("t2", ssoGrant(f, "new@claimed.example.com"))
+		wantSignInError(t, callback(t, url.Values{"code": {"t2"}, "state": {f.state}}), "forbidden")
+		if _, err := q.GetUserByEmail(ctx, "new@claimed.example.com"); err == nil {
+			t.Fatal("user created")
+		}
+	})
+
+	t.Run("an id_token without email_verified is refused", func(t *testing.T) {
+		f := begin(t, "")
+		g := ssoGrant(f, "nov@acme.example.com")
+		delete(g.claims, "email_verified")
+		idp.Grant("t3", g)
+		wantSignInError(t, callback(t, url.Values{"code": {"t3"}, "state": {f.state}}), "oauth_email_unverified")
+	})
+
 	t.Run("a secret sealed for another org does not open", func(t *testing.T) {
 		other, err := SealSSOClientSecret(sealer, uuid.New(), "sso-secret")
 		if err != nil {
@@ -337,6 +386,10 @@ func TestEmailStartSSOEnforcedIntegration(t *testing.T) {
 		}
 		if _, err := pool.Exec(ctx, `INSERT INTO org_sso_connections (org_id, issuer, client_id, client_secret_enc, domains, enforce)
 			VALUES ($1, 'https://idp.example.com', 'client', '\x01', ARRAY[$2], $3)`, id, o.domain, o.enforce); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO org_domain_verifications (org_id, domain, token, verified_at)
+			SELECT org_id, d, md5(random()::text), now() FROM org_sso_connections, unnest(domains) AS d WHERE org_id = $1`, id); err != nil {
 			t.Fatal(err)
 		}
 	}

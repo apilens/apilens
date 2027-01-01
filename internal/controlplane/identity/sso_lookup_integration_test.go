@@ -38,15 +38,21 @@ func TestSSOLookupIntegration(t *testing.T) {
 	insertOrg := `INSERT INTO organizations (id, slug, name) VALUES ($1, $2, $3)`
 	insertConn := `INSERT INTO org_sso_connections (org_id, issuer, client_id, client_secret_enc, domains, enforce)
 		VALUES ($1, 'https://idp.example.com', 'client', '\x01', $2, $3)`
+	verifyDomains := `INSERT INTO org_domain_verifications (org_id, domain, token, verified_at)
+		SELECT org_id, d, md5(random()::text), now() FROM org_sso_connections, unnest(domains) AS d WHERE org_id = $1`
 	for _, o := range []struct {
 		slug, name string
 		domains    []string
 		enforce    bool
+		// unverified: listed but never proved by DNS (migration 00092).
+		unverified bool
 	}{
-		{"acme", "Acme Corp", []string{"acme.example.com"}, true},
-		{"beta", "Beta Labs", []string{"beta.example.com"}, false},
+		{"acme", "Acme Corp", []string{"acme.example.com"}, true, false},
+		{"beta", "Beta Labs", []string{"beta.example.com"}, false, false},
 		// A connection that lists public domains must still never match them.
-		{"squatter", "Squatter", []string{"gmail.com", "yahoo.co.uk"}, true},
+		{"squatter", "Squatter", []string{"gmail.com", "yahoo.co.uk"}, true, false},
+		// A domain claimed without proof is invisible to the lookup.
+		{"claimer", "Claimer", []string{"claimed.example.com"}, true, true},
 	} {
 		id := uuid.New()
 		if _, err := pool.Exec(ctx, insertOrg, id, o.slug, o.name); err != nil {
@@ -55,10 +61,16 @@ func TestSSOLookupIntegration(t *testing.T) {
 		if _, err := pool.Exec(ctx, insertConn, id, o.domains, o.enforce); err != nil {
 			t.Fatal(err)
 		}
+		if o.unverified {
+			continue
+		}
+		if _, err := pool.Exec(ctx, verifyDomains, id); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	cfg := config.IdentityConfig{Issuer: "https://auth.example.com/"}
-	cfg.RateLimits.SSOLookupPerIP = config.RateLimit{Limit: 7, Window: time.Minute}
+	cfg.RateLimits.SSOLookupPerIP = config.RateLimit{Limit: 8, Window: time.Minute}
 	_, api := humatest.New(t)
 	NewSSOLookup(cfg, db.New(pool), limiter, logger).Register(api)
 	lookup := func(addr string) (int, SSOLookupResponse) {
@@ -82,6 +94,7 @@ func TestSSOLookupIntegration(t *testing.T) {
 		{"carol@nobody.example.com", SSOLookupResponse{}},
 		{"dave@gmail.com", SSOLookupResponse{}},
 		{"erin@yahoo.co.uk", SSOLookupResponse{}},
+		{"fay@claimed.example.com", SSOLookupResponse{}},
 	}
 	for _, tc := range tests {
 		code, got := lookup(tc.email)
@@ -92,13 +105,13 @@ func TestSSOLookupIntegration(t *testing.T) {
 	if code, _ := lookup("not-an-email"); code != http.StatusBadRequest {
 		t.Errorf("invalid email: %d, want 400", code)
 	}
-	// 7 per minute per IP: 6 requests so far, so the 7th passes and the 8th
+	// 8 per minute per IP: 7 requests so far, so the 8th passes and the 9th
 	// is limited.
 	if code, _ := lookup("ada@acme.example.com"); code != http.StatusOK {
-		t.Fatalf("7th request: %d, want 200", code)
+		t.Fatalf("8th request: %d, want 200", code)
 	}
 	resp := api.Get(AuthPrefix + "/sso/lookup?email=ada@acme.example.com")
 	if resp.Code != http.StatusTooManyRequests || resp.Header().Get("Retry-After") == "" {
-		t.Fatalf("8th request: %d (Retry-After %q), want 429 with Retry-After", resp.Code, resp.Header().Get("Retry-After"))
+		t.Fatalf("9th request: %d (Retry-After %q), want 429 with Retry-After", resp.Code, resp.Header().Get("Retry-After"))
 	}
 }

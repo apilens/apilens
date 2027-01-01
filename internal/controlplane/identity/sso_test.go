@@ -23,6 +23,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	idkeys "github.com/apilens/apilens/internal/controlplane/identity/keys"
 	"github.com/apilens/apilens/internal/controlplane/identity/store/db"
+	"github.com/apilens/apilens/internal/controlplane/identity/users"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/ratelimit"
 )
@@ -53,7 +54,9 @@ func (f *fakeSSOConns) TouchOrgSSOLastLogin(_ context.Context, org uuid.UUID) er
 
 // fakeSSOUsers is an in-memory SSOUsers keyed by email.
 type fakeSSOUsers struct {
-	byEmail     map[string]db.User
+	byEmail map[string]db.User
+	// members answers whether an existing user belongs to the organization.
+	members     *fakeMemberships
 	totp        map[uuid.UUID]bool
 	touched     []uuid.UUID
 	completed   []uuid.UUID
@@ -83,8 +86,13 @@ func (f *fakeSSOUsers) CompleteOnboarding(_ context.Context, id uuid.UUID) error
 	return nil
 }
 
-func (f *fakeSSOUsers) FindOrCreateSSO(_ context.Context, email string) (db.User, bool, error) {
+func (f *fakeSSOUsers) FindOrCreateSSO(_ context.Context, email string, org uuid.UUID) (db.User, bool, error) {
 	u, ok := f.byEmail[email]
+	if ok && f.members != nil {
+		if _, member := f.members.members[[2]uuid.UUID{org, u.ID}]; !member {
+			return db.User{}, false, users.ErrSSONotLinked
+		}
+	}
 	if !ok {
 		u = db.User{ID: uuid.New(), Email: email}
 		f.byEmail[email] = u
@@ -178,6 +186,7 @@ func newSSOHarness(t *testing.T) *ssoHarness {
 		audit:    &fakeAudit{},
 		org:      uuid.New(),
 	}
+	h.users.members = h.members
 	secret, err := SealSSOClientSecret(sealer, h.org, "sso-secret")
 	if err != nil {
 		t.Fatal(err)
@@ -185,11 +194,14 @@ func newSSOHarness(t *testing.T) *ssoHarness {
 	h.store = &fakeSSOConns{conns: map[string]db.GetOrgSSOConnectionBySlugRow{
 		"acme": {
 			OrgID: h.org, Slug: "acme", OrgName: "Acme", Issuer: h.idp.srv.URL, ClientID: "g-id",
-			ClientSecretEnc: secret, Domains: []string{"acme.example.com"}, DefaultRole: "viewer",
+			ClientSecretEnc: secret, Domains: []string{"acme.example.com", "claimed.example.com"}, DefaultRole: "viewer",
+			// claimed.example.com is listed but its owner never proved it.
+			VerifiedDomains: []string{"acme.example.com"},
 		},
 		"beta": {
 			OrgID: uuid.New(), Slug: "beta", OrgName: "Beta", Issuer: h.idp.srv.URL, ClientID: "g-id",
 			ClientSecretEnc: secret, Domains: []string{"beta.example.com"}, DefaultRole: "member",
+			VerifiedDomains: []string{"beta.example.com"},
 		},
 	}}
 	cfg := config.IdentityConfig{Issuer: ssoTestIssuer + "/", PublicUIURL: testUIURL, PreAuthTTL: 3 * time.Minute}
@@ -260,7 +272,7 @@ func (h *ssoHarness) handedOff(t *testing.T, loc *url.URL) SignInResponse {
 
 // ssoGrant is a valid id_token grant for flow f.
 func ssoGrant(f startedFlow, email string) idpGrant {
-	return idpGrant{challenge: f.challenge, claims: map[string]any{"sub": "idp-sub-1", "nonce": f.nonce, "email": email, "name": "Ada"}}
+	return idpGrant{challenge: f.challenge, claims: map[string]any{"sub": "idp-sub-1", "nonce": f.nonce, "email": email, "email_verified": true, "name": "Ada"}}
 }
 
 func TestSSOStartRedirectsToProvider(t *testing.T) {
@@ -393,6 +405,7 @@ func TestSSOKeepsTheRequestedNext(t *testing.T) {
 	h := newSSOHarness(t)
 	u := db.User{ID: uuid.New(), Email: "old@acme.example.com"}
 	h.users.byEmail[u.Email] = u
+	h.members.members[[2]uuid.UUID{h.org, u.ID}] = "viewer"
 	f, _ := h.begin(t, "acme", "next=%2Fprojects")
 	h.idp.Grant("c1", ssoGrant(f, u.Email))
 
@@ -406,6 +419,7 @@ func TestSSOCallbackTwoFactor(t *testing.T) {
 	h := newSSOHarness(t)
 	u := db.User{ID: uuid.New(), Email: "ada@acme.example.com"}
 	h.users.byEmail[u.Email] = u
+	h.members.members[[2]uuid.UUID{h.org, u.ID}] = "viewer"
 	h.users.totp[u.ID] = true
 	f, _ := h.begin(t, "acme", "")
 	h.idp.Grant("c1", ssoGrant(f, u.Email))
@@ -418,7 +432,7 @@ func TestSSOCallbackTwoFactor(t *testing.T) {
 		h.preAuth.issued[0].OrgID != h.org.String() {
 		t.Fatalf("pre-auth = %+v", h.preAuth.issued)
 	}
-	if len(h.sessions.metas) != 0 || h.members.joins != 1 {
+	if len(h.sessions.metas) != 0 || h.members.joins != 0 {
 		t.Fatalf("sessions = %d joins = %d", len(h.sessions.metas), h.members.joins)
 	}
 }
@@ -438,6 +452,7 @@ func TestSSOCallbackHandoffCarriesRemember(t *testing.T) {
 			h := newSSOHarness(t)
 			u := db.User{ID: uuid.New(), Email: "ada@acme.example.com"}
 			h.users.byEmail[u.Email] = u
+			h.members.members[[2]uuid.UUID{h.org, u.ID}] = "viewer"
 			h.users.totp[u.ID] = tc.twoFactor
 			f, _ := h.begin(t, "acme", fmt.Sprintf("remember=%t", tc.remember))
 			h.idp.Grant("c1", ssoGrant(f, u.Email))
@@ -463,6 +478,13 @@ func TestSSOCallbackRejects(t *testing.T) {
 	}{
 		{name: "email outside the connection's domains", grant: func(f startedFlow) idpGrant { return ssoGrant(f, "ada@other.example.com") }, code: "forbidden"},
 		{name: "public mailbox", grant: func(f startedFlow) idpGrant { return ssoGrant(f, "ada@gmail.com") }, code: "forbidden"},
+		{name: "listed domain not verified by DNS", grant: func(f startedFlow) idpGrant { return ssoGrant(f, "ada@claimed.example.com") }, code: "forbidden"},
+		{name: "email_verified missing", grant: func(f startedFlow) idpGrant {
+			g := ssoGrant(f, "ada@acme.example.com")
+			delete(g.claims, "email_verified")
+			return g
+		}, code: "oauth_email_unverified"},
+		{name: "existing account outside the organization", grant: func(f startedFlow) idpGrant { return ssoGrant(f, "ceo@acme.example.com") }, code: "sso_account_not_linked"},
 		{name: "email_verified false", grant: func(f startedFlow) idpGrant {
 			g := ssoGrant(f, "ada@acme.example.com")
 			g.claims["email_verified"] = false
@@ -493,6 +515,8 @@ func TestSSOCallbackRejects(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newSSOHarness(t)
+			// An account made some other way (email code), not a member.
+			h.users.byEmail["ceo@acme.example.com"] = db.User{ID: uuid.New(), Email: "ceo@acme.example.com"}
 			f, _ := h.begin(t, "acme", "")
 			if tt.grant != nil {
 				h.idp.Grant("c", tt.grant(f))
