@@ -14,7 +14,25 @@ import { removeExplainer } from "@/lib/settings-apps";
  * created), Archive, Delete (confirmed; not on the project's default app). Everyone else gets no
  * menu. A failure shows under the table as a sentence.
  */
-export function AppRowMenu({ project, id, slug, isNew, isDefault }: { project: string; id: string; slug: string; isNew: boolean; isDefault: boolean }) {
+export function AppRowMenu({
+  project,
+  id,
+  slug,
+  isNew,
+  isDefault,
+  className = "ap-more",
+  onGone,
+}: {
+  project: string;
+  id: string;
+  slug: string;
+  isNew: boolean;
+  isDefault: boolean;
+  /** The ⋯ button's class: the list's shows on row hover, the app page's always. */
+  className?: string;
+  /** Called after Archive or Delete instead of refreshing (the app page leaves for the list). */
+  onGone?: () => void;
+}) {
   const router = useRouter();
   const manage = useCan("capture.manage").allowed;
   const [pending, start] = useTransition();
@@ -22,13 +40,14 @@ export function AppRowMenu({ project, id, slug, isNew, isDefault }: { project: s
   const [removing, setRemoving] = useState(false);
   if (!manage) return null;
 
-  const act = (call: () => Promise<{ ok: true } | { ok: false; error: string }>) =>
+  const act = (call: () => Promise<{ ok: true } | { ok: false; error: string }>, gone = false) =>
     start(async () => {
       const res = await call();
       if (res.ok) {
         setError(null);
         setRemoving(false);
-        router.refresh();
+        if (gone && onGone) onGone();
+        else router.refresh();
       } else setError(res.error);
     });
 
@@ -37,14 +56,14 @@ export function AppRowMenu({ project, id, slug, isNew, isDefault }: { project: s
     ...(isDefault
       ? []
       : [
-          { label: "Archive", onSelect: () => act(() => archiveApp(project, id)) },
+          { label: "Archive", onSelect: () => act(() => archiveApp(project, id), true) },
           { label: "Delete…", danger: true, onSelect: () => setRemoving(true) },
         ]),
   ];
   if (actions.length === 0) return null;
   return (
     <>
-      <RowMenu label={`Actions for ${slug}`} actions={actions} disabled={pending} className="ap-more" />
+      <RowMenu label={`Actions for ${slug}`} actions={actions} disabled={pending} className={className} />
       {error && !removing ? (
         <span className="ap-error" role="alert">
           {error}
@@ -56,7 +75,7 @@ export function AppRowMenu({ project, id, slug, isNew, isDefault }: { project: s
         actionLabel="Delete app"
         pending={pending}
         error={removing ? error : null}
-        onConfirm={() => act(() => removeApp(project, id))}
+        onConfirm={() => act(() => removeApp(project, id), true)}
         onCancel={() => {
           setRemoving(false);
           setError(null);
