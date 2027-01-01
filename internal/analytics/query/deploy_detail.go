@@ -203,7 +203,7 @@ func (s *Service) deployFor(ctx context.Context, in *DeployIDInput) (deployAroun
 }
 
 func (s *Service) deployDetail(ctx context.Context, in *DeployIDInput) (*deployDetailOutput, error) {
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	a, err := s.deployFor(qctx, in)
 	if err != nil {
@@ -298,7 +298,7 @@ func fillMinutes(from, to time.Time, got map[int64]deployPoint) []deployPoint {
 }
 
 func (s *Service) deployComparison(ctx context.Context, in *DeployIDInput) (*deployComparisonOutput, error) {
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	a, err := s.deployFor(qctx, in)
 	if err != nil {

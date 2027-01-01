@@ -74,7 +74,7 @@ func (s *Service) trafficLatency(ctx context.Context, in *appRangeInput) (*traff
 		return nil, err
 	}
 	pw := w.previous()
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	psrc := sourceOf(pw, in.RouteInput)
 	prev, err := s.latencySummary(qctx, p.ProjectID, psrc.table, agg,

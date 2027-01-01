@@ -294,7 +294,7 @@ func (s *Service) project(ctx context.Context, _ *ProjectInput) (*projectOutput,
 		}
 	}
 
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, `SELECT DISTINCT environment FROM api_requests_1h
 		WHERE project_id = ? AND bucket >= ? ORDER BY environment`, p.ProjectID, s.now().UTC().Add(-7*24*time.Hour))
@@ -420,7 +420,7 @@ func (s *Service) summary(ctx context.Context, in *appRangeInput) (*summaryOutpu
 	if sc.thresholds, err = s.apdexThresholds(ctx, p.ProjectID); err != nil {
 		return nil, err
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	cur, err := s.totals(qctx, sc, w)
 	if err != nil {
@@ -498,7 +498,7 @@ func (s *Service) timeseries(ctx context.Context, in *appRangeInput) (*timeserie
 	tenant, targs = withRoute(tenant, targs, in.RouteInput)
 	where, args := rules.withoutExcluded(tenant, targs)
 	seconds := int(w.bucket.Seconds())
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	expected, err := s.expectedErrors(qctx, rules, tenant, targs, w.from, w.to,
 		fmt.Sprintf("toString(toUnixTimestamp(toStartOfInterval(timestamp, INTERVAL %d SECOND)))", seconds))
@@ -596,7 +596,7 @@ func (s *Service) endpoints(ctx context.Context, in *endpointsInput) (*endpoints
 	}
 	tenant, targs = withRoute(tenant, targs, in.RouteInput)
 	where, args := rules.withoutExcluded(tenant, targs)
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	expected, err := s.expectedErrors(qctx, rules, tenant, targs, w.from, w.to, endpointKeyExpr)
 	if err != nil {
@@ -715,7 +715,7 @@ func (s *Service) errors(ctx context.Context, in *RangeInput) (*errorsOutput, er
 		where += " AND NOT " + pred
 		args = append(args, pargs...)
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, `
 		SELECT method, path, status_code, count() AS c, uniqIf(consumer_id, consumer_id != ''), max(timestamp)
@@ -808,7 +808,7 @@ func (s *Service) trace(ctx context.Context, in *traceInput) (*traceOutput, erro
 	if err != nil {
 		return nil, err
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	out := &traceOutput{}
 	out.Body.TraceID = in.TraceID
@@ -958,7 +958,7 @@ func (s *Service) deploys(ctx context.Context, in *RangeInput) (*deploysOutput, 
 		return nil, err
 	}
 	where, args := tenantFilter(p.ProjectID, in.Env)
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, `
 		SELECT deployed_at, release, commit, environment, url

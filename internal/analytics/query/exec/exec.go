@@ -35,14 +35,15 @@ type Limits struct {
 	MaxExecution time.Duration // server-side max_execution_time
 	Timeout      time.Duration // client-side deadline, a little longer
 	MaxRowsRead  uint64        // max_rows_to_read
+	MaxBytesRead uint64        // max_bytes_to_read (uncompressed); 0 keeps the server's
 	MaxResult    uint64        // max_result_rows
 }
 
 // DefaultLimits are the limits of each workload.
 var DefaultLimits = map[Workload]Limits{
-	Interactive: {MaxExecution: 15 * time.Second, Timeout: 20 * time.Second, MaxRowsRead: 2_000_000_000, MaxResult: 100_000},
-	AI:          {MaxExecution: 10 * time.Second, Timeout: 15 * time.Second, MaxRowsRead: 1_000_000_000, MaxResult: 10_000},
-	Export:      {MaxExecution: 30 * 60 * time.Second, Timeout: 31 * time.Minute, MaxRowsRead: 10_000_000_000, MaxResult: 1_000_001},
+	Interactive: {MaxExecution: 15 * time.Second, Timeout: 20 * time.Second, MaxRowsRead: 2_000_000_000, MaxBytesRead: 200_000_000_000, MaxResult: 100_000},
+	AI:          {MaxExecution: 10 * time.Second, Timeout: 15 * time.Second, MaxRowsRead: 1_000_000_000, MaxBytesRead: 100_000_000_000, MaxResult: 10_000},
+	Export:      {MaxExecution: 30 * 60 * time.Second, Timeout: 31 * time.Minute, MaxRowsRead: 10_000_000_000, MaxBytesRead: 2_000_000_000_000, MaxResult: 1_000_001},
 }
 
 // Tags say who a read is for; they go into log_comment.
@@ -74,27 +75,71 @@ func (t Tags) Comment() string {
 // and the caller's context ends before a slot frees.
 var ErrBusy = errors.New("too many queries running for this project; retry shortly")
 
-// Executor runs reads on one ClickHouse connection.
-type Executor struct {
-	conn       driver.Conn
+// Limiter caps the reads of one project running at once in this process.
+type Limiter struct {
 	perProject int
 	mu         sync.Mutex
 	slots      map[uuid.UUID]chan struct{}
 }
 
-// New returns an Executor; perProject caps concurrent reads of one project
-// (0 means 8).
-func New(conn driver.Conn, perProject int) *Executor {
+// NewLimiter returns a Limiter of perProject slots per project (0 means 8).
+func NewLimiter(perProject int) *Limiter {
 	if perProject <= 0 {
 		perProject = 8
 	}
-	return &Executor{conn: conn, perProject: perProject, slots: map[uuid.UUID]chan struct{}{}}
+	return &Limiter{perProject: perProject, slots: map[uuid.UUID]chan struct{}{}}
+}
+
+func (l *Limiter) project(id uuid.UUID) chan struct{} {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ch, ok := l.slots[id]
+	if !ok {
+		ch = make(chan struct{}, l.perProject)
+		l.slots[id] = ch
+	}
+	return ch
+}
+
+// Acquire waits for a slot of project and returns its release; it returns
+// ErrBusy when ctx ends first.
+func (l *Limiter) Acquire(ctx context.Context, project uuid.UUID) (func(), error) {
+	ch := l.project(project)
+	select {
+	case ch <- struct{}{}:
+		return func() { <-ch }, nil
+	case <-ctx.Done():
+		return nil, ErrBusy
+	}
+}
+
+// TryAcquire takes a slot of project if one is free.
+func (l *Limiter) TryAcquire(project uuid.UUID) (func(), bool) {
+	ch := l.project(project)
+	select {
+	case ch <- struct{}{}:
+		return func() { <-ch }, true
+	default:
+		return nil, false
+	}
+}
+
+// Executor runs reads on one ClickHouse connection.
+type Executor struct {
+	conn  driver.Conn
+	slots *Limiter
+}
+
+// New returns an Executor; perProject caps concurrent reads of one project
+// (0 means 8).
+func New(conn driver.Conn, perProject int) *Executor {
+	return &Executor{conn: conn, slots: NewLimiter(perProject)}
 }
 
 // Settings are the ClickHouse settings of a read with these limits. One map
 // carries all of them: a second WithSettings replaces the first.
 func Settings(l Limits, comment string) clickhouse.Settings {
-	return clickhouse.Settings{
+	s := clickhouse.Settings{
 		"max_execution_time":    int(l.MaxExecution.Seconds()),
 		"timeout_overflow_mode": "throw",
 		"max_rows_to_read":      l.MaxRowsRead,
@@ -104,6 +149,20 @@ func Settings(l Limits, comment string) clickhouse.Settings {
 		"readonly":              2,
 		"log_comment":           comment,
 	}
+	if l.MaxBytesRead > 0 {
+		s["max_bytes_to_read"] = l.MaxBytesRead
+	}
+	return s
+}
+
+// QuotaKey is the ClickHouse quota key of a read of project: a quota KEYED
+// BY client_key on the APILens user then limits each project on its own,
+// across every replica (deploy/README.md).
+func QuotaKey(project uuid.UUID) clickhouse.QueryOption {
+	if project == uuid.Nil {
+		return func(*clickhouse.QueryOptions) error { return nil }
+	}
+	return clickhouse.WithQuotaKey(project.String())
 }
 
 // Context is ctx with the settings, query id and deadline of a read tagged t.
@@ -116,25 +175,9 @@ func Context(ctx context.Context, t Tags) (context.Context, context.CancelFunc, 
 		l = DefaultLimits[Interactive]
 	}
 	id := uuid.NewString()
-	ctx = clickhouse.Context(ctx, clickhouse.WithQueryID(id), clickhouse.WithSettings(Settings(l, t.Comment())))
+	ctx = clickhouse.Context(ctx, clickhouse.WithQueryID(id), clickhouse.WithSettings(Settings(l, t.Comment())), QuotaKey(t.Project))
 	ctx, cancel := context.WithTimeout(ctx, l.Timeout)
 	return ctx, cancel, id
-}
-
-func (e *Executor) acquire(ctx context.Context, project uuid.UUID) (func(), error) {
-	e.mu.Lock()
-	ch, ok := e.slots[project]
-	if !ok {
-		ch = make(chan struct{}, e.perProject)
-		e.slots[project] = ch
-	}
-	e.mu.Unlock()
-	select {
-	case ch <- struct{}{}:
-		return func() { <-ch }, nil
-	case <-ctx.Done():
-		return nil, ErrBusy
-	}
 }
 
 // Result is the rows of a read, column by column.
@@ -153,7 +196,7 @@ func (e *Executor) Query(ctx context.Context, t Tags, sql string, args ...any) (
 	if t.Project == uuid.Nil {
 		return nil, errors.New("exec: a read needs its project")
 	}
-	release, err := e.acquire(ctx, t.Project)
+	release, err := e.slots.Acquire(ctx, t.Project)
 	if err != nil {
 		return nil, err
 	}

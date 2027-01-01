@@ -75,6 +75,33 @@ func (q *Queries) CompleteRequestExport(ctx context.Context, arg CompleteRequest
 	return result.RowsAffected(), nil
 }
 
+const countActiveRequestExports = `-- name: CountActiveRequestExports :one
+SELECT count(*) FILTER (WHERE created_by = $1)::bigint AS by_user,
+       count(*) FILTER (WHERE project_id = $2)::bigint AS by_project
+FROM request_exports
+WHERE status IN ('queued', 'running') AND created_at >= $3::timestamptz
+  AND (created_by = $1 OR project_id = $2)
+`
+
+type CountActiveRequestExportsParams struct {
+	CreatedBy *uuid.UUID
+	ProjectID uuid.UUID
+	Since     time.Time
+}
+
+type CountActiveRequestExportsRow struct {
+	ByUser    int64
+	ByProject int64
+}
+
+// Exports queued or running since @since, of the user and of the project.
+func (q *Queries) CountActiveRequestExports(ctx context.Context, arg CountActiveRequestExportsParams) (CountActiveRequestExportsRow, error) {
+	row := q.db.QueryRow(ctx, countActiveRequestExports, arg.CreatedBy, arg.ProjectID, arg.Since)
+	var i CountActiveRequestExportsRow
+	err := row.Scan(&i.ByUser, &i.ByProject)
+	return i, err
+}
+
 const createRequestExport = `-- name: CreateRequestExport :one
 INSERT INTO request_exports (id, project_id, created_by, filter, range_from, range_to, row_limit, signing_key)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -237,6 +264,17 @@ func (q *Queries) ListExpiredRequestExports(ctx context.Context, arg ListExpired
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockRequestExportKey = `-- name: LockRequestExportKey :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+// Serializes export creation per key (a user or a project) until the end of
+// the transaction, so the active-export caps hold under parallel creates.
+func (q *Queries) LockRequestExportKey(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, lockRequestExportKey, key)
+	return err
 }
 
 const setRequestExportProgress = `-- name: SetRequestExportProgress :execrows

@@ -47,3 +47,16 @@ LIMIT @max_rows;
 
 -- name: ExpireRequestExport :execrows
 UPDATE request_exports SET status = 'expired', file_key = NULL WHERE id = @id AND status = 'completed';
+
+-- name: LockRequestExportKey :exec
+-- Serializes export creation per key (a user or a project) until the end of
+-- the transaction, so the active-export caps hold under parallel creates.
+SELECT pg_advisory_xact_lock(hashtextextended(@key::text, 0));
+
+-- name: CountActiveRequestExports :one
+-- Exports queued or running since @since, of the user and of the project.
+SELECT count(*) FILTER (WHERE created_by = @created_by)::bigint AS by_user,
+       count(*) FILTER (WHERE project_id = @project_id)::bigint AS by_project
+FROM request_exports
+WHERE status IN ('queued', 'running') AND created_at >= @since::timestamptz
+  AND (created_by = @created_by OR project_id = @project_id);

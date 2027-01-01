@@ -81,7 +81,7 @@ func (s *Service) logDetail(ctx context.Context, in *logDetailInput) (*logDetail
 	if err != nil {
 		return nil, huma.Error404NotFound("log not found")
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	out := &logDetailOutput{}
 	d := &out.Body

@@ -145,6 +145,30 @@ Limits and windows for project access, API keys, project deletion, the audit log
 A value out of range stops APILens at start-up with a message naming the key. Retention is per install: every project shares it. `migrate` applies the `retention.*` periods to the ClickHouse table TTLs. Shortening one deletes the older data, so `migrate` refuses until you run it once with `-confirm-retention-change` (`docker compose run --rm migrate migrate -confirm-retention-change`).
 Logs and spans default to 90 days since ClickHouse migration 00005; an install that sets `APILENS_RETENTION__LOGS` or `__SPANS` to the old 30 days explicitly must confirm that once.
 
+### Query and export limits
+
+Every dashboard read carries ClickHouse limits: it is read-only, fails instead of scanning past `max_rows_to_read` / `max_bytes_to_read` (uncompressed), stops after 15 seconds, and names its project in `log_comment`. Each query process also runs at most a fixed number of reads of one project at once; more wait for a slot. Request log exports run with their own, larger limits, one export of a project at a time per process.
+
+| Environment variable | Config key | Default | What it does |
+|---|---|---|---|
+| `APILENS_QUERY__MAX_ROWS_TO_READ` | `query.max_rows_to_read` | `2000000000` | Rows one dashboard read may read |
+| `APILENS_QUERY__MAX_BYTES_TO_READ` | `query.max_bytes_to_read` | `200000000000` (200 GB) | Bytes one dashboard read may read |
+| `APILENS_QUERY__MAX_CONCURRENT_PER_PROJECT` | `query.max_concurrent_per_project` | `16` | Dashboard reads of one project running at once, per query process |
+| `APILENS_EXPORTS__MAX_ACTIVE_PER_USER` | `exports.max_active_per_user` | `3` | Exports one user may have queued or running; more answer 429 |
+| `APILENS_EXPORTS__MAX_ACTIVE_PER_PROJECT` | `exports.max_active_per_project` | `10` | Exports one project may have queued or running; more answer 429 |
+| `APILENS_EXPORTS__MAX_ROWS_TO_READ` | `exports.max_rows_to_read` | `10000000000` | Rows one export query may read |
+| `APILENS_EXPORTS__MAX_BYTES_TO_READ` | `exports.max_bytes_to_read` | `2000000000000` (2 TB) | Bytes one export query may read |
+
+These limits live in each APILens process, so they multiply with replicas. For a limit that holds across every replica, add a ClickHouse quota. Every read APILens makes sends its project id as the quota key, so a quota keyed by `client_key` limits each project on its own. Key it by `client_key, user_name`: ingest inserts, migrations and background jobs send no key and then share one bucket of the user. A quota keyed by `client_key` alone refuses them. Create it as an admin user, because a quota that is too tight also blocks the statements that would change it:
+
+```sql
+CREATE QUOTA apilens_per_project KEYED BY client_key, user_name
+    FOR INTERVAL 1 hour MAX read_rows = 50000000000, execution_time = 3600
+    TO apilens;
+```
+
+Pick numbers well above your busiest project's normal hour (`system.query_log`, grouped by `JSONExtractString(log_comment, 'project_id')`, shows what each uses), because the shared bucket of unkeyed work counts against the same limits. `system.quotas_usage` shows the current use.
+
 ### Session replay scrubbing
 
 A recording is masked in the browser, by the options of the app that records. The ingest role adds a second pass that no app can turn off: before it stores a segment it replaces secrets with a fixed shape inside the recording's text with asterisks. Built in are card numbers (13 to 19 digits that pass the Luhn check), JWTs, the token after `Bearer`, and AWS access key ids.

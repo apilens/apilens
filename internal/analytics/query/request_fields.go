@@ -76,7 +76,7 @@ func (s *Service) requestFields(ctx context.Context, in *requestFieldsInput) (*r
 		args = append(args, q)
 	}
 	limit := min(max(in.Limit, 1), maxFieldsListed)
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, `
 		SELECT field, sum(seen) AS n, sum(numeric_seen) AS num, max(last_seen) AS last

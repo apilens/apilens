@@ -227,7 +227,7 @@ func (s *Service) consumers(ctx context.Context, in *consumersInput) (*consumers
 		having, hargs = consumerSearch, []any{in.Search, in.Search}
 	}
 
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 
 	// One page of the range's consumers in sort order.
@@ -423,7 +423,7 @@ func (s *Service) consumer(ctx context.Context, in *consumerInput) (*consumerOut
 	b := &out.Body
 	b.ConsumerID, b.Range, b.From, b.To, b.BucketSeconds = in.ConsumerID, w.name, w.from, w.to, seconds
 
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	var id string
 	err = s.ch.QueryRow(qctx, consumerSeen+` AND consumer_id = ? GROUP BY consumer_id`, p.ProjectID, in.ConsumerID).

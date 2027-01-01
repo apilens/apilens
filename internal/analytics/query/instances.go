@@ -176,7 +176,7 @@ func (s *Service) enrichInstances(ctx context.Context, project, app uuid.UUID, n
 		idx[instanceKey{in.Environment, in.InstanceID}] = i
 		ids = append(ids, in.InstanceID)
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	minute := now.Truncate(time.Minute)
 

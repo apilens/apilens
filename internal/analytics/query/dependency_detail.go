@@ -310,7 +310,7 @@ func (s *Service) dependencyTimeseries(ctx context.Context, in *dependencyTimese
 		}
 		return got[k]
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 
 	// One after the other: the three reads fill the same buckets.
@@ -416,7 +416,7 @@ func (s *Service) dependencyEndpoints(ctx context.Context, in *dependencyEndpoin
 	b.Range, b.From, b.To = w.name, w.from, w.to
 	b.Endpoints = []dependencyEndpointRow{}
 	var groups uint64
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	g, gctx := errgroup.WithContext(qctx)
 	g.Go(func() error {
@@ -499,7 +499,7 @@ func (s *Service) dependencyApps(ctx context.Context, in *dependencyAppsInput) (
 	args = append(args, w.from, w.to)
 
 	byApp := map[string]*dependencyAppRow{}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, `SELECT toString(app_id) AS app, sum(requests), sum(latency_sum_ms) FROM `+w.table+` WHERE `+where+` GROUP BY app`, args...)
 	if err != nil {
@@ -610,7 +610,7 @@ func (s *Service) dependencyConsumers(ctx context.Context, in *dependencyConsume
 	b.Range, b.From, b.To = w.name, w.from, w.to
 	b.Consumers = []dependencyConsumerRow{}
 	var groups uint64
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	g, gctx := errgroup.WithContext(qctx)
 	g.Go(func() error {

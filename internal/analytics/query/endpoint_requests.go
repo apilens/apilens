@@ -145,7 +145,7 @@ func (s *Service) endpointRequests(ctx context.Context, in *endpointRequestsInpu
 		return nil, err
 	}
 
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	out := &endpointRequestsOutput{}
 	b := &out.Body

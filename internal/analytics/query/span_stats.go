@@ -118,7 +118,7 @@ func (s *Service) spanStats(ctx context.Context, in *spanStatsInput) (*spanStats
 	out := &spanStatsOutput{}
 	b := &out.Body
 	b.Range, b.From, b.To, b.Spans = w.name, w.from, w.to, []spanStatRow{}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	// One more than the limit says whether more match.
 	rows, err := s.ch.Query(qctx,

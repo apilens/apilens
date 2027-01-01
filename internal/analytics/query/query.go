@@ -16,6 +16,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -28,6 +29,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/authz"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/platform/authn"
+	"github.com/apilens/apilens/internal/platform/config"
 )
 
 // Scope required on keys that read data.
@@ -55,6 +57,7 @@ type Service struct {
 	ingestStats  IngestStatsReader  // nil: app ingest-stats answers 503
 	ingestHealth IngestHealthReader // nil: the Incidents list never reports degraded ingest
 	exports      *exportDeps        // nil: the export operations answer 503
+	exportCaps   exportCaps         // exports one user or project may have queued or running
 	alerts       *alertDeps         // nil: the alert operations answer 503
 	issues       db.DBTX            // nil: the Issue operations answer 503
 	releases     db.DBTX            // nil: the release operations answer 503
@@ -66,11 +69,37 @@ type Service struct {
 	audit *auditDeps // nil: changes are not audited
 
 	engine engineState // the query engine, built on first use (query_engine.go)
+
+	reads     exec.Limits   // limits of the reads queryCtx bounds
+	readSlots *exec.Limiter // per-project slots of those reads
 }
 
 // NewService builds a Service.
 func NewService(ch driver.Conn, catalog Catalog) *Service {
-	return &Service{ch: ch, catalog: catalog, now: time.Now}
+	return &Service{
+		ch: ch, catalog: catalog, now: time.Now,
+		reads:      exec.DefaultLimits[exec.Interactive],
+		readSlots:  exec.NewLimiter(defaultReadSlots),
+		exportCaps: exportCaps{perUser: defaultExportsPerUser, perProject: defaultExportsPerProject},
+	}
+}
+
+// defaultReadSlots is query.max_concurrent_per_project's default.
+const defaultReadSlots = 16
+
+// WithReadLimits sets the ClickHouse read limits and per-project
+// concurrency of the dashboard reads not yet on the query engine.
+func (s *Service) WithReadLimits(c config.QueryConfig) *Service {
+	if c.MaxRowsToRead > 0 {
+		s.reads.MaxRowsRead = uint64(c.MaxRowsToRead) //nolint:gosec // checked > 0
+	}
+	if c.MaxBytesToRead > 0 {
+		s.reads.MaxBytesRead = uint64(c.MaxBytesToRead) //nolint:gosec // checked > 0
+	}
+	if c.MaxConcurrentPerProject > 0 {
+		s.readSlots = exec.NewLimiter(c.MaxConcurrentPerProject)
+	}
+	return s
 }
 
 // ProjectAuthorizer decides whether a principal may use the project a slug
@@ -338,26 +367,45 @@ func (w window) previous() window {
 }
 
 // queryCtx bounds every dashboard query that has not moved onto the query
-// engine yet, and tags it with the log_comment the engine's executor writes
+// engine yet with the engine's read limits: read-only, max_rows_to_read and
+// max_bytes_to_read failing the read when passed, a server-side time limit,
+// the project's quota key, and the log_comment the engine's executor writes
 // (project, caller, surface), so system.query_log can answer per-project
-// cost for every read. It sets no query_id: several handlers run parallel
-// queries on one context, and ClickHouse refuses a second running query
-// with the same id. It keeps the old
-// result_overflow_mode=break until each read moves onto the engine, whose
-// executor throws instead of truncating.
-func queryCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+// cost for every read. It also holds one of the project's read slots until
+// cancel (a nested queryCtx reuses its caller's), waiting for one while the
+// deadline allows; a read that never gets one fails like a timed-out read.
+// It sets no query_id: several handlers run parallel queries on one
+// context, and ClickHouse refuses a second running query with the same id.
+// It keeps the old result_overflow_mode=break, which trims an oversized
+// result instead of failing it, until each read moves onto the engine,
+// whose executor throws instead.
+func (s *Service) queryCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 	tags := exec.Tags{Principal: principalTag(ctx), Surface: "dashboard", Workload: exec.Interactive}
 	if p, err := principalFrom(ctx); err == nil {
 		tags.Project = p.ProjectID
 	}
-	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
-		"max_execution_time":   15,
-		"max_result_rows":      100_000,
-		"result_overflow_mode": "break",
-		"log_comment":          tags.Comment(),
-	}))
-	return context.WithTimeout(ctx, 20*time.Second)
+	l := s.reads
+	settings := exec.Settings(l, tags.Comment())
+	settings["result_overflow_mode"] = "break"
+	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(settings), exec.QuotaKey(tags.Project))
+	ctx, cancel := context.WithTimeout(ctx, l.Timeout)
+	if tags.Project == uuid.Nil || s.readSlots == nil || ctx.Value(readSlotKey{}) != nil {
+		return ctx, cancel
+	}
+	release, err := s.readSlots.Acquire(ctx, tags.Project)
+	if err != nil {
+		return ctx, cancel // ctx is done: its queries fail at once
+	}
+	ctx = context.WithValue(ctx, readSlotKey{}, true)
+	var once sync.Once
+	return ctx, func() {
+		cancel()
+		once.Do(release)
+	}
 }
+
+// readSlotKey marks a context that holds a read slot.
+type readSlotKey struct{}
 
 // tenantFilter builds the mandatory project predicate plus optional
 // environment. It is the only way handlers start a WHERE clause.

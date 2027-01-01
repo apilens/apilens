@@ -95,7 +95,7 @@ func (s *Service) consumerGroupTraffic(ctx context.Context, in *consumerGroupTra
 		args = append(args, in.Search)
 	}
 
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, `
 		SELECT consumer_group, `+rawSplit+`, countIf(status_code >= 400) AS errs,

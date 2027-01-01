@@ -469,7 +469,7 @@ func (s *Service) logs(ctx context.Context, in *logsInput) (*logsOutput, error) 
 	if len(in.Attr) > 0 {
 		selArgs = append(selArgs, in.Attr)
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, `SELECT `+logColumns+`, `+attrSel+` FROM api_logs WHERE `+where+`
 		ORDER BY timestamp DESC, log_id DESC, `+logHash+` DESC LIMIT ?`, append(append(selArgs, args...), limit+1)...)
@@ -541,7 +541,7 @@ func (s *Service) logTimeline(ctx context.Context, in *logTimelineInput) (*logTi
 		step = fixed
 	}
 	seconds := int64(step / time.Second)
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	// seconds comes from timelineSteps, never from input.
 	rows, err := s.ch.Query(qctx, fmt.Sprintf(`

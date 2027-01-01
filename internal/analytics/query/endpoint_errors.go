@@ -144,7 +144,7 @@ func (s *Service) endpointErrors(ctx context.Context, in *endpointErrorsInput) (
 		isError, errArgs = "status_code >= 400 AND NOT "+pred, pargs
 	}
 
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	out := &endpointErrorsOutput{}
 	b := &out.Body

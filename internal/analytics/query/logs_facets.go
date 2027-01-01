@@ -105,7 +105,7 @@ func (s *Service) logFacets(ctx context.Context, in *logFacetsInput) (*logFacets
 		q = fmt.Sprintf(`SELECT %s AS v, %s AS l, count() AS n FROM api_logs WHERE %s GROUP BY v ORDER BY n DESC, v LIMIT ? OFFSET ?`,
 			col.value, label, where)
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, q, append(args, limit+1, offset)...)
 	if err != nil {
@@ -172,7 +172,7 @@ func (s *Service) logFields(ctx context.Context, in *logFieldsInput) (*logFields
 		args = append(args, q)
 	}
 	limit := min(max(in.Limit, 1), maxFieldsListed)
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, `
 		SELECT field, sum(seen) AS n, sum(numeric_seen) AS num, max(last_seen) AS last

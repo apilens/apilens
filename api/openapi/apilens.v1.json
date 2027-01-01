@@ -34562,7 +34562,7 @@
     },
     "/api/v1/exports/{id}/download": {
       "get": {
-        "description": "The gzip-compressed CSV of a completed export. Authorized by the link's signature (download_url of GET /api/v1/exports/{id}), not by a session: 403 for a bad or expired link, 410 once the export expired.",
+        "description": "The gzip-compressed CSV of a completed export. Authorized by the link's signature (download_url of GET /api/v1/exports/{id}, valid 5 minutes), not by a session, and only while the user who asked for the export can still view its project: 403 for a bad or expired link or a creator who lost access, 410 once the export expired.",
         "operationId": "download-request-export",
         "parameters": [
           {
@@ -41611,7 +41611,7 @@
     },
     "/api/v1/projects/{project}/exports": {
       "post": {
-        "description": "Starts an export of the filtered request log: at most 1,000,000 rows, newest first, written as a gzip-compressed CSV by a background job. Poll GET /api/v1/exports/{id} for progress and the download link. Headers and bodies are never exported. Needs a user session that can view the project.",
+        "description": "Starts an export of the filtered request log: at most 1,000,000 rows, newest first, written as a gzip-compressed CSV by a background job. Poll GET /api/v1/exports/{id} for progress and the download link. Headers and bodies are never exported. Needs a user session that can view the project. By default a user may have 3 exports queued or running at once and a project 10 (exports.max_active_per_user, exports.max_active_per_project); past that it answers 429 rate_limited.",
         "operationId": "create-request-export",
         "parameters": [
           {
@@ -41672,6 +41672,28 @@
             "description": "Not Found. Codes: `not_found`.",
             "x-apilens-codes": [
               "not_found"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
             ]
           },
           "503": {

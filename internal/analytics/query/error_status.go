@@ -139,7 +139,7 @@ func (s *Service) errorStatuses(ctx context.Context, in *RangeInput) (*errorStat
 		return nil, err
 	}
 	seconds := int(w.bucket.Seconds())
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	out := &errorStatusesOutput{}
 	b := &out.Body
@@ -323,7 +323,7 @@ func (s *Service) errorStatus(ctx context.Context, in *errorStatusInput) (*error
 		return nil, err
 	}
 	seconds := int(w.bucket.Seconds())
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	out := &errorStatusOutput{}
 	b := &out.Body

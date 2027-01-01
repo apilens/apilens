@@ -46,6 +46,7 @@ type Config struct {
 	Authz      AuthzConfig      `koanf:"authz"`
 	Email      EmailConfig      `koanf:"email"`
 	Exports    ExportsConfig    `koanf:"exports"`
+	Query      QueryConfig      `koanf:"query"`
 	Alerts     AlertsConfig     `koanf:"alerts"`
 	Retention  RetentionConfig  `koanf:"retention"`
 	Access     AccessConfig     `koanf:"access"`
@@ -257,6 +258,27 @@ type OTelConfig struct {
 // see the same directory.
 type ExportsConfig struct {
 	Dir string `koanf:"dir"`
+	// MaxActivePerUser and MaxActivePerProject cap the exports queued or
+	// running at once for one user and for one project; another answers
+	// 429 until one finishes.
+	MaxActivePerUser    int `koanf:"max_active_per_user"`
+	MaxActivePerProject int `koanf:"max_active_per_project"`
+	// MaxRowsToRead and MaxBytesToRead bound what one export query may read
+	// in ClickHouse (max_rows_to_read, max_bytes_to_read); past them the
+	// export fails instead of scanning on.
+	MaxRowsToRead  int64 `koanf:"max_rows_to_read"`
+	MaxBytesToRead int64 `koanf:"max_bytes_to_read"`
+}
+
+// QueryConfig bounds the dashboard reads that have not moved onto the query
+// engine yet. MaxRowsToRead and MaxBytesToRead are each read's
+// max_rows_to_read and max_bytes_to_read in ClickHouse: past them the read
+// fails instead of scanning on. MaxConcurrentPerProject caps the reads of
+// one project running at once in each query process; more wait for a slot.
+type QueryConfig struct {
+	MaxRowsToRead           int64 `koanf:"max_rows_to_read"`
+	MaxBytesToRead          int64 `koanf:"max_bytes_to_read"`
+	MaxConcurrentPerProject int   `koanf:"max_concurrent_per_project"`
 }
 
 // AlertsConfig configures alerting. HealthChecksAllowPrivate lets active
@@ -604,6 +626,14 @@ func Defaults() map[string]any {
 		"jobs.max_workers":                 10,
 		"jobs.metrics_interval":            "15s",
 		"exports.dir":                      "",
+		"exports.max_active_per_user":      3,
+		"exports.max_active_per_project":   10,
+		"exports.max_rows_to_read":         int64(10_000_000_000),
+		"exports.max_bytes_to_read":        int64(2_000_000_000_000),
+
+		"query.max_rows_to_read":           int64(2_000_000_000),
+		"query.max_bytes_to_read":          int64(200_000_000_000),
+		"query.max_concurrent_per_project": 16,
 
 		"replay.storage.backend":              ReplayBackendClickHouse,
 		"replay.storage.s3.endpoint":          "",
@@ -853,6 +883,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Jobs.MetricsInterval <= 0 {
 		errs = append(errs, errors.New("jobs.metrics_interval must be > 0"))
+	}
+	if c.Exports.MaxActivePerUser <= 0 || c.Exports.MaxActivePerProject <= 0 || c.Exports.MaxRowsToRead <= 0 || c.Exports.MaxBytesToRead <= 0 {
+		errs = append(errs, errors.New("exports.max_active_per_user, max_active_per_project, max_rows_to_read and max_bytes_to_read must be > 0"))
+	}
+	if c.Query.MaxRowsToRead <= 0 || c.Query.MaxBytesToRead <= 0 || c.Query.MaxConcurrentPerProject <= 0 {
+		errs = append(errs, errors.New("query.max_rows_to_read, max_bytes_to_read and max_concurrent_per_project must be > 0"))
 	}
 	errs = append(errs, c.validateIdentity()...)
 	errs = append(errs, c.validateAuthz()...)

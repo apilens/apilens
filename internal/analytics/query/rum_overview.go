@@ -209,7 +209,7 @@ func (s *Service) rumOverview(ctx context.Context, in *rumOverviewInput) (*rumOv
 	b := &out.Body
 	b.Range, b.From, b.To, b.BucketSeconds = w.name, w.from, w.to, int64(w.bucket/time.Second)
 	b.Points, b.Pages = []rumOverviewPoint{}, []rumOverviewPage{}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 
 	var (

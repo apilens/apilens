@@ -383,7 +383,7 @@ func (s *Service) fillRangeCounts(ctx context.Context, project uuid.UUID, w issu
 	}
 	where, args = where+" AND fingerprint IN ?", append(args, fps)
 
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	cur, err := s.ch.Query(qctx, "SELECT app_id, fingerprint, fingerprint_version, environment, sum(occurrences) FROM "+w.table+" WHERE "+where+
 		" GROUP BY app_id, fingerprint, fingerprint_version, environment", args...)
@@ -451,7 +451,7 @@ func (s *Service) fillSeries(ctx context.Context, project uuid.UUID, w issueWind
 		where, args = where+" AND environment = ?", append(args, env)
 	}
 	args = append([]any{int(w.bucket / time.Second)}, args...)
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	cur, err := s.ch.Query(qctx, "SELECT app_id, fingerprint, fingerprint_version, toStartOfInterval(bucket, INTERVAL ? SECOND) AS t, sum(occurrences) FROM "+w.table+
 		" WHERE "+where+" GROUP BY app_id, fingerprint, fingerprint_version, t", args...)
@@ -653,7 +653,7 @@ func (s *Service) exceptionSamples(ctx context.Context, project uuid.UUID, w iss
 	where, args := tenantFilter(project, env)
 	where += " AND app_id = ? AND fingerprint = ? AND fingerprint_version = ? AND timestamp >= ? AND timestamp < ?"
 	args = append(args, r.key.app, r.key.fingerprint, r.key.version, w.from, w.to)
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	cur, err := s.ch.Query(qctx, `SELECT timestamp, environment, message, payload, trace_id, release, endpoint_method, endpoint_path, status_code, consumer_id
 		FROM api_logs WHERE `+where+` ORDER BY timestamp DESC LIMIT ?`, append(args, issueSamples)...)
@@ -689,7 +689,7 @@ func (s *Service) sampleRequestIDs(ctx context.Context, project uuid.UUID, w iss
 	if len(traces) == 0 {
 		return nil
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	// A request starts before the exception it raises is logged: look a minute either side of the window.
 	cur, err := s.ch.Query(qctx, `SELECT trace_id, timestamp, span_id, method, path FROM api_requests

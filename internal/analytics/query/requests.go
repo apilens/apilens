@@ -352,7 +352,7 @@ func (s *Service) requests(ctx context.Context, in *requestsInput) (*requestsOut
 	if err != nil {
 		return nil, err
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	// One row past the page tells whether there is a next one.
 	rows, err := s.ch.Query(qctx, `

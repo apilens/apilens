@@ -247,7 +247,7 @@ func (s *Service) traceHistogram(ctx context.Context, in *traceHistogramInput) (
 			b.Buckets[i].MaxMs = &hi
 		}
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, `SELECT toInt32(`+bucketOf+`) AS b, count() FROM (`+folded+`) GROUP BY b`, args...)
 	if err != nil {
@@ -373,7 +373,7 @@ func (s *Service) spanSearch(ctx context.Context, in *spanSearchInput) (*spanSea
 	out := &spanSearchOutput{}
 	b := &out.Body
 	b.Range, b.From, b.To, b.Searched, b.Traces = w.name, w.from, w.to, "stored_spans", []spanSearchRow{}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	// The slowest match of a trace is picked by (duration, span id), so two
 	// spans of one duration always give the same one.

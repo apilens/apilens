@@ -331,7 +331,7 @@ func (s *Service) listReleases(ctx context.Context, in *listReleasesInput) (*lis
 	if err != nil {
 		return nil, err
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	now := s.now().UTC()
 	metrics, err := s.releaseListRates(qctx, p.ProjectID, in.Environment, page, now.Truncate(time.Minute).Add(time.Minute-span.span))
@@ -669,7 +669,7 @@ func (s *Service) getRelease(ctx context.Context, in *releaseInput) (*releaseDet
 		return out, nil
 	}
 	b.Environment = rc.env.Name
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	now := s.now()
 	cur := &ReleaseWindow{}
@@ -769,7 +769,7 @@ func (s *Service) releaseSeries(ctx context.Context, in *releaseInput) (*release
 		where += " AND app_id = ?"
 		args = append(args, *rc.row.AppID)
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	v := rc.row.Version
 	rows, err := s.ch.Query(qctx, fmt.Sprintf(`
@@ -871,7 +871,7 @@ func (s *Service) releaseEndpoints(ctx context.Context, in *releaseInput) (*rele
 		where += " AND app_id = ?"
 		args = append(args, *rc.row.AppID)
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	eps, err := s.compareEndpoints(qctx, "release endpoints", endpointdiff.Raw, where+" AND "+cond, append(args, condArgs...), before, after)
 	if err != nil {
@@ -917,7 +917,7 @@ func (s *Service) releaseDeploys(ctx context.Context, in *ReleaseIDInput) (*rele
 	if rc.row.AppID != nil {
 		app = *rc.row.AppID
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, `
 		SELECT `+deployIDExpr+`, deployed_at, environment, commit, url, min(received_at)

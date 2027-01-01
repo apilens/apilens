@@ -115,7 +115,7 @@ func (s *Service) requestDetail(ctx context.Context, in *requestDetailInput) (*r
 	if err != nil {
 		return nil, huma.Error404NotFound("request not found")
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	var (
 		out        = &requestDetailOutput{}
