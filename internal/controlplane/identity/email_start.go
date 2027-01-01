@@ -75,7 +75,7 @@ type EmailStartDeps struct {
 // EmailStartBody is the request body of POST /api/v1/auth/email/start.
 type EmailStartBody struct {
 	Email    string `json:"email" format:"email" minLength:"3" maxLength:"254" doc:"Address to email the sign-in code to."`
-	Intent   string `json:"intent" enum:"signin,signup" doc:"signin for an existing account, signup to create one. Sign up for an address that already has an account answers 409 account_exists."`
+	Intent   string `json:"intent" enum:"signin,signup" doc:"signin for an existing account, signup to create one. Either answers the same whether or not the address has an account; verifying a sign-up code for an existing account signs in to it."`
 	Next     string `json:"next,omitempty" maxLength:"512" doc:"Relative path (starting with a single /) to open after sign-in."`
 	Remember bool   `json:"remember,omitempty" doc:"Accepted for symmetry with the UI form; the session lifetime is chosen when the code is verified."`
 	// The names are only kept for intent=signup and only applied if the code
@@ -132,17 +132,16 @@ func (e *EmailStart) Register(api huma.API) {
 		Path:        AuthPrefix + "/email/start",
 		Summary:     "Email a sign-in code",
 		Description: "Public. Emails a 6-digit code (15 minutes, single use) to the address. " +
-			"Answers 200 `{sent: true, retry_after}` for `intent=signin` whether or not the address has an account " +
-			"(with no account the email offers sign-up instead). " +
-			"For `intent=signup` an address that already has an account gets 409 `account_exists` and no email, so the UI can offer sign in instead; " +
-			"this reveals that the account exists, and is behind the same per-IP and per-email rate limits. " +
+			"Answers 200 `{sent: true, retry_after}` whether or not the address has an account, so it reveals nothing about accounts: " +
+			"`intent=signin` with no account emails an offer to sign up instead, and `intent=signup` for an address that already has an account emails the same code as for a new one, " +
+			"which signs in to that account (the names are only applied to an account the code creates). " +
 			"Within 30 seconds of the previous email for the same address and intent no new email is sent and the answer is 429 `resend_cooldown` with the remaining wait as `retry_after` (the earlier email still works). " +
 			"Every address gets a row, so the cooldown says nothing about whether an account exists. " +
 			"An address at a domain whose organization enforces single sign-on gets 403 `sso_required` with the organization's `start_url` and no email (decided by the domain alone, so it reveals nothing about the account). " +
 			"Rate-limited per client IP and per email address (429 `rate_limited` with Retry-After).",
 		Tags:        []string{server.TagAuth},
 		Middlewares: huma.Middlewares{e.limiter.Limit(api, "email_start", e.perIP, ratelimit.Key{})},
-	}, CodeInvalidRequest, CodeSSORequired, CodeAccountExists, CodeResendCooldown, CodeRateLimited, CodeInternal), e.start)
+	}, CodeInvalidRequest, CodeSSORequired, CodeResendCooldown, CodeRateLimited, CodeInternal), e.start)
 }
 
 func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStartOutput, error) {
@@ -196,14 +195,11 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 		return nil, Err(CodeInternal)
 	}
 
-	// Sign up for an address that already has an account says so (D1) rather
-	// than quietly signing it in: the UI offers sign in with the address kept.
-	// The rate limits above apply first, so it cannot be used to sweep
-	// addresses faster than codes can be requested.
-	if userID != nil && intent == emailauth.IntentSignUp {
-		e.record(ctx, userID, addr, intent, false)
-		return nil, Err(CodeAccountExists)
-	}
+	// Sign up for an address that already has an account answers exactly as
+	// for a new one (#1278 L8): the same code email goes out, and verifying it
+	// signs in to the existing account (the typed names are only applied to an
+	// account the code creates). So neither intent tells a caller whether an
+	// address has an account.
 
 	// Resend cooldown: no second email, and say so rather than claim one was
 	// sent. Unknown addresses get rows too, so this reveals no account.

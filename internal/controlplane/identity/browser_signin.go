@@ -2,6 +2,8 @@ package identity
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"net/url"
 	"strings"
@@ -67,6 +69,43 @@ func randomToken() (string, error) {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// Login CSRF guard (#1278 M5). The UI starts every browser sign-in through
+// its own /auth/start hop, which keeps a random nonce in an httpOnly cookie
+// on the UI origin and passes its BrowserBinding (the SHA-256, base64url) to
+// the start endpoint as `binding`. The binding rides in the sign-in state
+// into the handoff, and POST /auth/handoff redeems the code only with the
+// nonce itself, which only the starting browser's cookie holds. A code an
+// attacker obtained from their own sign-in is therefore useless in a
+// victim's browser. The raw nonce never travels in a URL.
+
+// bindingLen is the length of a BrowserBinding (and of a nonce): 32 bytes,
+// base64url without padding.
+const bindingLen = 43
+
+// validBinding reports whether s is shaped like a BrowserBinding or nonce.
+func validBinding(s string) bool {
+	if len(s) != bindingLen {
+		return false
+	}
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	return err == nil && len(b) == 32
+}
+
+// BrowserBinding is the binding of nonce: its SHA-256, base64url-encoded.
+func BrowserBinding(nonce string) string {
+	sum := sha256.Sum256([]byte(nonce))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// bindingMatches reports whether nonce is the one binding was made from. An
+// empty binding (a handoff issued without one) matches nothing.
+func bindingMatches(binding, nonce string) bool {
+	if binding == "" || !validBinding(nonce) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(binding), []byte(BrowserBinding(nonce))) == 1
 }
 
 // SafeNext validates a post-sign-in redirect target. Only a same-origin

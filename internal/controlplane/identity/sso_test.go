@@ -174,7 +174,7 @@ func newSSOHarness(t *testing.T) *ssoHarness {
 		members:  &fakeMemberships{members: map[[2]uuid.UUID]string{}},
 		sessions: &fakeSessionCreator{now: func() time.Time { return now }},
 		preAuth:  &fakePreAuth{},
-		handoff:  &memHandoff{m: map[string]SignInResponse{}},
+		handoff:  &memHandoff{m: map[string]HandoffEntry{}},
 		audit:    &fakeAudit{},
 		org:      uuid.New(),
 	}
@@ -211,8 +211,9 @@ func newSSOHarness(t *testing.T) *ssoHarness {
 
 func ssoStartPath(org, query string) string {
 	p := AuthPrefix + "/sso/" + org + "/start"
+	p += "?binding=" + testBinding
 	if query != "" {
-		p += "?" + query
+		p += "&" + query
 	}
 	return p
 }
@@ -255,7 +256,10 @@ func (h *ssoHarness) handedOff(t *testing.T, loc *url.URL) SignInResponse {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return res
+	if res.Binding != testBinding {
+		t.Fatalf("handoff binding = %q, want the start's %q", res.Binding, testBinding)
+	}
+	return res.Response
 }
 
 // ssoGrant is a valid id_token grant for flow f.
@@ -278,8 +282,12 @@ func TestSSOStartRedirectsToProvider(t *testing.T) {
 	}
 	st := h.states.m[f.state]
 	if st.Provider != SSOProvider || st.OrgID != h.org.String() || st.Next != "/projects" || !st.Remember ||
-		st.Nonce != f.nonce || s256(st.Verifier) != f.challenge || h.states.ttls[f.state] != OAuthStateTTL {
+		st.Nonce != f.nonce || s256(st.Verifier) != f.challenge || h.states.ttls[f.state] != OAuthStateTTL ||
+		st.Binding != testBinding {
 		t.Fatalf("state = %+v", st)
+	}
+	if q.Has("binding") {
+		t.Errorf("the browser binding leaked to the provider: %v", q)
 	}
 
 	if resp := h.api.Get(ssoStartPath("nope", "")); resp.Code != http.StatusNotFound {
@@ -287,6 +295,12 @@ func TestSSOStartRedirectsToProvider(t *testing.T) {
 	}
 	if resp := h.api.Get(ssoStartPath("acme", "next=https%3A%2F%2Fevil.example.com")); resp.Code != http.StatusBadRequest {
 		t.Fatalf("foreign next: %d", resp.Code)
+	}
+	// A start not bound to a browser (not through the UI's /auth/start) is refused.
+	for _, q := range []string{"", "?binding=short", "?binding=" + strings.Repeat("!", 43)} {
+		if resp := h.api.Get(AuthPrefix + "/sso/acme/start" + q); resp.Code != http.StatusBadRequest {
+			t.Fatalf("binding %q: %d, want 400", q, resp.Code)
+		}
 	}
 }
 

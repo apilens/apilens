@@ -80,7 +80,7 @@ func newGoogleHarness(t *testing.T, sso fakeSSOLookup) *googleHarness {
 		states:  newMemStates(),
 		users:   &fakeGoogleUsers{byEmail: map[string]db.User{}, totp: map[uuid.UUID]bool{}, names: map[uuid.UUID]string{}},
 		preAuth: &fakePreAuth{},
-		handoff: &memHandoff{m: map[string]SignInResponse{}},
+		handoff: &memHandoff{m: map[string]HandoffEntry{}},
 		audit:   &fakeAudit{},
 	}
 	cfg := config.IdentityConfig{
@@ -105,8 +105,9 @@ func newGoogleHarness(t *testing.T, sso fakeSSOLookup) *googleHarness {
 func (h *googleHarness) begin(t *testing.T, query string) (startedFlow, *url.URL) {
 	t.Helper()
 	p := AuthPrefix + "/google/start"
+	p += "?binding=" + testBinding
 	if query != "" {
-		p += "?" + query
+		p += "&" + query
 	}
 	loc := mustLocation(t, h.api.Get(p))
 	q := loc.Query()
@@ -138,7 +139,10 @@ func (h *googleHarness) handedOff(t *testing.T, loc *url.URL) SignInResponse {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return res
+	if res.Binding != testBinding {
+		t.Fatalf("handoff binding = %q, want the start's %q", res.Binding, testBinding)
+	}
+	return res.Response
 }
 
 func googleGrant(f startedFlow, email string, verified bool) idpGrant {
@@ -164,8 +168,14 @@ func TestGoogleStartRedirectsToGoogle(t *testing.T) {
 	if st.Provider != GoogleProvider || st.Next != "/invite/abc" || !st.Remember || st.Nonce != f.nonce || s256(st.Verifier) != f.challenge {
 		t.Fatalf("state = %+v", st)
 	}
-	if resp := h.api.Get(AuthPrefix + "/google/start?next=https%3A%2F%2Fevil.example.com"); resp.Code != http.StatusBadRequest {
+	if st.Binding != testBinding || q.Has("binding") {
+		t.Fatalf("binding: state %q, authorize query %v", st.Binding, q)
+	}
+	if resp := h.api.Get(AuthPrefix + "/google/start?binding=" + testBinding + "&next=https%3A%2F%2Fevil.example.com"); resp.Code != http.StatusBadRequest {
 		t.Fatalf("foreign next: %d", resp.Code)
+	}
+	if resp := h.api.Get(AuthPrefix + "/google/start?next=%2F"); resp.Code != http.StatusBadRequest {
+		t.Fatalf("no browser binding: %d", resp.Code)
 	}
 }
 

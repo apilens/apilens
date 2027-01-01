@@ -38,7 +38,7 @@ All under `/api/v1/auth`:
 
 ## Error handling
 
-- `POST /email/start` with intent `signin` answers the same whether or not the account exists. With intent `signup`, an existing account answers `409 account_exists`.
+- `POST /email/start` answers the same whether or not the account exists, for both intents. With intent `signup`, an existing account is emailed the same code, which signs in to it.
 - Asking for another code within 30 seconds answers `429 resend_cooldown` with `retry_after`; the earlier email still works.
 - A wrong code answers `invalid_code` with `attempts_left`; a code already used, or replaced by a newer email, answers `code_used`; five wrong codes answer `too_many_attempts`.
 - An expired or used link answers `invalid_token` or `code_expired`.

@@ -219,21 +219,23 @@ func TestEmailStartSignUpSendsCode(t *testing.T) {
 	}
 }
 
-func TestEmailStartSignUpReportsAnExistingAccount(t *testing.T) {
+// Sign up for an address with an account answers exactly as for a new one
+// and sends the same code email (#1278 L8); verifying it signs in.
+func TestEmailStartSignUpRevealsNoAccount(t *testing.T) {
 	h := newEmailStartHarness(t)
-	code, body := h.start(t, map[string]any{"email": "Ada@Example.com", "intent": "signup"})
-	if code != http.StatusConflict || body["code"] != string(CodeAccountExists) {
-		t.Fatalf("%d %v, want 409 account_exists", code, body)
+	known, knownBody := h.start(t, map[string]any{"email": "Ada@Example.com", "intent": "signup", "first_name": "Eve"})
+	unknown, unknownBody := h.start(t, map[string]any{"email": "new@example.com", "intent": "signup", "first_name": "Eve"})
+	if known != http.StatusOK || unknown != http.StatusOK || !jsonEqual(knownBody, unknownBody) {
+		t.Fatalf("existing: %d %v; new: %d %v, want the same 200", known, knownBody, unknown, unknownBody)
 	}
-	if len(h.jobs.jobs) != 0 || len(h.tokens.issued) != 0 {
-		t.Fatalf("sent %d emails, issued %d codes for an existing account", len(h.jobs.jobs), len(h.tokens.issued))
+	if len(h.jobs.jobs) != 2 || h.jobs.jobs[0].Template != email.TemplateAuthCode || h.jobs.jobs[1].Template != email.TemplateAuthCode {
+		t.Fatalf("jobs = %+v, want an auth_code each", h.jobs.jobs)
 	}
-	if ev := h.audit.events[0]; ev.Meta["email_sent"] != false || ev.User == nil || *ev.User != knownUser.ID {
+	if o := h.tokens.issued[0]; o.UserID == nil || *o.UserID != knownUser.ID {
+		t.Errorf("existing account's code not tied to it: %+v", o)
+	}
+	if ev := h.audit.events[0]; ev.Meta["email_sent"] != true || ev.User == nil || *ev.User != knownUser.ID {
 		t.Errorf("event = %+v", ev)
-	}
-	// Sign in for the same address still answers the same as for anyone.
-	if code, body := h.start(t, map[string]any{"email": "ada@example.com", "intent": "signin"}); code != http.StatusOK || body["sent"] != true {
-		t.Fatalf("signin: %d %v", code, body)
 	}
 }
 

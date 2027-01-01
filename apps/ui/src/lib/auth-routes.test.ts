@@ -5,6 +5,7 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer } 
 import type { AddressInfo } from "node:net";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { unwrapSignInStart } from "./sign-in-start-href";
 
 const PUBLIC_URL = "http://ui.apilens.test";
 const SECRET = "x".repeat(48);
@@ -471,7 +472,7 @@ describe("POST /api/auth/handoff", () => {
     const { json, text, setCookies } = await call("handoff", { body: { code: "hof_1", next: "/acme/requests" } });
     expect(json).toEqual({ ok: true, next: "/acme/requests" });
     expectNoTokens(text);
-    expect(seen[0].body).toEqual({ code: "hof_1" });
+    expect(seen[0].body).toEqual({ code: "hof_1", binding: "" });
     expect(cookieValue(setCookies, session.SESSION_COOKIE_NAME)).toBeTruthy();
   });
 });
@@ -541,7 +542,8 @@ describe("passkeys", () => {
     const { res, json, setCookies } = await call("passkeys/login/verify", { body: { challenge_id: "ch_1", credential: { id: "x" }, next: "/acme" } });
     expect(res.status).toBe(403);
     expect(json).toMatchObject({ ok: false, code: "sso_required", email: "neel@acme.dev" });
-    const start = new URL(json.start_url as string);
+    expect(json.start_url).toMatch(/^\/auth\/start\?to=/);
+    const start = new URL(unwrapSignInStart(json.start_url as string));
     expect(start.pathname).toBe("/api/v1/auth/sso/acme/start");
     expect(start.searchParams.get("login_hint")).toBe("neel@acme.dev");
     expect(start.searchParams.get("next")).toBe("/acme");

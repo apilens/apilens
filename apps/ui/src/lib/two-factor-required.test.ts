@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REQUIRED_SETUP_PATH, orgNames, passkeyRemovalBlocked, turnOffBlocked, requiredSetupRedirect, requirementCopy, requiringOrgs } from "./two-factor-required";
+import { REQUIRED_SETUP_PATH, orgNames, passkeyRemovalBlocked, turnOffBlocked, requiredSetupNext, requiredSetupRedirect, requirementCopy, requiringOrgs } from "./two-factor-required";
 
 const acme = { name: "Acme", slug: "acme", require_two_factor: true };
 const globex = { name: "Globex", slug: "globex", require_two_factor: true };
@@ -18,6 +18,20 @@ describe("orgNames", () => {
     expect(orgNames([acme, globex])).toBe("Acme and Globex");
     expect(orgNames([acme, globex, free])).toBe("Acme, Globex and Initech");
     expect(orgNames([])).toBe("Your organization");
+  });
+});
+
+describe("requiredSetupNext", () => {
+  it("keeps a same-origin path", () => {
+    expect(requiredSetupNext("/projects/shop?x=1")).toBe("/projects/shop?x=1");
+  });
+  it("never continues off the origin (#1278 L1)", () => {
+    for (const raw of ["//evil.com", "/\\evil.com", "/%5Cevil.com", "/%2Fevil.com", "https://evil.com", ["/a"], undefined]) {
+      expect(requiredSetupNext(raw)).toBe("/");
+    }
+  });
+  it("never continues back to the setup itself", () => {
+    expect(requiredSetupNext(`${REQUIRED_SETUP_PATH}?next=/x`)).toBe("/");
   });
 });
 
@@ -40,6 +54,7 @@ describe("requiredSetupRedirect", () => {
   });
   it("never keeps an off-site next", () => {
     expect(requiredSetupRedirect({ two_factor_setup_required: true }, "//evil.example.com")).toBe(`${REQUIRED_SETUP_PATH}?next=%2F`);
+    expect(requiredSetupRedirect({ two_factor_setup_required: true }, "/\\evil.example.com")).toBe(`${REQUIRED_SETUP_PATH}?next=%2F`);
   });
 });
 

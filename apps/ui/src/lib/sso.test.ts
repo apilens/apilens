@@ -18,13 +18,17 @@ import {
   ssoRequiredMatch,
   ssoStartHref,
 } from "./sso";
+import { unwrapSignInStart, viaSignInStart } from "./sign-in-start-href";
+
+/** The identity start URL behind a `/auth/start` link. */
+const at = (href: unknown) => new URL(unwrapSignInStart(String(href)));
 
 const PUBLIC_URL = "http://ui.apilens.test";
 const START = "https://id.apilens.test/api/v1/auth/sso/acme/start";
 
 describe("ssoStartHref", () => {
   it("adds next, remember and login_hint", () => {
-    const href = new URL(ssoStartHref(START, { email: "ada@example.com", next: "/acme/requests" }) ?? "");
+    const href = at(ssoStartHref(START, { email: "ada@example.com", next: "/acme/requests" }));
     expect(href.origin + href.pathname).toBe(START);
     expect(Object.fromEntries(href.searchParams)).toEqual({
       next: "/acme/requests",
@@ -34,11 +38,22 @@ describe("ssoStartHref", () => {
   });
 
   it("carries an unticked keep-me-signed-in as remember=false", () => {
-    expect(new URL(ssoStartHref(START, { remember: false }) ?? "").searchParams.get("remember")).toBe("false");
+    expect(at(ssoStartHref(START, { remember: false })).searchParams.get("remember")).toBe("false");
   });
 
   it("only sets remember without other options", () => {
-    expect(ssoStartHref(START)).toBe(`${START}?remember=true`);
+    expect(ssoStartHref(START)).toBe(viaSignInStart(`${START}?remember=true`));
+  });
+
+  it("starts through /auth/start, which binds the sign-in to this browser (#1278 M5)", () => {
+    expect(ssoStartHref(START)).toBe(`/auth/start?to=${encodeURIComponent(`${START}?remember=true`)}`);
+  });
+
+  it("takes its own output again, adding to the wrapped start URL", () => {
+    const once = ssoStartHref(START, { next: "/acme" });
+    const twice = ssoStartHref(once, { email: "ada@example.com", next: "/acme" });
+    expect(twice).toMatch(/^\/auth\/start\?to=/);
+    expect(Object.fromEntries(at(twice).searchParams)).toEqual({ next: "/acme", remember: "true", login_hint: "ada@example.com" });
   });
 
   it.each([undefined, null, "", "not a url", "/relative", "javascript:alert(1)", "data:text/html,x", 42])(
@@ -49,7 +64,7 @@ describe("ssoStartHref", () => {
   );
 
   it("ssoRequiredMatch turns a refusal's start_url into an enforced match", () => {
-    expect(ssoRequiredMatch(START)).toEqual({ orgName: null, enforced: true, startUrl: `${START}?remember=true` });
+    expect(ssoRequiredMatch(START)).toEqual({ orgName: null, enforced: true, startUrl: viaSignInStart(`${START}?remember=true`) });
     expect(ssoRequiredMatch("javascript:alert(1)")).toBeNull();
   });
 
@@ -111,7 +126,7 @@ describe("lookupSSO", () => {
   });
 
   it("returns the match with the Route Handler's start URL untouched", async () => {
-    const startUrl = `${START}?remember=true&login_hint=ada%40example.com`;
+    const startUrl = viaSignInStart(`${START}?remember=true&login_hint=ada%40example.com`);
     const fetcher = vi.fn<typeof fetch>(async () =>
       json(200, { ok: true, sso: true, enforced: true, org_name: "Acme", start_url: startUrl }),
     );
@@ -125,7 +140,7 @@ describe("lookupSSO", () => {
     const fetcher = vi.fn<typeof fetch>(async () => json(200, { ok: true, sso: true, enforced: "yes", start_url: START }));
     expect(await lookupSSO({ email: "ada@example.com" }, fetcher)).toEqual({
       kind: "match",
-      match: { orgName: null, enforced: false, startUrl: START },
+      match: { orgName: null, enforced: false, startUrl: viaSignInStart(START) },
     });
   });
 
@@ -222,7 +237,7 @@ describe("POST /api/auth/sso/lookup", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).toMatchObject({ ok: true, sso: true, enforced: true, org_name: "Acme" });
-    const href = new URL(String(body.start_url));
+    const href = at(body.start_url);
     expect(href.origin + href.pathname).toBe(START);
     expect(Object.fromEntries(href.searchParams)).toEqual({
       next: "/acme/requests",
@@ -239,7 +254,7 @@ describe("POST /api/auth/sso/lookup", () => {
     const res = await lookupRoute(post("/api/auth/sso/lookup", { email: "ada@acme.example.com", next: "//evil.example/x" }));
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.enforced).toBe(false);
-    expect(new URL(String(body.start_url)).searchParams.has("next")).toBe(false);
+    expect(at(body.start_url).searchParams.has("next")).toBe(false);
   });
 
   it("answers sso: false when there is no SSO or the start URL is unusable", async () => {
@@ -283,7 +298,7 @@ describe("POST /api/auth/email/start on an SSO-enforced domain", () => {
     expect(res.status).toBe(403);
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).toMatchObject({ ok: false, code: "sso_required" });
-    const href = new URL(String(body.start_url));
+    const href = at(body.start_url);
     expect(Object.fromEntries(href.searchParams)).toEqual({ next: "/acme", remember: "true", login_hint: "ada@acme.example.com" });
   });
 

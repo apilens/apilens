@@ -134,9 +134,8 @@ func TestNoEnumerationLeak(t *testing.T) {
 			continue
 		}
 		if code == CodeAccountExists {
-			// Decision D1: sign up says an account exists so the UI can offer
-			// sign in. It is the one deliberate disclosure, answered only to
-			// email start with intent signup, behind its rate limits.
+			// No endpoint answers it any more: email start stopped at
+			// #1278 L8. Kept for clients that still handle it.
 			continue
 		}
 		for _, word := range []string{"exist", "not found", "no account", "unknown email", "registered email"} {

@@ -20,7 +20,7 @@ async function post(path: string, body: unknown): Promise<Response> {
 /** Signs in a fresh fake user (owner of acme unless seeded otherwise) and answers their access token. */
 async function signIn(seed: Record<string, unknown> = {}): Promise<{ accessToken: string; userId: string }> {
   const { code } = (await (await post("/__fake/handoff", { next: "/", ...seed })).json()) as { code: string };
-  const bundle = await client.handoff({ code });
+  const bundle = await client.handoff({ code, binding: "" });
   if (!("access_token" in bundle)) throw new Error("expected a session bundle");
   return { accessToken: bundle.access_token, userId: bundle.user.id };
 }

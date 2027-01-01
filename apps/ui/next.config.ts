@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { securityHeaders } from "./src/lib/security-headers";
 
 // Self-host overrides for the public links in src/lib/links.ts, inlined into the client bundle.
 const linkEnv = Object.fromEntries(
@@ -12,6 +13,10 @@ const nextConfig: NextConfig = {
   // The dev-mode "N" badge floats over the corner controls (avatar, sidebar toggle).
   devIndicators: false,
   env: linkEnv,
+  // CSP, anti-framing and friends on every response (#1278 L3).
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders(process.env.NODE_ENV === "development") }];
+  },
 };
 
 export default nextConfig;

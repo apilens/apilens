@@ -24,6 +24,9 @@ const USER: User = {
   onboarding: { step: null, completed: true },
   created_at: "2026-11-01T00:00:00Z",
 };
+/** This browser's sign-in nonce, as /auth/start set it. */
+const NONCE = "bN0nce_bN0nce_bN0nce_bN0nce_bN0nce_bN0nce0A";
+
 const BUNDLE = { access_token: ACCESS, refresh_token: REFRESH, expires_in: 900, user: USER, next: "/acme/endpoints" };
 
 interface Seen {
@@ -74,6 +77,13 @@ beforeAll(async () => {
   GET = (await import("@/app/auth/callback/route")).GET;
 });
 
+let start: typeof import("./sign-in-start");
+let START: (req: NextRequest) => Promise<Response>;
+beforeAll(async () => {
+  start = await import("./sign-in-start");
+  START = (await import("@/app/auth/start/route")).GET;
+});
+
 afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
@@ -85,7 +95,7 @@ beforeEach(() => {
 
 const problem = (status: number, code: string) => () => ({ status, body: { status, title: code, code } });
 
-async function callback(query: Record<string, string>, cookies: Record<string, string> = {}) {
+async function callback(query: Record<string, string>, cookies: Record<string, string> = { apilens_signin_binding: NONCE }) {
   const headers = new Headers({
     accept: "text/html",
     "user-agent": "Mozilla/5.0 (Test) Firefox/140",
@@ -112,7 +122,7 @@ describe("GET /auth/callback", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(seen).toHaveLength(1);
-    expect(seen[0].body).toEqual({ code: CODE });
+    expect(seen[0].body).toEqual({ code: CODE, binding: NONCE });
     expect(seen[0].headers["x-forwarded-for"]).toBe("203.0.113.7");
     expect(seen[0].headers["user-agent"]).toBe("Mozilla/5.0 (Test) Firefox/140");
 
@@ -122,6 +132,14 @@ describe("GET /auth/callback", () => {
       expect(text).not.toContain(secret);
       expect(location).not.toContain(secret);
     }
+  });
+
+  it("M5: a code from a sign-in another browser started lands on the sign-in page, signed out", async () => {
+    replies["POST /api/v1/auth/handoff"] = problem(403, "browser_mismatch");
+    const { location, setCookies } = await callback({ code: CODE }, {});
+    expect(seen[0].body).toEqual({ code: CODE, binding: "" });
+    expect(location).toBe("/sign-in?error=browser_mismatch");
+    expect(cookieValue(setCookies, session.SESSION_COOKIE_NAME)).toBeUndefined();
   });
 
   it("hands the browser the signed-in address once, for the sign-in hint", async () => {
@@ -249,5 +267,48 @@ describe("GET /auth/callback", () => {
     const logout = seen.find((s) => s.path === "/api/v1/auth/logout");
     expect(logout?.body).toEqual({ refresh_token: "old-refresh" });
     expect(logout?.headers.authorization).toBe("Bearer old-access");
+  });
+});
+
+describe("GET /auth/start (#1278 M5)", () => {
+  const SSO = `${PUBLIC_API_URL}/api/v1/auth/sso/acme/start?remember=true&next=%2Facme`;
+  const go = (to: string, cookie?: string) =>
+    START(new NextRequest(`${PUBLIC_URL}/auth/start?${new URLSearchParams({ to })}`, { headers: cookie ? { cookie } : {} }));
+
+  it("binds the sign-in to this browser and goes on to identity with the nonce's hash", async () => {
+    const res = await go(SSO);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const cookie = res.headers.getSetCookie().find((c) => c.startsWith(`${start.BINDING_COOKIE_NAME}=`)) ?? "";
+    const nonce = cookie.split(";")[0].split("=")[1];
+    expect(nonce).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/SameSite=Lax/i);
+    expect(cookie).toMatch(/Max-Age=1800/i);
+    const to = new URL(res.headers.get("location") ?? "");
+    expect(to.origin + to.pathname).toBe(`${PUBLIC_API_URL}/api/v1/auth/sso/acme/start`);
+    expect(to.searchParams.get("next")).toBe("/acme");
+    expect(to.searchParams.get("binding")).toBe(await start.bindingOf(nonce));
+    expect(to.search).not.toContain(nonce);
+  });
+
+  it("keeps the nonce a live cookie already holds, so two tabs' sign-ins both finish", async () => {
+    const res = await go(`${PUBLIC_API_URL}/api/v1/auth/google/start?remember=true`, `${start.BINDING_COOKIE_NAME}=${NONCE}`);
+    expect(new URL(res.headers.get("location") ?? "").searchParams.get("binding")).toBe(await start.bindingOf(NONCE));
+    expect(res.headers.getSetCookie().find((c) => c.startsWith(`${start.BINDING_COOKIE_NAME}=`))).toContain(NONCE);
+  });
+
+  it.each([
+    ["another origin", "https://evil.example/api/v1/auth/sso/acme/start"],
+    ["another identity path", `${PUBLIC_API_URL}/api/v1/auth/logout`],
+    ["a nested path", `${PUBLIC_API_URL}/api/v1/auth/sso/acme/x/start`],
+    ["credentials in the URL", "https://user:pw@api.apilens.test/api/v1/auth/google/start"],
+    ["a relative path", "/api/v1/auth/google/start"],
+    ["a script URL", "javascript:alert(1)"],
+    ["nothing", ""],
+  ])("never becomes an open redirect: %s", async (_name, to) => {
+    const res = await go(to);
+    expect(res.headers.get("location")).toBe("/sign-in?error=invalid_request");
+    expect(res.headers.getSetCookie().some((c) => c.startsWith(`${start.BINDING_COOKIE_NAME}=`))).toBe(false);
   });
 });

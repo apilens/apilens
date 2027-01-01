@@ -1,6 +1,8 @@
 // Browser side of account recovery (#321): the three Route Handlers under
 // `/api/auth/recovery/*` and the copy the pages show. Client-safe: no server imports.
 
+import { safeNext } from "./safe-next";
+
 /** The "lost your device?" form. */
 export const RECOVERY_PATH = "/auth/recovery";
 /** Where the "recovery ready" email links (`?token=`). */
@@ -46,7 +48,6 @@ function seconds(value: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.ceil(n) : null;
 }
 
-const sameOrigin = (v: unknown): v is string => typeof v === "string" && v.startsWith("/") && !v.startsWith("//");
 
 /** Posts to `/api/auth/recovery/<action>`. Never throws. */
 export async function postRecovery(
@@ -75,7 +76,7 @@ export async function postRecovery(
   }
 
   const retryAfter = seconds(data.retry_after) ?? seconds(res.headers.get("retry-after"));
-  if (res.ok && data.ok === true) return { kind: "ok", next: sameOrigin(data.next) ? data.next : RECOVERED_PATH };
+  if (res.ok && data.ok === true) return { kind: "ok", next: safeNext(data.next, RECOVERED_PATH) };
   if (data.code === "recovery_not_ready") return { kind: "not_ready", retryAfter };
   if (data.code === "invalid_token") return { kind: "invalid_token" };
   if (data.code === "sso_required") {

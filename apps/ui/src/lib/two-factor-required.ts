@@ -4,6 +4,7 @@
 // is restricted until a second factor exists); these only shape what it answers. Pure.
 import type { UserContext } from "./identity";
 import { RECOVERED_SETUP_PATH } from "./recovery-client";
+import { safeNext } from "./safe-next";
 
 /** The full-screen setup a restricted session is sent to before the app. */
 export const REQUIRED_SETUP_PATH = "/two-factor-required";
@@ -34,8 +35,13 @@ export function requiredSetupRedirect(ctx: Pick<UserContext, "two_factor_setup_r
   // A recovery that turned two-factor off lands on "set it up again" (R9); a required org makes
   // that setup the way in, with the recovery wording (R10), and then goes on to the app.
   if (path === RECOVERED_SETUP_PATH) return `${REQUIRED_SETUP_PATH}?${new URLSearchParams({ reason: "recovered", next: "/" })}`;
-  const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/";
-  return `${REQUIRED_SETUP_PATH}?${new URLSearchParams({ next: safe })}`;
+  return `${REQUIRED_SETUP_PATH}?${new URLSearchParams({ next: safeNext(next, "/") })}`;
+}
+
+/** Where the required setup continues to: a same-origin path from `?next=` (never the setup itself), or home. */
+export function requiredSetupNext(raw: unknown): string {
+  const next = safeNext(raw, "/");
+  return next.startsWith(REQUIRED_SETUP_PATH) ? "/" : next;
 }
 
 /** The required-setup intro: O1 after sign-in, R10 after recovering the account turned 2FA off. */

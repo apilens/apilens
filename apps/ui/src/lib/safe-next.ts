@@ -5,14 +5,18 @@
 /** Longest `next` value accepted; anything longer falls back. */
 export const SAFE_NEXT_MAX_LENGTH = 512;
 
+/** An encoded backslash anywhere, or an encoded slash right after the leading one (`/%2F…`). */
+const ENCODED_TRICK = /%5c|^\/%2f/i;
+
 /**
  * Returns `input` when it is a same-origin relative path, otherwise `fallback`.
  *
  * Accepted: a string of at most 512 characters that starts with exactly one `/`.
  * Rejected: `//host` (protocol-relative), any backslash (browsers treat `\` as `/`, so
  * `/\host` is `//host`), anything not starting with `/` (so no `https:` or `javascript:`
- * scheme), and ASCII control characters (browsers strip tab/CR/LF from URLs, which would
- * turn `/\t/host` into `//host`).
+ * scheme), ASCII control characters (browsers strip tab/CR/LF from URLs, which would
+ * turn `/\t/host` into `//host`), and the percent-encoded forms of those tricks (`%5C` anywhere,
+ * `%2F` straight after the leading `/`), in case a later hop decodes the value once more.
  */
 export function safeNext(input: unknown, fallback = "/"): string {
   if (typeof input !== "string") return fallback;
@@ -22,5 +26,6 @@ export function safeNext(input: unknown, fallback = "/"): string {
     const code = input.charCodeAt(i);
     if (code === 0x5c /* \ */ || code < 0x20 || code === 0x7f) return fallback;
   }
+  if (ENCODED_TRICK.test(input)) return fallback;
   return input;
 }

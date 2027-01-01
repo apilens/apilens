@@ -5,6 +5,7 @@
 // Client-safe: no server imports.
 
 import { normaliseCode } from "./code-input";
+import { safeNext } from "./safe-next";
 import { LOW_BACKUP_CODES, isTotp } from "./two-factor-settings";
 
 /** Wrong second factors identity tolerates per pending sign-in (`identity.PreAuthMaxAttempts`). */
@@ -15,8 +16,7 @@ export type StartOverReason = "2fa_locked" | "2fa_expired";
 
 /** A same-origin path, or null (never an open redirect). */
 function localPath(value: unknown): string | null {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return null;
-  return value;
+  return safeNext(value, "") || null;
 }
 
 /**

@@ -6,6 +6,8 @@
 //    identity (`POST /auth/handoff`) on the server, seals the session cookie and redirects to the
 //    sign-in's `next` (identity points a new user at onboarding), or parks the 2FA challenge in the
 //    pre-auth cookie and goes to the two-factor step. Tokens never appear in a URL or a body.
+//    The code is redeemed with this browser's sign-in nonce (lib/sign-in-start.ts), so a code
+//    from a sign-in another browser started is refused (`browser_mismatch`, #1278 M5).
 import "server-only";
 import { type NextRequest, NextResponse } from "next/server";
 import { SIGN_IN_PATH } from "./auth-gate";
@@ -25,6 +27,7 @@ import {
 import { SECOND_FACTOR_PENDING } from "./last-signin";
 import { safeNext } from "./safe-next";
 import { SESSION_COOKIE_NAME, open } from "./session";
+import { readBindingNonce } from "./sign-in-start";
 import { redirectTo } from "@/lib/redirect";
 
 /** The page identity redirects to with the handoff code. */
@@ -79,7 +82,7 @@ export async function exchangeHandoff(req: NextRequest, deps: HandoffDeps = {}):
   const context: CallOptions = contextFromHeaders(req.headers);
   let result: SignInResult;
   try {
-    result = await client.handoff({ code }, context);
+    result = await client.handoff({ code, binding: readBindingNonce(req) ?? "" }, context);
   } catch (err) {
     if (!isApiError(err)) console.error("oauth handoff failed", err);
     return redirect(req, signInErrorPath(isApiError(err) && err.status !== 0 ? err.code : FALLBACK_ERROR));

@@ -143,7 +143,10 @@ func TestSSOIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return res
+		if res.Binding != testBinding {
+			t.Fatalf("handoff binding = %q, want the start's", res.Binding)
+		}
+		return res.Response
 	}
 	role := func(user uuid.UUID) string {
 		t.Helper()
