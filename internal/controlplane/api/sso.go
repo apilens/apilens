@@ -60,7 +60,7 @@ type SSOConnectionOutput struct {
 type PutSSOConnectionInput struct {
 	OrgSlugInput
 	Body struct {
-		Issuer       string   `json:"issuer" minLength:"1" maxLength:"2048" doc:"The identity provider's issuer URL, exactly as its discovery document states it: https (http only on a loopback host), no query or fragment."`
+		Issuer       string   `json:"issuer" minLength:"1" maxLength:"2048" doc:"The identity provider's issuer URL, exactly as its discovery document states it: https (http only on a loopback host, in local development), no query or fragment."`
 		ClientID     string   `json:"client_id" minLength:"1" maxLength:"255" doc:"The client registered with the identity provider."`
 		ClientSecret *string  `json:"client_secret,omitempty" minLength:"1" maxLength:"1024" writeOnly:"true" doc:"The client secret, stored encrypted and never returned. Required for a new connection; omit it (or send ********) to keep the stored one."`
 		Domains      []string `json:"domains" minItems:"1" maxItems:"50" doc:"Email domains whose users sign in through this connection: lower-case hostnames, not public email providers (domain_not_allowed). Duplicates are dropped."`

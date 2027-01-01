@@ -151,6 +151,7 @@ type RevokeOtherSessionsOutput struct {
 // endpoints.
 type Sessions struct {
 	svc     SessionService
+	sso     *SSOEnforcement
 	limiter *ratelimit.Limiter
 	limit   ratelimit.Rate
 	logger  *slog.Logger
@@ -169,6 +170,14 @@ func NewSessions(cfg config.IdentityConfig, svc SessionService, limiter *ratelim
 	}
 }
 
+// WithSSOEnforcement makes a refresh end a session that did not sign in
+// through SSO when the user's organization enforces it, also when it started
+// enforcing after the sign-in (sso_required). Without it nothing is checked.
+func (s *Sessions) WithSSOEnforcement(sso *SSOEnforcement) *Sessions {
+	s.sso = sso
+	return s
+}
+
 // Register mounts POST /api/v1/auth/refresh, POST /api/v1/auth/logout,
 // POST /api/v1/auth/logout-all, GET /api/v1/users/me/sessions,
 // DELETE /api/v1/users/me/sessions/{id} and
@@ -180,10 +189,11 @@ func (s *Sessions) Register(api huma.API) {
 		Method:      http.MethodPost,
 		Path:        AuthPrefix + "/refresh",
 		Summary:     "Refresh the session",
-		Description: "Public; authenticated by the refresh token in the body. Rotates the refresh token and returns a new access token and refresh token. Each refresh token works once: presenting one that was already rotated revokes every session of its sign-in (reuse detection) and answers `invalid_token`. Rate-limited per client IP.",
+		Description: "Public; authenticated by the refresh token in the body. Rotates the refresh token and returns a new access token and refresh token. Each refresh token works once: presenting one that was already rotated revokes every session of its sign-in (reuse detection) and answers `invalid_token`. " +
+			"A session that did not sign in through single sign-on, of a user whose organization enforces it, is ended and answers 403 `sso_required` with `start_url`. Rate-limited per client IP.",
 		Tags:        []string{server.TagAuth},
 		Middlewares: huma.Middlewares{s.limiter.Limit(api, "refresh", s.limit, ratelimit.Key{})},
-	}, CodeInvalidToken, CodeSessionExpired, CodeRateLimited, CodeInternal), s.refresh)
+	}, CodeInvalidToken, CodeSessionExpired, CodeSSORequired, CodeRateLimited, CodeInternal), s.refresh)
 
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID:   "logout",
@@ -242,6 +252,9 @@ func (s *Sessions) refresh(ctx context.Context, in *RefreshInput) (*RefreshOutpu
 	t, err := s.svc.Refresh(ctx, in.Body.RefreshToken)
 	switch {
 	case err == nil:
+		if err := s.ssoRequired(ctx, t); err != nil {
+			return nil, err
+		}
 		return &RefreshOutput{Body: NewTokenResponse(t, s.now())}, nil
 	case errors.Is(err, session.ErrInvalidToken):
 		return nil, Err(CodeInvalidToken)
@@ -251,6 +264,29 @@ func (s *Sessions) refresh(ctx context.Context, in *RefreshInput) (*RefreshOutpu
 		s.logger.ErrorContext(ctx, "refresh session", "error", err)
 		return nil, Err(CodeInternal)
 	}
+}
+
+// ssoRequired ends the just-rotated session t and answers sso_required when
+// its user's organization enforces single sign-on and it did not sign in
+// through it; nil otherwise. A failed enforcement lookup is logged and lets
+// the refresh through: the token is already rotated, so refusing would sign
+// the user out on a transient error, and the next refresh checks again.
+func (s *Sessions) ssoRequired(ctx context.Context, t session.Tokens) error {
+	startURL, required, err := s.sso.RequiredFor(ctx, t.User.Email, t.Session.Amr)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "refresh session: sso enforcement", "error", err, "user_id", t.User.ID)
+		return nil
+	}
+	if !required {
+		return nil
+	}
+	s.logger.InfoContext(ctx, "refresh refused: sso enforced", "user_id", t.User.ID, "session_id", t.Session.ID)
+	if err := s.svc.Logout(ctx, t.RefreshToken); err != nil {
+		// The new refresh token is never handed out, so the session cannot be
+		// refreshed again either way.
+		s.logger.ErrorContext(ctx, "refresh session: end session of sso-enforced user", "error", err, "user_id", t.User.ID)
+	}
+	return ErrSSORequired(startURL)
 }
 
 func (s *Sessions) logout(ctx context.Context, in *LogoutInput) (*struct{}, error) {

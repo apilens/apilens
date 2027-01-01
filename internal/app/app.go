@@ -753,7 +753,7 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 		// runs the email worker (identity).
 		Invitations: orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs).WithMaxProjectMembers(a.cfg.Access.MaxDirectMembersPerProject),
 
-		SSO:    orgs.NewSSOConnections(a.pool, audit.New(a.pool), sealer),
+		SSO:    orgs.NewSSOConnections(a.pool, audit.New(a.pool), sealer, a.cfg.Identity.LocalUI()),
 		Issuer: a.cfg.Identity.Issuer,
 	})
 	return nil, nil
@@ -828,10 +828,10 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	identity.NewSessions(a.cfg.Identity, sessions, limiter, a.logger).Register(a.server.API())
 	handoff := identity.NewValkeyHandoffStore(a.valkey)
 	ssoEnforcement := identity.NewSSOEnforcement(identitydb.New(a.pool), a.cfg.Identity.Issuer)
-	identity.NewHandoff(a.cfg.Identity, handoff, limiter, a.logger).Register(a.server.API())
+	identity.NewSessions(a.cfg.Identity, sessions, limiter, a.logger).WithSSOEnforcement(ssoEnforcement).Register(a.server.API())
+	identity.NewHandoff(a.cfg.Identity, handoff, limiter, a.logger).WithSSOEnforcement(ssoEnforcement, sessions).Register(a.server.API())
 	emailStart := identity.NewEmailStart(a.cfg.Identity, identity.EmailStartDeps{
 		Tokens: emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode}),
 		Users:  identitydb.New(a.pool),
@@ -849,6 +849,7 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		Sessions: sessions,
 		PreAuth:  identity.NewValkeyPreAuthStore(a.valkey),
 		Audit:    audit.New(a.pool),
+		SSO:      ssoEnforcement,
 	}, limiter, a.logger)
 	emailVerify.Register(a.server.API())
 	accounts := account.New(a.pool, orgs.NewOwnership(a.pool)).WithJobs(a.jobs)

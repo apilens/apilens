@@ -30,6 +30,7 @@ import (
 	"github.com/apilens/apilens/internal/platform/email"
 	"github.com/apilens/apilens/internal/platform/jobs"
 	"github.com/apilens/apilens/internal/platform/ratelimit"
+	"github.com/apilens/apilens/internal/platform/safehttp"
 	"github.com/apilens/apilens/internal/testutil"
 )
 
@@ -110,6 +111,7 @@ func TestSSOIntegration(t *testing.T) {
 		Handoff:     handoff,
 		Audit:       audit.New(pool),
 	}, limiter, logger)
+	s.client = safehttp.NewClient(true, providerTimeout) // the fake provider is on loopback
 	_, api := humatest.New(t)
 	s.Register(api)
 

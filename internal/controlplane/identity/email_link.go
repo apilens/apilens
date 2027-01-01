@@ -59,9 +59,10 @@ func (e *EmailVerify) registerLink(api huma.API) {
 			"Answers the session bundle (`amr: [\"email\"]`; `remember` picks the session lifetime) or, " +
 			"when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`. " +
 			"Either answer carries the `next` path the email was requested with. " +
-			"An unknown, used or superseded link answers `invalid_token`; an expired one `code_expired`.",
+			"An unknown, used or superseded link answers `invalid_token`; an expired one `code_expired`. " +
+			"An address whose organization enforces single sign-on (also when it started enforcing after the email was sent) answers 403 `sso_required` with `start_url`.",
 		Tags: []string{server.TagAuth},
-	}, CodeInvalidToken, CodeCodeExpired, CodeInternal), e.verifyLink)
+	}, CodeInvalidToken, CodeCodeExpired, CodeSSORequired, CodeInternal), e.verifyLink)
 
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "open-email-link",

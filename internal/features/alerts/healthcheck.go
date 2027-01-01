@@ -24,6 +24,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/features/incidents"
+	"github.com/apilens/apilens/internal/platform/safehttp"
 )
 
 // Active HTTP health checks: a project defines URLs of its apps'
@@ -119,10 +120,10 @@ func ValidateHealthCheckURL(raw string, allowPrivate bool) (string, error) {
 
 // publicHost reports whether host may be public: an IP address must be
 // globally routable and a name must not be a localhost name. Names are
-// checked again at connect time (newGuardedClient).
+// checked again at connect time (safehttp.NewClient).
 func publicHost(host string) bool {
 	if a, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
-		return publicAddr(a)
+		return safehttp.PublicAddr(a)
 	}
 	h := strings.ToLower(strings.TrimSuffix(host, "."))
 	return h != "localhost" && !strings.HasSuffix(h, ".localhost")
@@ -186,7 +187,7 @@ func NewProber(opts ProberOptions) *Prober {
 		p.timeout = HealthCheckTimeout
 	}
 	if p.client == nil {
-		p.client = newGuardedClient(opts.AllowPrivateNetworks, p.timeout)
+		p.client = safehttp.NewClient(opts.AllowPrivateNetworks, p.timeout)
 	}
 	if p.retryDelay <= 0 {
 		p.retryDelay = healthCheckRetryDelay

@@ -921,6 +921,13 @@ func isLocalURL(raw string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// LocalUI reports whether identity.public_ui_url is on localhost: the
+// deployment runs on a developer's machine. Unlike NonProduction it cannot be
+// switched on for a box that serves a public address.
+func (c IdentityConfig) LocalUI() bool {
+	return isLocalURL(c.PublicUIURL)
+}
+
 // validateIdentity checks the identity section. The key encryption key is
 // required only when the identity role runs, but is checked whenever set.
 func (c *Config) validateIdentity() []error {
