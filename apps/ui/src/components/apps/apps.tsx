@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { appHref } from "@/lib/app-page";
 import { type AppListRow, type AppsQuery, NO_VALUE, appsHref, attentionSummary, inactiveAppText } from "@/lib/apps-list";
 import type { ManagedApp } from "@/lib/identity";
 import { connectPath } from "@/lib/landing";
@@ -125,9 +126,9 @@ function AppsTable({ project, rows }: { project: string; rows: AppListRow[] }) {
         {rows.map((r) => (
           <tr key={r.id} className={`tr-row ap-row is-${r.tone}`}>
             <td data-label="App" className="ap-name">
-              <span className="ap-name__text" title={r.slug}>
+              <Link className="ap-name__text ap-name__link" href={appHref(project, r.slug)} title={r.slug}>
                 {r.name}
-              </span>
+              </Link>
               {r.isNew ? <span className="ah-badge ah-badge--accent ap-new">New</span> : null}
             </td>
             <td data-label="Status" className="ap-status">
