@@ -124,6 +124,13 @@ func (e *Edge) otlpRequest(w http.ResponseWriter, r *http.Request, signal string
 		return p, c, 0, false
 	}
 	body, aerr := e.readBody(w, r)
+	if aerr == nil && c.json {
+		// hexIDsToBase64 decodes every object of the document.
+		aerr = e.checkJSONObjects(body)
+	}
+	if aerr == nil && !c.json && otlpWireOver(body, maxOTLPRecords) {
+		aerr = &apiError{status: http.StatusRequestEntityTooLarge, Detail: fmt.Sprintf("at most %d records, and %d resource and scope groups, per export", maxOTLPRecords, maxOTLPRecords)}
+	}
 	if aerr != nil {
 		e.otlpFail(w, c, signal, aerr)
 		return p, c, 0, false

@@ -73,6 +73,7 @@ type Edge struct {
 
 	clientIP     func(*http.Request) netip.Addr // client IP for the per-IP limits
 	authFailures *ipBuckets                     // nil: unknown keys are not limited per IP
+	bodies       chan struct{}                  // ingest.max_concurrent_bodies slots; nil: no cap
 
 	heartbeats     HeartbeatStore // nil: /v1/heartbeat answers 503
 	heartbeatCache HeartbeatCache // nil: no heartbeat rate limit or last-seen key
@@ -97,8 +98,9 @@ type Edge struct {
 	// appRejected counts records refused because of their app, by reason.
 	appRejected *prometheus.CounterVec
 	appsCreated prometheus.Counter
-	quotaLog    atomic.Int64 // unix nanos of the last "quota unavailable" log line
-	statsLog    atomic.Int64 // unix nanos of the last "stats unavailable" log line
+	busy        prometheus.Counter // calls refused: ingest.max_concurrent_bodies in flight
+	quotaLog    atomic.Int64       // unix nanos of the last "quota unavailable" log line
+	statsLog    atomic.Int64       // unix nanos of the last "stats unavailable" log line
 }
 
 // New builds the edge. reg may be nil.
@@ -134,6 +136,12 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		appsCreated: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "apilens_ingest_apps_created_total", Help: "Apps created by ingest from an app name it had not seen.",
 		}),
+		busy: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "apilens_ingest_busy_total", Help: "Ingest calls refused with 503 because ingest.max_concurrent_bodies calls were already in flight.",
+		}),
+	}
+	if cfg.MaxConcurrentBodies > 0 {
+		e.bodies = make(chan struct{}, cfg.MaxConcurrentBodies)
 	}
 	for _, r := range catalog.Reasons {
 		e.appRejected.WithLabelValues(r)
@@ -154,7 +162,7 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		e.replayScrubbed.WithLabelValues(r)
 	}
 	if reg != nil {
-		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.filtered, e.replayScrubbed, e.appRejected, e.appsCreated)
+		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.filtered, e.replayScrubbed, e.appRejected, e.appsCreated, e.busy)
 	}
 	return e
 }
@@ -170,20 +178,21 @@ func (e *Edge) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "service": "apilens-ingest"})
 	})
-	mux.HandleFunc("POST /v1/requests", e.handleRequests)
-	mux.HandleFunc("POST /v1/logs", e.handleLogs)
-	mux.HandleFunc("POST /v1/traces", e.handleSpans)
-	mux.HandleFunc("POST /v1/deploys", e.handleDeploys)
-	mux.HandleFunc("POST /v1/releases", e.handleRelease)
+	// Every call with a body takes a slot of ingest.max_concurrent_bodies.
+	mux.HandleFunc("POST /v1/requests", e.limitBodies("requests", e.handleRequests))
+	mux.HandleFunc("POST /v1/logs", e.limitBodies("logs", e.handleLogs))
+	mux.HandleFunc("POST /v1/traces", e.limitBodies("spans", e.handleSpans))
+	mux.HandleFunc("POST /v1/deploys", e.limitBodies("deploys", e.handleDeploys))
+	mux.HandleFunc("POST /v1/releases", e.limitBodies("releases", e.handleRelease))
 	mux.HandleFunc("GET /v1/releases/latest", e.handleLatestRelease)
-	mux.HandleFunc("POST /v1/metadata", e.handleMetadata)
-	mux.HandleFunc("POST /v1/heartbeat", e.handleHeartbeat)
-	mux.HandleFunc("POST /v1/rum", e.handleRum)
+	mux.HandleFunc("POST /v1/metadata", e.limitBodies("metadata", e.handleMetadata))
+	mux.HandleFunc("POST /v1/heartbeat", e.limitBodies("heartbeat", e.handleHeartbeat))
+	mux.HandleFunc("POST /v1/rum", e.limitBodies(signalRum, e.handleRum))
 	mux.HandleFunc("OPTIONS /v1/rum", e.handleRumPreflight)
-	mux.HandleFunc("POST /v1/rum/replay", e.handleRumReplay)
+	mux.HandleFunc("POST /v1/rum/replay", e.limitBodies(signalRumReplay, e.handleRumReplay))
 	mux.HandleFunc("OPTIONS /v1/rum/replay", e.handleRumPreflight)
-	mux.HandleFunc("POST /otlp/v1/traces", e.handleOTLPTraces)
-	mux.HandleFunc("POST /otlp/v1/logs", e.handleOTLPLogs)
+	mux.HandleFunc("POST /otlp/v1/traces", e.limitBodies("otlp_spans", e.handleOTLPTraces))
+	mux.HandleFunc("POST /otlp/v1/logs", e.limitBodies("otlp_logs", e.handleOTLPLogs))
 }
 
 // apiError is the v1-compatible error body: {"error": code, "detail": ...}.
@@ -330,6 +339,9 @@ func (e *Edge) decodeJSON(w http.ResponseWriter, r *http.Request, v any) (int, *
 	}
 	body, aerr := e.readBody(w, r)
 	if aerr != nil {
+		return 0, aerr
+	}
+	if aerr := e.checkJSONObjects(body); aerr != nil {
 		return 0, aerr
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))

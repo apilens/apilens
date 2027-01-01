@@ -184,6 +184,15 @@ type IngestConfig struct {
 	// reach Postgres. The client IP honours
 	// identity.rate_limits.trusted_proxies. A zero Limit disables it.
 	AuthFailuresPerIP RateLimit `koanf:"auth_failures_per_ip"`
+	// MaxJSONObjects bounds the JSON objects in one ingest body, counted on
+	// the decompressed bytes before the body is decoded: a small compressed
+	// body of millions of empty objects would otherwise decode into far more
+	// memory than its size. Over it the call gets 413. 0 disables it.
+	MaxJSONObjects int `koanf:"max_json_objects"`
+	// MaxConcurrentBodies bounds the ingest calls with a body handled at
+	// once by one process; a call over it gets 503 with Retry-After at once.
+	// 0 disables it.
+	MaxConcurrentBodies int `koanf:"max_concurrent_bodies"`
 }
 
 // QuotaConfig caps how much one project may ingest. Each limit is a token
@@ -600,6 +609,8 @@ func Defaults() map[string]any {
 
 		"ingest.auth_failures_per_ip.limit":  60,
 		"ingest.auth_failures_per_ip.window": "1m",
+		"ingest.max_json_objects":            262_144,
+		"ingest.max_concurrent_bodies":       256,
 
 		"integrations.allow_any_repository_host": false,
 
@@ -779,6 +790,9 @@ func (c *Config) Validate() error {
 	}
 	if l := c.Ingest.AuthFailuresPerIP; l.Limit < 0 || (l.Limit > 0 && l.Window <= 0) {
 		errs = append(errs, errors.New("ingest.auth_failures_per_ip: limit must be >= 0 (0 disables) and window > 0"))
+	}
+	if c.Ingest.MaxJSONObjects < 0 || c.Ingest.MaxConcurrentBodies < 0 {
+		errs = append(errs, errors.New("ingest.max_json_objects and ingest.max_concurrent_bodies must be >= 0 (0 disables)"))
 	}
 	if c.Access.MaxDirectMembersPerProject < 0 {
 		errs = append(errs, errors.New("access.max_direct_members_per_project must be >= 0 (0 disables)"))

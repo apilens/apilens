@@ -58,6 +58,21 @@ func TestIngestAuthFailuresPerIP(t *testing.T) {
 	}
 }
 
+func TestIngestBodyLimits(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Ingest.MaxJSONObjects != 262_144 || cfg.Ingest.MaxConcurrentBodies != 256 {
+		t.Fatalf("defaults: max_json_objects=%d max_concurrent_bodies=%d", cfg.Ingest.MaxJSONObjects, cfg.Ingest.MaxConcurrentBodies)
+	}
+	for _, env := range []string{"APILENS_INGEST__MAX_JSON_OBJECTS=-1", "APILENS_INGEST__MAX_CONCURRENT_BODIES=-1"} {
+		if _, err := Load("", []string{kekEnv, env}, nil); err == nil || !strings.Contains(err.Error(), "must be >= 0") {
+			t.Errorf("%s: err = %v", env, err)
+		}
+	}
+}
+
 func TestIngestQuotaValidation(t *testing.T) {
 	const valkey = "APILENS_VALKEY__ADDR=localhost:6379"
 	tests := []struct {
