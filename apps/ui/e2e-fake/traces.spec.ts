@@ -123,6 +123,11 @@ async function type(page: Page, field: string, text: string) {
   await typing(page, field).fill(text);
   await page.keyboard.press("Enter");
 }
+/** Live adds a read every 10 seconds, which a test that counts or delays reads does not want. */
+async function pauseLive(page: Page) {
+  await page.getByRole("button", { name: "Live" }).click();
+  await expect(page.getByRole("button", { name: "Live" })).toHaveAttribute("aria-pressed", "false");
+}
 async function pickRange(page: Page, name: string) {
   await timeRange(page).click();
   await page.getByRole("radio", { name }).click();
@@ -507,6 +512,7 @@ test("10c. the Spans view keeps its rows while Refresh reads them again", async 
   await signIn(page, `${SPANS}?env=all&dep=db`);
   await expect(spanNames(page)).toHaveText(["SELECT payment_methods", "SELECT payment_methods"]);
   await expect(chart(page, "Spans")).toContainText("2 spans");
+  await pauseLive(page);
   const newest = { ...JOB, trace_id: id(7), start: minutesAgo(0), stored_spans: [{ name: "SELECT months", kind: "db", duration_ms: 7, dep_kind: "db" }] };
   await seed({ rows: [newest, ...ROWS], delay_ms: { spans: 1500, spanTimeline: 1500 } });
   await refresh(page).click();
@@ -555,6 +561,7 @@ test("10e. a next page of spans that a refresh overtakes is not added to the new
   await seed({ rows });
   await signIn(page, `${SPANS}?env=all`);
   await expect(footer(page)).toHaveText("Showing 50 of 60 stored spans");
+  await pauseLive(page);
   await seed({ rows, delay_ms: { spans: 1500 } });
   await toEnd(page);
   await expect.poll(async () => (await reads("spans")).length).toBe(1);
@@ -921,9 +928,7 @@ test("21. the environment is the default until one is picked, and then the remem
   const production = ALL_NAMES.slice(0, 4);
   await signIn(page, PAGE);
   await expect(names(page)).toHaveText(production);
-  // The reads are counted below, and Live adds its own every 10 seconds.
-  await page.getByRole("button", { name: "Live" }).click();
-  await expect(page.getByRole("button", { name: "Live" })).toHaveAttribute("aria-pressed", "false");
+  await pauseLive(page);
   await expect(env("production")).toBeVisible();
   await expectParams(page, { env: "production" });
   await pick(page, "Type", "Job");
