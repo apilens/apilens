@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { appHeader, appHref } from "./app-page";
-import type { AppEnvironmentReport, AppTraffic, ManagedApp } from "./identity";
+import { appHeader, appHref, runningNow } from "./app-page";
+import type { AppEnvironmentReport, AppInstance, AppTraffic, ManagedApp } from "./identity";
 
 const NOW = Date.parse("2027-01-02T10:00:00Z");
 const ago = (s: number) => new Date(NOW - s * 1000).toISOString();
@@ -87,4 +87,57 @@ describe("appHeader", () => {
 
 it("links an app's page by its slug", () => {
   expect(appHref("store", "orders-api")).toBe("/project/store/apps/orders-api");
+});
+
+describe("runningNow", () => {
+  const inst = (o: Partial<AppInstance>): AppInstance => ({
+    instance_id: "i",
+    environment: "production",
+    sdk_name: "apilenss",
+    sdk_version: "0.6.1",
+    sdk_latest_version: "0.6.1",
+    sdk_outdated: false,
+    runtime: "python 3.12.4",
+    release: "1.4.2",
+    commit: "c0ffee1234",
+    first_seen_at: "2027-01-02T09:31:00Z",
+    last_seen_at: ago(10),
+    status: "reporting",
+    ...o,
+  });
+
+  it("groups live instances by version per environment, most instances first, and marks two at once", () => {
+    const envs = runningNow(
+      {
+        environments: [
+          { environment: "staging", status: "reporting", last_seen_at: ago(5), live_instances: 1 },
+          { environment: "production", status: "reporting", last_seen_at: ago(5), live_instances: 5 },
+        ],
+        instances: [
+          inst({ instance_id: "a" }),
+          inst({ instance_id: "b", first_seen_at: "2027-01-02T08:00:00Z" }),
+          inst({ instance_id: "c", release: "1.4.1", commit: "b4d5e6f000", first_seen_at: "2026-12-29T17:40:00Z" }),
+          inst({ instance_id: "d", status: "silent" }),
+          inst({ instance_id: "e", ended_at: ago(60) }),
+          inst({ instance_id: "s", environment: "staging", release: "" }),
+        ],
+      },
+      NOW,
+    );
+    expect(envs.map((e) => e.environment)).toEqual(["production", "staging"]);
+    expect(envs[0]).toMatchObject({ note: "2 versions running", tone: "warning", live: 5 });
+    expect(envs[0].versions).toEqual([
+      { version: "v1.4.2", commit: "c0ffee1", instances: 2, since: "Today 08:00" },
+      { version: "v1.4.1", commit: "b4d5e6f", instances: 1, since: "Dec 29, 17:40" },
+    ]);
+    expect(envs[1]).toMatchObject({ note: "Reporting", tone: "default", versions: [{ version: "", instances: 1 }] });
+  });
+
+  it("says since when an environment stopped reporting, and lists nothing running there", () => {
+    const [env] = runningNow(
+      { environments: [{ environment: "production", status: "silent", last_seen_at: "2027-01-02T09:12:00Z", live_instances: 0 }], instances: [inst({ status: "silent" })] },
+      NOW,
+    );
+    expect(env).toMatchObject({ note: "Not reporting since 09:12", tone: "danger", live: 0, versions: [] });
+  });
 });
