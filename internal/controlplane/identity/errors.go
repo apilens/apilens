@@ -131,10 +131,11 @@ const (
 	// CodeEmailTaken: another account uses the address. Only answered to a
 	// signed-in user changing their own email, never on sign-in or sign-up.
 	CodeEmailTaken ErrCode = "email_taken"
-	// CodeAccountExists: sign up (email start with intent signup) for an
-	// address that already has an account; no code is sent and the UI offers
-	// sign in with the address kept (decision D1). It reveals that the
-	// account exists, so it sits behind the same rate limits as email start.
+	// CodeAccountExists: sign up for an address that already has an account.
+	// Email start no longer answers it (#1278 L8: sign up for an existing
+	// address emails the same code as for a new one, and the code signs in),
+	// so it would reveal nothing new; it stays in the catalogue for clients
+	// that still handle it (decision D1's "sign in instead").
 	CodeAccountExists ErrCode = "account_exists"
 	// CodeAccountDeleting: the sign-in matched an account that was deleted
 	// and is waiting out its grace period. The problem carries

@@ -223,13 +223,14 @@ Terms/Privacy line. No passkey button (a passkey belongs to an existing account)
 - The names travel with the email code (`first_name`, `last_name` on
   `POST /api/v1/auth/email/start`, intent `signup`) and identity sets them only when the code
   creates the account, so a new account never sees the name step.
-- **Address already has an account** (decision D1): identity answers `409 account_exists` and
-  sends nothing; the field says "You already have an account. Sign in instead" (G7
-  [119:11544](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=119-11544)), which opens
-  `/sign-in?email=…` with the address filled in (G8
-  [119:11478](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=119-11478)). This reveals
-  that the address has an account; it sits behind the same per-IP and per-email rate limits as
-  sending a code.
+- **Address already has an account**: identity answers exactly as for a new address and emails the
+  same code (#1278 L8, replacing decision D1's `409 account_exists`, which revealed that the
+  address had an account). `/verify` then signs in to the existing account; the typed names are
+  only applied to an account the code creates. The field's "You already have an account. Sign in
+  instead" state (G7
+  [119:11544](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=119-11544), G8
+  [119:11478](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=119-11478)) stays in the
+  UI for a server that still answers `account_exists`, but identity no longer does.
 
 ## Verify (`/verify`)
 

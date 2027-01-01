@@ -214,17 +214,24 @@ in CI (#301).
 
 ## 5. Enumeration and timing
 
-- `POST /auth/email/start` always returns `200 {sent: true, retry_after}`.
-  The difference is in the email: someone signing in to an email with no
-  account receives an email offering sign-up (#250).
+- `POST /auth/email/start` always returns `200 {sent: true, retry_after}`,
+  for sign in and sign up alike. The difference is in the email: someone
+  signing in to an email with no account receives an email offering sign-up
+  (#250), and signing up for an email with an account receives the usual code,
+  which signs in to it (#1278 L8; it used to answer `409 account_exists`).
 - Code and link verification compare in constant time and do the hashing and
   compare even when no row exists, so the latency does not depend on whether
   an account exists (#249).
 - Error codes are a fixed catalogue (#244). There is no `user_not_found`; an
   unknown email and a wrong code both return `invalid_code`.
 - Recovery requests, invitation lookups and `sso/lookup` reveal nothing
-  about other accounts. `sso/lookup` reveals only that a domain enforces SSO,
-  which is acceptable because that domain's sign-in page reveals it anyway.
+  about other accounts. `sso/lookup` reveals that a domain has SSO, whether it
+  is enforced, and the organization's display name (its `start_url` carries
+  the organization slug too). Accepted (#1278 L8): identifier-first sign-in
+  has to send the browser to that organization's identity provider before any
+  code, so the answer cannot be uniform, and that domain's sign-in page
+  reveals it anyway. It says nothing about accounts and is rate-limited per IP
+  (60 / 15 min).
 - Slug availability endpoints (`orgs/slug-available`,
   `projects/slug-available`) reveal that a slug exists. That is accepted
   because slugs are globally unique and not secret. They are rate-limited
