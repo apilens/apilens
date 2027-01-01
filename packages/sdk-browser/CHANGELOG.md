@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Idempotent ingest: every RUM batch and every replay segment carries an
+  idempotency key, made when the batch or segment is created and kept for
+  every retry of it, so one whose answer was lost is not stored twice. It is
+  sent as the `idempotency_key=` query parameter, not an `Idempotency-Key`
+  header, so posts stay `text/plain` with no custom header and never need a
+  CORS preflight (and `sendBeacon` carries it too). A RUM batch sent again
+  goes out alone, with its own events and drop counts; newer events follow
+  under a new key. A `409` (`idempotency_conflict`: the first post is still
+  being handled) is retried like a `503`: RUM batches at the next flush,
+  replay segments on the usual retry schedule.
 - First version: page views, web vitals, fetch and XHR calls, and errors,
   sent to `POST /v1/rum` (ADR 0019).
 - Session replay as a second entry, `apilens-browser-sdk/replay`: an opt-in

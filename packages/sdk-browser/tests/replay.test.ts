@@ -88,6 +88,13 @@ function record(options: ReplayOptions = {}, rum: Partial<RumOptions> = {}) {
   return { ...page, ...fake, sent, flushed };
 }
 
+/** The idempotency key a segment was posted with: a query parameter, never a header (no preflight). */
+const idempotencyKey = (url: string): string => {
+  const match = /&idempotency_key=([0-9a-f]{32})$/.exec(url);
+  expect(match, `no idempotency_key in ${url}`).not.toBeNull();
+  return match![1];
+};
+
 const stored = (): Record<string, unknown> => JSON.parse(sessionStorage.getItem(REPLAY_KEY) || "null");
 
 describe("session replay", () => {
@@ -104,7 +111,8 @@ describe("session replay", () => {
     const { rum, emit, flushed } = record({ sessionSampleRate: 1 }, { environment: "production", release: "web@1.4.2" });
     emit({ data: { source: 2 } });
     const [first] = await flushed(1);
-    expect(first.url).toBe(`${INGEST}/v1/rum/replay?key=${KEY}`);
+    expect(first.url.replace(/&idempotency_key=[0-9a-f]{32}$/, "")).toBe(`${INGEST}/v1/rum/replay?key=${KEY}`);
+    idempotencyKey(first.url);
     expect(first.init).toMatchObject({ method: "POST", credentials: "omit", mode: "cors", headers: { "Content-Type": "text/plain" } });
     expect(first.header).toEqual({
       session_id: rum.sessionId,
@@ -400,8 +408,9 @@ describe("session replay delivery", () => {
     expect(stopped).not.toHaveBeenCalled();
     const all = await flushed(4);
     expect(all.map((s) => s.header.segment_id)).toEqual([0, 0, 0, 0]);
-    // The retry is the same segment, not the same number with other events.
+    // The retry is the same segment, not the same number with other events, under the same key.
     for (const again of all) expect(again.events).toEqual(first.events);
+    expect(new Set(all.map((s) => idempotencyKey(s.url))).size).toBe(1);
     expect(stopped).toHaveBeenCalledTimes(1);
     expect(stored()).toMatchObject({ next: 1, done: true });
 
@@ -485,7 +494,24 @@ describe("session replay delivery", () => {
     const all = await flushed(3);
     expect(all.map((s) => s.header.segment_id)).toEqual([0, 0, 1]);
     expect(all[2].events).toHaveLength(1);
+    // A retry keeps its segment's idempotency key; the next segment has its own.
+    expect(idempotencyKey(all[1].url)).toBe(idempotencyKey(all[0].url));
+    expect(idempotencyKey(all[2].url)).not.toBe(idempotencyKey(all[0].url));
     expect(stored()).toMatchObject({ next: 2, done: false });
+  });
+
+  it("sends a segment again after a 409 idempotency_conflict, under the same key", async () => {
+    const { emit, segments, flushed, stopped } = record({ sessionSampleRate: 1 });
+    segments.mockImplementationOnce(
+      async () => new Response('{"error":"idempotency_conflict"}', { status: 409, headers: { "Retry-After": "1" } }),
+    );
+    await flushed(1);
+    emit({ data: { source: 2 } });
+    const all = await flushed(2);
+    expect(all.map((s) => s.header.segment_id)).toEqual([0, 0]);
+    expect(idempotencyKey(all[1].url)).toBe(idempotencyKey(all[0].url));
+    expect(all[1].init.headers).toEqual({ "Content-Type": "text/plain" });
+    expect(stopped).not.toHaveBeenCalled();
   });
 
   it.each([401, 403, 413, 422, 429])("stops for the session when the endpoint answers %i", async (status) => {

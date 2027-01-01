@@ -34,12 +34,25 @@ interface Entry {
   json: string;
   bytes: number;
   retried?: boolean;
+  /** The failed batch this entry goes out again with: same key, same drop counts. */
+  batch?: Retry;
+}
+
+interface Retry {
+  key: string;
+  dropped?: Record<string, number>;
 }
 
 interface Batch {
   entries: Entry[];
   body: string;
   dropped?: Record<string, number>;
+  /**
+   * Idempotency key, made with the batch and reused when it is sent again, so a batch whose
+   * answer was lost is not stored twice. Sent as `idempotency_key=` in the URL, not as an
+   * `Idempotency-Key` header: a custom header would make every post a CORS preflight.
+   */
+  key: string;
 }
 
 interface Call {
@@ -214,11 +227,16 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
     }
   }
 
-  /** The next batch: one session, at most `maxBatch` events, under the body cap. */
+  /**
+   * The next batch: one session, at most `maxBatch` events, under the body cap. A batch sent
+   * again goes out alone, with its key and drop counts: never with newer events under its key.
+   */
   function take(): Batch {
     const session = queue[0].session;
+    const retry = queue[0].batch;
     let counts: Record<string, number> | undefined;
-    if (!droppedInFlight && Object.keys(dropped).length) counts = { ...dropped };
+    if (retry) counts = retry.dropped;
+    else if (!droppedInFlight && Object.keys(dropped).length) counts = { ...dropped };
     const head = JSON.stringify({ ...envelope, session_id: session.id, sample_rate: session.rate, dropped: counts });
     let size = byteLength(head) + 12;
     let n = 0;
@@ -226,7 +244,8 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
       n < queue.length &&
       n < maxBatch &&
       queue[n].session === session &&
-      (!n || size + queue[n].bytes + 1 <= MAX_BODY_BYTES)
+      queue[n].batch === retry &&
+      (!n || retry || size + queue[n].bytes + 1 <= MAX_BODY_BYTES)
     ) {
       size += queue[n++].bytes + 1;
     }
@@ -236,8 +255,12 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
       entries,
       dropped: counts,
       body: head.slice(0, -1) + ',"events":[' + entries.map((e) => e.json).join(",") + "]}",
+      key: retry ? retry.key : uuid().replace(/-/g, ""),
     };
   }
+
+  /** The endpoint URL for one batch: the public key, then the batch's idempotency key. */
+  const batchUrl = (batch: Batch): string => sendUrl + "&idempotency_key=" + encodeURIComponent(batch.key);
 
   function accepted(batch: Batch): void {
     for (const reason in batch.dropped) {
@@ -246,10 +269,11 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
     }
   }
 
-  function beacon(body: string): boolean {
+  function beacon(batch: Batch): boolean {
     try {
       return (
-        !!navigator.sendBeacon && navigator.sendBeacon(sendUrl, new Blob([body], { type: "text/plain;charset=UTF-8" }))
+        !!navigator.sendBeacon &&
+        navigator.sendBeacon(batchUrl(batch), new Blob([batch.body], { type: "text/plain;charset=UTF-8" }))
       );
     } catch {
       return false;
@@ -257,13 +281,13 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
   }
 
   /** Resolves to the HTTP status, 0 when there was no answer. Uses the fetch that was there before ours. */
-  function post(body: string): Promise<number> {
+  function post(batch: Batch): Promise<number> {
     try {
-      if (!nativeFetch) return Promise.resolve(beacon(body) ? 202 : 0);
+      if (!nativeFetch) return Promise.resolve(beacon(batch) ? 202 : 0);
       return nativeFetch
-        .call(window, sendUrl, {
+        .call(window, batchUrl(batch), {
           method: "POST",
-          body,
+          body: batch.body,
           // A CORS-safelisted content type and no other header: no preflight.
           headers: { "Content-Type": "text/plain;charset=UTF-8" },
           keepalive: true,
@@ -285,7 +309,7 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
   /** Resolves true when the next batch may go out. */
   function send(batch: Batch): Promise<boolean> {
     if (batch.dropped) droppedInFlight = true;
-    return post(batch.body).then((status) => {
+    return post(batch).then((status) => {
       if (batch.dropped) droppedInFlight = false;
       if (status >= 200 && status < 400) {
         accepted(batch);
@@ -299,11 +323,14 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
         stop();
         return false;
       }
-      if (!status || status === 429 || status >= 500) {
+      // 409: the first post with this key is still being handled; send it again later.
+      if (!status || status === 409 || status === 429 || status >= 500) {
         const again = batch.entries.filter((e) => !e.retried);
         drop("send_failed", batch.entries.length - again.length);
+        const retry: Retry = { key: batch.key, dropped: batch.dropped };
         for (const e of again) {
           e.retried = true;
+          e.batch = retry;
           queuedBytes += e.bytes;
         }
         queue = again.concat(queue);
@@ -321,7 +348,7 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
       if (pageIsGoing || hidden()) {
         while (queue.length) {
           const batch = take();
-          if (beacon(batch.body)) accepted(batch);
+          if (beacon(batch)) accepted(batch);
           else void send(batch);
         }
         return done;

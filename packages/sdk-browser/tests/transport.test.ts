@@ -9,6 +9,19 @@ afterEach(cleanup);
 
 const bytes = (s: string): number => new TextEncoder().encode(s).length;
 
+/** Every post carries its batch's idempotency key as the last query parameter. */
+const IDEMPOTENCY = /&idempotency_key=([0-9a-f]{32})$/;
+const idempotencyKeyOf = (url: unknown): string => {
+  const match = IDEMPOTENCY.exec(String(url));
+  expect(match, `no idempotency_key in ${String(url)}`).not.toBeNull();
+  return match![1];
+};
+/** The URL without the idempotency key, after checking that it is there. */
+const endpointOf = (url: unknown): string => {
+  idempotencyKeyOf(url);
+  return String(url).replace(IDEMPOTENCY, "");
+};
+
 function bigError(i: number): Error {
   const error = new Error(`big ${i}`);
   error.stack = `Error: big ${i}\n    at f${i} (https://app.example.com/a.js:1:1)\n${"x".repeat(9000)}`;
@@ -21,7 +34,7 @@ describe("transport", () => {
     await rum.flush();
     expect(ingest).toHaveBeenCalledTimes(1);
     const [url, init] = ingest.mock.calls[0];
-    expect(url).toBe(`${INGEST}/v1/rum?key=${KEY}`);
+    expect(endpointOf(url)).toBe(`${INGEST}/v1/rum?key=${KEY}`);
     expect(init).toEqual({
       method: "POST",
       body: expect.any(String),
@@ -50,13 +63,13 @@ describe("transport", () => {
   ])("endpoint %s posts to %s", async (endpoint, url) => {
     const { rum, ingest } = start({ endpoint });
     await rum.flush();
-    expect(ingest.mock.calls[0][0]).toBe(url);
+    expect(endpointOf(ingest.mock.calls[0][0])).toBe(url);
   });
 
   it("URL-encodes the key", async () => {
     const { rum, ingest } = start({ key: "apl_pub_a&b=c" });
     await rum.flush();
-    expect(ingest.mock.calls[0][0]).toBe(`${INGEST}/v1/rum?key=apl_pub_a%26b%3Dc`);
+    expect(endpointOf(ingest.mock.calls[0][0])).toBe(`${INGEST}/v1/rum?key=apl_pub_a%26b%3Dc`);
   });
 
   it("sends nothing when there is nothing to send", async () => {
@@ -181,7 +194,7 @@ describe("transport", () => {
       expect(ingest).not.toHaveBeenCalled();
       expect(beacon).toHaveBeenCalledTimes(1);
       const [url, blob] = beacon.mock.calls[0];
-      expect(url).toBe(`${INGEST}/v1/rum?key=${KEY}`);
+      expect(endpointOf(url)).toBe(`${INGEST}/v1/rum?key=${KEY}`);
       expect(blob).toBeInstanceOf(Blob);
       expect(blob.type.toLowerCase()).toBe("text/plain;charset=utf-8");
       const [batch] = await beaconBatches(beacon);
@@ -289,6 +302,53 @@ describe("transport", () => {
       rum.captureError(new Error("three"));
       await rum.flush();
       expect(batches()[3]).not.toHaveProperty("dropped");
+    });
+
+    it("sends the idempotency key in the URL, never as a header (no preflight)", async () => {
+      const { rum, ingest } = start();
+      await rum.flush();
+      const [url, init] = ingest.mock.calls[0];
+      expect(idempotencyKeyOf(url)).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+      expect(init!.headers).toEqual({ "Content-Type": "text/plain;charset=UTF-8" });
+    });
+
+    it("gives each batch its own idempotency key", async () => {
+      const { rum, ingest } = start();
+      await rum.flush();
+      rum.captureError(new Error("next"));
+      await rum.flush();
+      expect(ingest).toHaveBeenCalledTimes(2);
+      expect(idempotencyKeyOf(ingest.mock.calls[0][0])).not.toBe(idempotencyKeyOf(ingest.mock.calls[1][0]));
+    });
+
+    it("sends a retry with the same idempotency key and only its own events", async () => {
+      const { rum, ingest, batches } = start();
+      rum.captureError(new Error("one"));
+      ingest.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      await rum.flush();
+      rum.captureError(new Error("newer")); // queued behind the batch that failed
+      await rum.flush();
+      expect(ingest).toHaveBeenCalledTimes(3);
+      const keys = ingest.mock.calls.map((call) => idempotencyKeyOf(call[0]));
+      expect(keys[1]).toBe(keys[0]);
+      expect(batches()[1].events).toEqual(batches()[0].events);
+      expect(keys[2]).not.toBe(keys[0]);
+      expect(batches()[2].events.map((e) => (e as { message: string }).message)).toEqual(["newer"]);
+    });
+
+    it("retries a 409 idempotency_conflict with the same key", async () => {
+      const { rum, ingest, batches } = start();
+      ingest.mockResolvedValueOnce(
+        new Response('{"error":"idempotency_conflict"}', { status: 409, headers: { "Retry-After": "1" } }),
+      );
+      await rum.flush();
+      await rum.flush();
+      expect(ingest).toHaveBeenCalledTimes(2);
+      expect(idempotencyKeyOf(ingest.mock.calls[1][0])).toBe(idempotencyKeyOf(ingest.mock.calls[0][0]));
+      expect(batches()[1].events).toEqual(batches()[0].events);
+      rum.captureError(new Error("next"));
+      await rum.flush();
+      expect(batches()[2]).not.toHaveProperty("dropped");
     });
 
     it.each([500, 503, 429])("retries after a %i", async (status) => {
