@@ -19,9 +19,9 @@ const CHARGE: FakeTrace = {
   services: ["payments-api", "ledger"], db_ms: 1080, http_ms: 895, app_ids: [SHOP],
   stored_spans: [
     { name: "POST /v1/charges", kind: "server", duration_ms: 2410, status: "error" },
-    { name: "SELECT payment_methods", span_id: "00000000000000a1", kind: "db", duration_ms: 412, dep_kind: "db" },
+    { name: "SELECT payment_methods", span_id: "00000000000000a1", kind: "db", duration_ms: 412, dep_kind: "db", attributes: { "db.system": "postgresql", "db.statement": "SELECT * FROM payment_methods" } },
     { name: "SELECT payment_methods", kind: "db", duration_ms: 20, dep_kind: "db" },
-    { name: "POST api.bank.example", kind: "http", duration_ms: 895, dep_kind: "http" },
+    { name: "POST api.bank.example", kind: "http", duration_ms: 895, dep_kind: "http", attributes: { "http.status_code": "402" } },
   ],
 };
 const CUSTOMER: FakeTrace = {
@@ -29,7 +29,7 @@ const CUSTOMER: FakeTrace = {
   services: ["payments-api"], db_ms: 498, app_ids: [SHOP],
   stored_spans: [
     { name: "GET /v1/customers/{id}", kind: "internal", duration_ms: 512 },
-    { name: "redis GET", kind: "client", duration_ms: 2, dep_kind: "cache" },
+    { name: "redis GET", kind: "client", duration_ms: 2, dep_kind: "cache", attributes: { "db.system": "redis" } },
   ],
 };
 const JOB: FakeTrace = {
@@ -412,7 +412,9 @@ test("8. the next rows load at the end of the list, each once, and survive a fai
   await toEnd(page);
   await expect(footer(page)).toHaveText("Showing 120 of 120 stored traces");
   expect(new Set(await names(page).allTextContents()).size).toBe(120);
+  // Nothing is left to read, so the end of the list asks for no more.
   await toEnd(page);
+  await page.waitForTimeout(500);
   expect(await reads("more")).toHaveLength(2);
 });
 
@@ -855,6 +857,9 @@ test("21. the environment is the default until one is picked, and then the remem
   const production = ALL_NAMES.slice(0, 4);
   await signIn(page, PAGE);
   await expect(names(page)).toHaveText(production);
+  // The reads are counted below, and Live adds its own every 10 seconds.
+  await page.getByRole("button", { name: "Live" }).click();
+  await expect(page.getByRole("button", { name: "Live" })).toHaveAttribute("aria-pressed", "false");
   await expect(env("production")).toBeVisible();
   await expectParams(page, { env: "production" });
   await pick(page, "Type", "Job");
@@ -907,7 +912,7 @@ test("23. the route handlers refuse another project and bad input", async ({ pag
     const res = await page.request.get(`/api/projects/${path}`);
     return { status: res.status(), body: (await res.json()) as Record<string, unknown> };
   };
-  for (const part of ["traces?env=all", "traces/timeline?env=all", "traces/facets?env=all&field=status", `traces/shapes?env=all&trace_id=${id(1)}`, "traces/endpoints?env=all", "spans?env=all", "spans/timeline?env=all"]) {
+  for (const part of ["traces?env=all", "traces/timeline?env=all", "traces/facets?env=all&field=status", `traces/shapes?env=all&trace_id=${id(1)}`, "traces/endpoints?env=all", "spans?env=all", "spans/timeline?env=all", "spans/attributes?env=all"]) {
     const other = await get(`other-shop/${part}`);
     expect(other, part).toEqual({ status: 404, body: { ok: false, code: "not_found" } });
     expect((await get(`Not_A_Slug/${part}`)).status, part).toBe(422);
@@ -943,4 +948,143 @@ test("24. the sidebar counts the stored traces of a field's values, and filters 
   await page.getByRole("button", { name: "Reset", exact: true }).first().click();
   await expectParams(page, { env: "all" });
   await expect(names(page)).toHaveText(ALL_NAMES);
+});
+
+test("25. a span attribute is picked step by step or typed, and filters both views", async ({ page }) => {
+  await signIn(page);
+  await openField(page, "Span attribute");
+  const input = typing(page, "Span attribute");
+  const options = values(page, "Span attribute");
+  // A key with its count of spans, then how to compare it, then one of its values.
+  await expect(options).toHaveText([/^db\.system\s*2$/, /^db\.statement\s*1$/, /^http\.status_code\s*1$/]);
+  await input.fill("SYS");
+  await options.filter({ hasText: "db.system" }).click();
+  await expect(options).toHaveText(["db.system = …", "db.system ≠ …", "db.system contains …", /^db\.system exists/]);
+  await options.first().click();
+  await expect(options).toHaveText([/^postgresql/, /^redis/]);
+  await options.filter({ hasText: "redis" }).click();
+  await expectParams(page, { env: "all", attr: "db.system:eq:redis" });
+  await expect(names(page)).toHaveText(["GET /v1/customers/{id}"]);
+  await expect(chart(page)).toContainText("1 trace");
+  await remove(page, "Span db.system").click();
+  await expect(names(page)).toHaveText(ALL_NAMES);
+
+  // One span meets every condition: no span of the charge has both of these.
+  await type(page, "Span attribute", "db.statement contains PAYMENT");
+  await expect(names(page)).toHaveText(["POST /v1/charges"]);
+  await type(page, "Span attribute", "http.status_code = 402");
+  await expect(chips(page)).toHaveCount(2);
+  await expect(box(page)).toContainText("No stored traces match");
+  await remove(page, "Span http.status_code").click();
+  await expect(names(page)).toHaveText(["POST /v1/charges"]);
+
+  await page.getByRole("navigation", { name: "Rows" }).getByRole("link", { name: "Spans" }).click();
+  await page.waitForURL((url) => url.pathname === SPANS);
+  await expect(spanNames(page)).toHaveText(["SELECT payment_methods"]);
+  await expectParams(page, { env: "all", attr: "db.statement:contains:PAYMENT" });
+  await expect(chart(page, "Spans")).toContainText("1 span");
+  await page.goto(`${SPANS}?env=all&attr=db.system:exists`);
+  await expect(spanNames(page)).toHaveText(["SELECT payment_methods", "redis GET"]);
+});
+
+test("26. a view keeps the filters, says when they changed, and can be updated, left and deleted", async ({ page }) => {
+  await signIn(page, `${PAGE}?env=all&kind=job`);
+  await expect(names(page)).toHaveText(["send-invoices"]);
+  await page.getByRole("button", { name: "Save view" }).click();
+  const form = page.getByRole("dialog", { name: "Save view" });
+  await form.getByRole("textbox", { name: "Name" }).fill("Slow jobs");
+  await form.getByRole("button", { name: "Save view" }).click();
+  const title = (name: string) => page.getByRole("button", { name: `${name}. Saved views`, exact: true });
+  await expect(title("View: Slow jobs")).toBeVisible();
+  const view = param(page, "view") as string;
+  await expectParams(page, { env: "all", kind: "job", view });
+
+  await pick(page, "Duration", "At least 1 s");
+  await expectParams(page, { env: "all", kind: "job", min: "1000", view });
+  await title("View: Slow jobs, unsaved changes").click();
+  await page.getByRole("menuitem", { name: "Save changes to" }).click();
+  await expect(title("View: Slow jobs")).toBeVisible();
+
+  // Opened from the plain page, it brings its filters back.
+  await page.goto(`${PAGE}?env=all`);
+  await expect(names(page)).toHaveText(ALL_NAMES);
+  await title("Traces").click();
+  await page.getByRole("menuitemradio", { name: "Slow jobs" }).click();
+  await expectParams(page, { env: "all", kind: "job", min: "1000", view });
+  await expect(names(page)).toHaveText(["send-invoices"]);
+  await page.getByRole("button", { name: "Leave this view, back to Traces" }).click();
+  await expectParams(page, { env: "all" });
+  await expect(names(page)).toHaveText(ALL_NAMES);
+
+  // The fake server keeps views for its whole life, so the test takes its own away.
+  await page.goBack();
+  await title("View: Slow jobs").click();
+  await page.getByRole("menuitem", { name: "Edit view…" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit view" });
+  await edit.getByRole("button", { name: "Delete view" }).click();
+  await edit.getByRole("button", { name: "Delete view" }).click();
+  await expectParams(page, { env: "all", kind: "job", min: "1000" });
+  await title("Traces").click();
+  await expect(page.getByText("No saved views yet.")).toBeVisible();
+});
+
+test("27. an export holds the newest traces of the filters, past the page on screen", async ({ page }) => {
+  // The newest are the fastest here, so the list's own order would be another one.
+  const rows = many(120).map((r, i) => ({ ...r, duration_ms: 100 + i }));
+  await seed({ rows: [...rows, JOB] });
+  await signIn(page, `${PAGE}?env=all&kind=request&sort=slowest`);
+  await expect(footer(page)).toHaveText("Showing 50 of 120 stored traces");
+  const start = async (format: string) => {
+    await page.getByRole("button", { name: "Export traces" }).click();
+    await page.getByRole("menuitem", { name: `Download as ${format}` }).click();
+    const form = page.getByRole("dialog", { name: `Download traces as ${format}` });
+    await form.getByRole("combobox", { name: "Traces, newest first" }).selectOption("100");
+    return form;
+  };
+  const saved = async (form: Locator) => {
+    const [file] = await Promise.all([page.waitForEvent("download"), form.getByRole("button", { name: "Export" }).click()]);
+    await expect(form).toHaveCount(0);
+    const chunks: Buffer[] = [];
+    for await (const c of await file.createReadStream()) chunks.push(c as Buffer);
+    return { name: file.suggestedFilename(), text: Buffer.concat(chunks).toString("utf8") };
+  };
+  const csv = await saved(await start("CSV"));
+  expect(csv.name).toMatch(/^apilens-shop-traces-24h-.*\.csv$/);
+  const lines = csv.text.trimEnd().split("\r\n");
+  expect(lines).toHaveLength(101);
+  expect(lines[0].split(",")).toContain("trace_id");
+  expect(lines[1]).toContain(id(1000));
+  expect(lines[100]).toContain(id(1099));
+  const json = await saved(await start("JSON"));
+  expect((JSON.parse(json.text) as { trace_id: string }[]).map((r) => r.trace_id)).toEqual(rows.slice(0, 100).map((r) => r.trace_id));
+
+  const form = await start("CSV");
+  await seed({ rows, fail: ["list"] });
+  await form.getByRole("button", { name: "Export" }).click();
+  await expect(form.getByRole("alert")).toHaveText("We couldn’t read the traces just now. Try again.");
+});
+
+test("28. the filter sidebar can be hidden, and stays hidden after a reload", async ({ page }) => {
+  await signIn(page);
+  const panel = page.getByRole("region", { name: "Filters", exact: true });
+  await expect(panel).toBeVisible();
+  await page.getByRole("button", { name: "Hide filters" }).click();
+  await expect(panel).toBeHidden();
+  await page.reload();
+  await expect(names(page)).toHaveText(ALL_NAMES);
+  await expect(panel).toBeHidden();
+  await page.getByRole("button", { name: "Show filters" }).click();
+  await expect(panel).toBeVisible();
+});
+
+test("29. the Spans chart keeps both counts when one outcome is picked", async ({ page }) => {
+  await signIn(page, `${SPANS}?env=all`);
+  const outcome = (name: string) => chart(page, "Spans").getByRole("group", { name: "Filter by level" }).getByRole("button", { name });
+  await expect(outcome("OK")).toHaveText("OK6");
+  await expect(outcome("Failed")).toHaveText("Failed2");
+  await outcome("Failed").click();
+  await expectParams(page, { env: "all", status: "error" });
+  await expect(spanNames(page)).toHaveText(["POST /v1/charges", "poll queue"]);
+  await expect(outcome("OK")).toHaveText("OK6");
+  expect(await lastRead("spans")).toMatchObject({ status: "error" });
 });

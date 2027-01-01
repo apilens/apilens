@@ -1,9 +1,11 @@
 // The query role's stored traces for the fake server: `GET /traces`, `/traces/timeline`,
-// `/traces/shapes` and `/traces/facets`, and `GET /spans` and `/spans/timeline`, over seeded rows,
-// with the API's filters, order, cursor and limits (internal/analytics/query/traces.go,
-// trace_timeline.go, trace_shapes.go, trace_facets.go and span_list.go). `fake-identity.ts` checks
-// the user and the project first. Types only are imported, because Node runs this file as it is.
-import type { SpanList, SpanListRow, SpanTimeline, TraceFacet, TraceRow, TraceShape, TraceTimeline } from "../src/lib/identity.ts";
+// `/traces/shapes` and `/traces/facets`, and `GET /spans`, `/spans/timeline` and `/spans/attributes`,
+// over seeded rows, with the API's filters, order, cursor and limits (internal/analytics/query/traces.go,
+// trace_search.go, trace_timeline.go, trace_shapes.go, trace_facets.go, span_list.go and span_attrs.go).
+// Unlike the API, it takes a custom window as it is, not widened to whole buckets, and a cursor must be
+// that of a row it still holds. `fake-identity.ts` checks the user and the project first. Types only are
+// imported, because Node runs this file as it is.
+import type { SpanAttributes, SpanList, SpanListRow, SpanTimeline, TraceFacet, TraceRow, TraceShape, TraceTimeline } from "../src/lib/identity.ts";
 
 /** One stored span of a seeded trace; what it leaves out is empty. */
 export interface FakeSpan {
@@ -14,13 +16,14 @@ export interface FakeSpan {
   duration_ms?: number;
   status?: "ok" | "error" | "unset";
   dep_kind?: string;
+  attributes?: Record<string, string>;
 }
 
 /** A seeded trace: the list's row, plus the apps and spans the filters look at. */
 export type FakeTrace = Partial<TraceRow> & { trace_id: string; app_ids?: string[]; stored_spans?: FakeSpan[] };
 
 /** The reads a test can make fail or wait: `more` is the list with a cursor, `check` its 7-day check. */
-export type TraceReadName = "list" | "more" | "check" | "timeline" | "shapes" | "facets" | "spans" | "spanTimeline";
+export type TraceReadName = "list" | "more" | "check" | "timeline" | "shapes" | "facets" | "spans" | "spanTimeline" | "attributes";
 
 export interface TraceSeed {
   rows?: FakeTrace[];
@@ -106,6 +109,26 @@ const spansOf = (t: FakeTrace): SpanListRow[] => {
   }));
 };
 
+type Attributes = Record<string, string>;
+/** The stored spans of a trace with their attributes, which the lists leave out. */
+const storedOf = (t: FakeTrace) => spansOf(t).map((row, i) => ({ row, attributes: t.stored_spans?.[i].attributes ?? {} }));
+
+/** Whether a span meets every `key:op:value` condition; null when one cannot be read. */
+function attrTest(raw: readonly string[]): ((a: Attributes) => boolean) | null {
+  const tests: ((a: Attributes) => boolean)[] = [];
+  for (const r of raw) {
+    const [, key, op, value = ""] = /^([\w.\-/@]{1,128}):([^:]*)(?::([\s\S]*))?$/.exec(r) ?? [];
+    if (!key || (op !== "exists" && !value)) return null;
+    // As in the API, a span without the key has the value "".
+    if (op === "exists") tests.push((a) => key in a);
+    else if (op === "eq") tests.push((a) => (a[key] ?? "") === value);
+    else if (op === "neq") tests.push((a) => (a[key] ?? "") !== value);
+    else if (op === "contains") tests.push((a) => (a[key] ?? "").toLowerCase().includes(value.toLowerCase()));
+    else return null;
+  }
+  return raw.length > 10 ? null : (a) => tests.every((t) => t(a));
+}
+
 type Sorted = { duration_ms: number; start: string };
 const encode = (sort: string, r: Sorted, id: string) => Buffer.from(`${sort}:${r.duration_ms}:${Date.parse(r.start)}:${id}`).toString("base64url");
 
@@ -124,6 +147,7 @@ function pageOf<T extends Sorted>(all: T[], idOf: (row: T) => string, p: URLSear
 
 const nameOfRead = (path: string, p: URLSearchParams): TraceReadName => {
   if (path.endsWith("/spans/timeline")) return "spanTimeline";
+  if (path.endsWith("/spans/attributes")) return "attributes";
   if (path.endsWith("/spans")) return "spans";
   if (path.endsWith("/timeline")) return "timeline";
   if (path.endsWith("/shapes")) return "shapes";
@@ -147,6 +171,10 @@ export async function tracesAnswer(path: string, p: URLSearchParams): Promise<An
   const min = Number(get("min_duration_ms"));
   const max = Number(get("max_duration_ms"));
   if (max > 0 && max <= min) return { status: 422, code: "validation_failed" };
+  // The values of one key leave out that key's own conditions, so its other values stay listed.
+  const attrs = p.getAll("attr").filter((a) => read !== "attributes" || !get("key") || !a.startsWith(`${get("key")}:`));
+  const hasAttrs = attrTest(attrs);
+  if (!hasAttrs) return { status: 422, code: "validation_failed" };
   const lasts = (ms: number) => ms >= min && (!max || ms < max);
   const holds = (text: string, part: string) => text.toLowerCase().includes(part.trim().toLowerCase());
 
@@ -167,9 +195,9 @@ export async function tracesAnswer(path: string, p: URLSearchParams): Promise<An
       const r = rowOf(t);
       const at = Date.parse(r.start);
       // One stored span meets all the span conditions together.
-      const isSpan = (s: SpanListRow) =>
-        (!get("span_kind") || s.kind === get("span_kind")) && (!get("dep_kind") || s.dep_kind === get("dep_kind")) && holds(s.name, get("span_name")) && (!get("span_service") || s.service === get("span_service"));
-      const bySpan = ["span_kind", "dep_kind", "span_name", "span_service"].some((key) => get(key));
+      const isSpan = ({ row: s, attributes }: { row: SpanListRow; attributes: Attributes }) =>
+        hasAttrs(attributes) && (!get("span_kind") || s.kind === get("span_kind")) && (!get("dep_kind") || s.dep_kind === get("dep_kind")) && holds(s.name, get("span_name")) && (!get("span_service") || s.service === get("span_service"));
+      const bySpan = attrs.length > 0 || ["span_kind", "dep_kind", "span_name", "span_service"].some((key) => get(key));
       return (
         at >= from && at < to &&
         (!get("env") || r.environment === get("env")) &&
@@ -180,30 +208,40 @@ export async function tracesAnswer(path: string, p: URLSearchParams): Promise<An
         (!ask("kind") || r.kind === ask("kind")) &&
         (!ask("status") || r.errors > 0 === (ask("status") === "error")) &&
         lasts(r.duration_ms) &&
-        (!bySpan || spansOf(t).some(isSpan))
+        (!bySpan || storedOf(t).some(isSpan))
       );
     });
   };
 
-  if (read === "spans" || read === "spanTimeline") {
-    const found = rows
+  if (read === "spans" || read === "spanTimeline" || read === "attributes") {
+    const stored = rows
       .filter((t) => !get("app") || (t.app_ids ?? []).includes(get("app")))
-      .flatMap(spansOf)
-      .filter((s) => {
+      .flatMap(storedOf)
+      .filter(({ row: s, attributes }) => {
         const at = Date.parse(s.start);
         return (
+          hasAttrs(attributes) &&
           at >= from && at < to &&
           (!get("env") || s.environment === get("env")) &&
           (!get("service") || s.service === get("service")) &&
           holds(s.name, get("name")) &&
           (!get("span_kind") || s.kind === get("span_kind")) &&
           (!get("dep_kind") || s.dep_kind === get("dep_kind")) &&
-          (!get("status") || s.error === (get("status") === "error")) &&
+          // The chart counts both outcomes, whichever is asked for.
+          (read === "spanTimeline" || !get("status") || s.error === (get("status") === "error")) &&
           (!get("method") || s.root_method === get("method")) &&
           (!get("path") || s.root_path === get("path")) &&
           lasts(s.duration_ms)
         );
       });
+    if (read === "attributes") {
+      const key = get("key");
+      const counts = new Map<string, number>();
+      for (const { attributes } of stored) for (const v of key ? (key in attributes ? [attributes[key].slice(0, 200)] : []) : Object.keys(attributes)) if (holds(v, get("q"))) counts.set(v, (counts.get(v) ?? 0) + 1);
+      const values = [...counts].map(([value, spans]) => ({ value, spans })).sort((a, b) => b.spans - a.spans || a.value.localeCompare(b.value));
+      return { status: 200, body: { ...window, key, values: values.slice(0, Number(get("limit") || 20)), sampled: false } satisfies SpanAttributes };
+    }
+    const found = stored.map((s) => s.row);
     if (read === "spanTimeline") {
       const { buckets, ...totals } = overTime(found.map((s) => ({ at: Date.parse(s.start), failed: s.error, ms: s.duration_ms })), from, to);
       return { status: 200, body: { ...window, ...totals, buckets: buckets.map(({ n, ...b }) => ({ ...b, spans: n })) } satisfies SpanTimeline };
