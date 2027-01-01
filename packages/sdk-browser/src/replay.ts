@@ -4,6 +4,7 @@ import { capture, type CaptureOptions } from "./replay-capture";
 import { maskAttributes, stars, type AttributeRules, type Maskable } from "./replay-mask";
 import { createCompressor } from "./replay-compress";
 import type { ReplayHandle, ReplayHost, ReplayIntegration } from "./types";
+import { uuid } from "./util";
 
 export type { CaptureOptions, ClickPayload, ConsoleLevel, NetworkPart, NetworkPayload } from "./replay-capture";
 
@@ -198,6 +199,12 @@ interface Chunk {
 interface Segment {
   id: number;
   items: Item[];
+  /**
+   * Idempotency key, made when the segment is cut and kept for every retry of it, so a segment
+   * whose answer was lost is not stored twice. Sent as `idempotency_key=` in the URL: a custom
+   * header would make every post a CORS preflight.
+   */
+  key: string;
   /** How often it has failed. */
   failed?: number;
   /** Not sent again before this. */
@@ -553,14 +560,14 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     const id = state.next++;
     if (!state.startedAt) state.startedAt = items[0].at;
     save();
-    return { id, items };
+    return { id, items, key: uuid().replace(/-/g, "") };
   }
 
-  function post(body: Blob, small: boolean): Promise<number> {
+  function post(body: Blob, small: boolean, key: string): Promise<number> {
     try {
       if (!host.fetch) return Promise.resolve(0);
       return host.fetch
-        .call(window, host.url, {
+        .call(window, host.url + "&idempotency_key=" + encodeURIComponent(key), {
           method: "POST",
           body,
           // A CORS-safelisted content type and no other header: no preflight.
@@ -617,7 +624,7 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
         const body = new Blob([header, "\n", packed || payload], { type: "text/plain" });
         if (body.size > BODY_MAX_BYTES) return 413;
         if (keepalive + body.size <= KEEPALIVE_MAX_BYTES) keepalive += small = body.size;
-        return post(body, small > 0);
+        return post(body, small > 0, segment.key);
       })
       .then((status) => {
         settle();
@@ -632,7 +639,8 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
           return;
         }
         const failed = segment.failed || 0;
-        if ((!status || status >= 500) && failed < retryAfter.length) {
+        // 409: the first post with this key is still being handled; send it again later.
+        if ((!status || status === 409 || status >= 500) && failed < retryAfter.length) {
           // The same segment again, later. A recording with a hole cannot be played, so nothing is skipped.
           segment.notBefore = Date.now() + retryAfter[failed];
           segment.failed = failed + 1;

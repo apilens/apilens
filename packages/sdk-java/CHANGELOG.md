@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Idempotent ingest: every request, span and log batch is sent with an
+  `Idempotency-Key` header, a random key made when the batch is created and
+  reused on every retry of that batch, so a batch whose response was lost (a
+  timeout after ingest stored it) is not stored twice. Ingest's `409`
+  `{"error":"idempotency_conflict"}` (the first attempt is still being
+  processed) is retried like a `503`, honouring `Retry-After`; any other
+  `409` is still dropped as `non_retryable`.
 - Application logs (ADR 0025). `apilens.capture-logs` (env
   `APILENS_CAPTURE_LOGS`) now takes a level, the same as the Python and JS
   SDKs: `errors` (the default), `warning`, `info` or `debug`; `off` still

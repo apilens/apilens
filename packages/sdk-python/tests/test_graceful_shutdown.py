@@ -37,7 +37,7 @@ class RecordingClient(ApiLensClient):
         self.delay = delay
         self.release = threading.Event()
 
-    def _send_batch(self, batch) -> None:
+    def _send_batch(self, batch, idempotency_key=None) -> None:
         if self.delay:
             self.release.wait(self.delay)  # ingest "hangs" until released
         if self.order is not None:

@@ -672,6 +672,35 @@ function isRetryableStatus(status: number): boolean {
 }
 
 /**
+ * Idempotent ingest: every batch POST carries this header, one random key
+ * per batch, the same on every retry of it, so a batch whose response was
+ * lost is not stored twice.
+ */
+const IDEMPOTENCY_HEADER = "Idempotency-Key";
+
+/** A fresh `Idempotency-Key` for one batch: 32 hex chars (UUIDv4). */
+function newIdempotencyKey(): string {
+  return randomUUID().replace(/-/g, "");
+}
+
+/**
+ * 409 `{"error":"idempotency_conflict"}`: the first attempt with this key is
+ * still in flight at ingest, so retry later (like a 503, honouring
+ * Retry-After).
+ */
+function isIdempotencyConflict(status: number, body: string): boolean {
+  if (status !== 409) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(body) as { error?: unknown } | null;
+    return parsed?.error === "idempotency_conflict";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Serialise `record`, shortening the payload fields (then headers, then any
  * other long string) until its JSON fits in `limit` bytes. Undefined when it
  * cannot be made to fit.
@@ -1929,13 +1958,15 @@ class ApiLensClient {
     path?: string,
   ): Promise<boolean> {
     const payload = await this.encodeBody(batch.body);
+    // One key per batch, reused on every retry of it.
+    const idempotencyKey = newIdempotencyKey();
     let reason: ApiLensDropReason = DROP_RETRIES_EXHAUSTED;
     let lastError: unknown;
     const windowEnd = this.nowFn() + this.config.maxRetrySeconds * 1000;
 
     for (let attempt = 0; ; attempt += 1) {
       try {
-        const response = await this.post(payload, path);
+        const response = await this.post(payload, path, idempotencyKey);
         let text = "";
         try {
           text = await response.text();
@@ -2076,7 +2107,11 @@ class ApiLensClient {
     return new URL(rawIngestPath, `${baseUrl}/`).toString();
   }
 
-  private async post(payload: EncodedBody, path?: string): Promise<Response> {
+  private async post(
+    payload: EncodedBody,
+    path?: string,
+    idempotencyKey?: string,
+  ): Promise<Response> {
     const endpoint = this.resolveEndpoint(path);
     const controller = new AbortController();
     const timeout = setTimeout(() => {
@@ -2094,6 +2129,9 @@ class ApiLensClient {
     };
     if (payload.gzipped) {
       headers["Content-Encoding"] = "gzip";
+    }
+    if (idempotencyKey) {
+      headers[IDEMPOTENCY_HEADER] = idempotencyKey;
     }
 
     let response: Response;
@@ -2120,7 +2158,7 @@ class ApiLensClient {
     }
 
     const status = response.status;
-    const retryable = isRetryableStatus(status);
+    let retryable = isRetryableStatus(status);
     let responseBody = "";
     if (!retryable) {
       try {
@@ -2128,6 +2166,7 @@ class ApiLensClient {
       } catch {
         responseBody = "";
       }
+      retryable = isIdempotencyConflict(status, responseBody);
     }
     throw new IngestError(
       `Ingest request failed with status ${status}`,
@@ -2156,6 +2195,7 @@ export {
   estimateRecordBytes,
   estimateSignalBytes,
   partialRejects,
+  isIdempotencyConflict,
   truncateSignalJson,
   normalizeRecord,
   parseRetryAfter,

@@ -82,7 +82,7 @@ def test_queued_counts_all_three_queues():
 
 def test_successful_flush_counts_batches_and_records(monkeypatch):
     client = _client(batch_size=2)
-    monkeypatch.setattr(client, "_send_batch", lambda batch: None)
+    monkeypatch.setattr(client, "_send_batch", lambda batch, **_kw: None)
     for _ in range(3):
         client.capture_record(_request())
     assert client.flush_all() == 3
@@ -98,7 +98,7 @@ def test_successful_flush_counts_batches_and_records(monkeypatch):
 def test_non_retryable_failure_records_error_and_drop(monkeypatch):
     client = _client()
 
-    def reject(batch):
+    def reject(batch, **_kw):
         raise _NonRetryableIngestError("Non-retryable ingest error status=400", status=400, body="bad")
 
     monkeypatch.setattr(client, "_send_batch", reject)
@@ -116,7 +116,7 @@ def test_retries_exhausted_counts_one_failed_batch(monkeypatch):
     client = _client(max_retries=2)
     monkeypatch.setattr(client, "_sleep", lambda s: None)
 
-    def fail(batch):
+    def fail(batch, **_kw):
         raise _RetryableIngestError("Ingest network error: refused")
 
     monkeypatch.setattr(client, "_send_batch", fail)
@@ -133,7 +133,7 @@ def test_last_error_is_kept_after_a_later_success(monkeypatch):
     client = _client()
     calls = iter([_RetryableIngestError("boom"), None])
 
-    def flaky(batch):
+    def flaky(batch, **_kw):
         exc = next(calls)
         if exc:
             raise exc
@@ -264,7 +264,7 @@ def test_worker_reports_stats_each_flush_interval(monkeypatch):
         ApiLensConfig(api_key="k", flush_interval=0.01, on_stats=lambda s: called.set()),
         start_worker=False,
     )
-    monkeypatch.setattr(client, "_send_batch", lambda batch: None)
+    monkeypatch.setattr(client, "_send_batch", lambda batch, **_kw: None)
     client.start()
     try:
         assert called.wait(2.0)

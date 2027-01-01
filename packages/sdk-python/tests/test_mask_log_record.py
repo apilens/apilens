@@ -224,7 +224,7 @@ def test_nested_attributes_set_by_callback_are_still_masked() -> None:
 def test_unencodable_log_does_not_lose_the_rest_of_the_batch() -> None:
     client = _client()
     sent: list[list[bytes]] = []
-    client._send_log_batch = lambda batch: sent.append(batch) or b"{}"
+    client._send_log_batch = lambda batch, **_kw: sent.append(batch) or b"{}"
     client.capture_log(_record(message="first"))
     bad = _record(message="bad")
     client.capture_log(bad)
@@ -247,7 +247,7 @@ def test_oversized_log_that_cannot_be_truncated_is_dropped_alone(monkeypatch: py
     client = _client()
     client.config.max_batch_bytes = 4096
     sent: list[list[bytes]] = []
-    client._send_log_batch = lambda batch: sent.append(batch) or b"{}"
+    client._send_log_batch = lambda batch, **_kw: sent.append(batch) or b"{}"
     client.capture_log(_record(message="first"))
     client.capture_log(_record(message="x" * 8000))
     client.capture_log(_record(message="last"))

@@ -58,9 +58,9 @@ class _Ingest:
             setattr(client, name, self._sender(key))
         real_post = client._post_body
 
-        def post(path, body, *, read_response=False):
+        def post(path, body, *, read_response=False, **kw):
             if path != client.config.heartbeat_path:
-                return real_post(path, body, read_response=read_response)
+                return real_post(path, body, read_response=read_response, **kw)
             self.heartbeats.append(json.loads(body))
             if not self.heartbeat_ok:
                 raise _RetryableIngestError("Retryable ingest error status=503", status=503)
@@ -69,7 +69,7 @@ class _Ingest:
         client._post_body = post  # type: ignore[method-assign]
 
     def _sender(self, key: str):
-        def send(batch):
+        def send(batch, **_kw):
             self.calls += 1
             if self.down:
                 raise _RetryableIngestError("Retryable ingest error status=503", status=503)
@@ -180,7 +180,10 @@ def test_failed_records_go_back_to_the_front_with_backoff(clock):
         assert ingest.calls == calls  # held for the backoff
     ingest.down = False
     clock[0] += 1.0
-    assert client.flush_once() == 2
+    # The failed batch is re-sent on its own (same Idempotency-Key, same
+    # records); the newer record follows in the next batch, order kept.
+    assert client.flush_once() == 1
+    assert client.flush_once() == 1
     assert [r["path"] for r in ingest.received["requests"]] == ["/r/0", "/r/1"]
 
 

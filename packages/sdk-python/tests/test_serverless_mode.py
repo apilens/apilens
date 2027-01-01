@@ -32,7 +32,7 @@ class RecordingClient(ApiLensClient):
         self.send_threads: list[str] = []
         self.events = events
 
-    def _send_batch(self, batch) -> None:
+    def _send_batch(self, batch, idempotency_key=None) -> None:
         self.send_threads.append(threading.current_thread().name)
         self.sent.append([json.loads(r)["path"] if isinstance(r, bytes) else r.path for r in batch])
         if self.events is not None:
@@ -205,7 +205,7 @@ def test_wsgi_inline_flushes_after_body_is_handed_to_server():
 def test_inline_flush_failure_never_reaches_the_app():
     client = RecordingClient("inline")
 
-    def boom(batch):
+    def boom(batch, **_kw):
         raise RuntimeError("ingest down")
 
     client._send_batch = boom  # type: ignore[method-assign]
