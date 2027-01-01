@@ -282,7 +282,7 @@ func (a *App) warnDevEmailCode() {
 		return
 	}
 	a.logger.Warn("DEV ONLY: fixed dev sign-in code is enabled (identity.dev_email_code); every sign-in email carries the same code instead of a random one. Never enable this in production",
-		"public_ui_url", a.cfg.Identity.PublicUIURL, "non_production", a.cfg.Identity.NonProduction)
+		"public_ui_url", a.cfg.Identity.PublicUIURL)
 }
 
 func (a *App) initTelemetry(ctx context.Context) (modules.Service, error) {

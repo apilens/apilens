@@ -348,30 +348,18 @@ func TestIdentityDevEmailCode(t *testing.T) {
 		}
 	}
 
-	if cfg.Identity.NonProduction {
-		t.Fatal("non_production should default to false")
-	}
-
-	// A shared dev server off localhost: allowed only when the deployment is
-	// explicitly declared non-production.
-	cfg, err = Load("", []string{kekEnv, "APILENS_IDENTITY__PUBLIC_UI_URL=http://172.16.12.186:3300",
-		"APILENS_IDENTITY__DEV_EMAIL_CODE=211226", "APILENS_IDENTITY__NON_PRODUCTION=true"}, nil)
-	if err != nil {
-		t.Fatalf("non-production dev server: %v", err)
-	}
-	if cfg.Identity.DevEmailCode != "211226" || !cfg.Identity.NonProduction {
-		t.Fatalf("dev_email_code = %q, non_production = %v", cfg.Identity.DevEmailCode, cfg.Identity.NonProduction)
-	}
-
 	const prodErr = "only allowed when identity.public_ui_url is on localhost"
 	for _, tc := range []struct {
 		ui, code, nonProd, want string
 	}{
-		// Production (not localhost, not declared non-production) is refused.
+		// Anything not on localhost is refused, even when the deployment
+		// calls itself non-production (the old override is gone).
 		{"https://app.example.com", "211226", "", prodErr},
-		{"https://app.example.com", "211226", "false", prodErr},
+		{"https://app.example.com", "211226", "true", prodErr},
 		{"http://localhost.example.com", "211226", "", prodErr},
 		{"http://172.16.12.186:3300", "211226", "", prodErr},
+		{"http://172.16.12.186:3300", "211226", "true", prodErr},
+		{"http://0.0.0.0:3000", "211226", "", prodErr},
 		// The value must be exactly six digits, wherever it runs.
 		{"http://localhost:3000", "12345", "", "want 6 digits"},
 		{"http://localhost:3000", "1234567", "", "want 6 digits"},
@@ -393,7 +381,7 @@ func TestIdentityDevEmailCode(t *testing.T) {
 		}
 	}
 
-	// non_production alone changes nothing and is accepted.
+	// A leftover non_production setting is ignored, not an error.
 	if _, err := Load("", []string{kekEnv, "APILENS_IDENTITY__PUBLIC_UI_URL=https://app.example.com", "APILENS_IDENTITY__NON_PRODUCTION=true"}, nil); err != nil {
 		t.Fatalf("non_production without a code: %v", err)
 	}
