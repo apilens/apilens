@@ -76,6 +76,7 @@ func TestOutcomesSumAndFlush(t *testing.T) {
 		tl.accept(testApp, "production")
 		tl.accept(testApp, "production")
 		tl.reject(testApp, inboundfilters.ReasonBot, 1)
+		tl.limit(testApp, "spike")
 		o.record("requests", tl)
 	}
 	o.flush(context.Background())
@@ -86,6 +87,9 @@ func TestOutcomesSumAndFlush(t *testing.T) {
 	if q, _ := sink.sum(testApp, "requests", OutcomeFiltered, inboundfilters.ReasonBot); q != 2 {
 		t.Errorf("filtered = %d, want 2", q)
 	}
+	if q, _ := sink.sum(testApp, "requests", OutcomeLimited, "spike"); q != 2 {
+		t.Errorf("limited = %d, want 2", q)
+	}
 	if _, b := sink.sum(uuid.Nil, "requests", OutcomeAccepted, ""); b != 200 {
 		t.Errorf("project bytes = %d, want 200", b)
 	}
@@ -95,8 +99,8 @@ func TestOutcomesSumAndFlush(t *testing.T) {
 		}
 	}
 	// Summed in memory: one row per key, not one per call.
-	if len(sink.rows) != 3 {
-		t.Errorf("rows = %d, want 3", len(sink.rows))
+	if len(sink.rows) != 4 {
+		t.Errorf("rows = %d, want 4", len(sink.rows))
 	}
 }
 

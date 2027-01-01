@@ -169,6 +169,7 @@ type IngestConfig struct {
 	// disables it.
 	MaxNewAppsPerHour int         `koanf:"max_new_apps_per_hour"`
 	Quota             QuotaConfig `koanf:"quota"`
+	Spike             SpikeConfig `koanf:"spike"`
 	// RecordKeyIP stores the client IP of an API key's last ingest request
 	// (api_keys.last_used_ip, personal data) for access reviews. When false
 	// the IP is not recorded and a recorded one is cleared on next use.
@@ -194,6 +195,36 @@ type QuotaConfig struct {
 
 // Enabled reports whether any quota is set.
 func (q QuotaConfig) Enabled() bool { return q.RecordsPerMinute > 0 || q.BytesPerDay > 0 }
+
+// ForProject returns the limits of one project: each of its own limits
+// (projects.quota_records_per_minute, projects.quota_bytes_per_day) that is
+// set replaces the install default in q; nil keeps the default, 0 means
+// unlimited for the project.
+func (q QuotaConfig) ForProject(recordsPerMinute, bytesPerDay *int64) QuotaConfig {
+	if recordsPerMinute != nil {
+		q.RecordsPerMinute = max(*recordsPerMinute, 0)
+	}
+	if bytesPerDay != nil {
+		q.BytesPerDay = max(*bytesPerDay, 0)
+	}
+	return q
+}
+
+// SpikeConfig configures spike protection: while a project ingests far more
+// request records in a minute than it usually does, the edge stores its
+// successful requests as base records only (no headers or bodies) and
+// answers X-APILens-Capture: limited. Nothing is refused. It needs Valkey
+// (the per-minute and per-day counters); without it spikes are not detected.
+type SpikeConfig struct {
+	Enabled bool `koanf:"enabled"`
+	// Multiplier: a minute is a spike when its accepted records exceed
+	// Multiplier times the project's baseline (its average accepted records
+	// per minute over the last 7 complete UTC days). At least 1.
+	Multiplier float64 `koanf:"multiplier"`
+	// FloorPerMinute: a minute below this many accepted records is never a
+	// spike, whatever the baseline. At least 1.
+	FloorPerMinute int64 `koanf:"floor_per_minute"`
+}
 
 // SinkConfig configures how ingested rows reach ClickHouse.
 type SinkConfig struct {
@@ -545,6 +576,9 @@ func Defaults() map[string]any {
 		"ingest.max_keys_per_project":      50,
 		"ingest.quota.records_per_minute":  0,
 		"ingest.quota.bytes_per_day":       0,
+		"ingest.spike.enabled":             true,
+		"ingest.spike.multiplier":          3.0,
+		"ingest.spike.floor_per_minute":    1000,
 		"sink.mode":                        "direct",
 		"sink.ack":                         "flush",
 		"sink.batch_size":                  10_000,
@@ -784,6 +818,7 @@ func (c *Config) Validate() error {
 		errs = append(errs, errors.New("ingest.key_cache_size must be > 0"))
 	}
 	errs = append(errs, c.validateQuota()...)
+	errs = append(errs, c.validateSpike()...)
 	switch c.Sink.Mode {
 	case "direct":
 	case "kafka":
@@ -1058,6 +1093,23 @@ func (c *Config) validateQuota() []error {
 	}
 	if q.Enabled() && !c.Valkey.Enabled() {
 		errs = append(errs, errors.New("ingest.quota needs valkey.addr: quota buckets are shared through Valkey"))
+	}
+	return errs
+}
+
+// validateSpike checks ingest.spike when it is enabled. Without Valkey it
+// is simply inactive, so a default install without Valkey stays valid.
+func (c *Config) validateSpike() []error {
+	s := c.Ingest.Spike
+	if !s.Enabled {
+		return nil
+	}
+	var errs []error
+	if math.IsNaN(s.Multiplier) || s.Multiplier < 1 {
+		errs = append(errs, errors.New("ingest.spike.multiplier must be >= 1"))
+	}
+	if s.FloorPerMinute < 1 {
+		errs = append(errs, errors.New("ingest.spike.floor_per_minute must be >= 1"))
 	}
 	return errs
 }

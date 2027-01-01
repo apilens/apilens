@@ -33,6 +33,9 @@ const (
 	OutcomeInvalid            = "invalid"
 	OutcomeRejected           = "rejected"
 	OutcomeStorageUnavailable = "storage_unavailable"
+	// OutcomeLimited counts accepted records stored as base records only
+	// (spike protection); they are in accepted too.
+	OutcomeLimited = "limited"
 )
 
 const (
@@ -145,6 +148,9 @@ func (o *Outcomes) record(signal string, t tally) {
 		add(key(app, OutcomeAccepted, ""), a.Accepted, 0)
 		for reason, n := range a.RejectedBy {
 			add(key(app, outcomeOf(reason), reason), n, 0)
+		}
+		for reason, n := range a.LimitedBy {
+			add(key(app, OutcomeLimited, reason), n, 0)
 		}
 	}
 }

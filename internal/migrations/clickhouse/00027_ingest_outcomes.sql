@@ -9,7 +9,9 @@
 --   outcome   accepted, filtered, rate_limited, invalid, rejected (an app or
 --             environment the catalog refused) or storage_unavailable
 --             (answered 503; the SDK retries, so a record can count here and
---             later as accepted)
+--             later as accepted); limited counts accepted records stored
+--             as base records only (spike protection), so they are in
+--             accepted too
 --   reason    the detail: the quota limit, the inbound filter, the catalog
 --             reason; '' for accepted
 --   quantity  records

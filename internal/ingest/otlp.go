@@ -353,6 +353,10 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	// otlp_requests.go); like exception logs they are not counted as records.
 	if len(reqRows) > 0 {
 		stampResponseFingerprints(reqRows)
+		// Spike protection limits their capture like the SDKs' (spike.go).
+		if e.spikeLimited(r.Context(), w, p.ProjectID, len(rows)) {
+			e.limitRequestRows(reqRows, t)
+		}
 		if err := e.sink.SubmitRequests(r.Context(), reqRows); err != nil {
 			e.otlpFail(w, c, signal, e.submitError(err))
 			return

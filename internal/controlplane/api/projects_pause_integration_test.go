@@ -44,6 +44,7 @@ func setupPause(t *testing.T) *keysFixture {
 	}
 	svc := projects.New(f.pool).WithAudit(audit.New(f.pool)).WithKeyInvalidation(publish)
 	NewProjects(svc, f.projectGuard(t), f.authz, nil, ratelimit.Rate{}, logger).Register(f.api)
+	NewIngestQuotas(svc, f.projectGuard(t), testQuotaSettings, logger).Register(f.api)
 	NewAPIKeys(apikeys.NewService(f.pool, audit.New(f.pool), publish, logger), f.projectGuard(t), logger).Register(f.api)
 
 	v := apikeys.NewVerifier(db.New(f.pool), apikeys.Options{Size: 100, TTL: keyCacheTTL, NegativeTTL: keyCacheTTL}, logger, nil)

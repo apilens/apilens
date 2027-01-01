@@ -206,6 +206,9 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 	}
 	apps := batch.apps
 	e.capRequests(r.Context(), apps, recs, t)
+	// During a traffic spike successful requests are stored as base records
+	// (spike.go): capture is limited, nothing is refused.
+	limited := e.spikeLimited(r.Context(), w, p.ProjectID, len(recs))
 
 	rows := make([]pipeline.RequestRow, 0, len(recs))
 	for _, rec := range recs {
@@ -251,6 +254,9 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	stampResponseFingerprints(rows)
+	if limited {
+		e.limitRequestRows(rows, t)
+	}
 	if err := e.sink.SubmitRequests(r.Context(), rows); err != nil {
 		e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 		for _, row := range rows {
