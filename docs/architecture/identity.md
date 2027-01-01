@@ -172,7 +172,11 @@ organization enforces single sign-on with `403 sso_required`, carrying the
 organization's `start_url` and the account's `email`, using the same
 `SSOEnforcement` check as the email start: a passkey never stands in for the
 identity provider (audited as `login.failed`, reason `sso_required`).
-Registration (`…/register/options`, `…/register/verify`) requires a session.
+Registration (`…/register/options`, `…/register/verify`) requires a session
+signed in less than `identity.sensitive_action_max_age` ago
+(`authz.RequireRecentAuth`, `reauth_required` otherwise): a passkey is a
+second factor that skips TOTP at sign-in and survives "sign out everywhere",
+so a stolen session must not be able to add one.
 
 Security settings manage the signed-in user's passkeys
 (`internal/controlplane/identity/passkeys.go`, `internal/controlplane/identity/passkey/manage.go`):
@@ -551,7 +555,8 @@ Some API operations need a sign-in less than
 `identity.sensitive_action_max_age` (10 min) old, like GitHub's sudo mode
 (D12 in #753): creating and rotating an API key, deleting and restoring a
 project, renaming its slug, granting, changing and removing a project role,
-and changing the default access; in identity, starting an email change.
+and changing the default access; in identity, registering a passkey and
+starting an email change.
 `authz.RequireRecentAuth(api, maxAge)` (beside
 `RequireProject` in `internal/controlplane/authz/require.go`) compares the access token's
 `auth_time` with the clock and answers `reauth_required` (403) when the

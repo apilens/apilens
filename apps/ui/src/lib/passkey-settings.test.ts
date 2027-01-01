@@ -79,6 +79,7 @@ describe("passkeySettingsError", () => {
   it("explains the codes people can act on", () => {
     expect(passkeySettingsError("passkey_already_registered")).toMatch(/already holds a passkey/);
     expect(passkeySettingsError("unsupported")).toMatch(/can’t create passkeys/);
+    expect(passkeySettingsError("reauth_required")).toMatch(/Confirm it’s you/);
     expect(passkeySettingsError("whatever")).toBe("Something went wrong. Try again.");
   });
 });

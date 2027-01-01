@@ -158,6 +158,9 @@ type Passkeys struct {
 	deps   PasskeysDeps
 	logger *slog.Logger
 	now    func() time.Time
+	// recentAuth guards registration (authz.RequireRecentAuth); nil checks
+	// nothing.
+	recentAuth func(huma.Context, func(huma.Context))
 }
 
 // NewPasskeys returns the passkey registration and management endpoints.
@@ -165,21 +168,38 @@ func NewPasskeys(deps PasskeysDeps, logger *slog.Logger) *Passkeys {
 	return &Passkeys{deps: deps, logger: logger, now: time.Now}
 }
 
+// WithRecentAuth runs mw, authz.RequireRecentAuth with
+// identity.sensitive_action_max_age, before registration options and
+// verify. A passkey is a second factor that skips TOTP at sign-in and
+// outlives "sign out everywhere", so a stolen session must not be able to
+// add one: an older sign-in answers reauth_required, as enabling TOTP does.
+// authz imports this package, hence the middleware is passed in.
+func (p *Passkeys) WithRecentAuth(mw func(huma.Context, func(huma.Context))) *Passkeys {
+	p.recentAuth = mw
+	return p
+}
+
 // Register mounts POST …/passkeys/register/options and …/register/verify,
 // and GET, PATCH and DELETE under /api/v1/users/me/passkeys. They declare the
 // session scheme, so authn.Middleware must be installed on api before.
 func (p *Passkeys) Register(api huma.API) {
 	security := []map[string][]string{{authn.SchemeSession: {}}}
+	var recent huma.Middlewares
+	if p.recentAuth != nil {
+		recent = huma.Middlewares{p.recentAuth}
+	}
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "passkey-register-options",
 		Method:      http.MethodPost,
 		Path:        PasskeyRegisterPrefix + "/options",
 		Summary:     "Start registering a passkey",
 		Description: "Starts adding a passkey to the signed-in user. Returns a `challenge_id` (valid 5 minutes, once) and the " +
-			"`options` for `navigator.credentials.create()`. The user handle is the user id; the user's existing passkeys are excluded.",
-		Tags:     []string{server.TagAuth},
-		Security: security,
-	}, CodeUnauthenticated, CodeSessionExpired, CodeInternal), p.options)
+			"`options` for `navigator.credentials.create()`. The user handle is the user id; the user's existing passkeys are excluded. " +
+			"Needs a recent sign-in (`identity.sensitive_action_max_age`, 403 `reauth_required` otherwise; see `/auth/reauth`).",
+		Tags:        []string{server.TagAuth},
+		Security:    security,
+		Middlewares: recent,
+	}, CodeUnauthenticated, CodeSessionExpired, CodeReauthRequired, CodeInternal), p.options)
 
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "passkey-register-verify",
@@ -190,11 +210,13 @@ func (p *Passkeys) Register(api huma.API) {
 			"Without `name` it is named after the authenticator (or the browser and OS). " +
 			"Answers 401 `passkey_failed` when the challenge is unknown, expired or used, or the response does not verify, " +
 			"and 409 `passkey_already_registered` for a credential that is already registered. " +
-			"Audited as `passkey.added`; the user is emailed a security alert.",
+			"Audited as `passkey.added`; the user is emailed a security alert. " +
+			"Needs a recent sign-in, like the options request (403 `reauth_required` otherwise).",
 		Tags:          []string{server.TagAuth},
 		Security:      security,
 		DefaultStatus: http.StatusCreated,
-	}, CodeInvalidRequest, CodeUnauthenticated, CodeSessionExpired, CodePasskeyFailed, CodePasskeyExists, CodeInternal), p.verify)
+		Middlewares:   recent,
+	}, CodeInvalidRequest, CodeUnauthenticated, CodeSessionExpired, CodeReauthRequired, CodePasskeyFailed, CodePasskeyExists, CodeInternal), p.verify)
 
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "list-my-passkeys",

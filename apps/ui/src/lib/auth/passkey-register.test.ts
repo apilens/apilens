@@ -141,6 +141,9 @@ describe("addPasskey", () => {
     expect(await addPasskey({}, e)).toEqual({ ok: false, code: "passkey_already_registered" });
     const expired = env([{ status: 401, body: { ok: false, code: "session_expired" } }]);
     expect(await addPasskey({}, expired.env)).toEqual({ ok: false, code: "session_expired" });
+    // An old sign-in: the Security card asks the user to confirm it's them, then retries.
+    const stale = env([{ status: 403, body: { ok: false, code: "reauth_required" } }]);
+    expect(await addPasskey({}, stale.env)).toEqual({ ok: false, code: "reauth_required" });
     const down = env([{ status: 502, body: "<html>" }]);
     expect(await addPasskey({}, down.env)).toEqual({ ok: false, code: "server_error" });
   });

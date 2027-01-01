@@ -90,6 +90,8 @@ export function passkeySettingsError(code: string): string | null {
     case "validation_failed":
     case "invalid_request":
       return "Enter a name of at most 64 characters.";
+    case "reauth_required":
+      return "Confirm it’s you to add a passkey. Try again.";
     case "rate_limited":
       return "Too many attempts. Try again in a moment.";
     case "network_error":

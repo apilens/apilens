@@ -29725,7 +29725,7 @@
     },
     "/api/v1/auth/passkeys/register/options": {
       "post": {
-        "description": "Starts adding a passkey to the signed-in user. Returns a `challenge_id` (valid 5 minutes, once) and the `options` for `navigator.credentials.create()`. The user handle is the user id; the user's existing passkeys are excluded.",
+        "description": "Starts adding a passkey to the signed-in user. Returns a `challenge_id` (valid 5 minutes, once) and the `options` for `navigator.credentials.create()`. The user handle is the user id; the user's existing passkeys are excluded. Needs a recent sign-in (`identity.sensitive_action_max_age`, 403 `reauth_required` otherwise; see `/auth/reauth`).",
         "operationId": "passkey-register-options",
         "responses": {
           "200": {
@@ -29750,6 +29750,19 @@
             "x-apilens-codes": [
               "session_expired",
               "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `reauth_required`.",
+            "x-apilens-codes": [
+              "reauth_required"
             ]
           },
           "500": {
@@ -29779,7 +29792,7 @@
     },
     "/api/v1/auth/passkeys/register/verify": {
       "post": {
-        "description": "Verifies the authenticator's response to the options of `challenge_id` and stores the passkey. Without `name` it is named after the authenticator (or the browser and OS). Answers 401 `passkey_failed` when the challenge is unknown, expired or used, or the response does not verify, and 409 `passkey_already_registered` for a credential that is already registered. Audited as `passkey.added`; the user is emailed a security alert.",
+        "description": "Verifies the authenticator's response to the options of `challenge_id` and stores the passkey. Without `name` it is named after the authenticator (or the browser and OS). Answers 401 `passkey_failed` when the challenge is unknown, expired or used, or the response does not verify, and 409 `passkey_already_registered` for a credential that is already registered. Audited as `passkey.added`; the user is emailed a security alert. Needs a recent sign-in, like the options request (403 `reauth_required` otherwise).",
         "operationId": "passkey-register-verify",
         "requestBody": {
           "content": {
@@ -29828,6 +29841,19 @@
               "passkey_failed",
               "session_expired",
               "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `reauth_required`.",
+            "x-apilens-codes": [
+              "reauth_required"
             ]
           },
           "409": {

@@ -913,7 +913,9 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		Manager:   passkey.NewManager(a.pool),
 		Users:     identitydb.New(a.pool),
 		Jobs:      a.jobs,
-	}, a.logger).Register(a.server.API())
+	}, a.logger).
+		WithRecentAuth(authz.RequireRecentAuth(a.server.API(), a.cfg.Identity.SensitiveActionMaxAge)).
+		Register(a.server.API())
 	identity.NewPasskeyLogin(a.cfg.Identity, identity.PasskeyLoginDeps{
 		Login:    passkey.NewLogin(rp, passkey.NewValkeyChallengeStore(a.valkey), a.pool),
 		Users:    identity.NewPGSignInUsers(a.pool),

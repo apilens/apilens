@@ -17,6 +17,8 @@ import { Notice } from "../notice";
 import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { passkeyRemovalBlocked } from "@/lib/two-factor-required";
+import { REAUTH_CANCELLED } from "@/lib/reauth";
+import { useReauth } from "../reauth-dialog";
 import "../org-settings/org-settings.css";
 import "./security.css";
 
@@ -51,6 +53,7 @@ export function PasskeysCard({
   // "Last used" is relative to now: computed after mount so the server render and the browser agree.
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => setNow(Date.now()), []);
+  const { withReauth, dialog } = useReauth();
 
   const add = async () => {
     if (adding) return;
@@ -58,8 +61,11 @@ export function PasskeysCard({
     setStatus(null);
     setError(null);
     setRemoving(null);
-    const result = await addPasskey({});
+    // Adding a passkey needs a recent sign-in: an older one first asks the user to confirm it's
+    // them (the shared re-auth dialog), then adds it. Closing that dialog changes nothing.
+    const result = await withReauth(() => addPasskey({}));
     setAdding(false);
+    if (!result.ok && result.code === REAUTH_CANCELLED) return;
     if (result.ok) {
       setPasskeys((list) => [...list.filter((p) => p.id !== result.passkey.id), result.passkey]);
       setEditing(result.passkey.id);
@@ -178,6 +184,7 @@ export function PasskeysCard({
       <p className={`pk-status${status ? " ok" : ""}`} role="status" aria-live="polite">
         {status?.text ?? ""}
       </p>
+      {dialog}
     </section>
   );
 }
