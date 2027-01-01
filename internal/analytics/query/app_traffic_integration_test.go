@@ -90,7 +90,7 @@ func TestAppTraffic(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	seed.Heartbeat(t, ctx, q, mine, seed.Instance{InstanceID: "web-1", SDKName: "apilenss", SDKVersion: "0.0.1", SeenAt: now.Add(-30 * time.Second)})
+	seed.Heartbeat(t, ctx, q, mine, seed.Instance{InstanceID: "web-1", SDKName: "apilenss", SDKVersion: "0.0.1", Release: "1.4.2", SeenAt: now.Add(-30 * time.Second)})
 	seed.Heartbeat(t, ctx, q, mine, seed.Instance{Environment: "staging", InstanceID: "stg-1", SDKName: "apilenss", SDKVersion: "0.0.1", SeenAt: now.Add(-30 * time.Minute)})
 	billingApp := mine
 	billingApp.AppID = billing.ID
@@ -164,9 +164,14 @@ func TestAppTraffic(t *testing.T) {
 		len(r.SDKs) != 1 || r.SDKs[0].Name != "apilenss" || len(r.SDKs[0].Versions) != 1 {
 		t.Fatalf("storefront reporting = %+v", sf.Reporting)
 	}
+	// Running now: only the instance seen in the last 2 minutes is live, with its release.
+	if r := sf.Reporting; r.LiveInstances != 1 || len(r.Releases) != 1 || r.Releases[0] != (query.AppRunningRelease{Environment: "production", Release: "1.4.2", LiveInstances: 1}) {
+		t.Fatalf("storefront running now = %d %+v", r.LiveInstances, r.Releases)
+	}
 
 	bl := byID[billing.ID.String()]
-	if bl.Requests != 2 || bl.ClientErrors != 1 || bl.Previous != nil || bl.Reporting == nil || bl.Reporting.Status != query.StatusSilent {
+	if bl.Requests != 2 || bl.ClientErrors != 1 || bl.Previous != nil || bl.Reporting == nil || bl.Reporting.Status != query.StatusSilent ||
+		bl.Reporting.LiveInstances != 0 || len(bl.Reporting.Releases) != 0 {
 		t.Fatalf("billing = %+v", bl)
 	}
 	// The worst open Incident's Severity per app: resolved ones and other environments do not count.

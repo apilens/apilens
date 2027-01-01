@@ -3182,7 +3182,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
           environments: [],
           sdks: [],
           ...(st ? { status: st.status, last_seen_at: st.last_seen_at ?? null, environments: st.environments ?? [], sdks: st.sdks ?? [] } : {}),
+          live_instances: Number(st?.live_instances ?? 0),
+          releases: (st?.releases as unknown[] | undefined) ?? [],
         },
+        // Today's refused and SDK-dropped records, as the status seed's `ingest_today` says them.
+        ...(st?.ingest_today ? { ingest_today: st.ingest_today } : {}),
       };
     });
     return send(res, 200, { range, from: "", to: "", bucket_seconds: 1800, apps });
