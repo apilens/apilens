@@ -26,10 +26,12 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/apilens/apilens/internal/analytics/query/exec"
 	"github.com/apilens/apilens/internal/controlplane/authz"
 	"github.com/apilens/apilens/internal/controlplane/identity"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/platform/authn"
+	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/server"
 )
 
@@ -71,10 +73,18 @@ const (
 	ExportQueue = "exports"
 	// ExportQueueWorkers bounds the exports running at once per process.
 	ExportQueueWorkers = 2
+	// ExportsPerProjectRunning bounds the exports of one project running at
+	// once per process, so one project never holds every export worker.
+	ExportsPerProjectRunning = 1
 	// ExportCleanupInterval is how often expired export files are removed.
 	ExportCleanupInterval = time.Hour
 
-	exportURLTTL           = 15 * time.Minute
+	// exportURLTTL is short: the link is a bearer URL, so it is minted on
+	// each read of the export and checked again at download.
+	exportURLTTL           = 5 * time.Minute
+	exportActiveWindow     = exportJobTimeout*exportMaxAttempts + time.Hour
+	exportSlotWait         = 15 * time.Second
+	exportRetryAfter       = 30 * time.Second
 	exportJobTimeout       = 30 * time.Minute
 	exportMaxAttempts      = 3
 	exportProgressEvery    = 1000 // rows between progress checks
@@ -132,6 +142,29 @@ type exportDeps struct {
 // WithExports enables the export operations; without it they answer 503.
 func (s *Service) WithExports(pool ExportPool, jobs ExportJobs, store ExportStore) *Service {
 	s.exports = &exportDeps{pool: pool, jobs: jobs, store: store}
+	return s
+}
+
+// exportCaps bound the exports queued or running at once.
+type exportCaps struct {
+	perUser, perProject int
+}
+
+// Defaults of exports.max_active_per_user and max_active_per_project.
+const (
+	defaultExportsPerUser    = 3
+	defaultExportsPerProject = 10
+)
+
+// WithExportLimits sets how many exports one user and one project may have
+// queued or running at once.
+func (s *Service) WithExportLimits(c config.ExportsConfig) *Service {
+	if c.MaxActivePerUser > 0 {
+		s.exportCaps.perUser = c.MaxActivePerUser
+	}
+	if c.MaxActivePerProject > 0 {
+		s.exportCaps.perProject = c.MaxActivePerProject
+	}
 	return s
 }
 
@@ -229,12 +262,13 @@ func registerExports(api huma.API, s *Service, guard *authz.Guard) {
 		Path:        ExportsPath,
 		Summary:     "Export the request log as CSV",
 		Description: "Starts an export of the filtered request log: at most 1,000,000 rows, newest first, written as a gzip-compressed CSV by a background job. " +
-			"Poll GET /api/v1/exports/{id} for progress and the download link. Headers and bodies are never exported. Needs a user session that can view the project.",
+			"Poll GET /api/v1/exports/{id} for progress and the download link. Headers and bodies are never exported. Needs a user session that can view the project. " +
+			"By default a user may have 3 exports queued or running at once and a project 10 (exports.max_active_per_user, exports.max_active_per_project); past that it answers 429 rate_limited.",
 		Tags:          []string{server.TagProjects},
 		Security:      session,
 		Middlewares:   huma.Middlewares{guard.RequireProject(api, authz.ProjectView)},
 		DefaultStatus: http.StatusAccepted,
-	}, identity.CodeUnauthenticated, identity.CodeNotFound, identity.CodeAuthzUnavailable), s.createExport)
+	}, identity.CodeUnauthenticated, identity.CodeNotFound, identity.CodeAuthzUnavailable, identity.CodeRateLimited), s.createExport)
 	huma.Register(api, huma.Operation{
 		OperationID: "get-request-export",
 		Method:      http.MethodGet,
@@ -326,6 +360,9 @@ func (s *Service) createExport(ctx context.Context, in *createExportInput) (*exp
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	uid := p.UserID
+	if err := s.checkExportCaps(ctx, tx, uid, t.ProjectID); err != nil {
+		return nil, err
+	}
 	row, err := db.New(tx).CreateRequestExport(ctx, db.CreateRequestExportParams{
 		ID: id, ProjectID: t.ProjectID, CreatedBy: &uid, Filter: filter,
 		RangeFrom: w.from, RangeTo: w.to, RowLimit: MaxExportRows, SigningKey: key,
@@ -340,6 +377,38 @@ func (s *Service) createExport(ctx context.Context, in *createExportInput) (*exp
 		return nil, internalError("create export", err)
 	}
 	return &exportOutput{Body: toRequestExport(row, s.now())}, nil
+}
+
+// checkExportCaps answers 429 when the user or the project already has as
+// many exports queued or running as allowed. It locks the user and the
+// project for the rest of tx (always in that order), so parallel creates
+// cannot both pass. Exports older than exportActiveWindow no longer count:
+// their job has run out of attempts, whatever their status says.
+func (s *Service) checkExportCaps(ctx context.Context, tx pgx.Tx, user, project uuid.UUID) error {
+	q := db.New(tx)
+	for _, key := range []string{"request_exports:user:" + user.String(), "request_exports:project:" + project.String()} {
+		if err := q.LockRequestExportKey(ctx, key); err != nil {
+			return internalError("create export", err)
+		}
+	}
+	n, err := q.CountActiveRequestExports(ctx, db.CountActiveRequestExportsParams{
+		CreatedBy: &user, ProjectID: project, Since: s.now().Add(-exportActiveWindow),
+	})
+	if err != nil {
+		return internalError("create export", err)
+	}
+	var detail string
+	switch {
+	case n.ByUser >= int64(s.exportCaps.perUser):
+		detail = fmt.Sprintf("You already have %d exports queued or running. Wait for one to finish or cancel one.", n.ByUser)
+	case n.ByProject >= int64(s.exportCaps.perProject):
+		detail = fmt.Sprintf("This project already has %d exports queued or running. Wait for one to finish.", n.ByProject)
+	default:
+		return nil
+	}
+	p := identity.ErrRetryAfter(identity.CodeRateLimited, exportRetryAfter)
+	p.Detail = detail
+	return p
 }
 
 // ownExport loads an export of the session's user on a project they can
@@ -529,20 +598,53 @@ type ExportWorker struct {
 	store  ExportStore
 	logger *slog.Logger
 	now    func() time.Time
+	limits exec.Limits   // ClickHouse limits of each export query
+	slots  *exec.Limiter // exports of one project running at once
 }
 
 // NewExportWorker returns the export worker.
 func NewExportWorker(ch driver.Conn, pool db.DBTX, store ExportStore, logger *slog.Logger) *ExportWorker {
-	return &ExportWorker{ch: ch, pool: pool, store: store, logger: logger, now: time.Now}
+	return &ExportWorker{
+		ch: ch, pool: pool, store: store, logger: logger, now: time.Now,
+		limits: exec.DefaultLimits[exec.Export], slots: exec.NewLimiter(ExportsPerProjectRunning),
+	}
+}
+
+// WithLimits sets what one export query may read in ClickHouse.
+func (w *ExportWorker) WithLimits(c config.ExportsConfig) *ExportWorker {
+	if c.MaxRowsToRead > 0 {
+		w.limits.MaxRowsRead = uint64(c.MaxRowsToRead) //nolint:gosec // checked > 0
+	}
+	if c.MaxBytesToRead > 0 {
+		w.limits.MaxBytesRead = uint64(c.MaxBytesToRead) //nolint:gosec // checked > 0
+	}
+	return w
 }
 
 // Timeout leaves room for a million rows.
 func (*ExportWorker) Timeout(*river.Job[ExportArgs]) time.Duration { return exportJobTimeout }
 
 // Work writes the export. A cancelled export ends the job without a file; a
-// failure is retried, and marks the export failed on the last attempt.
+// failure is retried, and marks the export failed on the last attempt. While
+// another export of the same project runs in this process the job is
+// snoozed, which costs no attempt.
 func (w *ExportWorker) Work(ctx context.Context, job *river.Job[ExportArgs]) error {
 	q := db.New(w.pool)
+	cur, err := q.GetRequestExport(ctx, job.Args.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if cur.Status != ExportQueued && cur.Status != ExportRunning {
+		return nil // cancelled before it started, or already done
+	}
+	release, ok := w.slots.TryAcquire(cur.ProjectID)
+	if !ok {
+		return river.JobSnooze(exportSlotWait)
+	}
+	defer release()
 	row, err := q.StartRequestExport(ctx, job.Args.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // cancelled before it started, or already done
@@ -566,11 +668,16 @@ func (w *ExportWorker) Work(ctx context.Context, job *river.Job[ExportArgs]) err
 	return river.JobCancel(err)
 }
 
-// exportCtx bounds the ClickHouse side of one export.
-func exportCtx(ctx context.Context) (context.Context, context.CancelFunc) {
-	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
-		"max_execution_time": int(exportJobTimeout.Seconds()),
-	}))
+// exportCtx bounds the ClickHouse side of one export with the export
+// workload's read limits (read-only, max_rows_to_read, max_bytes_to_read,
+// failing when passed), the project's quota key and a log_comment naming the
+// project and the user who asked.
+func (w *ExportWorker) exportCtx(ctx context.Context, row db.RequestExport) (context.Context, context.CancelFunc) {
+	tags := exec.Tags{Project: row.ProjectID, Surface: "export", Workload: exec.Export}
+	if row.CreatedBy != nil {
+		tags.Principal = "user:" + row.CreatedBy.String()
+	}
+	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(exec.Settings(w.limits, tags.Comment())), exec.QuotaKey(row.ProjectID))
 	return context.WithTimeout(ctx, exportJobTimeout)
 }
 
@@ -585,7 +692,7 @@ func (w *ExportWorker) write(ctx context.Context, q *db.Queries, row db.RequestE
 		return fmt.Errorf("export filter: %w", err)
 	}
 	cond := strings.Join(clauses, " AND ")
-	cctx, cancel := exportCtx(ctx)
+	cctx, cancel := w.exportCtx(ctx, row)
 	defer cancel()
 
 	var total uint64

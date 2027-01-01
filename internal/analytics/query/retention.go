@@ -61,7 +61,7 @@ func (s *Service) retention(ctx context.Context, _ *retentionInput) (*retentionO
 	if _, ok := authz.TargetFromContext(ctx); !ok {
 		return nil, identity.Err(identity.CodeUnauthenticated)
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, retention.TablesQuery)
 	if err != nil {

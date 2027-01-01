@@ -192,7 +192,9 @@ func TestRequestExports(t *testing.T) {
 	verifier := apikeys.NewVerifier(q, apikeys.Options{Size: 100, TTL: time.Minute, NegativeTTL: time.Minute}, logger, nil)
 	guard := authz.NewGuard(client, authz.NewPGResolver(pool), authz.GuardOptions{}, logger)
 	api.UseMiddleware(query.AuthMiddleware(api, verifier, guard))
-	query.Register(api, query.NewService(conn, q).WithExports(pool, jobClient, hooked), guard)
+	svc := query.NewService(conn, q).WithExports(pool, jobClient, hooked).
+		WithExportLimits(config.ExportsConfig{MaxActivePerUser: 3, MaxActivePerProject: 4})
+	query.Register(api, svc, guard)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
@@ -265,6 +267,43 @@ func TestRequestExports(t *testing.T) {
 	}
 	if code := do(http.MethodPost, "/api/v1/exports/"+early.ID+"/cancel", alice, nil, &cancelled); code != http.StatusOK || cancelled.Status != query.ExportCancelled {
 		t.Fatalf("cancel again = %d %+v", code, cancelled)
+	}
+
+	// A user may have 3 exports queued or running and the project 4; the
+	// next answers 429 rate_limited until one is cancelled or finishes.
+	rateLimited := func(user uuid.UUID) {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+exports, strings.NewReader(`{"range":"1h"}`))
+		req.Header.Set("X-Test-User", user.String())
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var p struct {
+			Code string `json:"code"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&p)
+		if resp.StatusCode != http.StatusTooManyRequests || p.Code != "rate_limited" || resp.Header.Get("Retry-After") == "" {
+			t.Fatalf("create over the cap = %d %q %v", resp.StatusCode, p.Code, resp.Header)
+		}
+	}
+	var queued []string
+	for range 3 {
+		queued = append(queued, create(bob, map[string]any{"range": "1h"}).ID)
+	}
+	rateLimited(bob)
+	queued = append(queued, create(alice, map[string]any{"range": "1h"}).ID)
+	rateLimited(alice)
+	for i, id := range queued {
+		user := bob
+		if i == 3 {
+			user = alice
+		}
+		if code := do(http.MethodPost, "/api/v1/exports/"+id+"/cancel", user, nil, nil); code != http.StatusOK {
+			t.Fatalf("cancel queued %s: %d", id, code)
+		}
 	}
 
 	runCtx, stop := context.WithCancel(ctx)

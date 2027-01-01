@@ -63,7 +63,7 @@ func (s *Service) logPatterns(ctx context.Context, in *logPatternsInput) (*logPa
 		return nil, err
 	}
 	limit := min(max(in.Limit, 1), maxLogPatterns)
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, `
 		SELECT pattern, any(message_template != ''), count() AS n,

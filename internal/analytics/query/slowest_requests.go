@@ -76,7 +76,7 @@ func (s *Service) slowestRequests(ctx context.Context, in *slowestRequestsInput)
 	if err != nil {
 		return nil, err
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, query, args...)
 	if err != nil {

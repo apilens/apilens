@@ -335,7 +335,7 @@ func (s *Service) resources(ctx context.Context, in *resourcesInput) (*resources
 	}}
 	got := map[int64]ResourcePoint{}
 	if s.ch != nil {
-		qctx, cancel := queryCtx(ctx)
+		qctx, cancel := s.queryCtx(ctx)
 		defer cancel()
 		if got, err = s.resourcePoints(qctx, metric, w, where, args); err != nil {
 			return nil, err

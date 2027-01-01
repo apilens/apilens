@@ -215,7 +215,7 @@ func (s *Service) traces(ctx context.Context, in *tracesInput) (*tracesOutput, e
 	b := &out.Body
 	b.Range, b.From, b.To, b.Traces = w.name, w.from, w.to, []traceRow{}
 	var last traceCursor
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	g, gctx := errgroup.WithContext(qctx)
 	g.Go(func() error {
@@ -318,7 +318,7 @@ func (s *Service) dependencies(ctx context.Context, in *dependenciesInput) (*dep
 	b.Range, b.From, b.To = w.name, w.from, w.to
 	b.Kinds, b.Dependencies = []dependencyKindRow{}, []dependencyRow{}
 	var groups uint64
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	g, gctx := errgroup.WithContext(qctx)
 	g.Go(func() error {
@@ -431,7 +431,7 @@ func (s *Service) dependencySpans(ctx context.Context, in *dependencySpansInput)
 	out := &dependencySpansOutput{}
 	b := &out.Body
 	b.Range, b.From, b.To, b.Spans = w.name, w.from, w.to, []dependencySpanRow{}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, `
 		SELECT trace_id, span_id, name, service_name, timestamp, duration_ms, status, root_method, root_path, consumer_id, attributes

@@ -108,7 +108,7 @@ func (s *Service) dependencyStatus(ctx context.Context, in *dependencyStatusInpu
 	out := &dependencyStatusOutput{}
 	b := &out.Body
 	b.Range, b.From, b.To, b.Codes = w.name, w.from, w.to, []dependencyStatusCode{}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	var (
 		est                                                          spanEstimateScan

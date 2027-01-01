@@ -96,7 +96,7 @@ func (s *Service) dependencyLatency(ctx context.Context, in *dependencyLatencyIn
 	b.Range, b.From, b.To, b.Dependencies = w.name, w.from, w.to, []dependencyLatencyRow{}
 	const group = "dep_kind, dep_system, dep_target, dep_operation"
 	var groups uint64
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	g, gctx := errgroup.WithContext(qctx)
 	g.Go(func() error {

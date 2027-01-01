@@ -71,7 +71,7 @@ func (s *Service) ingestStatus(ctx context.Context, _ *ingestStatusInput) (*inge
 		return nil, identity.Err(identity.CodeUnauthenticated)
 	}
 	where, args := tenantFilter(t.ProjectID, "")
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	var (
 		count, count1h uint64

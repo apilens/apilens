@@ -430,7 +430,7 @@ func (s *Service) rumReplays(ctx context.Context, in *rumReplaysInput) (*rumRepl
 	out := &rumReplaysOutput{}
 	b := &out.Body
 	b.Range, b.From, b.To, b.Replays = w.name, w.from, w.to, []rumReplay{}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 
 	// The inner query picks the sessions with a segment in the window (and,
@@ -495,7 +495,7 @@ func (s *Service) rumReplay(ctx context.Context, in *RumReplayPath) (*rumReplayO
 	out := &rumReplayOutput{}
 	b := &out.Body
 	b.Segments, b.Events = []rumReplaySegment{}, []rumReplayEvent{}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 
 	segments, err := s.ch.Query(qctx,
@@ -582,7 +582,7 @@ func (s *Service) rumReplaySegments(ctx context.Context, in *rumReplaySegmentsIn
 	out := &rumReplaySegmentsOutput{}
 	b := &out.Body
 	b.Segments = []rumReplaySegmentEvents{}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 
 	// The sizes first, without the payloads: they say where the page ends.

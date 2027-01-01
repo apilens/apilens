@@ -160,7 +160,7 @@ func (s *Service) appTraffic(ctx context.Context, in *appTrafficInput) (*appTraf
 	tenant, targs := tenantFilter(p.ProjectID, in.Env)
 	where, args := rules.withoutExcluded(tenant, targs)
 
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	cur, err := s.appTotals(qctx, rules, tenant, targs, where, args, w)
 	if err != nil {

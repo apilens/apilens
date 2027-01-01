@@ -75,7 +75,7 @@ func (s *Service) anonymousCallers(ctx context.Context, in *anonymousCallersInpu
 	where += " AND timestamp >= ? AND timestamp < ? AND consumer_id = ''"
 	args = append(args, w.from, w.to)
 
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 
 	if err := s.ch.QueryRow(qctx, `SELECT `+rawSplit+` FROM api_requests WHERE `+where, args...).

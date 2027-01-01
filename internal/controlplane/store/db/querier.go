@@ -39,6 +39,8 @@ type Querier interface {
 	// The project's keys that still work: not revoked and not expired
 	// (ingest.max_keys_per_project counts these).
 	CountActiveProjectAPIKeys(ctx context.Context, projectID uuid.UUID) (int32, error)
+	// Exports queued or running since @since, of the user and of the project.
+	CountActiveRequestExports(ctx context.Context, arg CountActiveRequestExportsParams) (CountActiveRequestExportsRow, error)
 	// The restarts of an app in a window, for the restarts alert metric:
 	// restart, oom and suspected_oom events, with the workers of one container
 	// ended by the same heartbeat (same container_id and at) counted once.
@@ -676,6 +678,9 @@ type Querier interface {
 	LockProjectSlug(ctx context.Context, slug string) error
 	// The project being purged, row-locked with its purge for the final step.
 	LockPurgingProject(ctx context.Context, id uuid.UUID) (LockPurgingProjectRow, error)
+	// Serializes export creation per key (a user or a project) until the end of
+	// the transaction, so the active-export caps hold under parallel creates.
+	LockRequestExportKey(ctx context.Context, key string) error
 	// Serializes the transactions that save an enforcing connection, so two
 	// organizations cannot both start enforcing one domain.
 	LockSSOEnforcement(ctx context.Context) error

@@ -145,7 +145,7 @@ func (s *Service) latencySummary(ctx context.Context, project uuid.UUID, table, 
 // fixed values, never from input.
 func (s *Service) latencyReport(ctx context.Context, project uuid.UUID, w window, table, ts, agg, where string, args []any, rawWhere string, rawArgs []any) (LatencySummary, []latencyPoint, []latencyBucket, error) {
 	seconds := int(w.bucket.Seconds())
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 
 	summary, err := s.latencySummary(qctx, project, table, agg, where, args, rawWhere, rawArgs)

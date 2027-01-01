@@ -142,7 +142,7 @@ func (s *Service) requestTimeline(ctx context.Context, in *requestTimelineInput)
 	if err != nil {
 		return nil, err
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	// seconds comes from timelineSteps, never from input.
 	rows, err := s.ch.Query(qctx, fmt.Sprintf(`

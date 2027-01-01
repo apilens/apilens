@@ -114,7 +114,7 @@ func (s *Service) deployChanges(ctx context.Context, in *DeployChangesInput) (*d
 	}
 	where += " AND deployed_at >= ? AND deployed_at < ?"
 	args = append(args, w.from, w.to)
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	var total uint64
 	if err := s.ch.QueryRow(qctx, `SELECT count() FROM api_deploys WHERE `+where, args...).Scan(&total); err != nil {

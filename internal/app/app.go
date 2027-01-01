@@ -466,7 +466,7 @@ func (a *App) initExports(context.Context) (modules.Service, error) {
 		return nil, err
 	}
 	a.workers.Queue(query.ExportQueue, query.ExportQueueWorkers)
-	jobs.Register(a.workers, query.NewExportWorker(a.chConn, a.pool, store, a.logger))
+	jobs.Register(a.workers, query.NewExportWorker(a.chConn, a.pool, store, a.logger).WithLimits(a.cfg.Exports))
 	jobs.Register(a.workers, query.NewExportCleanupWorker(a.pool, store, a.logger))
 	a.workers.Periodic(query.ExportCleanupInterval, query.ExportCleanupArgs{})
 	return nil, nil
@@ -635,7 +635,7 @@ func (a *App) initQuery(ctx context.Context) (modules.Service, error) {
 	// keys still work on the ?project= operations.
 	guard := a.guard()
 	api.UseMiddleware(query.AuthMiddleware(api, a.verifier, guard))
-	svc := query.NewService(a.chConn, a.queries).WithQuota(a.cfg.Ingest.Quota)
+	svc := query.NewService(a.chConn, a.queries).WithQuota(a.cfg.Ingest.Quota).WithReadLimits(a.cfg.Query).WithExportLimits(a.cfg.Exports)
 	if replays, err := a.replayStore(ctx); err != nil {
 		return nil, err
 	} else if replays != nil {

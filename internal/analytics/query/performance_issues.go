@@ -57,7 +57,7 @@ func (s *Service) performanceEvidence(ctx context.Context, project uuid.UUID, w 
 	// The fingerprint leads the sort key after the project; the app narrows it.
 	where += " AND fingerprint = ? AND fingerprint_version = ? AND app_id = ? AND timestamp >= ? AND timestamp < ?"
 	args = append(args, r.key.fingerprint, r.key.version, r.key.app, w.from, w.to, issueSamples)
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	cur, err := s.ch.Query(qctx, `SELECT timestamp, environment, trace_id, span_id, parent_span_id, calls, total_ms, max_ms, subject,
 			dep_system, dep_target, root_method, root_path, consumer_id

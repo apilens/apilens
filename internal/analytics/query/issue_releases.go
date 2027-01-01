@@ -304,7 +304,7 @@ func (s *Service) releaseIssues(ctx context.Context, in *releaseIssuesInput) (*r
 
 	// Occurrences per Fingerprint in the release, from the release rollup.
 	where, args := releaseFilter(rc.project, rc.row.AppID, in.Environment, version)
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	cur, err := s.ch.Query(qctx, `
 		SELECT app_id, fingerprint_version, fingerprint, sum(occurrences) AS n FROM api_release_errors_1m
