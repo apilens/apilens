@@ -262,6 +262,25 @@ func (l *Limiter) ClientIP(ctx huma.Context) netip.Addr {
 			hops = append(hops, strings.Split(value, ",")...)
 		}
 	})
+	return l.forwardedIP(ip, hops)
+}
+
+// RequestIP is ClientIP for a plain net/http handler (the ingest edge).
+func (l *Limiter) RequestIP(r *http.Request) netip.Addr {
+	ip := parseAddr(r.RemoteAddr)
+	if !ip.IsValid() || !l.trusted(ip) {
+		return ip
+	}
+	var hops []string
+	for _, v := range r.Header.Values("X-Forwarded-For") {
+		hops = append(hops, strings.Split(v, ",")...)
+	}
+	return l.forwardedIP(ip, hops)
+}
+
+// forwardedIP walks the X-Forwarded-For hops of a request whose TCP peer ip
+// is a trusted proxy, from the right, to the first untrusted address.
+func (l *Limiter) forwardedIP(ip netip.Addr, hops []string) netip.Addr {
 	for i := len(hops) - 1; i >= 0; i-- {
 		hop := parseAddr(strings.TrimSpace(hops[i]))
 		if !hop.IsValid() {

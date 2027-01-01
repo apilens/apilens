@@ -576,6 +576,12 @@ func newPurger(pool *pgxpool.Pool, conn driver.Conn, vk valkey.Client, files pur
 func (a *App) initEdge(ctx context.Context) (modules.Service, error) {
 	edge := ingest.New(a.verifier, a.apps, a.sink, a.cfg.Ingest, a.logger, a.registry).WithPrivacy(a.privacy).WithInboundFilters(a.filters).WithMetadata(a.queries).
 		WithCapture(capture.NewResolver(a.queries, a.cfg.Ingest.AppCacheTTL))
+	// The per-IP limits see the client behind identity.rate_limits.trusted_proxies.
+	limiter, err := a.rateLimiter()
+	if err != nil {
+		return nil, err
+	}
+	edge.WithClientIP(limiter.RequestIP)
 	// Config validation guarantees Valkey when a project quota is set.
 	// Per-key rate limits (api_keys.rate_limit_per_minute) share the same
 	// buckets, so the quota is installed whenever Valkey is; without Valkey

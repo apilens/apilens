@@ -255,11 +255,16 @@ func (e *Edge) authenticateRum(r *http.Request) (apikeys.Principal, *apiError) {
 	if raw == "" {
 		return apikeys.Principal{}, errAuth()
 	}
+	ip, aerr := e.authGate(r)
+	if aerr != nil {
+		return apikeys.Principal{}, aerr
+	}
 	p, err := e.verifier.Verify(apikeys.WithUse(r.Context(), apikeys.Use{SDK: "browser"}), raw)
 	switch {
 	case errors.Is(err, apikeys.ErrProjectDeleted):
 		return apikeys.Principal{}, &apiError{status: http.StatusForbidden, Code: "project_deleted", Detail: "The key's project was deleted"}
 	case errors.Is(err, apikeys.ErrInvalidKey):
+		e.authFailed(ip)
 		return apikeys.Principal{}, errAuth()
 	case err != nil:
 		e.logger.Error("api key verification unavailable", "error", err)

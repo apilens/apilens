@@ -71,6 +71,9 @@ type Edge struct {
 	logger   *slog.Logger
 	now      func() time.Time
 
+	clientIP     func(*http.Request) netip.Addr // client IP for the per-IP limits
+	authFailures *ipBuckets                     // nil: unknown keys are not limited per IP
+
 	heartbeats     HeartbeatStore // nil: /v1/heartbeat answers 503
 	heartbeatCache HeartbeatCache // nil: no heartbeat rate limit or last-seen key
 	liveness       livenessGate   // throttles instances recorded from data (liveness.go)
@@ -102,6 +105,8 @@ type Edge struct {
 func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.IngestConfig, logger *slog.Logger, reg prometheus.Registerer) *Edge {
 	e := &Edge{
 		verifier: verifier, apps: apps, sink: sink, cfg: cfg, logger: logger, now: time.Now,
+		clientIP:     func(r *http.Request) netip.Addr { return peerIP(r.RemoteAddr) },
+		authFailures: newIPBuckets(cfg.AuthFailuresPerIP),
 		records: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "apilens_ingest_records_total", Help: "Ingested records by signal and result.",
 		}, []string{"signal", "result"}),
@@ -109,7 +114,7 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 			Name: "apilens_ingest_batches_total", Help: "Ingest calls by signal and HTTP status.",
 		}, []string{"signal", "code"}),
 		rejected: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "apilens_ingest_rejected_total", Help: "Ingest calls refused by a per-project quota (by limit) or because ingest is paused for the project (project_paused).",
+			Name: "apilens_ingest_rejected_total", Help: "Ingest calls refused by a per-project quota (by limit), because ingest is paused for the project (project_paused) or because their client IP sent too many invalid API keys (auth_failures_per_ip).",
 		}, []string{"reason"}),
 		truncated: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "apilens_ingest_truncated_total", Help: "Request record fields cut to the server-side cap, by field.",
@@ -135,6 +140,7 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 	}
 	e.appRejected.WithLabelValues(ReasonEnvironmentNotAllowed)
 	e.rejected.WithLabelValues(CodeProjectPaused)
+	e.rejected.WithLabelValues(ReasonAuthFailuresPerIP)
 	for _, f := range truncatedFields {
 		e.truncated.WithLabelValues(f)
 	}
@@ -222,11 +228,16 @@ func (e *Edge) authenticate(r *http.Request) (apikeys.Principal, *apiError) {
 	if raw == "" {
 		return apikeys.Principal{}, errAuth()
 	}
+	ip, aerr := e.authGate(r)
+	if aerr != nil {
+		return apikeys.Principal{}, aerr
+	}
 	p, err := e.verifier.Verify(apikeys.WithUse(r.Context(), e.keyUse(r)), raw)
 	switch {
 	case errors.Is(err, apikeys.ErrProjectDeleted):
 		return apikeys.Principal{}, &apiError{status: http.StatusForbidden, Code: "project_deleted", Detail: "The key's project was deleted"}
 	case errors.Is(err, apikeys.ErrInvalidKey):
+		e.authFailed(ip)
 		return apikeys.Principal{}, errAuth()
 	case err != nil:
 		e.logger.Error("api key verification unavailable", "error", err)

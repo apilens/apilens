@@ -177,6 +177,13 @@ type IngestConfig struct {
 	// keys of a project; creating one more answers key_limit_reached. 0
 	// disables it.
 	MaxKeysPerProject int `koanf:"max_keys_per_project"`
+	// AuthFailuresPerIP bounds the ingest calls refused for an unknown API
+	// key (401) per client IP: a token bucket of Limit refilled over Window,
+	// kept in each ingest process. Once it is empty, calls from that IP get
+	// 429 before their key is looked up, so a flood of made-up keys does not
+	// reach Postgres. The client IP honours
+	// identity.rate_limits.trusted_proxies. A zero Limit disables it.
+	AuthFailuresPerIP RateLimit `koanf:"auth_failures_per_ip"`
 }
 
 // QuotaConfig caps how much one project may ingest. Each limit is a token
@@ -591,6 +598,9 @@ func Defaults() map[string]any {
 
 		"access.max_direct_members_per_project": 500,
 
+		"ingest.auth_failures_per_ip.limit":  60,
+		"ingest.auth_failures_per_ip.window": "1m",
+
 		"integrations.allow_any_repository_host": false,
 
 		"sections.incidents":             false,
@@ -766,6 +776,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Ingest.MaxKeysPerProject < 0 {
 		errs = append(errs, errors.New("ingest.max_keys_per_project must be >= 0 (0 disables)"))
+	}
+	if l := c.Ingest.AuthFailuresPerIP; l.Limit < 0 || (l.Limit > 0 && l.Window <= 0) {
+		errs = append(errs, errors.New("ingest.auth_failures_per_ip: limit must be >= 0 (0 disables) and window > 0"))
 	}
 	if c.Access.MaxDirectMembersPerProject < 0 {
 		errs = append(errs, errors.New("access.max_direct_members_per_project must be >= 0 (0 disables)"))
