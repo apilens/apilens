@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -836,12 +837,18 @@ func exportRecord(record []string, r requestRow) []string {
 	return record
 }
 
-// csvText guards a text cell against spreadsheet formula injection: a cell
-// starting with =, +, -, @, tab or carriage return gets a leading quote, as
-// OWASP recommends. Everything else, redaction markers included, is written
+// csvText guards a text cell against spreadsheet formula injection, as
+// OWASP recommends: a cell starting with a tab, carriage return or line
+// feed, or whose first character after leading white space is =, +, -, @,
+// | or %, gets a leading quote (spreadsheets skip the white space when they
+// parse a formula). Everything else, redaction markers included, is written
 // as stored.
 func csvText(s string) string {
-	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+	if s == "" {
+		return s
+	}
+	t := strings.TrimLeftFunc(s, unicode.IsSpace)
+	if strings.ContainsRune("\t\r\n", rune(s[0])) || t != "" && strings.ContainsRune("=+-@|%", rune(t[0])) {
 		return "'" + s
 	}
 	return s
