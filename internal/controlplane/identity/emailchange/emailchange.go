@@ -131,6 +131,22 @@ func (s *Service) Start(ctx context.Context, id uuid.UUID, newEmail string) (Pen
 	return Pending{Email: issued.Row.Email, ExpiresAt: issued.Row.ExpiresAt}, nil
 }
 
+// PendingEmail returns the address user id's pending email change sent its
+// code to, or "" when there is none. The confirm endpoint limits guesses per
+// that address.
+func (s *Service) PendingEmail(ctx context.Context, id uuid.UUID) (string, error) {
+	pending, err := s.q.GetLatestUnconsumedEmailTokenForUser(ctx, db.GetLatestUnconsumedEmailTokenForUserParams{
+		UserID: &id, Intent: string(emailauth.IntentChangeEmail),
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("emailchange: get pending: %w", err)
+	}
+	return pending.Email, nil
+}
+
 // Confirm checks code against user id's pending email change and, when it
 // matches, makes the new address the user's (verified) email, revokes every
 // session outside currentSession's family, audits email.changed and alerts

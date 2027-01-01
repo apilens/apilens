@@ -140,6 +140,11 @@ describe("requestEmailChange", () => {
     startEmailChange.mockRejectedValue(new ApiError({ status: 400, code: "invalid_request" }));
     expect(await actions.requestEmailChange("you@example.com")).toMatchObject({ ok: false, error: expect.stringMatching(/different/) });
   });
+
+  it("answers reauth_required so the page can ask the user to confirm it's them", async () => {
+    startEmailChange.mockRejectedValue(new ApiError({ status: 403, code: "reauth_required" }));
+    expect(await actions.requestEmailChange("new@example.com")).toMatchObject({ ok: false, code: "reauth_required" });
+  });
 });
 
 describe("confirmEmailChange", () => {

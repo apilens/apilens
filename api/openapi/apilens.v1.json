@@ -54896,7 +54896,7 @@
     },
     "/api/v1/users/me/email/change": {
       "post": {
-        "description": "Emails a 6-digit code to `new_email`; confirm it with `/users/me/email/confirm`. A new request replaces the pending one. Answers `email_taken` when another account uses the address, and `invalid_request` when it is already the user's.",
+        "description": "Emails a 6-digit code to `new_email`; confirm it with `/users/me/email/confirm`. A new request replaces the pending one. Answers `email_taken` when another account uses the address, and `invalid_request` when it is already the user's. Needs a recent sign-in (`identity.sensitive_action_max_age`, 403 `reauth_required` otherwise; see `/auth/reauth`). Limited per user (`identity.rate_limits.email_change_per_user`) and per new address (`email_start_per_email`); 429 `rate_limited` with Retry-After.",
         "operationId": "start-email-change",
         "requestBody": {
           "content": {
@@ -54946,6 +54946,19 @@
               "unauthenticated"
             ]
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `reauth_required`.",
+            "x-apilens-codes": [
+              "reauth_required"
+            ]
+          },
           "409": {
             "content": {
               "application/problem+json": {
@@ -54957,6 +54970,28 @@
             "description": "Conflict. Codes: `email_taken`.",
             "x-apilens-codes": [
               "email_taken"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
             ]
           },
           "500": {
@@ -54986,7 +55021,7 @@
     },
     "/api/v1/users/me/email/confirm": {
       "post": {
-        "description": "Checks the code sent to the new address and makes it the account's verified email. Every other session is signed out and the old address gets a security alert. Audited as `email.changed`.",
+        "description": "Checks the code sent to the new address and makes it the account's verified email. Every other session is signed out and the old address gets a security alert. Audited as `email.changed`. Limited per user (`identity.rate_limits.email_change_per_user`) and per pending address (`code_verify_per_email`, shared with sign-in code checks); 429 `rate_limited` with Retry-After.",
         "operationId": "confirm-email-change",
         "requestBody": {
           "content": {
@@ -55058,7 +55093,7 @@
                 }
               }
             },
-            "description": "Too Many Requests. Codes: `too_many_attempts`.",
+            "description": "Too Many Requests. Codes: `rate_limited`, `too_many_attempts`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying; mirrors `retry_after`.",
@@ -55069,6 +55104,7 @@
               }
             },
             "x-apilens-codes": [
+              "rate_limited",
               "too_many_attempts"
             ]
           },

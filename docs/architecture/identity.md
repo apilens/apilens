@@ -551,7 +551,8 @@ Some API operations need a sign-in less than
 `identity.sensitive_action_max_age` (10 min) old, like GitHub's sudo mode
 (D12 in #753): creating and rotating an API key, deleting and restoring a
 project, renaming its slug, granting, changing and removing a project role,
-and changing the default access. `authz.RequireRecentAuth(api, maxAge)` (beside
+and changing the default access; in identity, starting an email change.
+`authz.RequireRecentAuth(api, maxAge)` (beside
 `RequireProject` in `internal/controlplane/authz/require.go`) compares the access token's
 `auth_time` with the clock and answers `reauth_required` (403) when the
 sign-in is older, or when the token has no `auth_time` (issued before the
@@ -715,10 +716,15 @@ Implemented by `internal/controlplane/identity/email_change.go` and
    change of the user stops working. It answers `invalid_request` when the
    address is already the user's, and `email_taken` (409) when another active
    account has it. This is the one place identity reveals that an address is
-   in use, and only to a signed-in user changing their own email.
+   in use, and only to a signed-in user changing their own email. It needs a
+   recent sign-in (`reauth_required` otherwise), so a stolen session cannot
+   move the account, and is limited per user (`email_change_per_user`) and per
+   new address (`email_start_per_email`), so it cannot bomb an address.
 2. `POST /api/v1/users/me/email/confirm` `{code}` checks the code against the
    user's pending change (`invalid_code`, `code_expired`,
-   `too_many_attempts` as for sign-in codes). On success it sets the new
+   `too_many_attempts` as for sign-in codes), limited per user
+   (`email_change_per_user`) and per pending address (`code_verify_per_email`,
+   the same bucket as sign-in code checks). On success it sets the new
    email (verified), signs out every session except the current one (reason
    `email_changed`), retires outstanding sign-in emails to the old address,
    sends a `security_change` alert (`email_changed`) to the old address and

@@ -346,6 +346,9 @@ type RateLimitsConfig struct {
 	SSOLookupPerIP      RateLimit `koanf:"sso_lookup_per_ip"`
 	PasskeyLoginPerIP   RateLimit `koanf:"passkey_login_per_ip"` // passkey sign-in options and verify, each
 	SlugCheckPerUser    RateLimit `koanf:"slug_check_per_user"`  // slug availability checks
+	// EmailChangePerUser limits each of the email change start and confirm
+	// requests per user.
+	EmailChangePerUser RateLimit `koanf:"email_change_per_user"`
 	// RecoveryRequestPerEmail limits account recovery requests per address.
 	RecoveryRequestPerEmail RateLimit `koanf:"recovery_request_per_email"`
 	// RecoveryPerIP limits each recovery endpoint (request, status,
@@ -623,6 +626,8 @@ func Defaults() map[string]any {
 		"identity.rate_limits.passkey_login_per_ip.window":       "15m",
 		"identity.rate_limits.slug_check_per_user.limit":         60,
 		"identity.rate_limits.slug_check_per_user.window":        "1m",
+		"identity.rate_limits.email_change_per_user.limit":       10,
+		"identity.rate_limits.email_change_per_user.window":      "15m",
 		"identity.rate_limits.recovery_request_per_email.limit":  3,
 		"identity.rate_limits.recovery_request_per_email.window": "1h",
 		"identity.rate_limits.recovery_per_ip.limit":             20,
@@ -924,6 +929,7 @@ func (r RateLimitsConfig) validate() []error {
 		{"invitation_lookup_per_ip", r.InvitationLookupPerIP},
 		{"passkey_login_per_ip", r.PasskeyLoginPerIP},
 		{"slug_check_per_user", r.SlugCheckPerUser},
+		{"email_change_per_user", r.EmailChangePerUser},
 		{"recovery_request_per_email", r.RecoveryRequestPerEmail},
 		{"recovery_per_ip", r.RecoveryPerIP},
 	}

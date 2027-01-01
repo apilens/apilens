@@ -900,7 +900,10 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		WithRateLimit(limiter, ratelimit.Rate(a.cfg.Identity.RateLimits.SecondFactorPerUser)).
 		Register(a.server.API())
 	codes := emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode})
-	identity.NewEmailChange(emailchange.New(a.pool, codes, a.jobs), a.logger).Register(a.server.API())
+	identity.NewEmailChange(emailchange.New(a.pool, codes, a.jobs), a.logger).
+		WithRecentAuth(authz.RequireRecentAuth(a.server.API(), a.cfg.Identity.SensitiveActionMaxAge)).
+		WithRateLimit(limiter, a.cfg.Identity.RateLimits).
+		Register(a.server.API())
 	rp, err := passkey.NewRelyingParty(a.cfg.Identity.WebAuthn)
 	if err != nil {
 		return nil, err

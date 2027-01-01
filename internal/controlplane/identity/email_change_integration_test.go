@@ -5,6 +5,7 @@ package identity
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -20,15 +21,24 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/identity/session"
 	"github.com/apilens/apilens/internal/controlplane/identity/store/db"
 	"github.com/apilens/apilens/internal/controlplane/identity/token"
+	"github.com/apilens/apilens/internal/platform/cache"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/email"
 	"github.com/apilens/apilens/internal/platform/jobs"
+	"github.com/apilens/apilens/internal/platform/ratelimit"
 	"github.com/apilens/apilens/internal/testutil"
 )
 
 // setupEmailChange serves the account and email change endpoints over real
 // Postgres (users, sessions, auth_email_tokens, audit_events, River jobs).
 func setupEmailChange(t *testing.T) *meFixture {
+	t.Helper()
+	return setupEmailChangeLimited(t, nil)
+}
+
+// setupEmailChangeLimited is setupEmailChange with the endpoints limited by
+// limits over a real Valkey; nil: no limits.
+func setupEmailChangeLimited(t *testing.T, limits *config.RateLimitsConfig) *meFixture {
 	t.Helper()
 	f := setupMe(t)
 	reg := jobs.NewRegistry()
@@ -38,7 +48,20 @@ func setupEmailChange(t *testing.T) *meFixture {
 		t.Fatal(err)
 	}
 	codes := emailauth.New(emailauth.NewStore(f.pool), emailauth.Options{})
-	NewEmailChange(emailchange.New(f.pool, codes, jc), testutil.Logger(t)).Register(f.api)
+	ec := NewEmailChange(emailchange.New(f.pool, codes, jc), testutil.Logger(t))
+	if limits != nil {
+		vk, err := cache.Connect(f.ctx, testutil.Valkey(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(vk.Close)
+		limiter, err := ratelimit.New(vk, testutil.Logger(t), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ec.WithRateLimit(limiter, *limits)
+	}
+	ec.Register(f.api)
 	return f
 }
 
@@ -287,4 +310,62 @@ func TestEmailChangeTooManyAttempts(t *testing.T) {
 	if resp.Code != http.StatusTooManyRequests || emailChangeProblemCode(t, resp) != CodeTooManyAttempts {
 		t.Fatalf("right code after lockout: status = %d: %s", resp.Code, resp.Body)
 	}
+}
+
+// TestEmailChangeRateLimits: start is limited per user and per new address
+// (no email bombing), confirm per user and per pending address.
+func TestEmailChangeRateLimits(t *testing.T) {
+	limits := config.RateLimitsConfig{
+		EmailChangePerUser: config.RateLimit{Limit: 3, Window: time.Minute},
+		EmailStartPerEmail: config.RateLimit{Limit: 2, Window: time.Minute},
+		CodeVerifyPerEmail: config.RateLimit{Limit: 2, Window: time.Minute},
+	}
+	limited := func(t *testing.T, resp *httptest.ResponseRecorder, what string) {
+		t.Helper()
+		if resp.Code != http.StatusTooManyRequests || emailChangeProblemCode(t, resp) != CodeRateLimited || resp.Header().Get("Retry-After") == "" {
+			t.Fatalf("%s: status = %d: %s, want 429 rate_limited", what, resp.Code, resp.Body)
+		}
+	}
+
+	t.Run("start per address", func(t *testing.T) {
+		f := setupEmailChangeLimited(t, &limits)
+		_, a := f.signIn(t, "a@example.com")
+		_, b := f.signIn(t, "b@example.com")
+		for _, auth := range []string{a, b} {
+			if resp := f.api.Post(EmailChangePath, auth, map[string]any{"new_email": "target@example.com"}); resp.Code != http.StatusAccepted {
+				t.Fatalf("change: status = %d: %s", resp.Code, resp.Body)
+			}
+		}
+		// A third request from either account, in any case, is one too many.
+		limited(t, f.api.Post(EmailChangePath, a, map[string]any{"new_email": "Target@Example.com"}), "third email to the address")
+		if resp := f.api.Post(EmailChangePath, a, map[string]any{"new_email": "other@example.com"}); resp.Code != http.StatusAccepted {
+			t.Fatalf("another address: status = %d: %s", resp.Code, resp.Body)
+		}
+	})
+
+	t.Run("start per user", func(t *testing.T) {
+		f := setupEmailChangeLimited(t, &limits)
+		_, auth := f.signIn(t, "busy@example.com")
+		for i := range 3 {
+			if resp := f.api.Post(EmailChangePath, auth, map[string]any{"new_email": fmt.Sprintf("n%d@example.com", i)}); resp.Code != http.StatusAccepted {
+				t.Fatalf("change %d: status = %d: %s", i, resp.Code, resp.Body)
+			}
+		}
+		limited(t, f.api.Post(EmailChangePath, auth, map[string]any{"new_email": "n9@example.com"}), "fourth change")
+	})
+
+	t.Run("confirm per pending address", func(t *testing.T) {
+		f := setupEmailChangeLimited(t, &limits)
+		_, auth := f.signIn(t, "conf@example.com")
+		if resp := f.api.Post(EmailChangePath, auth, map[string]any{"new_email": "conf-new@example.com"}); resp.Code != http.StatusAccepted {
+			t.Fatalf("change: status = %d: %s", resp.Code, resp.Body)
+		}
+		code := f.lastCode(t, "conf-new@example.com")
+		for range 2 {
+			if resp := f.api.Post(EmailConfirmPath, auth, map[string]any{"code": wrongCode(code)}); emailChangeProblemCode(t, resp) != CodeInvalidCode {
+				t.Fatalf("wrong code: status = %d: %s", resp.Code, resp.Body)
+			}
+		}
+		limited(t, f.api.Post(EmailConfirmPath, auth, map[string]any{"code": code}), "third guess at the address")
+	})
 }

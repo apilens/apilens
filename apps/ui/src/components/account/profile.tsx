@@ -3,10 +3,12 @@
 import { type FormEvent, useEffect, useRef, useState, useTransition } from "react";
 import { type ProfileResult, confirmEmailChange, requestEmailChange, saveProfileName } from "@/app/settings/profile-actions";
 import type { User } from "@/lib/identity";
+import { REAUTH_CANCELLED } from "@/lib/reauth";
 import { CODE_LENGTH, MAX_NAME, checkName, checkNewEmail, cleanCode, isCode } from "@/lib/profile";
 import { renameRememberedAccount } from "@/lib/remembered-account";
 import { userLabel } from "@/lib/scope";
 import { ObIcon } from "../onboarding/ob";
+import { useReauth } from "../reauth-dialog";
 import { TimeZoneCard } from "./time-zone";
 import "../org-settings/org-settings.css";
 import "./account.css";
@@ -130,6 +132,7 @@ function EmailCard({ email, onChanged }: { email: string; onChanged: (email: str
   const addressField = useRef<HTMLInputElement>(null);
   const codeField = useRef<HTMLInputElement>(null);
   const checked = checkNewEmail(draft, email);
+  const { withReauth, dialog } = useReauth();
 
   useEffect(() => {
     if (step.kind === "address") addressField.current?.focus();
@@ -151,9 +154,11 @@ function EmailCard({ email, onChanged }: { email: string; onChanged: (email: str
       return;
     }
     start(async () => {
-      const result = await requestEmailChange(checked.email);
+      // Changing the email needs a recent sign-in: an older one first asks the user to confirm
+      // it's them (the shared re-auth dialog), then sends the code. Closing it changes nothing.
+      const result = await withReauth(() => requestEmailChange(checked.email));
       if (!result.ok) {
-        setError(result.error);
+        if (result.code !== REAUTH_CANCELLED) setError(result.error);
         return;
       }
       setError(null);
@@ -318,6 +323,7 @@ function EmailCard({ email, onChanged }: { email: string; onChanged: (email: str
         ) : null}
         <StatusLine status={status} id="ac-email-status" />
       </div>
+      {dialog}
     </section>
   );
 }

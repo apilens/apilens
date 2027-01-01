@@ -73,7 +73,7 @@ describe("ownedOrgs", () => {
 
 describe("profileError", () => {
   it("has a sentence for each code the endpoints answer", () => {
-    for (const code of ["email_taken", "invalid_code", "code_expired", "too_many_attempts", "owner_transfer_required", "invalid_request"]) {
+    for (const code of ["email_taken", "invalid_code", "code_expired", "too_many_attempts", "owner_transfer_required", "invalid_request", "reauth_required"]) {
       expect(profileError(code)).not.toBe(profileError("something_else"));
       expect(profileError(code)).toMatch(/\.$/);
     }

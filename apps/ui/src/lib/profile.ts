@@ -90,6 +90,8 @@ export function profileError(code: string): string {
     case "validation_failed":
     case "bad_request":
       return "Some values weren’t accepted. Check them and try again.";
+    case "reauth_required":
+      return "Confirm it’s you to change your email. Try again.";
     case "rate_limited":
       return "Too many attempts in a row. Wait a moment and try again.";
     case "network_error":

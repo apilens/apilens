@@ -18,6 +18,8 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/identity/emailchange"
 	"github.com/apilens/apilens/internal/controlplane/identity/store/db"
 	"github.com/apilens/apilens/internal/platform/authn"
+	"github.com/apilens/apilens/internal/platform/config"
+	"github.com/apilens/apilens/internal/platform/ratelimit"
 )
 
 // fakeEmailChange is an EmailChangeService returning canned results.
@@ -34,6 +36,10 @@ func (f *fakeEmailChange) Start(_ context.Context, id uuid.UUID, newEmail string
 	f.ids = append(f.ids, id)
 	f.args = append(f.args, newEmail)
 	return f.pending, f.err
+}
+
+func (f *fakeEmailChange) PendingEmail(context.Context, uuid.UUID) (string, error) {
+	return f.pending.Email, nil
 }
 
 func (f *fakeEmailChange) Confirm(_ context.Context, id, sess uuid.UUID, code string) (db.User, error) {
@@ -142,5 +148,35 @@ func TestEmailChangeUnauthenticated(t *testing.T) {
 	}
 	if len(svc.ids) != 0 {
 		t.Fatalf("service called without a principal")
+	}
+}
+
+// With limits the endpoints consult the limiter before the service; a
+// limiter that is down refuses (fails closed).
+func TestEmailChangeRateLimiterUnavailable(t *testing.T) {
+	svc := &fakeEmailChange{pending: emailchange.Pending{Email: "new@example.com"}}
+	logger := slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))
+	limiter, _ := ratelimit.New(nil, logger, nil) // no Valkey: fails closed
+	limits := config.RateLimitsConfig{
+		EmailChangePerUser: config.RateLimit{Limit: 10, Window: time.Minute},
+		EmailStartPerEmail: config.RateLimit{Limit: 5, Window: time.Minute},
+		CodeVerifyPerEmail: config.RateLimit{Limit: 10, Window: time.Minute},
+	}
+	p := testPrincipal()
+	_, api := humatest.New(t)
+	api.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+		next(huma.WithContext(ctx, authn.WithPrincipal(ctx.Context(), *p)))
+	})
+	NewEmailChange(svc, logger).WithRateLimit(limiter, limits).Register(api)
+	for path, body := range map[string]map[string]any{
+		EmailChangePath:  {"new_email": "new@example.com"},
+		EmailConfirmPath: {"code": "123456"},
+	} {
+		if resp := api.Post(path, body); resp.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: status = %d, want 503", path, resp.Code)
+		}
+	}
+	if len(svc.ids) != 0 {
+		t.Fatal("service called past a refused limiter")
 	}
 }

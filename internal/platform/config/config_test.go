@@ -473,6 +473,7 @@ func TestIdentityRateLimitDefaults(t *testing.T) {
 		{"invitation_lookup_per_ip", rl.InvitationLookupPerIP, RateLimit{60, 15 * time.Minute}},
 		{"passkey_login_per_ip", rl.PasskeyLoginPerIP, RateLimit{60, 15 * time.Minute}},
 		{"slug_check_per_user", rl.SlugCheckPerUser, RateLimit{60, time.Minute}},
+		{"email_change_per_user", rl.EmailChangePerUser, RateLimit{10, 15 * time.Minute}},
 		{"recovery_request_per_email", rl.RecoveryRequestPerEmail, RateLimit{3, time.Hour}},
 		{"recovery_per_ip", rl.RecoveryPerIP, RateLimit{20, 15 * time.Minute}},
 	}
