@@ -18,7 +18,7 @@ var now = time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
 
 func reg() *schema.Registry {
 	r := schema.NewRegistry()
-	r.MustRegister(requests.Dataset(nil))
+	r.MustRegister(requests.Dataset(nil, nil))
 	return r
 }
 

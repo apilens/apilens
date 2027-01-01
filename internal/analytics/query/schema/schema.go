@@ -104,7 +104,73 @@ const (
 	MatchExtracted
 	// MatchPayload is a substring of either body (contains only).
 	MatchPayload
+	// MatchAttribute is an attribute of the signal (attr.<key>), under the
+	// attribute convention every signal table follows: text operators read
+	// attributes[key], the numeric ones attr_number[key]; each checks the
+	// key first, so the key index skips granules without it.
+	MatchAttribute
 )
+
+// The attribute convention (ClickHouse migration 00029): every signal table
+// keeps its attributes as text in AttrColumn, Map(LowCardinality(String),
+// String), and those whose value is a number also in AttrNumberColumn,
+// Map(LowCardinality(String), Float64).
+const (
+	AttrPrefix       = "attr."
+	AttrColumn       = "attributes"
+	AttrNumberColumn = "attr_number"
+	// MaxAttrKey is the longest attribute key, as ingest cuts keys.
+	MaxAttrKey = 64
+)
+
+// AttrOps are the operators of an attribute field.
+var AttrOps = []Op{OpEq, OpNeq, OpContains, OpNContains, OpGt, OpGte, OpLt, OpLte, OpBetween, OpExists}
+
+// AttrKey is the attribute key of an attr.<key> field: at most MaxAttrKey
+// ASCII letters, digits, '_', '.' and '-'. Only such keys are accepted, so
+// the fixed expressions that select or group by one (attributes['k']) can
+// never hold a quote.
+func AttrKey(field string) (string, bool) {
+	k, ok := strings.CutPrefix(strings.TrimSpace(field), AttrPrefix)
+	if !ok || k == "" || len(k) > MaxAttrKey {
+		return "", false
+	}
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '_' && c != '.' && c != '-' {
+			return "", false
+		}
+	}
+	return k, true
+}
+
+func isAttr(key string) bool { _, ok := AttrKey(key); return ok }
+
+// AttributePattern is the attr.<key> pattern of a dataset whose raw table
+// follows the attribute convention. catalog lists the keys seen (nil: keys
+// are accepted but not listed).
+func AttributePattern(catalog Catalog) Pattern {
+	return Pattern{
+		Prefixes: []string{AttrPrefix},
+		Description: "Attributes the SDK or OpenTelemetry attached: attr.<key>, e.g. attr.tenant.id. eq, neq, contains and ncontains " +
+			"read the text value; gt, lt and between the numeric value (attributes sent as numbers); exists whether the key is set. " +
+			"An attribute can be selected, grouped and faceted by.",
+		Accepts: isAttr,
+		Ops:     AttrOps,
+		Match:   MatchAttribute,
+		Catalog: catalog,
+	}
+}
+
+// attributeField fills the expressions of an attr.<key> field. The key is
+// one AttrKey accepted, so quoting it needs no escaping.
+func attributeField(f *Field) {
+	k, _ := AttrKey(f.Key)
+	text := AttrColumn + "['" + k + "']"
+	f.Columns = []string{AttrColumn, AttrNumberColumn}
+	f.Group, f.Select = text, text
+	f.Facet = &Facet{Value: text, NonEmpty: "mapContains(" + AttrColumn + ", '" + k + "')", Search: text + " ILIKE ?"}
+}
 
 // Facet says how a field is counted per value.
 type Facet struct {
@@ -196,7 +262,11 @@ type Dataset struct {
 	Implicit    string   // field a bare search term matches
 	Order       []string // default order of raw rows, newest first
 	Default     []string // fields a raw read selects when none are named
-	Cursor      []string // keyset columns, matching Order
+	Cursor      []string // keyset columns, matching Order: a time, then a string
+	// Count is what a facet counts each value with; empty means count().
+	// A sampled dataset counts its weights, so a facet estimates as its
+	// measures do.
+	Count string
 }
 
 // Field returns the field named key (case-insensitively, aliases included),
@@ -211,7 +281,11 @@ func (d *Dataset) Field(key string) (*Field, bool) {
 	}
 	for _, p := range d.Patterns {
 		if p.Accepts != nil && p.Accepts(strings.TrimSpace(key)) {
-			return &Field{Key: strings.TrimSpace(key), Type: TypeString, Ops: p.Ops, Match: p.Match}, true
+			f := &Field{Key: strings.TrimSpace(key), Type: TypeString, Ops: p.Ops, Match: p.Match}
+			if p.Match == MatchAttribute {
+				attributeField(f)
+			}
+			return f, true
 		}
 	}
 	return nil, false

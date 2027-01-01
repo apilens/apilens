@@ -258,7 +258,11 @@ func label(p *plan.Plan, c chsql.Column) string {
 	case "time":
 		return "Time"
 	case "count":
-		return "Requests"
+		// What the dataset counts: its first measure (Requests, Logs, Spans).
+		if len(p.Dataset.Measures) > 0 {
+			return p.Dataset.Measures[0].Label
+		}
+		return "Count"
 	}
 	if f, ok := p.Dataset.Field(c.Name); ok {
 		return f.Label

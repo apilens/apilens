@@ -61,7 +61,17 @@ const (
 	MatchBool      = schema.MatchBool
 	MatchExtracted = schema.MatchExtracted
 	MatchPayload   = schema.MatchPayload
+	MatchAttribute = schema.MatchAttribute
+
+	// The attribute convention every signal table follows.
+	AttrPrefix       = schema.AttrPrefix
+	AttrColumn       = schema.AttrColumn
+	AttrNumberColumn = schema.AttrNumberColumn
 )
+
+// AttributePattern is the attr.<key> pattern of a dataset whose raw table
+// follows the attribute convention (attributes and attr_number maps).
+func AttributePattern(catalog Catalog) Pattern { return schema.AttributePattern(catalog) }
 
 // Register adds d to the registry the binary serves. It fails on an invalid
 // or duplicate dataset.

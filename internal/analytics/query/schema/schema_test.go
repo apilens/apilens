@@ -12,10 +12,10 @@ import (
 
 func TestRequestsDatasetRegisters(t *testing.T) {
 	reg := schema.NewRegistry()
-	if err := reg.Register(requests.Dataset(nil)); err != nil {
+	if err := reg.Register(requests.Dataset(nil, nil)); err != nil {
 		t.Fatal(err)
 	}
-	if err := reg.Register(requests.Dataset(nil)); err == nil {
+	if err := reg.Register(requests.Dataset(nil, nil)); err == nil {
 		t.Fatal("a second registration of the same name must fail")
 	}
 }
@@ -40,7 +40,7 @@ func TestRegisterRefusesUnsafeDatasets(t *testing.T) {
 }
 
 func TestSuggestFindsSynonyms(t *testing.T) {
-	d := requests.Dataset(nil)
+	d := requests.Dataset(nil, nil)
 	for in, want := range map[string]string{"endpont": "path", "status_cod": "status", "duration": "latency", "p95": "p95_latency_ms", "envirnment": "env"} {
 		if got := d.Suggest(in); got != want {
 			t.Errorf("Suggest(%q) = %q, want %q", in, got, want)
@@ -68,7 +68,7 @@ func TestModuleDatasetRegistersThroughTheFacade(t *testing.T) {
 	if _, ok := apiquery.Default().Get("fake_logs"); ok {
 		t.Fatal("the module dataset is still listed")
 	}
-	core := requests.Dataset(nil)
+	core := requests.Dataset(nil, nil)
 	if f, ok := core.Field("level"); !ok || !strings.Contains(f.Description, "5xx") {
 		t.Fatal("the core requests dataset lost its own level field")
 	}

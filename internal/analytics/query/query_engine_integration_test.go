@@ -292,7 +292,7 @@ func TestDatasetsAndMCP(t *testing.T) {
 	var ds struct {
 		Datasets []struct{ Name string } `json:"datasets"`
 	}
-	if code := e.do(t, http.MethodGet, key, "/api/v1/datasets", nil, &ds); code != http.StatusOK || len(ds.Datasets) == 0 || ds.Datasets[0].Name != "requests" {
+	if code := e.do(t, http.MethodGet, key, "/api/v1/datasets", nil, &ds); code != http.StatusOK || !slices.ContainsFunc(ds.Datasets, func(d struct{ Name string }) bool { return d.Name == "requests" }) {
 		t.Fatalf("datasets = %d %+v", code, ds)
 	}
 	var fields struct {

@@ -1,6 +1,6 @@
 ---
 title: "Query API"
-description: "Read your API traffic with one query document: totals, trends, top endpoints, raw requests and field values."
+description: "Read your API traffic, logs, spans and browser events with one query document: totals, trends, top endpoints, raw rows and field values."
 ---
 
 The Query API reads the data behind Traffic and Explore. You send one JSON document, the **query**, and get back a **frame**: typed columns plus a note of how the result was read. Explore's filters, saved views and the [MCP server](/query/mcp) all use the same query.
@@ -49,7 +49,7 @@ The answer is a frame:
 
 | Key | What it does |
 |---|---|
-| `dataset` | What to read. `requests` is every API request. `GET /api/v1/datasets` lists them. |
+| `dataset` | What to read: `requests` (every API request), `logs`, `spans` or `rum` ([other datasets](#other-datasets)). `GET /api/v1/datasets` lists them. |
 | `request_type` | `raw` rows (newest first), `timeseries` (measures per time bucket), `scalar` (measures over the window, per group with `group_by`), or `facet` (the values of one field with counts). |
 | `time` | `{"range": "15m" \| "1h" \| "6h" \| "24h" \| "7d" \| "30d"}` or `{"from": "…", "to": "…"}` (RFC 3339). At most 31 days. |
 | `filters` | `field:op:value` conditions, exactly as in an Explore link. |
@@ -102,6 +102,30 @@ An unknown key is refused with a suggestion: `groupBy` answers `422` with `did y
 | `consumers` | Unique consumers |
 
 `GET /api/v1/datasets/requests/fields/{field}/values` lists a field's values with counts: what a filter on it can name.
+
+## Other datasets
+
+The same query reads your logs, spans and browser events. Each dataset lists its fields at `GET /api/v1/datasets/{dataset}/fields`.
+
+| Dataset | One row is | Main fields | Measures |
+|---|---|---|---|
+| `logs` | An application log | `level`, `severity` (1 to 24), `message`, `template`, `logger`, `path`, `status`, `consumer`, `trace_id`, `log_id` | `logs`, `errors` (ERROR and CRITICAL), `warnings`, `error_rate`, `traces` |
+| `spans` | A stored span of a trace | `name`, `kind`, `service`, `duration`, `status` (`ok`, `error`), `status_code`, `root`, `root_path`, `dep_kind`, `dep_system`, `dep_target`, `trace_id` | `spans`, `stored_spans`, `errors`, `error_rate`, `p50_duration_ms` … `p99_duration_ms`, `avg_duration_ms`, `time_spent_ms`, `traces` |
+| `rum` | A browser event | `type` (`view`, `vital`, `resource`, `error`), `page`, `session`, `vital`, `vital_value`, `url_path`, `status`, `duration`, `error_type`, `browser`, `os`, `device` | `events`, `views`, `errors`, `resources`, `failed_calls`, `call_error_rate`, `sessions` |
+
+Spans and browser sessions are sampled. Their counts, sums and percentiles are estimates: each stored row counts for the calls or events it stands for (`sampling_weight`), the same way the Traces and Real users pages count. `stored_spans` and `stored_events` count what was kept.
+
+A query without `aggregations` computes the dataset's first measure: `requests`, `logs`, `spans` or `events`. These datasets read raw rows, which reach back at most 7 days per query.
+
+### Attributes
+
+Every dataset takes the attributes your SDK or OpenTelemetry attached as `attr.<key>`:
+
+```json
+"filters": ["attr.tenant:eq:acme"], "where": "attr.cart.items > 2", "group_by": ["attr.region"]
+```
+
+`=`, `CONTAINS` and `EXISTS` read the text value. `>`, `<` and `BETWEEN` read the numeric value, which attributes sent as numbers have. An attribute can be selected, grouped and counted with `facet` like any field. A key takes letters, digits, `_`, `.` and `-`.
 
 ## Rollups and limits
 

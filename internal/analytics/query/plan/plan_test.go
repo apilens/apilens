@@ -19,7 +19,7 @@ var now = time.Date(2026, 12, 26, 12, 7, 30, 0, time.UTC)
 func build(t *testing.T, q spec.Query) (*plan.Plan, error) {
 	t.Helper()
 	reg := schema.NewRegistry()
-	reg.MustRegister(requests.Dataset(nil))
+	reg.MustRegister(requests.Dataset(nil, nil))
 	r, err := resolve.Resolve(reg, uuid.New(), q, now)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)

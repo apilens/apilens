@@ -24,7 +24,7 @@ var (
 func registry(t *testing.T) *schema.Registry {
 	t.Helper()
 	reg := schema.NewRegistry()
-	reg.MustRegister(requests.Dataset(nil))
+	reg.MustRegister(requests.Dataset(nil, nil))
 	return reg
 }
 
@@ -85,7 +85,7 @@ func TestNothingRendersWithoutAProject(t *testing.T) {
 	if _, err := resolve.Resolve(registry(t), uuid.Nil, spec.Query{Dataset: "requests"}, now); err == nil {
 		t.Fatal("resolve must refuse a query without a project")
 	}
-	ds := requests.Dataset(nil)
+	ds := requests.Dataset(nil, nil)
 	if _, _, err := chsql.Scope(&ds, ds.Raw(), uuid.Nil, now, now); !errors.Is(err, chsql.ErrNoProject) {
 		t.Fatalf("Scope without a project = %v", err)
 	}
