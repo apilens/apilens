@@ -28245,7 +28245,7 @@
     },
     "/api/v1/auth/email/verify": {
       "post": {
-        "description": "Public. Checks the 6-digit code of the latest sign-in email sent to the address and consumes it. The user is found or, on first sign-in, created, and the address is marked verified. Answers the session bundle (`amr: [\"email\"]`; `remember` picks the session lifetime) or, when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`. Either answer carries the `next` path the email was requested with; a new user who requested none gets `/onboarding/welcome`. A wrong code, an unknown address and an address with no outstanding email all answer `invalid_code`; a wrong guess counted against a live code also carries `attempts_left`, kept on the server so a page refresh does not reset it; a code whose email was already used (by its link or code) or superseded by a resend answers `code_used` and counts no attempt; the fifth wrong code locks the email (`too_many_attempts`) until a new one is requested. Rate-limited per email address (429 `rate_limited` with Retry-After).",
+        "description": "Public. Checks the 6-digit code of the latest sign-in email sent to the address and consumes it. The user is found or, on first sign-in, created, and the address is marked verified. Answers the session bundle (`amr: [\"email\"]`; `remember` picks the session lifetime) or, when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`. Either answer carries the `next` path the email was requested with; a new user who requested none gets `/onboarding/welcome`. A wrong code, an unknown address and an address with no outstanding email all answer `invalid_code`; a wrong guess counted against a live code also carries `attempts_left`, kept on the server so a page refresh does not reset it; a code whose email was already used (by its link or code) or superseded by a resend answers `code_used` and counts no attempt; the fifth wrong code locks the email (`too_many_attempts`) until a new one is requested. An address whose organization enforces single sign-on (also when it started enforcing after the email was sent) answers 403 `sso_required` with `start_url`. Rate-limited per email address (429 `rate_limited` with Retry-After).",
         "operationId": "verify-email-code",
         "requestBody": {
           "content": {
@@ -28282,6 +28282,19 @@
               "code_used",
               "invalid_code",
               "invalid_request"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `sso_required`.",
+            "x-apilens-codes": [
+              "sso_required"
             ]
           },
           "429": {
@@ -28329,7 +28342,7 @@
     },
     "/api/v1/auth/email/verify-link": {
       "post": {
-        "description": "Public; called by the UI's server side with the token of a magic link it was opened with. Checks the token and consumes the email, so the link (and its code) work once. The user is found or, on first sign-in, created, and the address is marked verified. Answers the session bundle (`amr: [\"email\"]`; `remember` picks the session lifetime) or, when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`. Either answer carries the `next` path the email was requested with. An unknown, used or superseded link answers `invalid_token`; an expired one `code_expired`.",
+        "description": "Public; called by the UI's server side with the token of a magic link it was opened with. Checks the token and consumes the email, so the link (and its code) work once. The user is found or, on first sign-in, created, and the address is marked verified. Answers the session bundle (`amr: [\"email\"]`; `remember` picks the session lifetime) or, when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`. Either answer carries the `next` path the email was requested with. An unknown, used or superseded link answers `invalid_token`; an expired one `code_expired`. An address whose organization enforces single sign-on (also when it started enforcing after the email was sent) answers 403 `sso_required` with `start_url`.",
         "operationId": "verify-email-link",
         "requestBody": {
           "content": {
@@ -28376,6 +28389,19 @@
             "description": "Unauthorized. Codes: `invalid_token`.",
             "x-apilens-codes": [
               "invalid_token"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `sso_required`.",
+            "x-apilens-codes": [
+              "sso_required"
             ]
           },
           "500": {
@@ -28572,7 +28598,7 @@
     },
     "/api/v1/auth/handoff": {
       "post": {
-        "description": "Public. After a Google, GitHub or SSO sign-in the browser lands on `{public_ui_url}/auth/callback?code=…`; the UI's server side posts that code here. Answers what the sign-in produced: the session bundle or, when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`, either with the `next` path the sign-in started with. The code is deleted as it is read (atomic GETDEL), so it works once: an unknown, expired (60 s) or already redeemed code answers `invalid_token`. Rate-limited per client IP (429 `rate_limited` with Retry-After).",
+        "description": "Public. After a Google, GitHub or SSO sign-in the browser lands on `{public_ui_url}/auth/callback?code=…`; the UI's server side posts that code here. Answers what the sign-in produced: the session bundle or, when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`, either with the `next` path the sign-in started with. The code is deleted as it is read (atomic GETDEL), so it works once: an unknown, expired (60 s) or already redeemed code answers `invalid_token`. A session from a Google or GitHub sign-in of a user whose organization started enforcing single sign-on meanwhile is ended and answers 403 `sso_required` with `start_url`. Rate-limited per client IP (429 `rate_limited` with Retry-After).",
         "operationId": "redeem-handoff",
         "requestBody": {
           "content": {
@@ -28606,6 +28632,19 @@
             "description": "Unauthorized. Codes: `invalid_token`.",
             "x-apilens-codes": [
               "invalid_token"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `sso_required`.",
+            "x-apilens-codes": [
+              "sso_required"
             ]
           },
           "429": {
@@ -30460,7 +30499,7 @@
     },
     "/api/v1/auth/refresh": {
       "post": {
-        "description": "Public; authenticated by the refresh token in the body. Rotates the refresh token and returns a new access token and refresh token. Each refresh token works once: presenting one that was already rotated revokes every session of its sign-in (reuse detection) and answers `invalid_token`. Rate-limited per client IP.",
+        "description": "Public; authenticated by the refresh token in the body. Rotates the refresh token and returns a new access token and refresh token. Each refresh token works once: presenting one that was already rotated revokes every session of its sign-in (reuse detection) and answers `invalid_token`. A session that did not sign in through single sign-on, of a user whose organization enforces it, is ended and answers 403 `sso_required` with `start_url`. Rate-limited per client IP.",
         "operationId": "refresh-session",
         "requestBody": {
           "content": {
@@ -30495,6 +30534,19 @@
             "x-apilens-codes": [
               "invalid_token",
               "session_expired"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `sso_required`.",
+            "x-apilens-codes": [
+              "sso_required"
             ]
           },
           "429": {

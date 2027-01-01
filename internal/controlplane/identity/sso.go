@@ -660,3 +660,14 @@ func (e *SSOEnforcement) Required(ctx context.Context, addr string) (startURL st
 	}
 	return SSOStartURL(e.issuer, row.Slug), true, nil
 }
+
+// RequiredFor is Required for a sign-in or session of addr that was
+// authenticated with amr, checked again after the sign-in started (a code
+// redeemed, a session refreshed): one that went through SSO is never
+// refused, so enforcement turned on meanwhile ends only the others.
+func (e *SSOEnforcement) RequiredFor(ctx context.Context, addr string, amr []string) (startURL string, required bool, err error) {
+	if slices.Contains(amr, token.AMRSSO) {
+		return "", false, nil
+	}
+	return e.Required(ctx, strings.ToLower(addr))
+}

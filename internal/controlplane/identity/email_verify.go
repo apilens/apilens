@@ -53,6 +53,10 @@ type EmailVerifyDeps struct {
 	Sessions SessionCreator
 	PreAuth  PreAuthStore
 	Audit    AuditRecorder
+	// SSO refuses a code or link of an address whose organization enforces
+	// single sign-on (sso_required), also one emailed before enforcement was
+	// turned on. Nil checks nothing.
+	SSO *SSOEnforcement
 }
 
 // EmailVerifyBody is the request body of POST /api/v1/auth/email/verify.
@@ -119,9 +123,10 @@ func (e *EmailVerify) Register(api huma.API) {
 			"a wrong guess counted against a live code also carries `attempts_left`, kept on the server so a page refresh does not reset it; " +
 			"a code whose email was already used (by its link or code) or superseded by a resend answers `code_used` and counts no attempt; " +
 			"the fifth wrong code locks the email (`too_many_attempts`) until a new one is requested. " +
+			"An address whose organization enforces single sign-on (also when it started enforcing after the email was sent) answers 403 `sso_required` with `start_url`. " +
 			"Rate-limited per email address (429 `rate_limited` with Retry-After).",
 		Tags: []string{server.TagAuth},
-	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeUsed, CodeCodeExpired, CodeTooManyAttempts, CodeRateLimited, CodeInternal), e.verify)
+	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeUsed, CodeCodeExpired, CodeTooManyAttempts, CodeSSORequired, CodeRateLimited, CodeInternal), e.verify)
 	e.registerLink(api)
 }
 
@@ -187,6 +192,16 @@ func signInIntent(row db.AuthEmailToken) bool {
 // finds or creates the user of addr and answers the session bundle or
 // 2fa_required. op prefixes log messages.
 func (e *EmailVerify) signIn(ctx context.Context, addr string, row db.AuthEmailToken, remember bool, op string) (*SignInOutput, error) {
+	startURL, required, err := e.deps.SSO.Required(ctx, addr)
+	if err != nil {
+		e.logger.ErrorContext(ctx, op+": sso enforcement", "error", err)
+		return nil, Err(CodeInternal)
+	}
+	if required {
+		p := e.fail(ctx, addr, CodeSSORequired)
+		p.StartURL = startURL
+		return nil, p
+	}
 	user, created, err := e.deps.Users.FindOrCreateVerified(ctx, addr)
 	if err != nil {
 		e.logger.ErrorContext(ctx, op+": find or create user", "error", err)
