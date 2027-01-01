@@ -38,6 +38,13 @@ func totpCode(t *testing.T, secret string) string {
 
 func setupExchange(t *testing.T) *exchangeFixture {
 	t.Helper()
+	return setupExchangeLimited(t, config.RateLimit{})
+}
+
+// setupExchangeLimited is setupExchange with the exchange limited to perUser
+// per user (identity.rate_limits.second_factor_per_user); zero: no limit.
+func setupExchangeLimited(t *testing.T, perUser config.RateLimit) *exchangeFixture {
+	t.Helper()
 	f := setupTwoFactor(t)
 	vk, err := cache.Connect(f.ctx, testutil.Valkey(t))
 	if err != nil {
@@ -60,14 +67,18 @@ func setupExchange(t *testing.T) *exchangeFixture {
 		PreAuth:  store,
 		Audit:    audit.New(f.pool),
 	}, limiter, logger).Register(f.api)
-	NewTwoFactorExchange(TwoFactorExchangeDeps{
+	x := NewTwoFactorExchange(TwoFactorExchangeDeps{
 		PreAuth:   store,
 		TwoFactor: f.svc,
 		Users:     NewPGSignInUsers(f.pool),
 		Sessions:  f.sessions,
 		Audit:     audit.New(f.pool),
 		Trust:     f.svc,
-	}, logger).Register(f.api)
+	}, logger)
+	if perUser.Limit > 0 {
+		x.WithRateLimit(limiter, ratelimit.Rate(perUser))
+	}
+	x.Register(f.api)
 	return &exchangeFixture{twoFactorFixture: f, codes: codes, vk: vk}
 }
 
@@ -119,6 +130,27 @@ func (f *exchangeFixture) exchange(t *testing.T, body map[string]any) (int, Sign
 		t.Fatal(err)
 	}
 	return resp.Code, out, ""
+}
+
+// TestTwoFactorExchangePerUserLimit: fresh pre-auth tokens do not reset the
+// per-user limit, so the 6-digit code cannot be brute-forced by signing in
+// again and again.
+func TestTwoFactorExchangePerUserLimit(t *testing.T) {
+	f := setupExchangeLimited(t, config.RateLimit{Limit: 3, Window: time.Minute})
+	const addr = "limited@example.com"
+	_, auth := f.signIn(t, addr)
+	secret, _ := f.confirm(t, auth)
+	for i := range 3 {
+		pre := f.emailSignIn(t, addr)
+		if status, _, code := f.exchange(t, map[string]any{"pre_auth_token": pre.PreAuthToken, "code": "000000"}); code != CodeInvalidCode {
+			t.Fatalf("guess %d: %d %s", i, status, code)
+		}
+	}
+	pre := f.emailSignIn(t, addr)
+	status, _, code := f.exchange(t, map[string]any{"pre_auth_token": pre.PreAuthToken, "code": totpCode(t, secret)})
+	if status != http.StatusTooManyRequests || code != CodeRateLimited {
+		t.Fatalf("past the limit with a fresh token: %d %s, want 429 rate_limited", status, code)
+	}
 }
 
 func TestTwoFactorExchangeEmailFlow(t *testing.T) {

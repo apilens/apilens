@@ -896,7 +896,9 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		Audit:     audit.New(a.pool),
 		Trust:     twoFactor,
 		Recovery:  recoverySvc,
-	}, a.logger).Register(a.server.API())
+	}, a.logger).
+		WithRateLimit(limiter, ratelimit.Rate(a.cfg.Identity.RateLimits.SecondFactorPerUser)).
+		Register(a.server.API())
 	codes := emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode})
 	identity.NewEmailChange(emailchange.New(a.pool, codes, a.jobs), a.logger).Register(a.server.API())
 	rp, err := passkey.NewRelyingParty(a.cfg.Identity.WebAuthn)

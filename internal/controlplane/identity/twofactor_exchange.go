@@ -18,6 +18,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/identity/store/db"
 	"github.com/apilens/apilens/internal/controlplane/identity/token"
 	"github.com/apilens/apilens/internal/controlplane/identity/twofactor"
+	"github.com/apilens/apilens/internal/platform/ratelimit"
 	"github.com/apilens/apilens/internal/platform/server"
 )
 
@@ -77,14 +78,44 @@ type TwoFactorExchangeInput struct {
 // TwoFactorExchange serves POST /api/v1/auth/2fa/exchange: the second step
 // of a sign-in that answered 2fa_required.
 type TwoFactorExchange struct {
-	deps   TwoFactorExchangeDeps
-	logger *slog.Logger
-	now    func() time.Time
+	deps    TwoFactorExchangeDeps
+	logger  *slog.Logger
+	now     func() time.Time
+	limiter *ratelimit.Limiter
+	perUser ratelimit.Rate
 }
 
 // NewTwoFactorExchange returns the 2FA exchange endpoint.
 func NewTwoFactorExchange(deps TwoFactorExchangeDeps, logger *slog.Logger) *TwoFactorExchange {
 	return &TwoFactorExchange{deps: deps, logger: logger, now: time.Now}
+}
+
+// WithRateLimit limits exchanges to perUser per user, whichever pre-auth
+// token they carry: a token allows only PreAuthMaxAttempts guesses, but
+// anyone with the first factor can mint fresh tokens (from many IPs), and
+// the limit keeps them from brute-forcing the 6-digit code that way.
+// Without it only the per-token limit applies.
+func (x *TwoFactorExchange) WithRateLimit(limiter *ratelimit.Limiter, perUser ratelimit.Rate) *TwoFactorExchange {
+	x.limiter, x.perUser = limiter, perUser
+	return x
+}
+
+// limit spends one of user's sign-in second-factor checks; it answers
+// rate_limited with the wait once they are used up, and fails closed when
+// the limiter is down.
+func (x *TwoFactorExchange) limit(ctx context.Context, user uuid.UUID) error {
+	if x.limiter == nil {
+		return nil
+	}
+	res, err := x.limiter.Allow(ctx, "2fa_exchange:user", user.String(), x.perUser)
+	if err != nil {
+		x.logger.ErrorContext(ctx, "2fa exchange: rate limiter unavailable; refusing", "error", err)
+		return huma.Error503ServiceUnavailable("rate limiter unavailable, retry later")
+	}
+	if !res.Allowed {
+		return ErrRetryAfter(CodeRateLimited, res.RetryAfter)
+	}
+	return nil
 }
 
 // Register mounts POST /api/v1/auth/2fa/exchange, /pending and /trusted.
@@ -102,9 +133,10 @@ func (x *TwoFactorExchange) Register(api huma.API) {
 			"Send the `pre_auth_token` with exactly one of `code` (from the authenticator app) or `backup_code` (`invalid_request` otherwise); a backup code is spent. " +
 			"Answers the session bundle with `totp` or `backup_code` appended to the first factor's `amr`, the session lifetime (`remember`) and `next` of the first step. " +
 			"A wrong code answers `invalid_code`; a right authenticator code that already signed in once (same 30-second step) answers `code_used`. A backup code that was already spent answers `backup_code_used`; with a backup code, the answer carries `backup_codes_remaining`. A token allows 5 attempts and the fifth wrong one answers `too_many_attempts` and deletes it, so the sign-in starts over. " +
-			"An unknown, expired (5 minutes) or used token answers `invalid_token`. The pre-auth token is not a JWT and no other endpoint accepts it.",
+			"An unknown, expired (5 minutes) or used token answers `invalid_token`. The pre-auth token is not a JWT and no other endpoint accepts it. " +
+			"Exchanges are also limited per user across all their pre-auth tokens (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After).",
 		Tags: []string{server.TagAuth},
-	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeUsed, CodeBackupCodeUsed, CodeInvalidToken, CodeTooManyAttempts, CodeInternal), x.exchange)
+	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeUsed, CodeBackupCodeUsed, CodeInvalidToken, CodeTooManyAttempts, CodeRateLimited, CodeInternal), x.exchange)
 }
 
 func (x *TwoFactorExchange) exchange(ctx context.Context, in *TwoFactorExchangeInput) (*SignInOutput, error) {
@@ -121,6 +153,9 @@ func (x *TwoFactorExchange) exchange(ctx context.Context, in *TwoFactorExchangeI
 	default:
 		x.logger.ErrorContext(ctx, "2fa exchange: load pre-auth", "error", err)
 		return nil, Err(CodeInternal)
+	}
+	if err := x.limit(ctx, pre.UserID); err != nil {
+		return nil, err
 	}
 
 	user, factor, err := x.deps.TwoFactor.SignIn(ctx, pre.UserID, proof)

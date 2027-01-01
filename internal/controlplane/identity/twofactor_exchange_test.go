@@ -19,6 +19,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/identity/recovery"
 	"github.com/apilens/apilens/internal/controlplane/identity/store/db"
 	"github.com/apilens/apilens/internal/controlplane/identity/twofactor"
+	"github.com/apilens/apilens/internal/platform/ratelimit"
 )
 
 // fakeRedeemer is an in-memory PreAuthRedeemer.
@@ -465,5 +466,25 @@ func TestTwoFactorPendingRecovery(t *testing.T) {
 				t.Fatalf("pending = %s, want %s", body, tc.want)
 			}
 		})
+	}
+}
+
+// With a per-user limit the exchange consults the limiter before checking
+// the factor; a limiter that is down refuses (fails closed).
+func TestTwoFactorExchangeRateLimiterUnavailable(t *testing.T) {
+	h := newExchangeHarness(t)
+	logger := slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))
+	limiter, _ := ratelimit.New(nil, logger, nil) // no Valkey: fails closed
+	x := NewTwoFactorExchange(TwoFactorExchangeDeps{
+		PreAuth: h.pre, TwoFactor: h.factor, Users: h.users, Sessions: h.sessions, Audit: h.audit,
+	}, logger).WithRateLimit(limiter, ratelimit.Rate{Limit: 10, Window: time.Minute})
+	_, api := humatest.New(t)
+	x.Register(api)
+	resp := api.Post(TwoFactorPrefix+"/exchange", map[string]any{"pre_auth_token": "pre", "code": "123456"})
+	if resp.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503: %s", resp.Code, resp.Body)
+	}
+	if len(h.factor.calls) != 0 || len(h.sessions.metas) != 0 {
+		t.Fatalf("factor checked (%v) or session created (%d) past a refused limiter", h.factor.calls, len(h.sessions.metas))
 	}
 }

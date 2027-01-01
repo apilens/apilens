@@ -207,8 +207,11 @@ guesses cannot exceed the cap. A wrong code or backup code answers
 step of the last accepted code is kept in `user_totp.last_used_step`, and a
 code of that step or an earlier one answers `code_used` (a replay). Every
 refusal counts as an attempt; the fifth one answers `too_many_attempts` and
-deletes the token, so the sign-in starts over. An unknown, expired or used
-token answers `invalid_token`. A used backup code gets `used_at`, and the answer then carries
+deletes the token, so the sign-in starts over. Exchanges are also limited
+per user across all their pre-auth tokens (`second_factor_per_user`, 429
+`rate_limited`): anyone with the first factor can mint fresh tokens, so the
+per-token cap alone would not stop a brute force of the 6-digit code. An
+unknown, expired or used token answers `invalid_token`. A used backup code gets `used_at`, and the answer then carries
 `backup_codes_remaining` so the UI can remind people to make new ones; on success
 the token is deleted (single use), the session keeps the first step's
 `remember` and `next`, and `login.succeeded` records `method` (the first
