@@ -2,7 +2,8 @@
 // says, in words, whether it needs someone now. Apps answers "what is running, and is its data
 // reaching us"; requests, errors and latency stay on Traffic and Explore. Pure; safe in Client
 // Components.
-import type { AppTraffic, ManagedApp } from "./identity";
+import { CONNECT_LANGUAGES, FRAMEWORKS } from "./connect";
+import type { AppEnvironmentReport, AppTraffic, ManagedApp } from "./identity";
 import { lastSeenShort } from "./settings-apps";
 
 /** What a cell shows when there is nothing to say. */
@@ -75,6 +76,16 @@ export interface AppListRow {
   requestsPerMinute: number;
   rpm: string;
   points: number[];
+  /** Raw facts the attention items explain. */
+  live: number;
+  rejectedToday: number;
+  droppedToday: number;
+  dropReason: string;
+  /** The oldest outdated SDK version, the latest, and how many instances run an outdated one. */
+  outdated: { name: string; version: string; latest: string; instances: number } | null;
+  lastSeenAt: string | null;
+  firstSeenAt: string | null;
+  createdByKey: string | null;
 }
 
 /** HH:MM in the viewer's zone. */
@@ -136,13 +147,21 @@ export function appListRow(app: ManagedApp, t: AppTraffic | undefined, now: numb
     isDefault: app.is_default,
     environments: envs,
     version: versions.length > 1 ? `${versions.length} versions` : versions[0] ? versionText(versions[0]) : NO_VALUE,
-    instances: live > 0 ? String(live) : known ? "0" : NO_VALUE,
+    instances: live > 0 ? `${live} running` : known ? "0 running" : NO_VALUE,
     sdk: sdk ? [sdkLabel(sdk.name), sdkVersion].filter(Boolean).join(" ") : NO_VALUE,
     sdks: [...new Set(sdks.map((s) => sdkLabel(s.name)))],
     lastSeen: seen ? lastSeenShort(seen, now).replace("Just now", "just now") : NO_VALUE,
     requestsPerMinute: t?.requests_per_minute ?? 0,
     rpm: hasData ? perMinute(t?.requests_per_minute ?? 0) : NO_VALUE,
     points: (t?.points ?? []).map((p) => p.requests),
+    live,
+    rejectedToday: today?.rejected ?? 0,
+    droppedToday: today?.sdk_dropped ?? 0,
+    dropReason: today?.drop_reason ?? "",
+    outdated: outdated ? { name: outdated.name, version: outdated.versions?.[0] ?? "", latest: outdated.latest_version, instances: outdated.outdated_instances } : null,
+    lastSeenAt: seen ?? null,
+    firstSeenAt: app.first_seen_at,
+    createdByKey: app.created_by_key_name,
   };
 }
 
@@ -171,82 +190,28 @@ export function sortAppRows(rows: readonly AppListRow[]): AppListRow[] {
   return [...rows].sort((a, b) => rank(a.status) - rank(b.status) || b.requestsPerMinute - a.requestsPerMinute || a.name.localeCompare(b.name));
 }
 
-/** The line over the table: how many apps, then each state that needs someone, with its count. */
-export function attentionSummary(rows: readonly AppListRow[]): string {
-  const n = (s: AppStatus) => rows.filter((r) => r.status === s).length;
-  const parts = [`${rows.length} ${rows.length === 1 ? "app" : "apps"}`];
-  const words: [AppStatus, string][] = [
-    ["not_reporting", "not reporting"],
-    ["rejecting", "rejecting data"],
-    ["dropping", "dropping data"],
-    ["old_sdk", "on an old SDK"],
-  ];
-  for (const [s, w] of words) if (n(s) > 0) parts.push(`${n(s)} ${w}`);
-  return parts.join(" · ");
-}
-
-// ------------------------------------------------------------------ filters in the URL
+// ------------------------------------------------------------------ the URL
 
 export interface AppsQuery {
   /** One environment, or "" for every environment. */
   env: string;
-  status: AppStatus[];
-  sdk: string[];
-  q: string;
   /** The archived, merged and deleted apps are shown under the list. */
   archived: boolean;
 }
 
 type Params = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-const list = (v: string | string[] | undefined) => one(v).split(",").map((s) => s.trim()).filter(Boolean);
 
 export function parseAppsQuery(p: Params): AppsQuery {
-  return {
-    env: one(p.env).slice(0, 64),
-    status: list(p.status).filter((s): s is AppStatus => (APP_STATUSES as readonly string[]).includes(s)),
-    sdk: list(p.sdk).slice(0, 10),
-    q: one(p.q).trim().slice(0, 100),
-    archived: one(p.archived) === "1",
-  };
+  return { env: one(p.env).slice(0, 64), archived: one(p.archived) === "1" };
 }
 
 export function appsHref(project: string, q: Partial<AppsQuery> = {}): string {
   const sp = new URLSearchParams();
   if (q.env) sp.set("env", q.env);
-  if (q.status?.length) sp.set("status", q.status.join(","));
-  if (q.sdk?.length) sp.set("sdk", q.sdk.join(","));
-  if (q.q) sp.set("q", q.q);
   if (q.archived) sp.set("archived", "1");
   const s = sp.toString();
   return `/project/${encodeURIComponent(project)}/apps${s ? `?${s}` : ""}`;
-}
-
-/** `values` with `v` added, or taken out when it is in. */
-export const toggle = <T extends string>(values: readonly T[], v: T): T[] => (values.includes(v) ? values.filter((x) => x !== v) : [...values, v]);
-
-/** The rows the filters keep: environment (apps that never reported stay), status, SDK and the search. */
-export function filterAppRows(rows: readonly AppListRow[], q: AppsQuery): AppListRow[] {
-  const needle = q.q.toLowerCase();
-  return rows.filter(
-    (r) =>
-      (!q.env || r.environments.length === 0 || r.environments.includes(q.env)) &&
-      (q.status.length === 0 || q.status.includes(r.status)) &&
-      (q.sdk.length === 0 || r.sdks.some((s) => q.sdk.includes(s))) &&
-      (!needle || `${r.name} ${r.slug}`.toLowerCase().includes(needle)),
-  );
-}
-
-/** Apps per value of each sidebar section, under the other sections' filters. */
-export function appFacets(rows: readonly AppListRow[], q: AppsQuery): { status: Record<AppStatus, number>; sdk: [string, number][]; env: [string, number][] } {
-  const status = Object.fromEntries(APP_STATUSES.map((s) => [s, 0])) as Record<AppStatus, number>;
-  for (const r of filterAppRows(rows, { ...q, status: [] })) status[r.status]++;
-  const sdk = new Map<string, number>();
-  for (const r of filterAppRows(rows, { ...q, sdk: [] })) for (const s of r.sdks) sdk.set(s, (sdk.get(s) ?? 0) + 1);
-  const env = new Map<string, number>();
-  for (const r of filterAppRows(rows, { ...q, env: "" })) for (const e of r.environments) env.set(e, (env.get(e) ?? 0) + 1);
-  const byCount = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  return { status, sdk: byCount(sdk), env: byCount(env) };
 }
 
 /** The archived, merged and deleted apps, in words, for the section under the list. */
@@ -255,4 +220,167 @@ export function inactiveAppText(app: ManagedApp, tz = "UTC"): string {
   if (app.state === "merged") return `Merged into ${app.merged_into_slug ?? "another app"}`;
   if (app.state === "deleted") return app.restorable_until ? `Deleted ${day(app.deleted_at)} · can be restored until ${day(app.restorable_until)}` : `Deleted ${day(app.deleted_at)}`;
   return `Archived ${day(app.archived_at)}`;
+}
+
+// ------------------------------------------------------------------ the redesigned list (Figma 881:7148)
+
+/** The three groups of the list, in order. */
+export type AppGroup = "attention" | "fine" | "waiting";
+export const groupOf = (r: AppListRow): AppGroup => (r.status === "waiting" ? "waiting" : r.status === "reporting" ? "fine" : "attention");
+
+/** What fixes an attention item: a page in the app or a docs page. */
+export interface AttentionAction {
+  label: string;
+  href: string;
+  external?: boolean;
+}
+
+/** One app that needs someone: the problem in plain words, one sentence of why, one action. */
+export interface Attention {
+  problem: string;
+  detail: string;
+  action: AttentionAction;
+}
+
+/** What the drop reasons mean and what to do about them. */
+const DROP_FIX: Record<string, string> = {
+  queue_full: "its send queue was full. Raise the queue size or lower the sample rate.",
+  queue_bytes: "its send queue hit its memory cap. Raise the queue size or lower the sample rate.",
+  retries_exhausted: "sends kept failing until it gave up. Check the network path to ingest.",
+  non_retryable: "ingest refused the batches. Check the ingest key and the SDK version.",
+};
+
+/** `a, b and c`. */
+const and = (xs: readonly string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+
+/** Edit distance, small strings only (app slugs): for "a typo of orders-api". */
+function distance(a: string, b: string): number {
+  const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0];
+    d[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const t = d[j];
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = t;
+    }
+  }
+  return d[b.length];
+}
+
+/** Another app this one's name is probably a typo of (one or two edits away), or null. */
+export function typoOf(slug: string, others: readonly string[]): string | null {
+  let best: string | null = null;
+  let bestD = 3;
+  for (const o of others) {
+    if (o === slug) continue;
+    const d = distance(slug, o);
+    if (d < bestD) [best, bestD] = [o, d];
+  }
+  return best;
+}
+
+export interface AttentionLinks {
+  /** The app's own page. */
+  app: string;
+  /** Project settings › SDK setup. */
+  sdkSetup: string;
+  /** Project settings › Stats. */
+  stats: string;
+  /** The docs site's root. */
+  docs: string;
+}
+
+/** The attention item of a row in the attention group (null for the others). */
+export function attentionFor(r: AppListRow, links: AttentionLinks, others: readonly string[], now: number, tz = "UTC"): Attention | null {
+  const envs = r.environments.length ? and(r.environments) : "every environment";
+  const n = (x: number) => x.toLocaleString("en-US");
+  switch (r.status) {
+    case "not_reporting": {
+      const at = r.lastSeenAt ? sinceClock(r.lastSeenAt, now, tz) : "";
+      return {
+        problem: at ? `Stopped reporting ${at}` : "Stopped reporting",
+        detail: `No heartbeat from ${envs} since then. The process may be down, or its ingest key was changed.`,
+        action: { label: "Check setup", href: links.sdkSetup },
+      };
+    }
+    case "rejecting":
+      return {
+        problem: "Refusing data",
+        detail: `${n(r.rejectedToday)} ${r.rejectedToday === 1 ? "record was" : "records were"} refused today: the project is over its ingest quota, or the data was invalid. Refused records are not stored.`,
+        action: { label: "See usage", href: links.stats },
+      };
+    case "dropping":
+      return {
+        problem: "Dropping data",
+        detail: `The SDK dropped ${n(r.droppedToday)} ${r.droppedToday === 1 ? "record" : "records"} today: ${DROP_FIX[r.dropReason] ?? "check its delivery stats."}`,
+        action: { label: "How to fix", href: `${links.docs}/sdk-reference/delivery#queue-limits-and-the-memory-math`, external: true },
+      };
+    case "new": {
+      const typo = typoOf(r.slug, others);
+      const when = r.firstSeenAt ? lastSeenShort(r.firstSeenAt, now).toLowerCase() : "";
+      return {
+        problem: "New app",
+        detail: `An SDK created it${when ? ` ${when}` : ""}${r.createdByKey ? ` with the key ${r.createdByKey}` : ""}. ${typo ? `Keep it, or merge it into ${typo} if the name is a typo.` : "Keep it if it is a real app."}`,
+        action: { label: "Review", href: links.app },
+      };
+    }
+    case "old_sdk": {
+      const o = r.outdated;
+      const lang = o ? sdkLabel(o.name) : "";
+      return {
+        problem: o && r.live > 0 ? `Old SDK on ${o.instances} of ${r.live} instances` : "Old SDK",
+        detail: o ? `${lang} SDK ${o.version} is running; ${o.latest} is the latest.` : "An instance runs an SDK older than the latest.",
+        action: { label: "Update guide", href: `${links.docs}/setup-guides/${o?.name === "apilens-java-sdk" ? "spring-mvc" : "other-frameworks"}`, external: true },
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+/** `at 09:12` today, `on Dec 30` before. */
+function sinceClock(iso: string, now: number, tz: string): string {
+  const d = new Date(iso);
+  const day = (x: Date) => x.toLocaleDateString("en-CA", { timeZone: tz });
+  return day(d) === day(new Date(now))
+    ? `at ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz })}`
+    : `on ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz })}`;
+}
+
+/** The header's line: how many apps, and how many need attention (or that all is well). */
+export function listSummary(rows: readonly AppListRow[], project: string): string {
+  const active = rows.filter((r) => r.status !== "waiting");
+  const need = rows.filter((r) => groupOf(r) === "attention").length;
+  const apps = `${rows.length} ${rows.length === 1 ? "app" : "apps"} in ${project}`;
+  if (need > 0) return `${apps} · ${need} ${need === 1 ? "needs" : "need"} attention`;
+  return active.length ? `${apps} · all reporting, no data lost today` : apps;
+}
+
+/** `fastapi` → `FastAPI`; a framework the wizard doesn't list keeps its name, capitalised. */
+export function frameworkName(id: string): string {
+  const f = id.trim().toLowerCase();
+  const known = FRAMEWORKS.find((o) => f === o.id || f.startsWith(`${o.id}-`))?.label;
+  return known ?? id.trim().charAt(0).toUpperCase() + id.trim().slice(1);
+}
+
+/** The newest report, by when it arrived. */
+function newest(reports: readonly AppEnvironmentReport[]): AppEnvironmentReport | undefined {
+  let best: AppEnvironmentReport | undefined;
+  for (const r of reports) if (!best || (Date.parse(r.received_at) || 0) > (Date.parse(best.received_at) || 0)) best = r;
+  return best;
+}
+
+/**
+ * An app's identity line and mark: `FastAPI · Python SDK 0.6.1` and the framework's logo (the
+ * language's when the framework has none, null for the code icon).
+ */
+export function appStack(r: AppListRow, reports: readonly AppEnvironmentReport[] | null): { text: string; logo: string | null } {
+  const rep = reports ? newest(reports) : undefined;
+  const fw = rep?.framework ? FRAMEWORKS.find((o) => rep.framework.toLowerCase() === o.id || rep.framework.toLowerCase().startsWith(`${o.id}-`)) : undefined;
+  const lang = r.sdks[0] ?? "";
+  const langLogo = CONNECT_LANGUAGES.find((l) => l.label === lang)?.logo ?? null;
+  const sdk = r.sdk !== NO_VALUE ? r.sdk.replace(lang, `${lang} SDK`).trim() : "";
+  const text = [rep?.framework ? frameworkName(rep.framework) : "", sdk].filter(Boolean).join(" · ");
+  return { text, logo: fw?.logo ?? langLogo };
 }

@@ -1,8 +1,7 @@
 // An app's page (`/project/<project>/apps/<slug>`, Figma 5.15 "App page", B1–B5): the header first,
 // the app's name and one row of facts in plain words, with links that open Traffic and Explore
 // narrowed to the app. Pure; safe in Client Components.
-import { type AppListRow, NO_VALUE, appListRow, appsHref } from "./apps-list";
-import { FRAMEWORKS } from "./connect";
+import { type AppListRow, NO_VALUE, appListRow, appsHref, frameworkName } from "./apps-list";
 import type { AppEnvironmentReport, AppInstance, AppStatus, AppTraffic, ManagedApp } from "./identity";
 import { sdkLanguage } from "./settings-apps";
 
@@ -23,13 +22,6 @@ function latest(reports: readonly AppEnvironmentReport[]): AppEnvironmentReport 
   let best: AppEnvironmentReport | undefined;
   for (const r of reports) if (!best || (Date.parse(r.received_at) || 0) > (Date.parse(best.received_at) || 0)) best = r;
   return best;
-}
-
-/** `fastapi` → `FastAPI`; a framework the wizard doesn't list keeps its name, capitalised. */
-function frameworkName(id: string): string {
-  const f = id.trim().toLowerCase();
-  const known = FRAMEWORKS.find((o) => f === o.id || f.startsWith(`${o.id}-`))?.label;
-  return known ?? id.trim().charAt(0).toUpperCase() + id.trim().slice(1);
 }
 
 function dayText(iso: string | null, now: number, tz: string): string {
