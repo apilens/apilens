@@ -110,3 +110,40 @@ a.ap2-row:hover .ap2-name { text-decoration: underline; text-underline-offset: 3
 .ap-running .ap-row.is-danger .ap-status { color: var(--error); }
 .ap-running .ap-row.is-warning .ap-status { color: var(--warn); }
 .ap-running .ap-dim { color: var(--ink-muted); }
+
+/* Instances (Figma 5.15 D1–D3): Traffic's table, a row opens the instance's side panel. */
+.page.ap .ap-inst { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.page.ap .ap-inst th:first-child, .page.ap .ap-inst td:first-child { padding-left: 0; }
+.page.ap .ap-inst th:last-child, .page.ap .ap-inst td:last-child { padding-right: 0; }
+.page.ap .ap-inst td { height: 48px; font: 400 13px/20px var(--font-sans); white-space: nowrap; }
+.page.ap .ap-inst .ap-r { text-align: right; }
+.page.ap .ap-inst .ap-mono { font-family: var(--font-mono); font-size: 12px; }
+.ap-inst__dim { color: var(--ink-muted); }
+.ap-bad { color: var(--error); }
+.ap-warn { color: var(--warn); }
+.ap-inst__row:hover { background: var(--surface-2); }
+.ap-inst__open { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.ap-inst__name { font: 500 13px/20px var(--font-sans); color: var(--ink); }
+.ap-inst__row:hover .ap-inst__name, .ap-inst__open:focus-visible .ap-inst__name { text-decoration: underline; text-underline-offset: 3px; }
+.ap-inst__sub { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ap-inst__row.is-ended .ap-inst__name { color: var(--ink-muted); }
+.ap-ended { display: inline-flex; align-items: center; gap: 6px; margin-top: var(--space-3); padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); color: var(--ink); cursor: pointer; }
+.ap-ended svg { width: 14px; height: 14px; color: var(--ink-muted); }
+.ap-panel { display: flex; flex-direction: column; gap: 20px; padding: var(--space-4); }
+.ap-panel__title { margin: 0 0 8px; font: 600 13px/20px var(--font-sans); color: var(--ink); }
+.ap-panel__rows { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.ap-panel__row { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; font: 400 13px/20px var(--font-sans); }
+.ap-panel__row dt { color: var(--ink-muted); }
+.ap-panel__row dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.ap-panel__row dd.ap-bad { color: var(--error); }
+.ap-panel__row dd.ap-warn { color: var(--warn); }
+/* Both Instances tables share their column widths, so the stopped ones line up under the live ones. */
+.page.ap .ap-inst { table-layout: fixed; }
+.page.ap .ap-inst th:nth-child(2) { width: 140px; }
+.page.ap .ap-inst th:nth-child(3) { width: 160px; }
+.page.ap .ap-inst th:nth-child(4) { width: 72px; }
+.page.ap .ap-inst th:nth-child(5) { width: 150px; }
+.page.ap .ap-inst th:nth-child(6) { width: 96px; }
+.page.ap .ap-inst td { overflow: hidden; text-overflow: ellipsis; }
+.page.ap .ap-inst--ended thead th { height: 0; padding-top: 0; padding-bottom: 0; border: 0; font-size: 0; line-height: 0; }
+.page.ap .ap-inst--ended { margin-top: var(--space-2); }

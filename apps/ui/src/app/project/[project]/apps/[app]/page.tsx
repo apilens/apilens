@@ -3,11 +3,12 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { AppHeader } from "@/components/apps/app-header";
+import { Instances } from "@/components/apps/instances";
 import { RunningNow } from "@/components/apps/running-now";
-import { appHeader, appHref, runningNow } from "@/lib/app-page";
+import { appHeader, appHref, instanceRows, runningNow } from "@/lib/app-page";
 import { appsHref } from "@/lib/apps-list";
 import { getContext, getSession } from "@/lib/auth/server";
-import { type AppReports, type AppStatus, type AppsTraffic, type CallOptions, type ManagedApp, identity, isApiError } from "@/lib/identity";
+import { type AppReports, type AppStatus, type AppsTraffic, type InstanceEvents, type CallOptions, type ManagedApp, identity, isApiError } from "@/lib/identity";
 import { findProject } from "@/lib/scope";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 import { resolveTimeZone } from "@/lib/time-zone";
@@ -35,7 +36,8 @@ async function read<T>(next: string, fn: (o: CallOptions & { accessToken: string
 
 // An app's page (Figma 5.15 "App page"): its header, from the app's lifecycle
 // (`GET /projects/{slug}/apps`), its last hour (`GET /traffic/apps`) and what its SDKs reported at
-// startup (`GET /apps/{id}/metadata`); then Running now, from its instances (`GET /apps/{id}/status`). A merged app's link goes to the app it was merged into; an
+// startup (`GET /apps/{id}/metadata`); then Running now and Instances, from its instances (`GET /apps/{id}/status`) and the day's restarts and
+// OOM kills (`GET /apps/{id}/instance-events`). A merged app's link goes to the app it was merged into; an
 // app the project doesn't have (or no longer lists) says so, with a way back to Apps.
 export default async function AppPage({ params }: { params: Promise<Params> }) {
   const { project, app: raw } = await params;
@@ -68,10 +70,11 @@ export default async function AppPage({ params }: { params: Promise<Params> }) {
     );
   }
 
-  const [traffic, reports, status] = await Promise.all([
+  const [traffic, reports, status, events] = await Promise.all([
     read<AppsTraffic>(next, (o) => identity().appsTraffic(project, { range: "1h" }, o)),
     read<AppReports>(next, (o) => identity().appReports(app.id, o)),
     read<AppStatus>(next, (o) => identity().appHealthStatus(project, app.id, o)),
+    read<InstanceEvents>(next, (o) => identity().instanceEvents(project, app.id, { range: "24h" }, o)),
   ]);
   const now = Date.now();
   const tz = resolveTimeZone(context.user.preferences);
@@ -81,7 +84,12 @@ export default async function AppPage({ params }: { params: Promise<Params> }) {
     <AppShell context={context} project={project} view="apps">
       <div className="page tr ap">
         <AppHeader project={project} app={header} />
-        {header.status === "waiting" ? null : <RunningNow envs={status ? runningNow(status, now, tz) : null} />}
+        {header.status === "waiting" ? null : (
+          <>
+            <RunningNow envs={status ? runningNow(status, now, tz) : null} />
+            <Instances rows={status ? instanceRows(status, events ? (events.events ?? []) : null, now, tz) : null} />
+          </>
+        )}
       </div>
     </AppShell>
   );

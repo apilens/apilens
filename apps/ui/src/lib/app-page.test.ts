@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appHeader, appHref, runningNow } from "./app-page";
+import { appHeader, appHref, instanceRows, runningNow } from "./app-page";
 import type { AppEnvironmentReport, AppInstance, AppTraffic, ManagedApp } from "./identity";
 
 const NOW = Date.parse("2027-01-02T10:00:00Z");
@@ -139,5 +139,74 @@ describe("runningNow", () => {
       NOW,
     );
     expect(env).toMatchObject({ note: "Not reporting since 09:12", tone: "danger", live: 0, versions: [] });
+  });
+});
+
+describe("instanceRows", () => {
+  const base = (o: Partial<AppInstance>): AppInstance => ({
+    instance_id: "i1",
+    environment: "production",
+    sdk_name: "apilenss",
+    sdk_version: "0.6.1",
+    sdk_latest_version: "0.6.1",
+    sdk_outdated: false,
+    runtime: "python 3.12.4",
+    release: "1.9.0",
+    commit: "a1b2c3d4e5",
+    first_seen_at: "2026-12-31T06:12:00Z",
+    last_seen_at: ago(8),
+    status: "reporting",
+    pod_name: "orders-api-x2k4p",
+    platform: "k8s",
+    namespace: "shop",
+    process_start_time: "2026-12-31T06:12:00Z",
+    pid: 1,
+    resources: { limit_source: "cgroup", cpu_pct: 38, cpu_cores: 0.76, cpu_limit_cores: 2, mem_working_set: 412 * 1024 * 1024, mem_rss: null, mem_pss: null, mem_limit: 1024 * 1024 * 1024, mem_pct: 40.2, throttled_ratio: 0.004, runtime: { event_loop_p99: 12 } },
+    ...o,
+  } as AppInstance);
+
+  it("says each live instance in words, worst first, and colours only what is wrong", () => {
+    const { live, ended } = instanceRows(
+      {
+        instances: [
+          base({}),
+          base({ instance_id: "i2", pod_name: "orders-api-m8q1z", process_start_time: ago(41 * 60), resources: { ...base({}).resources!, mem_working_set: 980 * 1024 * 1024, mem_pct: 95.7 } }),
+          base({ instance_id: "i3", pod_name: "orders-api-p3r7t", resources: { ...base({}).resources!, cpu_pct: 94 } }),
+        ],
+      },
+      [
+        { kind: "oom_kill", at: ago(3600), environment: "production", instance_id: "i2", container_id: "", pod_name: "orders-api-m8q1z", details: null },
+        { kind: "oom", at: ago(1800), environment: "production", instance_id: "i2", container_id: "", pod_name: "orders-api-m8q1z", details: null },
+      ],
+      NOW,
+    );
+    expect(ended).toEqual([]);
+    expect(live.map((r) => [r.name, r.tone])).toEqual([
+      ["orders-api-m8q1z", "danger"],
+      ["orders-api-p3r7t", "warning"],
+      ["orders-api-x2k4p", "default"],
+    ]);
+    expect(live[0]).toMatchObject({ started: "41 min ago", restarts: "2 OOM kills", memory: "980 MB of 1 GB", memTone: "danger", restartsBad: true });
+    expect(live[1]).toMatchObject({ cpu: "94%", cpuHot: true });
+    expect(live[2]).toMatchObject({ sub: "production · v1.9.0 · Python SDK 0.6.1", started: "2 d 3 h ago", restarts: "0", cpu: "38%", memory: "412 MB of 1 GB", lastSeen: "just now" });
+    const panel = Object.fromEntries(live[2].details.flatMap((g) => g.rows));
+    expect(panel).toMatchObject({ CPU: "38% of 2 cores", Memory: "412 MB of 1 GB (40%)", Platform: "Kubernetes", Namespace: "shop", Version: "v1.9.0 · a1b2c3d", PID: "1", Restarts: "None" });
+    expect(panel.Node).toBeUndefined();
+  });
+
+  it("lists instances that stopped in the last day with how they ended, and drops older ones", () => {
+    const { live, ended } = instanceRows(
+      {
+        instances: [
+          base({ instance_id: "e1", status: "silent", ended_at: "2027-01-02T09:02:00Z", ended_reason: "oom", process_start_time: "2027-01-02T05:50:00Z" }),
+          base({ instance_id: "e2", status: "silent", ended_at: "2026-12-30T09:00:00Z", ended_reason: "graceful" }),
+        ],
+      },
+      [],
+      NOW,
+    );
+    expect(live).toEqual([]);
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toMatchObject({ tone: "ended", started: "Ran 3 h 12 min", restarts: "OOM killed 09:02", cpu: "—", memory: "—", lastSeen: "09:02", restartsBad: true });
   });
 });
