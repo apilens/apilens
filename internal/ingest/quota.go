@@ -28,6 +28,10 @@ const (
 // to the project and, when the key has a rate limit, to the key.
 type Charge struct {
 	ProjectID uuid.UUID
+	// ProjectRecordsPerMinute and ProjectBytesPerDay are the project's own
+	// limits (apikeys.Principal.Quota*); nil uses the quota's default, 0
+	// means unlimited.
+	ProjectRecordsPerMinute, ProjectBytesPerDay *int64
 	// KeyID and KeyRecordsPerMinute are the API key's rate limit; 0 means
 	// the key has none.
 	KeyID               uuid.UUID
@@ -100,34 +104,43 @@ type bucket struct {
 	period   time.Duration
 }
 
-// ValkeyQuota enforces config.QuotaConfig and per-key rate limits with token
-// buckets in Valkey, so every edge replica shares one budget per project and
-// per key.
+// ValkeyQuota enforces config.QuotaConfig, each project's own limits and
+// per-key rate limits with token buckets in Valkey, so every edge replica
+// shares one budget per project and per key.
 type ValkeyQuota struct {
-	client  valkey.Client
-	buckets []bucket
+	client   valkey.Client
+	defaults config.QuotaConfig
 }
 
-// NewValkeyQuota returns a quota over client for the limits in cfg. A limit
-// of zero is not enforced.
+// NewValkeyQuota returns a quota over client whose project limits default to
+// cfg. A limit of zero is not enforced.
 func NewValkeyQuota(client valkey.Client, cfg config.QuotaConfig) *ValkeyQuota {
-	q := &ValkeyQuota{client: client}
-	if cfg.RecordsPerMinute > 0 {
-		q.buckets = append(q.buckets, bucket{ReasonRecordsPerMinute, cfg.RecordsPerMinute, time.Minute})
+	return &ValkeyQuota{client: client, defaults: cfg}
+}
+
+// chargeBuckets returns the limits that apply to c: the project's limits
+// (its own where set, else the defaults) and the key's rate limit. A
+// project's bucket keeps its Valkey key when its limit changes, so the
+// tokens it holds carry over (capped at the new capacity).
+func chargeBuckets(defaults config.QuotaConfig, c Charge) []bucket {
+	limits := defaults.ForProject(c.ProjectRecordsPerMinute, c.ProjectBytesPerDay)
+	var buckets []bucket
+	if limits.RecordsPerMinute > 0 {
+		buckets = append(buckets, bucket{ReasonRecordsPerMinute, limits.RecordsPerMinute, time.Minute})
 	}
-	if cfg.BytesPerDay > 0 {
-		q.buckets = append(q.buckets, bucket{ReasonBytesPerDay, cfg.BytesPerDay, 24 * time.Hour})
+	if limits.BytesPerDay > 0 {
+		buckets = append(buckets, bucket{ReasonBytesPerDay, limits.BytesPerDay, 24 * time.Hour})
 	}
-	return q
+	if c.KeyRecordsPerMinute > 0 {
+		buckets = append(buckets, bucket{ReasonKeyRecordsPerMinute, c.KeyRecordsPerMinute, time.Minute})
+	}
+	return buckets
 }
 
 // Admit implements Quota. The project buckets and the key bucket are
 // charged in one script, all or nothing.
 func (q *ValkeyQuota) Admit(ctx context.Context, c Charge) (QuotaDecision, error) {
-	buckets := q.buckets
-	if c.KeyRecordsPerMinute > 0 {
-		buckets = append(buckets[:len(buckets):len(buckets)], bucket{ReasonKeyRecordsPerMinute, c.KeyRecordsPerMinute, time.Minute})
-	}
+	buckets := chargeBuckets(q.defaults, c)
 	if len(buckets) == 0 {
 		return QuotaDecision{Allowed: true}, nil
 	}
@@ -175,7 +188,9 @@ func (e *Edge) admit(ctx context.Context, p apikeys.Principal, records, bytes in
 		return nil
 	}
 	d, err := e.quota.Admit(ctx, Charge{
-		ProjectID: p.ProjectID, KeyID: p.KeyID, KeyRecordsPerMinute: int64(p.RateLimitPerMinute),
+		ProjectID:               p.ProjectID,
+		ProjectRecordsPerMinute: p.QuotaRecordsPerMinute, ProjectBytesPerDay: p.QuotaBytesPerDay,
+		KeyID: p.KeyID, KeyRecordsPerMinute: int64(p.RateLimitPerMinute),
 		Records: int64(records), Bytes: int64(bytes),
 	})
 	if err != nil {

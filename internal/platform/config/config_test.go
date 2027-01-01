@@ -735,3 +735,47 @@ func TestIdentityGoogle(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotaForProject(t *testing.T) {
+	n := func(v int64) *int64 { return &v }
+	d := QuotaConfig{RecordsPerMinute: 6000, BytesPerDay: 1 << 30}
+	for _, c := range []struct {
+		records, bytes *int64
+		want           QuotaConfig
+	}{
+		{nil, nil, d},
+		{n(100000), nil, QuotaConfig{RecordsPerMinute: 100000, BytesPerDay: 1 << 30}},
+		{n(0), n(0), QuotaConfig{}},
+		{nil, n(5 << 30), QuotaConfig{RecordsPerMinute: 6000, BytesPerDay: 5 << 30}},
+	} {
+		if got := d.ForProject(c.records, c.bytes); got != c.want {
+			t.Errorf("ForProject(%v, %v) = %+v, want %+v", c.records, c.bytes, got, c.want)
+		}
+	}
+}
+
+func TestIngestSpike(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := cfg.Ingest.Spike; s != (SpikeConfig{Enabled: true, Multiplier: 3, FloorPerMinute: 1000}) {
+		t.Fatalf("spike defaults = %+v", s)
+	}
+	for _, tt := range []struct {
+		env     []string
+		wantErr string
+	}{
+		{[]string{"APILENS_INGEST__SPIKE__MULTIPLIER=0.5"}, "ingest.spike.multiplier must be >= 1"},
+		{[]string{"APILENS_INGEST__SPIKE__FLOOR_PER_MINUTE=0"}, "ingest.spike.floor_per_minute must be >= 1"},
+	} {
+		_, err := Load("", append([]string{kekEnv}, tt.env...), nil)
+		if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+			t.Errorf("%v: err = %v, want %q", tt.env, err, tt.wantErr)
+		}
+	}
+	// Disabled, the thresholds are not checked.
+	if _, err := Load("", []string{kekEnv, "APILENS_INGEST__SPIKE__ENABLED=false", "APILENS_INGEST__SPIKE__MULTIPLIER=0"}, nil); err != nil {
+		t.Fatalf("disabled spike protection: %v", err)
+	}
+}

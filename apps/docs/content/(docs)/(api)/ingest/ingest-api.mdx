@@ -90,12 +90,14 @@ Errors have the body `{"error": code, "detail": ...}`. The OTLP endpoints answer
 | `413` | `{"error": "payload_too_large", ...}` | The body is over the size limit, before or after decompression. |
 | `415` | `{"error": "unsupported_media_type" \| "unsupported_encoding", ...}` | `Content-Type` is not `application/json`, or `Content-Encoding` is not gzip, zstd or identity. |
 | `422` | `{"error": "validation_error" \| "app_limit" \| "app_rate_limit", ...}` | The batch is empty, holds more than 1,000 records or names another project, every record names a new app over an app limit, or a heartbeat or metadata body is invalid. |
-| `429` | `{"error": "quota_exceeded", ...}` | The project's ingest quota or the key's rate limit is used up. Retry after the `Retry-After` header. |
+| `429` | `{"error": "quota_exceeded", ...}` | The project's ingest quota (its own limit, or the install default) or the key's rate limit is used up. Retry after the `Retry-After` header. |
 | `429` | `{"error": "rate_limited", ...}` | A heartbeat came less than 10 seconds after the instance's last one. |
 | `503` | `{"error": "unavailable", ...}` | Ingest is overloaded or shutting down, or storage or key checks are down. Retry after the `Retry-After` header. |
 | `500` | `{"error": "internal_error", ...}` | Retry with backoff. |
 
 Each record is validated on its own. A record with a bad timestamp, an id that is not W3C hex, a missing `method`/`path` (requests) or `release` (deploys), or a field of the wrong type is left out; the rest of the batch is stored and the `200` carries `invalid` (how many records were left out) and `errors`, up to 20 `{"index": i, "reason": "..."}` entries where `i` is the record's position in the batch. **Ingest health** counts these records as rejected with reason `invalid`. Don't retry them: the same record is refused again.
+
+A `200` may carry `X-APILens-Capture: limited` with `X-APILens-Capture-Reason: spike`: the project is sending far more than its usual rate, so its successful requests were stored as base records (timing, status and sizes, no headers or bodies). Errors, logs and spans keep their detail. Nothing was refused, so don't retry.
 
 When only some records name an app that cannot be used, the others are stored and the answer is `200` with a `rejected` list: `error` is `app_create_forbidden` (the key cannot create apps), `app_not_allowed` (the key is limited to other apps), `app_deleted`, `app_limit` (`ingest.max_apps_per_project`), `app_rate_limit` (`ingest.max_new_apps_per_hour`), `invalid_app_name` or `unknown_app` (an app UUID that matches no app). Records of an environment a pinned key may not send for are rejected the same way, per record, with `error` `environment_not_allowed` and the record's `environment` in the entry; heartbeats and metadata reports for such an environment answer `403`.
 

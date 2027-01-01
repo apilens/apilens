@@ -63,6 +63,7 @@ type Edge struct {
 	filters  FilterSource   // nil: no inbound filters
 	metadata MetadataStore  // nil: /v1/metadata answers 503
 	quota    Quota          // nil: no per-project quotas
+	spikes   SpikeDetector  // nil: no spike protection
 	capture  CaptureSource  // nil: default payload cap for every app
 	stats    StatsStore     // nil: no per-app health counters
 	replays  ReplayPayloads // nil: replay payloads go in their ClickHouse row
@@ -93,9 +94,13 @@ type Edge struct {
 	replayScrubbed *prometheus.CounterVec
 	// appRejected counts records refused because of their app, by reason.
 	appRejected *prometheus.CounterVec
+	// limited counts request records stored capture-limited (base record
+	// only), by reason.
+	limited     *prometheus.CounterVec
 	appsCreated prometheus.Counter
 	quotaLog    atomic.Int64 // unix nanos of the last "quota unavailable" log line
 	statsLog    atomic.Int64 // unix nanos of the last "stats unavailable" log line
+	spikeLog    atomic.Int64 // unix nanos of the last "spike detection unavailable" log line
 }
 
 // New builds the edge. reg may be nil.
@@ -126,6 +131,9 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		appRejected: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "apilens_ingest_app_rejected_records_total", Help: "Records refused because of the app they name (key may not create it, app scope, app limits, deleted app) or an environment the key is not pinned to, by reason.",
 		}, []string{"reason"}),
+		limited: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "apilens_ingest_capture_limited_total", Help: "Request records stored as base records only (headers and bodies dropped, sampled false) instead of refused, by reason (spike: the project's traffic is far above its usual rate).",
+		}, []string{"reason"}),
 		appsCreated: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "apilens_ingest_apps_created_total", Help: "Apps created by ingest from an app name it had not seen.",
 		}),
@@ -135,6 +143,7 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 	}
 	e.appRejected.WithLabelValues(ReasonEnvironmentNotAllowed)
 	e.rejected.WithLabelValues(CodeProjectPaused)
+	e.limited.WithLabelValues(ReasonSpike)
 	for _, f := range truncatedFields {
 		e.truncated.WithLabelValues(f)
 	}
@@ -148,7 +157,7 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		e.replayScrubbed.WithLabelValues(r)
 	}
 	if reg != nil {
-		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.filtered, e.replayScrubbed, e.appRejected, e.appsCreated)
+		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.filtered, e.replayScrubbed, e.appRejected, e.limited, e.appsCreated)
 	}
 	return e
 }

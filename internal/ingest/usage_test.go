@@ -18,15 +18,21 @@ type memUsage struct {
 	reasons map[uuid.UUID]map[string]int64
 	envs    map[uuid.UUID]map[string]int64
 	bytes   map[uuid.UUID]int64
+	// accepted is the project's accepted records; limited the capture-limited
+	// records by app and reason.
+	accepted map[uuid.UUID]int64
+	limited  map[uuid.UUID]map[string]int64
 }
 
-func (m *memUsage) AddUsage(_ context.Context, _ time.Time, projectID uuid.UUID, bytes int64, deltas map[uuid.UUID]Breakdown) error {
+func (m *memUsage) AddUsage(_ context.Context, _ time.Time, projectID uuid.UUID, p ProjectDelta, deltas map[uuid.UUID]Breakdown) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.reasons == nil {
 		m.reasons, m.envs, m.bytes = map[uuid.UUID]map[string]int64{}, map[uuid.UUID]map[string]int64{}, map[uuid.UUID]int64{}
+		m.accepted, m.limited = map[uuid.UUID]int64{}, map[uuid.UUID]map[string]int64{}
 	}
-	m.bytes[projectID] += bytes
+	m.bytes[projectID] += p.Bytes
+	m.accepted[projectID] += p.Accepted
 	for id, b := range deltas {
 		for r, n := range b.RejectedBy {
 			if m.reasons[id] == nil {
@@ -39,6 +45,12 @@ func (m *memUsage) AddUsage(_ context.Context, _ time.Time, projectID uuid.UUID,
 				m.envs[id] = map[string]int64{}
 			}
 			m.envs[id][env] += n
+		}
+		for r, n := range b.LimitedBy {
+			if m.limited[id] == nil {
+				m.limited[id] = map[string]int64{}
+			}
+			m.limited[id][r] += n
 		}
 	}
 	return nil
