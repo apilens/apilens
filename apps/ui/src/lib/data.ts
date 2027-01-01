@@ -38,6 +38,7 @@ export const SERVICES: Service[] = [
 ];
 
 export const VIEWS = [
+  { slug: "apps", label: "Apps", section: "Catalog" },
   { slug: "explore", label: "Explore", section: "Monitor" },
   { slug: "traffic", label: "Traffic", section: "Monitor" },
   { slug: "access", label: "Access", section: "Configure" },

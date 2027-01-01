@@ -1469,6 +1469,37 @@
         ],
         "type": "object"
       },
+      "AppIngestToday": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "description": "Records stored today.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "drop_reason": {
+            "description": "The reason behind most of sdk_dropped, as the SDKs name it (queue_full, retries_exhausted, ...); empty without drops.",
+            "type": "string"
+          },
+          "rejected": {
+            "description": "Records refused today by the project's ingest quota (429) or dropped as invalid from an OTLP export.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sdk_dropped": {
+            "description": "Records the app's SDKs dropped today before sending, every signal and reason.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted",
+          "rejected",
+          "sdk_dropped",
+          "drop_reason"
+        ],
+        "type": "object"
+      },
       "AppInstance": {
         "additionalProperties": false,
         "properties": {
@@ -1903,6 +1934,21 @@
               "null"
             ]
           },
+          "live_instances": {
+            "description": "Running instances that sent a heartbeat in the last 2 minutes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "releases": {
+            "description": "Releases the live instances run, per environment, by environment then release; empty when no instance is live.",
+            "items": {
+              "$ref": "#/components/schemas/AppRunningRelease"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "sdks": {
             "description": "SDKs the app's instances ran in the day before its last heartbeat, by name; outdated_instances counts those instances.",
             "items": {
@@ -1928,7 +1974,9 @@
           "status",
           "last_seen_at",
           "environments",
-          "sdks"
+          "sdks",
+          "live_instances",
+          "releases"
         ],
         "type": "object"
       },
@@ -1963,6 +2011,30 @@
         "required": [
           "app_id",
           "environments"
+        ],
+        "type": "object"
+      },
+      "AppRunningRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "description": "Environment name the heartbeats reported.",
+            "type": "string"
+          },
+          "live_instances": {
+            "description": "Instances running this release that sent a heartbeat in the last 2 minutes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "release": {
+            "description": "The release (app version) the instances sent; empty when they sent none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "release",
+          "live_instances"
         ],
         "type": "object"
       },
@@ -2210,6 +2282,10 @@
             "description": "(client_errors + server_errors) / requests; 0 without requests.",
             "format": "double",
             "type": "number"
+          },
+          "ingest_today": {
+            "$ref": "#/components/schemas/AppIngestToday",
+            "description": "Today's (UTC) refused and SDK-dropped records of the app, every environment; left out when the counter store is not configured."
           },
           "name": {
             "description": "The app's display name.",

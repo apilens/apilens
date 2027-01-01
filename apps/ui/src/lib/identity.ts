@@ -3565,12 +3565,32 @@ export interface AppEnvironmentReporting {
   last_seen_at: string;
 }
 
+/** A release an app's live instances run in one environment (`GET /traffic/apps`). */
+export interface AppRunningRelease {
+  environment: string;
+  /** Empty when the instances sent no release. */
+  release: string;
+  live_instances: number;
+}
+
 /** Whether an app's SDKs are reporting, as `GET /traffic/apps` says it (get-app-status without the instances). */
 export interface AppTrafficReporting {
   status: AppReporting;
   last_seen_at: string | null;
   environments: AppEnvironmentReporting[] | null;
   sdks: AppSdk[] | null;
+  /** Running instances that sent a heartbeat in the last 2 minutes (absent from older servers). */
+  live_instances?: number;
+  releases?: AppRunningRelease[] | null;
+}
+
+/** Today's (UTC) records of an app that did not arrive: refused by the edge, dropped by its SDKs. */
+export interface AppIngestToday {
+  accepted: number;
+  rejected: number;
+  sdk_dropped: number;
+  /** The reason behind most drops, as the SDKs name it; empty without drops. */
+  drop_reason: string;
 }
 
 /** One app of `GET /traffic/apps` (the Apps overview): its totals, the window before, a sparkline and its reporting state. */
@@ -3594,6 +3614,8 @@ export interface AppTraffic {
   reporting?: AppTrafficReporting;
   /** The worst Severity of the app's open or acknowledged Incidents; null without one. */
   open_incident_severity?: IncidentSeverity | null;
+  /** Absent when the install keeps no ingest counters. */
+  ingest_today?: AppIngestToday;
 }
 
 /** `GET /traffic/apps`: every active app of the project at once. */
