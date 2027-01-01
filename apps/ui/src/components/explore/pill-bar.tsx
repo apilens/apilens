@@ -474,7 +474,7 @@ export function PillBar({
             return (
               <li key={`${c.field}:${c.op}:${c.value}`} className={`exp-pill${c.op === "neq" || c.op === "ncontains" ? " is-not" : ""}${hl === n ? " is-hl" : ""}`}>
                 <Tip label={`Edit: ${words}`} keys={hl === n ? ["↵"] : undefined}>
-                  <button type="button" className="exp-pill__body" aria-label={`Edit filter: ${words}`} onClick={() => edit(i)}>
+                  <button type="button" className="exp-pill__body" aria-label={`Edit filter: ${fieldDef(c.field).label} ${OP_LABEL[c.op]} ${value}`} onClick={() => edit(i)}>
                     <span className="exp-pill__field">{fieldDef(c.field).label}</span>
                     <span className="exp-pill__op">{OP_LABEL[c.op]}</span>
                     <span className={`exp-pill__value${fieldDef(c.field).mono ? " is-mono" : ""}`}>{value}</span>

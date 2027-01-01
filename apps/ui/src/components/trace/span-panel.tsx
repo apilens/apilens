@@ -188,7 +188,7 @@ export const SpanPanel = memo(function SpanPanel({
         ) : null}
         {logs.length ? <SpanLogs project={project} traceId={traceId} logs={logs} focus={focusLog} traceStartMs={traceStartMs} /> : null}
         {read.state === "loading" ? (
-          <div className="trs-rows" aria-busy="true" aria-label="Loading span details">
+          <div className="trs-rows" role="status" aria-busy="true" aria-label="Loading span details">
             {[0, 1, 2, 3].map((i) => (
               <div key={i} className="trs-row">
                 <span className="trp-bone" style={{ width: 96 }} />
