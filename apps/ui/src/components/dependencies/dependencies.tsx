@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -25,7 +24,8 @@ import {
 import type { CallsAnswer, DependenciesAnswer, DependenciesPage, DependenciesSummary, SummaryAnswer } from "@/lib/dependencies-read";
 import { paramsRecord } from "@/lib/explore-query";
 import type { NamedApp } from "@/lib/identity";
-import { sdkSetupPath } from "@/lib/landing";
+import { LINKS, extLink } from "@/lib/links";
+import { tracingDocsUrl } from "@/lib/sdk-setup";
 import { askRoute } from "@/lib/traces";
 import { FilterIcon } from "../explore/filter-icons";
 import { Tip } from "../explore/tip";
@@ -340,9 +340,9 @@ export function DependenciesView({
           title="No dependencies yet"
           text="Database, HTTP, cache and queue calls appear here once the SDK counts them."
           action={
-            <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={sdkSetupPath(project)}>
+            <a className="ah-btn ah-btn--secondary ah-btn--sm" {...extLink(tracingDocsUrl(LINKS.docs))}>
               Set up tracing
-            </Link>
+            </a>
           }
         />
       ) : (

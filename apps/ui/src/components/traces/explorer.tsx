@@ -7,7 +7,8 @@ import { asExploreQuery, paramsRecord, rangeText } from "@/lib/explore-query";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { withView } from "@/lib/explore-views";
 import type { NamedApp, SavedView, TraceShape, TraceTimeline } from "@/lib/identity";
-import { sdkSetupPath } from "@/lib/landing";
+import { LINKS, extLink } from "@/lib/links";
+import { tracingDocsUrl } from "@/lib/sdk-setup";
 import { PAGE_SIZE, type TraceRows, type TracesQuery, asRequestTimeline, askRoute, clearFilters, droppedParams, hasFilters, listFooter, parseTracesQuery, rowHref, timelineSummary, tracesApi, tracesHref } from "@/lib/traces";
 import { openViewOf } from "@/lib/trace-views";
 import type { TraceLinkState } from "@/lib/trace";
@@ -506,9 +507,9 @@ export function TracesExplorer({
               title="No traces stored yet"
               text="Nothing was stored in the last 7 days. Traces appear once your app sends spans; if you expected some, check your SDK setup."
               action={
-                <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={sdkSetupPath(project)}>
+                <a className="ah-btn ah-btn--secondary ah-btn--sm" {...extLink(tracingDocsUrl(LINKS.docs))}>
                   Set up tracing
-                </Link>
+                </a>
               }
             />
           ) : filtered ? (
