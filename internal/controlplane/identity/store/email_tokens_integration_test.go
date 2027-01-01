@@ -79,10 +79,16 @@ func TestEmailTokens(t *testing.T) {
 
 	t.Run("increment attempts", func(t *testing.T) {
 		for want := int32(1); want <= 3; want++ {
-			n, err := q.IncrementEmailTokenAttempts(ctx, first.ID)
+			n, err := q.IncrementEmailTokenAttempts(ctx, db.IncrementEmailTokenAttemptsParams{ID: first.ID, MaxAttempts: 3})
 			if err != nil || n != want {
 				t.Fatalf("attempts = %d, %v; want %d", n, err, want)
 			}
+		}
+		if _, err := q.IncrementEmailTokenAttempts(ctx, db.IncrementEmailTokenAttemptsParams{ID: first.ID, MaxAttempts: 3}); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("increment past max: want ErrNoRows, got %v", err)
+		}
+		if _, err := q.ConsumeEmailTokenByCode(ctx, db.ConsumeEmailTokenByCodeParams{ID: first.ID, MaxAttempts: 3}); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("code consume of a locked-out token: want ErrNoRows, got %v", err)
 		}
 	})
 
@@ -97,7 +103,7 @@ func TestEmailTokens(t *testing.T) {
 		if _, err := q.ConsumeEmailToken(ctx, first.ID); !errors.Is(err, pgx.ErrNoRows) {
 			t.Fatalf("consuming an invalidated token: want ErrNoRows, got %v", err)
 		}
-		if _, err := q.IncrementEmailTokenAttempts(ctx, first.ID); !errors.Is(err, pgx.ErrNoRows) {
+		if _, err := q.IncrementEmailTokenAttempts(ctx, db.IncrementEmailTokenAttemptsParams{ID: first.ID, MaxAttempts: 5}); !errors.Is(err, pgx.ErrNoRows) {
 			t.Fatalf("guessing on an invalidated token: want ErrNoRows, got %v", err)
 		}
 	})
@@ -111,8 +117,22 @@ func TestEmailTokens(t *testing.T) {
 		if _, err := q.ConsumeEmailToken(ctx, third.ID); !errors.Is(err, pgx.ErrNoRows) {
 			t.Fatalf("second consume: want ErrNoRows, got %v", err)
 		}
+		if _, err := q.ConsumeEmailTokenByCode(ctx, db.ConsumeEmailTokenByCodeParams{ID: third.ID, MaxAttempts: 5}); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("code consume after consume: want ErrNoRows, got %v", err)
+		}
 		if n, err := q.InvalidateEmailTokensForEmail(ctx, "ada@example.com"); err != nil || n != 0 {
 			t.Fatalf("invalidate must skip consumed rows: %d %v", n, err)
+		}
+	})
+
+	t.Run("code consume succeeds below the attempt limit", func(t *testing.T) {
+		row := issue(t, "ada@example.com", "link-5", expires)
+		if _, err := q.IncrementEmailTokenAttempts(ctx, db.IncrementEmailTokenAttemptsParams{ID: row.ID, MaxAttempts: 5}); err != nil {
+			t.Fatalf("increment: %v", err)
+		}
+		tok, err := q.ConsumeEmailTokenByCode(ctx, db.ConsumeEmailTokenByCodeParams{ID: row.ID, MaxAttempts: 5})
+		if err != nil || tok.ConsumedAt == nil || tok.Attempts != 1 {
+			t.Fatalf("code consume: %+v %v", tok, err)
 		}
 	})
 

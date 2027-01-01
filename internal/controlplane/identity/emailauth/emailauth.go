@@ -137,8 +137,9 @@ type Queries interface {
 	GetEmailTokenByLinkHash(ctx context.Context, linkTokenHash string) (db.AuthEmailToken, error)
 	GetLatestUnconsumedEmailTokenForEmail(ctx context.Context, email string) (db.AuthEmailToken, error)
 	ListSpentEmailTokensForEmail(ctx context.Context, email string) ([]db.ListSpentEmailTokensForEmailRow, error)
-	IncrementEmailTokenAttempts(ctx context.Context, id uuid.UUID) (int32, error)
+	IncrementEmailTokenAttempts(ctx context.Context, arg db.IncrementEmailTokenAttemptsParams) (int32, error)
 	ConsumeEmailToken(ctx context.Context, id uuid.UUID) (db.AuthEmailToken, error)
+	ConsumeEmailTokenByCode(ctx context.Context, arg db.ConsumeEmailTokenByCodeParams) (db.AuthEmailToken, error)
 	InvalidateEmailTokensForEmail(ctx context.Context, email string) (int64, error)
 }
 
@@ -299,7 +300,9 @@ func (s *Service) Latest(ctx context.Context, email string) (db.AuthEmailToken, 
 // code matches an expired email, and ErrTooManyAttempts once MaxAttempts
 // wrong guesses were made. A wrong guess on a live email counts one attempt
 // and answers a *WrongCodeError carrying the attempts left; a used code
-// counts none (it says nothing about the live code).
+// counts none (it says nothing about the live code). The limit is enforced
+// in the writes too, so parallel guesses cannot get more than MaxAttempts
+// tries at a code between them.
 //
 // The hash compare runs whether or not a row exists, so response time does
 // not reveal which addresses have an outstanding email.
@@ -334,10 +337,10 @@ func (s *Service) VerifyCode(ctx context.Context, email, code string) (db.AuthEm
 		if err := s.spentOr(ctx, email, parsed, parseErr, nil); err != nil {
 			return db.AuthEmailToken{}, err
 		}
-		n, err := s.store.IncrementEmailTokenAttempts(ctx, row.ID)
+		n, err := s.store.IncrementEmailTokenAttempts(ctx, db.IncrementEmailTokenAttemptsParams{ID: row.ID, MaxAttempts: MaxAttempts})
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			// Consumed or expired since the lookup.
+			// Consumed, expired or locked out since the lookup.
 			return db.AuthEmailToken{}, ErrInvalidCode
 		case err != nil:
 			return db.AuthEmailToken{}, fmt.Errorf("emailauth: count attempt: %w", err)
@@ -346,7 +349,17 @@ func (s *Service) VerifyCode(ctx context.Context, email, code string) (db.AuthEm
 		}
 		return db.AuthEmailToken{}, &WrongCodeError{AttemptsLeft: MaxAttempts - int(n)}
 	}
-	return s.consume(ctx, row.ID, ErrInvalidCode)
+	// The attempts check above read a snapshot: parallel wrong guesses may
+	// have used up the row since, so the consume checks it again, atomically.
+	consumed, err := s.store.ConsumeEmailTokenByCode(ctx, db.ConsumeEmailTokenByCodeParams{ID: row.ID, MaxAttempts: MaxAttempts})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		// Consumed, expired or locked out since the lookup.
+		return db.AuthEmailToken{}, ErrInvalidCode
+	case err != nil:
+		return db.AuthEmailToken{}, fmt.Errorf("emailauth: consume: %w", err)
+	}
+	return consumed, nil
 }
 
 // spentOr answers ErrCodeUsed when code matches one of the address's recently

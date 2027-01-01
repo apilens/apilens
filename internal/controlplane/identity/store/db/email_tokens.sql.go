@@ -46,6 +46,46 @@ func (q *Queries) ConsumeEmailToken(ctx context.Context, id uuid.UUID) (AuthEmai
 	return i, err
 }
 
+const consumeEmailTokenByCode = `-- name: ConsumeEmailTokenByCode :one
+UPDATE auth_email_tokens
+SET consumed_at = now()
+WHERE id = $1 AND consumed_at IS NULL AND expires_at > now() AND attempts < $2
+RETURNING id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at, first_name, last_name
+`
+
+type ConsumeEmailTokenByCodeParams struct {
+	ID          uuid.UUID
+	MaxAttempts int32
+}
+
+// Marks a live row used by its code, unless it already took max_attempts
+// wrong guesses. The attempts check runs in the same statement as the
+// consume (the row lock orders it after concurrent wrong guesses), so a
+// right guess racing wrong ones cannot slip past the limit. Returns
+// pgx.ErrNoRows when the row is consumed, expired or locked out.
+func (q *Queries) ConsumeEmailTokenByCode(ctx context.Context, arg ConsumeEmailTokenByCodeParams) (AuthEmailToken, error) {
+	row := q.db.QueryRow(ctx, consumeEmailTokenByCode, arg.ID, arg.MaxAttempts)
+	var i AuthEmailToken
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Intent,
+		&i.UserID,
+		&i.LinkTokenHash,
+		&i.CodeHash,
+		&i.Attempts,
+		&i.NextPath,
+		&i.Ip,
+		&i.UserAgent,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.ConsumedAt,
+		&i.FirstName,
+		&i.LastName,
+	)
+	return i, err
+}
+
 const createEmailToken = `-- name: CreateEmailToken :one
 INSERT INTO auth_email_tokens (id, email, intent, user_id, link_token_hash, code_hash, next_path, ip, user_agent, expires_at, first_name, last_name)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
@@ -246,14 +286,22 @@ func (q *Queries) GetLatestUnconsumedEmailTokenForUser(ctx context.Context, arg 
 const incrementEmailTokenAttempts = `-- name: IncrementEmailTokenAttempts :one
 UPDATE auth_email_tokens
 SET attempts = attempts + 1
-WHERE id = $1 AND consumed_at IS NULL AND expires_at > now()
+WHERE id = $1 AND consumed_at IS NULL AND expires_at > now() AND attempts < $2
 RETURNING attempts
 `
 
-// Counts one wrong code guess on a live row and returns the new count.
-// Returns pgx.ErrNoRows when the row is no longer live.
-func (q *Queries) IncrementEmailTokenAttempts(ctx context.Context, id uuid.UUID) (int32, error) {
-	row := q.db.QueryRow(ctx, incrementEmailTokenAttempts, id)
+type IncrementEmailTokenAttemptsParams struct {
+	ID          uuid.UUID
+	MaxAttempts int32
+}
+
+// Counts one wrong code guess on a live row that is still below
+// max_attempts and returns the new count. Returns pgx.ErrNoRows when the row
+// is no longer live or already took max_attempts wrong guesses. The check
+// and the increment are one statement, so parallel guesses cannot push the
+// count past max_attempts.
+func (q *Queries) IncrementEmailTokenAttempts(ctx context.Context, arg IncrementEmailTokenAttemptsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, incrementEmailTokenAttempts, arg.ID, arg.MaxAttempts)
 	var attempts int32
 	err := row.Scan(&attempts)
 	return attempts, err

@@ -43,11 +43,14 @@ ORDER BY created_at DESC, id DESC
 LIMIT 5;
 
 -- name: IncrementEmailTokenAttempts :one
--- Counts one wrong code guess on a live row and returns the new count.
--- Returns pgx.ErrNoRows when the row is no longer live.
+-- Counts one wrong code guess on a live row that is still below
+-- max_attempts and returns the new count. Returns pgx.ErrNoRows when the row
+-- is no longer live or already took max_attempts wrong guesses. The check
+-- and the increment are one statement, so parallel guesses cannot push the
+-- count past max_attempts.
 UPDATE auth_email_tokens
 SET attempts = attempts + 1
-WHERE id = @id AND consumed_at IS NULL AND expires_at > now()
+WHERE id = @id AND consumed_at IS NULL AND expires_at > now() AND attempts < @max_attempts
 RETURNING attempts;
 
 -- name: ConsumeEmailToken :one
@@ -57,6 +60,17 @@ RETURNING attempts;
 UPDATE auth_email_tokens
 SET consumed_at = now()
 WHERE id = @id AND consumed_at IS NULL AND expires_at > now()
+RETURNING *;
+
+-- name: ConsumeEmailTokenByCode :one
+-- Marks a live row used by its code, unless it already took max_attempts
+-- wrong guesses. The attempts check runs in the same statement as the
+-- consume (the row lock orders it after concurrent wrong guesses), so a
+-- right guess racing wrong ones cannot slip past the limit. Returns
+-- pgx.ErrNoRows when the row is consumed, expired or locked out.
+UPDATE auth_email_tokens
+SET consumed_at = now()
+WHERE id = @id AND consumed_at IS NULL AND expires_at > now() AND attempts < @max_attempts
 RETURNING *;
 
 -- name: InvalidateEmailTokensForEmail :execrows

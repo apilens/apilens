@@ -49,6 +49,12 @@ type Querier interface {
 	// the row is already consumed or expired; of two concurrent consumes only one
 	// succeeds.
 	ConsumeEmailToken(ctx context.Context, id uuid.UUID) (AuthEmailToken, error)
+	// Marks a live row used by its code, unless it already took max_attempts
+	// wrong guesses. The attempts check runs in the same statement as the
+	// consume (the row lock orders it after concurrent wrong guesses), so a
+	// right guess racing wrong ones cannot slip past the limit. Returns
+	// pgx.ErrNoRows when the row is consumed, expired or locked out.
+	ConsumeEmailTokenByCode(ctx context.Context, arg ConsumeEmailTokenByCodeParams) (AuthEmailToken, error)
 	// Redeems an authorization code: deletes and returns its request, so a code
 	// is accepted at most once even under concurrent redemption. Returns
 	// pgx.ErrNoRows for an unknown, used or expired code.
@@ -208,9 +214,12 @@ type Querier interface {
 	// Case-insensitive; served by the users_email_active index on lower(email).
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
-	// Counts one wrong code guess on a live row and returns the new count.
-	// Returns pgx.ErrNoRows when the row is no longer live.
-	IncrementEmailTokenAttempts(ctx context.Context, id uuid.UUID) (int32, error)
+	// Counts one wrong code guess on a live row that is still below
+	// max_attempts and returns the new count. Returns pgx.ErrNoRows when the row
+	// is no longer live or already took max_attempts wrong guesses. The check
+	// and the increment are one statement, so parallel guesses cannot push the
+	// count past max_attempts.
+	IncrementEmailTokenAttempts(ctx context.Context, arg IncrementEmailTokenAttemptsParams) (int32, error)
 	// Records a security-relevant event, scoped to an organization and project
 	// when it belongs to one. actor_label is the actor's name (or email) now, so
 	// the row stays readable after the actor is purged.

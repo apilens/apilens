@@ -110,11 +110,11 @@ func (f *fakeStore) find(id uuid.UUID) *db.AuthEmailToken {
 	return nil
 }
 
-func (f *fakeStore) IncrementEmailTokenAttempts(_ context.Context, id uuid.UUID) (int32, error) {
+func (f *fakeStore) IncrementEmailTokenAttempts(_ context.Context, a db.IncrementEmailTokenAttemptsParams) (int32, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	r := f.find(id)
-	if r == nil || !f.live(r) {
+	r := f.find(a.ID)
+	if r == nil || !f.live(r) || r.Attempts >= a.MaxAttempts {
 		return 0, pgx.ErrNoRows
 	}
 	r.Attempts++
@@ -131,6 +131,17 @@ func (f *fakeStore) ConsumeEmailToken(_ context.Context, id uuid.UUID) (db.AuthE
 	now := f.now()
 	r.ConsumedAt = &now
 	return *r, nil
+}
+
+func (f *fakeStore) ConsumeEmailTokenByCode(ctx context.Context, a db.ConsumeEmailTokenByCodeParams) (db.AuthEmailToken, error) {
+	f.mu.Lock()
+	r := f.find(a.ID)
+	locked := r != nil && r.Attempts >= a.MaxAttempts
+	f.mu.Unlock()
+	if locked {
+		return db.AuthEmailToken{}, pgx.ErrNoRows
+	}
+	return f.ConsumeEmailToken(ctx, a.ID)
 }
 
 func (f *fakeStore) InvalidateEmailTokensForEmail(_ context.Context, email string) (int64, error) {
@@ -599,15 +610,64 @@ func TestVerifyCodeAttemptsLeft(t *testing.T) {
 	})
 }
 
+// staleStore answers the lookup with a snapshot taken before parallel
+// requests changed the row, as concurrent verifications see it.
+type staleStore struct {
+	*fakeStore
+	snapshot db.AuthEmailToken
+}
+
+func (s *staleStore) GetLatestUnconsumedEmailTokenForEmail(context.Context, string) (db.AuthEmailToken, error) {
+	return s.snapshot, nil
+}
+
+// TestVerifyCodeParallelGuesses: guesses racing each other all read the row
+// before any of them counted, so the limit must hold in the writes too.
+func TestVerifyCodeParallelGuesses(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("right code after the limit is refused", func(t *testing.T) {
+		s, st, _ := newTestService()
+		code := mustIssue(t, s).Code
+		snap := st.rows[len(st.rows)-1]
+		for range MaxAttempts {
+			_, _ = s.VerifyCode(ctx, email, wrongCode(code))
+		}
+		s.store = &staleStore{fakeStore: st, snapshot: snap}
+		if _, err := s.VerifyCode(ctx, email, code); !errors.Is(err, ErrInvalidCode) {
+			t.Fatalf("right code past the limit = %v, want refused", err)
+		}
+		if st.rows[len(st.rows)-1].ConsumedAt != nil {
+			t.Fatal("row consumed past the limit")
+		}
+	})
+
+	t.Run("wrong guesses stop counting at the limit", func(t *testing.T) {
+		s, st, _ := newTestService()
+		code := mustIssue(t, s).Code
+		s.store = &staleStore{fakeStore: st, snapshot: st.rows[len(st.rows)-1]}
+		for range 2 * MaxAttempts {
+			_, _ = s.VerifyCode(ctx, email, wrongCode(code))
+		}
+		if got := st.rows[len(st.rows)-1].Attempts; got != MaxAttempts {
+			t.Fatalf("attempts = %d, want %d", got, MaxAttempts)
+		}
+	})
+}
+
 // racingStore simulates another request using or expiring the row between
 // the lookup and the write.
 type racingStore struct{ *fakeStore }
 
-func (r *racingStore) IncrementEmailTokenAttempts(context.Context, uuid.UUID) (int32, error) {
+func (r *racingStore) IncrementEmailTokenAttempts(context.Context, db.IncrementEmailTokenAttemptsParams) (int32, error) {
 	return 0, pgx.ErrNoRows
 }
 
 func (r *racingStore) ConsumeEmailToken(context.Context, uuid.UUID) (db.AuthEmailToken, error) {
+	return db.AuthEmailToken{}, pgx.ErrNoRows
+}
+
+func (r *racingStore) ConsumeEmailTokenByCode(context.Context, db.ConsumeEmailTokenByCodeParams) (db.AuthEmailToken, error) {
 	return db.AuthEmailToken{}, pgx.ErrNoRows
 }
 
