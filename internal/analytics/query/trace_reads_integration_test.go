@@ -783,11 +783,36 @@ func TestTraceReadsLightSize(t *testing.T) {
 	}
 }
 
+// measuredReads is how many times in a row each measured read is asked, so
+// that its p99 is one of them (nearest rank).
+const measuredReads = 100
+
+// measureRead asks target measuredReads times in a row and logs the size of
+// its answer, and its median, p99 (nearest rank) and slowest time. The first
+// read is the cold one.
+func measureRead(t *testing.T, get func(key, path string, out any) int, key, label, target string) {
+	t.Helper()
+	var body json.RawMessage
+	took := make([]time.Duration, measuredReads)
+	for i := range took {
+		began := time.Now()
+		if code := get(key, target, &body); code != http.StatusOK {
+			t.Fatalf("%s = %d", target, code)
+		}
+		took[i] = time.Since(began)
+	}
+	slices.Sort(took)
+	p99 := took[(measuredReads*99+99)/100-1]
+	t.Logf("%-52s %8.1f KB  median %6s  p99 %6s  slowest %6s  (%d reads)", label, float64(len(body))/1024,
+		took[measuredReads/2].Round(time.Millisecond), p99.Round(time.Millisecond), took[measuredReads-1].Round(time.Millisecond), measuredReads)
+}
+
 // TestTraceReadsMeasurements logs how large and how fast each read is for
 // traces of 500, 2,000 and 10,000 spans in a project with a million other
-// requests and logs. The recorded results are in ADR 0028; take new ones
-// without the race detector. It is slow and checks no time, which depends on
-// the machine, so it only runs with APILENS_BENCH=1.
+// requests and logs, and the Explorer's and Dependencies' reads over 24 hours
+// holding 100,000 traces of 10 spans each. The recorded results are in ADR
+// 0028; take new ones without the race detector. It is slow and checks no
+// time, which depends on the machine, so it only runs with APILENS_BENCH=1.
 func TestTraceReadsMeasurements(t *testing.T) {
 	if os.Getenv("APILENS_BENCH") == "" {
 		t.Skip("set APILENS_BENCH=1 to measure the trace reads")
@@ -812,10 +837,71 @@ func TestTraceReadsMeasurements(t *testing.T) {
 			t.Fatalf("%s has %d rows over %d days (%v), want a million over 30", table, rows, days, err)
 		}
 	}
+	// 100,000 traces of a root and 9 calls within the last day (one every
+	// 864 ms), each with its request and that request's dependency summary.
+	const traces, perTrace = 100_000, 10
+	for _, q := range []string{
+		`INSERT INTO api_spans (project_id, app_id, environment, timestamp, trace_id, span_id, parent_span_id, name, kind, service_name,
+			duration_ms, status, status_code, root_method, root_path, attribution, dep_kind, dep_system, dep_target, dep_operation)
+			SELECT ?, ?, 'production', now64(3) - toIntervalMillisecond(intDiv(number, 10) * 864) + toIntervalMillisecond(number % 10),
+			lower(hex(sipHash128(intDiv(number, 10), 'x'))), lower(hex(sipHash64(number, 'x'))),
+			if(number % 10 = 0, '', lower(hex(sipHash64(intDiv(number, 10) * 10, 'x')))),
+			multiIf(number % 10 = 0, concat('GET /orders/', toString(intDiv(number, 10) % 20)), number % 2 = 1, 'SELECT orders', 'GET api.stripe.com'),
+			multiIf(number % 10 = 0, 'server', number % 2 = 1, 'db', 'http'), 'storefront',
+			if(number % 10 = 0, 50 + intDiv(number, 10) % 400, number % 10),
+			if(number % 10 = 0 AND intDiv(number, 10) % 50 = 0, 'error', 'ok'),
+			if(number % 10 = 0, if(intDiv(number, 10) % 50 = 0, 500, 200), 0),
+			'GET', concat('/orders/', toString(intDiv(number, 10) % 20)), 'request',
+			multiIf(number % 10 = 0, '', number % 2 = 1, 'db', 'http'), multiIf(number % 10 = 0, '', number % 2 = 1, 'postgresql', 'http'),
+			multiIf(number % 10 = 0, '', number % 2 = 1, 'shop', 'api.stripe.com'), multiIf(number % 10 = 0, '', number % 2 = 1, 'SELECT', 'GET')
+			FROM numbers(?)`,
+		`INSERT INTO api_requests (project_id, app_id, environment, timestamp, method, path, status_code, response_time_ms, trace_id, span_id, sampled,
+			dep_kinds, dep_systems, dep_targets, dep_operations, dep_calls, dep_total_ms, dep_max_ms, dep_errors)
+			SELECT ?, ?, 'production', now64(3) - toIntervalMillisecond(number * 864), 'GET', concat('/orders/', toString(number % 20)),
+			if(number % 50 = 0, 500, 200), 50 + number % 400, lower(hex(sipHash128(number, 'x'))), lower(hex(sipHash64(number * 10, 'x'))), 1,
+			['db', 'http'], ['postgresql', 'http'], ['shop', 'api.stripe.com'], ['SELECT', 'GET'],
+			CAST([5, 4], 'Array(UInt32)'), CAST([15, 20], 'Array(Float64)'), CAST([5, 8], 'Array(Float64)'), CAST([0, if(number % 50 = 0, 1, 0)], 'Array(UInt32)')
+			FROM numbers(?)`,
+	} {
+		n := traces
+		if strings.Contains(q, "api_spans") {
+			n = traces * perTrace
+		}
+		if err := conn.Exec(ctx, q, mine.ProjectID, mine.AppID, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var list struct {
+		Traces []struct {
+			TraceID string `json:"trace_id"`
+		} `json:"traces"`
+	}
+	if code := get(mine.ReadKey, "/api/v1/traces?range=24h&limit=50", &list); code != http.StatusOK || len(list.Traces) != 50 {
+		t.Fatalf("a page of the list = %d, %d traces", code, len(list.Traces))
+	}
+	shapes := "/api/v1/traces/shapes?range=24h"
+	for _, tr := range list.Traces {
+		shapes += "&trace_id=" + tr.TraceID
+	}
+	t.Logf("Explorer and Dependencies over 24 hours: %d traces of %d spans, %d requests with dependency summaries", traces, perTrace, traces)
+	for _, r := range []struct{ label, target string }{
+		{"Explorer /traces", "/api/v1/traces?range=24h&limit=50"},
+		{"Explorer /traces/timeline", "/api/v1/traces/timeline?range=24h"},
+		{"Explorer /traces/shapes (50 ids)", shapes},
+		{"Explorer /traces/facets field=status", "/api/v1/traces/facets?range=24h&field=status"},
+		{"Explorer /traces/facets field=kind", "/api/v1/traces/facets?range=24h&field=kind"},
+		{"Explorer /traces/facets field=app", "/api/v1/traces/facets?range=24h&field=app"},
+		{"Explorer /spans", "/api/v1/spans?range=24h&limit=50"},
+		{"Explorer /spans/timeline", "/api/v1/spans/timeline?range=24h"},
+		{"Dependencies /dependencies", "/api/v1/dependencies?range=24h"},
+		{"Dependencies /dependencies/timeseries", "/api/v1/dependencies/timeseries?range=24h&kind=db&system=postgresql&target=shop&has_target=true&operation=SELECT"},
+	} {
+		measureRead(t, get, mine.ReadKey, r.label, r.target)
+	}
+
 	at := time.Now().UTC().Add(-3 * 24 * time.Hour).Truncate(time.Millisecond)
 	for n, trace := range map[int]string{500: "c0000000000000000000000000000500", 2000: "c0000000000000000000000000002000", 10000: "c0000000000000000000000000010000"} {
 		spans := insertMeasuredTrace(ctx, t, conn, mine, trace, n, at)
-		const runs = 20
 		for _, part := range []string{"", "/summary", "/spans", "/spans/" + spans[n/2].SpanID, "/search?q=report_rows"} {
 			for _, hinted := range []bool{false, true} {
 				if part == "" && hinted {
@@ -829,22 +915,11 @@ func TestTraceReadsMeasurements(t *testing.T) {
 					}
 					target += sep + "start=" + url.QueryEscape(at.Format(time.RFC3339))
 				}
-				var body json.RawMessage
-				took := make([]time.Duration, runs)
-				for i := range took {
-					began := time.Now()
-					if code := get(mine.ReadKey, target, &body); code != http.StatusOK {
-						t.Fatalf("%s = %d", target, code)
-					}
-					took[i] = time.Since(began)
-				}
-				slices.Sort(took)
 				name := part
 				if name == "" {
 					name = "(whole trace, for comparison)"
 				}
-				t.Logf("%5d spans  %-32s hint %-5v  %8.1f KB  median %6s  slowest %6s", n, name, hinted, float64(len(body))/1024,
-					took[runs/2].Round(time.Millisecond), took[runs-1].Round(time.Millisecond))
+				measureRead(t, get, mine.ReadKey, fmt.Sprintf("%5d spans  %-28s hint %v", n, name, hinted), target)
 			}
 		}
 	}
