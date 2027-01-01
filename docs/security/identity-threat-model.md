@@ -176,7 +176,7 @@ still protect organization SSO — single-use Valkey `state`, PKCE S256, `nonce`
 | Forged access tokens | RS256, `kid` header, `iss` and `aud` (`apilens`) checked, 15 min `exp` (#235) |
 | Algorithm confusion (`none`, HS256 signed with the public key) | The verifier accepts only RS256 and only keys from JWKS (#236) |
 | Stolen refresh token (A5) | Rotated on every use; reusing a rotated token revokes the whole family and audits `session.reuse_detected` (#238) |
-| Revocation lag for access tokens | Revoking a session pushes its `sid` to a Valkey denylist for one access-token TTL; verifiers check it (5 s local cache) (#272) |
+| Revocation lag for access tokens | Revoking a session pushes its `sid` to a Valkey denylist for one access-token TTL; verifiers check it (5 s local cache) (#272). Accepted risk: with Valkey down the check fails open, so a revoked access token works until it expires (§7, runbook in §9) |
 | Cookie theft or tampering (A3, A7) | Sealed with AES-256-GCM (authenticated); `httpOnly`; `SameSite=Lax`; `Secure` over https; a tampered cookie decodes to `null` and never throws; the gate verifies the cookie, not just its presence (#303, #306) |
 | Refresh stampede logging users out (the v1 bug) | Token-keyed refresh coalescing in the UI server (#307) |
 | Long-lived sessions | 24 h by default, 30 d with "Keep me signed in"; users can list and revoke sessions; new devices trigger an email alert (#271, #273) |
@@ -293,8 +293,19 @@ every request.
   (#277). Reads after a write use the stored ZedToken (`at_least_as_fresh`),
   so a removed member loses access immediately (the "new enemy" problem).
 - The one deliberate degradation: if Valkey is down, the session denylist
-  check falls back to TTL-only (at most 15 min of lag after a revocation) and
-  logs it. This matches the API-key verifier (#272).
+  check falls back to TTL-only (at most `identity.access_token_ttl` plus 30 s
+  leeway, 15.5 min by default, after a revocation) and logs it. This matches
+  the API-key verifier (#272). It is an accepted risk (#1278 L9), not a bug:
+  a database fallback was considered and not taken. Rotation marks superseded
+  session rows revoked too, so the check would have to resolve the whole
+  family on every cache miss, in every verifying role, as a Postgres read on
+  the request path exactly while load shifts during a Valkey outage; and the
+  shared verifier (`internal/platform/authn`) would have to reach into the
+  identity store. Bounded by: the database revocation is immediate, so a
+  revoked session can never refresh or mint a new access token; the process
+  that revoked refuses the tokens at once (a single-binary install, all roles
+  in one process, is not affected at all); only other replicas and split
+  roles lag. See the runbook in §9.
 - Every ClickHouse query filters on the tenant first, and the project comes
   from the authorized principal, never from the request body (ADR 0004).
   Integration tests prove that two tenants never see each other's data
@@ -356,6 +367,35 @@ KEK (`identity.key_encryption_key`):
 
 OAuth, SSO and SMTP credentials: rotate at the provider, update the secret,
 then restart (or reload) `identity`.
+
+### Revoking a session while Valkey is down (accepted risk, #1278 L9)
+
+Signs: `session denylist unavailable; revoked access tokens stay valid until
+they expire (TTL-only)` from a verifying role, or `denylist ended sessions;
+their access tokens stay valid until they expire` from identity. Alert on
+both. What still holds: the session is ended in Postgres at once, so it cannot
+refresh; its current access token (at most `identity.access_token_ttl`, 15 min,
+plus 30 s leeway) keeps working on replicas other than the one that revoked.
+
+1. **Revoke anyway.** Revoke the session (Security settings, or "Sign out
+   everywhere" for the user). This stops every refresh at once and is the
+   only step most incidents need: the exposure ends within one access-token
+   lifetime.
+2. **Restore Valkey first if the account is high value.** A revocation made
+   during the outage is not written to the denylist later, and revoking an
+   ended session again does nothing, so the lag cannot be closed
+   retroactively. Watch the audit log (`session.revoked` for the family, then
+   no further activity from its `sid` after `exp`).
+3. **Contain it now when minutes matter** (an admin session in an attacker's
+   hands): the tokens are signed JWTs that verifiers accept offline, so the
+   remaining lever is the edge. Block the client (IP, user agent) at the load
+   balancer until 15.5 min after the revocation. Restarting verifying
+   replicas does not help (their denylist starts empty), nor does rotating
+   the signing key: retired keys stay published (see `rotate-key --revoke`,
+   §10).
+4. **Afterwards.** Check the audit log for what the session did between the
+   revocation and its last token's `exp`, and record the outage window in the
+   incident report.
 
 ## 10. Open items for the pentest and before GA
 
