@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	idkeys "github.com/apilens/apilens/internal/controlplane/identity/keys"
@@ -128,7 +129,19 @@ type SSO struct {
 	now        func() time.Time
 
 	mu        sync.Mutex
-	providers map[string]*oidc.Provider // discovered, by issuer
+	providers map[string]*oidc.Provider  // discovered, by issuer
+	failed    map[string]failedDiscovery // recently failed, by issuer
+	flight    singleflight.Group         // discoveries in progress, by issuer
+}
+
+// ssoDiscoveryRetry is how long a failed discovery is answered from memory
+// before the provider is asked again.
+const ssoDiscoveryRetry = 15 * time.Second
+
+// failedDiscovery is a remembered discovery failure.
+type failedDiscovery struct {
+	err   error
+	until time.Time
 }
 
 // NewSSO returns the SSO endpoints. limiter enforces
@@ -154,6 +167,7 @@ func NewSSO(cfg config.IdentityConfig, states OAuthStateStore, deps SSODeps, lim
 		client:    safehttp.NewClient(cfg.LocalUI(), providerTimeout),
 		now:       time.Now,
 		providers: map[string]*oidc.Provider{},
+		failed:    map[string]failedDiscovery{},
 	}
 }
 
@@ -232,26 +246,53 @@ func (s *SSO) connection(ctx context.Context, slug string) (db.GetOrgSSOConnecti
 	return conn, nil
 }
 
-// discover returns the OIDC metadata of issuer, fetching it once. A failed
-// discovery is not cached, so it is retried on the next request.
+// discover returns the OIDC metadata of issuer, fetching it once. The lock
+// is never held across the fetch: concurrent starts for one issuer share a
+// single fetch, and other issuers are not held up by it. A failed discovery
+// is remembered for ssoDiscoveryRetry, so a provider that hangs costs one
+// fetch per interval rather than one per request.
 func (s *SSO) discover(ctx context.Context, issuer string) (*oidc.Provider, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if op := s.providers[issuer]; op != nil {
+	op := s.providers[issuer]
+	failed, isFailed := s.failed[issuer]
+	s.mu.Unlock()
+	if op != nil {
 		return op, nil
 	}
-	// Discovery outlives a cancelled request: the result is cached for all.
-	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discoveryTimeout)
-	defer cancel()
-	op, err := oidc.NewProvider(oidc.ClientContext(dctx, s.client), issuer)
-	if err != nil {
-		return nil, fmt.Errorf("identity: sso oidc discovery: %w", err)
+	if isFailed && s.now().Before(failed.until) {
+		return nil, failed.err
 	}
-	if len(s.providers) >= maxSSOIssuers {
-		clear(s.providers)
+	ch := s.flight.DoChan(issuer, func() (any, error) {
+		// Discovery outlives a cancelled request: the result is cached for all.
+		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discoveryTimeout)
+		defer cancel()
+		op, err := oidc.NewProvider(oidc.ClientContext(dctx, s.client), issuer)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if err != nil {
+			err = fmt.Errorf("identity: sso oidc discovery: %w", err)
+			if len(s.failed) >= maxSSOIssuers {
+				clear(s.failed)
+			}
+			s.failed[issuer] = failedDiscovery{err: err, until: s.now().Add(ssoDiscoveryRetry)}
+			return nil, err
+		}
+		delete(s.failed, issuer)
+		if len(s.providers) >= maxSSOIssuers {
+			clear(s.providers)
+		}
+		s.providers[issuer] = op
+		return op, nil
+	})
+	select {
+	case r := <-ch:
+		if r.Err != nil {
+			return nil, r.Err
+		}
+		return r.Val.(*oidc.Provider), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	s.providers[issuer] = op
-	return op, nil
 }
 
 func (s *SSO) start(ctx context.Context, in *SSOStartInput) (*OAuthStartOutput, error) {
