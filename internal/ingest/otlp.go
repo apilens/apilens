@@ -424,6 +424,7 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 		Status:        st,
 		StatusCode:    statusCode,
 		Attributes:    attrs,
+		AttrNumber:    otlpNumbers(sp.GetAttributes(), attrs),
 		Release:       release(ri.release),
 		Commit:        commit(ri.commit),
 		StatusMessage: truncate(strings.TrimSpace(sp.GetStatus().GetMessage()), maxSpanStatusMessageChars),

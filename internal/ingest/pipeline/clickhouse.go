@@ -24,7 +24,7 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 					r.StatusCode, r.ResponseTimeMs, r.RequestSize, r.ResponseSize, r.IPAddress, r.UserAgent,
 					r.ConsumerID, r.ConsumerName, r.ConsumerGroup, r.RequestPayload, r.ResponsePayload,
 					r.RequestHeaders, r.ResponseHeaders, r.BaseURL, r.TraceID, r.SpanID, r.Release, r.Commit,
-					boolUInt8(r.Sampled), nonNilMap(r.Attributes), validationErrorsJSON(r.ValidationErrors), r.InstanceID,
+					boolUInt8(r.Sampled), nonNilMap(r.Attributes), nonNilMap(r.AttrNumber), validationErrorsJSON(r.ValidationErrors), r.InstanceID,
 					nonNil(f.Keys), nonNil(f.Values), nonNil(f.Pairs), nonNil(f.NumberKeys), nonNil(f.NumberValues),
 					r.Fingerprint, r.FingerprintVersion,
 					d.kinds, d.systems, d.targets, d.operations, d.calls, d.totalMs, d.maxMs, d.errors)
@@ -43,7 +43,7 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 			return insertBatch(ctx, conn, insertSpans, rows, func(b driver.Batch, r SpanRow) error {
 				eventTimes, eventNames, eventAttrs := spanEventColumns(r.Events)
 				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.TraceID, r.SpanID, r.ParentSpanID,
-					r.Name, r.Kind, r.ServiceName, r.DurationMs, r.Status, r.StatusCode, nonNilMap(r.Attributes),
+					r.Name, r.Kind, r.ServiceName, r.DurationMs, r.Status, r.StatusCode, nonNilMap(r.Attributes), nonNilMap(r.AttrNumber),
 					r.Release, r.Commit, r.StatusMessage, eventTimes, eventNames, eventAttrs, nonNilLinks(r.Links),
 					r.RootMethod, r.RootPath, r.ConsumerID, r.ConsumerGroup, r.Attribution,
 					r.DepKind, r.DepSystem, r.DepTarget, r.DepOperation, StoredSamplingWeight(r.SamplingWeight))
@@ -67,7 +67,7 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.Type, r.EventID, r.SessionID,
 					r.ViewID, r.ViewName, r.ViewPath, r.NavigationType, r.ReferrerHost, r.VitalName, r.VitalValue,
 					r.Method, r.URLHost, r.URLPath, r.StatusCode, r.DurationMs, r.TraceID, r.SpanID, r.ErrorType,
-					r.Message, r.Stack, boolUInt8(r.Handled), nonNilMap(r.Attributes), r.Release, r.SDKName, r.Origin,
+					r.Message, r.Stack, boolUInt8(r.Handled), nonNilMap(r.Attributes), nonNilMap(r.AttrNumber), r.Release, r.SDKName, r.Origin,
 					r.BrowserName, r.BrowserVersion, r.OSName, r.DeviceType, StoredSamplingWeight(r.SamplingWeight))
 			})
 		},
@@ -94,7 +94,7 @@ const (
 	insertRequests = `INSERT INTO api_requests (project_id, app_id, environment, timestamp, method, path, raw_path,
 		status_code, response_time_ms, request_size, response_size, ip_address, user_agent, consumer_id,
 		consumer_name, consumer_group, request_payload, response_payload, request_headers, response_headers,
-		base_url, trace_id, span_id, release, commit, sampled, attributes, validation_errors, instance_id,
+		base_url, trace_id, span_id, release, commit, sampled, attributes, attr_number, validation_errors, instance_id,
 		field_keys, field_values, field_pairs, number_keys, number_values, fingerprint, fingerprint_version,
 		dep_kinds, dep_systems, dep_targets, dep_operations, dep_calls, dep_total_ms, dep_max_ms, dep_errors)`
 	insertLogs = `INSERT INTO api_logs (project_id, app_id, environment, timestamp, level, message, logger_name,
@@ -102,7 +102,7 @@ const (
 		payload, attributes, release, commit, fingerprint, fingerprint_version, log_id, severity_number,
 		message_template, origin, request_span_id, attr_number, code_file, code_line, code_function)`
 	insertSpans = `INSERT INTO api_spans (project_id, app_id, environment, timestamp, trace_id, span_id,
-		parent_span_id, name, kind, service_name, duration_ms, status, status_code, attributes, release, commit,
+		parent_span_id, name, kind, service_name, duration_ms, status, status_code, attributes, attr_number, release, commit,
 		status_message, events.time, events.name, events.attributes, links,
 		root_method, root_path, consumer_id, consumer_group, attribution,
 		dep_kind, dep_system, dep_target, dep_operation, sampling_weight)`
@@ -113,7 +113,7 @@ const (
 	insertRumEvents = `INSERT INTO rum_events (project_id, app_id, environment, timestamp, type, event_id, session_id,
 		view_id, view_name, view_path, navigation_type, referrer_host, vital_name, vital_value, method, url_host,
 		url_path, status_code, duration_ms, trace_id, span_id, error_type, message, stack, handled, attributes,
-		release, sdk_name, origin, browser_name, browser_version, os_name, device_type, sampling_weight)`
+		attr_number, release, sdk_name, origin, browser_name, browser_version, os_name, device_type, sampling_weight)`
 	insertRumReplaySegments = `INSERT INTO rum_replay_segments (project_id, app_id, environment, session_id, segment_id,
 		first_timestamp, last_timestamp, event_count, size_bytes, has_full_snapshot, replay_type, payload, payload_key,
 		release, sdk_name, origin, browser_name, browser_version, os_name, device_type, click_at, click_target,

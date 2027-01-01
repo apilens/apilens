@@ -43,8 +43,11 @@ type RequestRow struct {
 	// Sampled is false when the SDK sampled the request out: the base
 	// record still counts in metrics but carries no headers or bodies.
 	// Producers must set it; the zero value means "sampled out".
-	Sampled          bool
-	Attributes       map[string]string
+	Sampled    bool
+	Attributes map[string]string
+	// AttrNumber holds the attributes whose value is a number; they are in
+	// Attributes as text too.
+	AttrNumber       map[string]float64
 	ValidationErrors []ValidationError
 	// Fingerprint groups an error response (status 400 and above) by its
 	// status and normalised message; empty for other responses.
@@ -135,8 +138,11 @@ type SpanRow struct {
 	Status       string
 	StatusCode   uint16
 	Attributes   map[string]string
-	Release      string
-	Commit       string
+	// AttrNumber holds the attributes whose value is a number (OTLP int and
+	// double values, JSON numbers); they are in Attributes as text too.
+	AttrNumber map[string]float64
+	Release    string
+	Commit     string
 	// StatusMessage is the status description, e.g. why the span failed.
 	StatusMessage string
 	Events        []SpanEventRow
@@ -254,6 +260,9 @@ type RumEventRow struct {
 	Handled   bool
 
 	Attributes map[string]string
+	// AttrNumber holds the attributes whose value is a number; they are in
+	// Attributes as text too.
+	AttrNumber map[string]float64
 	Release    string
 	SDKName    string
 	Origin     string // the page's origin, as the key allows it
