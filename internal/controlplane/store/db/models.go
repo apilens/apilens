@@ -641,6 +641,14 @@ type OauthToken struct {
 	RevokedAt        *time.Time
 }
 
+type OrgDomainVerification struct {
+	OrgID      uuid.UUID
+	Domain     string
+	Token      string
+	CreatedAt  time.Time
+	VerifiedAt *time.Time
+}
+
 type OrgSsoConnection struct {
 	OrgID           uuid.UUID
 	Issuer          string

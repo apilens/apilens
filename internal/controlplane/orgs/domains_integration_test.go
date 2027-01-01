@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -14,9 +15,10 @@ import (
 	"github.com/apilens/apilens/internal/testutil"
 )
 
-// TestUpdateAllowedDomainsIntegration checks the join-domain rules against
+// TestUpdateAllowedDomainsIntegration checks the listed-domain rules against
 // Postgres: a domain may only be added by someone whose own verified email is
-// at it, and only one active organization may claim it.
+// at it, it starts pending, and only an organization that verified it by DNS
+// keeps others from listing it.
 func TestUpdateAllowedDomainsIntegration(t *testing.T) {
 	ctx := context.Background()
 	pool := testutil.MigratedPostgres(t)
@@ -87,24 +89,53 @@ func TestUpdateAllowedDomainsIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("another organization cannot claim the same domain", func(t *testing.T) {
+	t.Run("a listed domain starts pending with a TXT record", func(t *testing.T) {
+		got, err := svc.Get(ctx, ada, acme.Slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Domains) != 1 || got.Domains[0].Domain != "acme.dev" || got.Domains[0].VerifiedAt != nil ||
+			len(got.Domains[0].Token) != 32 || !strings.HasPrefix(got.Domains[0].TXTRecord(), DomainTXTPrefix) {
+			t.Fatalf("domains = %+v", got.Domains)
+		}
+	})
+
+	t.Run("a pending claim does not block another organization", func(t *testing.T) {
 		bob := user("bob@acme.dev", true)
 		other, err := svc.Create(ctx, bob, "Acme Side", "acme-side")
 		if err != nil {
 			t.Fatal(err)
 		}
-		var taken *DomainTakenError
-		_, err = svc.Update(ctx, bob, other.Slug, Update{AllowedDomains: domains("acme.dev")})
-		if !errors.As(err, &taken) || taken.Domain != "acme.dev" {
-			t.Fatalf("err = %v", err)
+		if _, err := svc.Update(ctx, bob, other.Slug, Update{AllowedDomains: domains("acme.dev")}); err != nil {
+			t.Fatalf("a squatter's unverified claim must not block: %v", err)
 		}
 
-		// Once the first organization is gone, the domain is free again.
-		if _, err := pool.Exec(ctx, `UPDATE organizations SET deleted_at = now() WHERE id = $1`, acme.ID); err != nil {
+		// Once one of them proves it by DNS, the other can no longer list it.
+		if _, err := pool.Exec(ctx, `UPDATE org_domain_verifications SET verified_at = now() WHERE org_id = $1`, other.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := svc.Update(ctx, bob, other.Slug, Update{AllowedDomains: domains("acme.dev")}); err != nil {
-			t.Fatalf("after the claim was released: %v", err)
+		var taken *DomainTakenError
+		_, err = svc.Update(ctx, ada, acme.Slug, Update{AllowedDomains: domains("acme.dev")})
+		if !errors.As(err, &taken) || taken.Domain != "acme.dev" {
+			t.Fatalf("err = %v, want domain_taken", err)
+		}
+
+		// A deleted owner releases it.
+		if _, err := pool.Exec(ctx, `UPDATE organizations SET deleted_at = now() WHERE id = $1`, other.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Update(ctx, ada, acme.Slug, Update{AllowedDomains: domains("acme.dev")}); err != nil {
+			t.Fatalf("after the owner was deleted: %v", err)
+		}
+	})
+
+	t.Run("removing a domain drops its proof", func(t *testing.T) {
+		if _, err := svc.Update(ctx, ada, acme.Slug, Update{AllowedDomains: domains()}); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM org_domain_verifications WHERE org_id = $1`, acme.ID).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("proofs left = %d (%v)", n, err)
 		}
 	})
 }

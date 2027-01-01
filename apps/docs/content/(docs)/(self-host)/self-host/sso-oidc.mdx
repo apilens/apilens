@@ -13,8 +13,8 @@ Each organization can connect one OpenID Connect (OIDC) identity provider. Peopl
 
 1. On the sign-in page, the user enters their email. apiLens looks up the domain; if an organization has SSO for it, the page offers **Continue with SSO** (or goes straight there when SSO is enforced).
 2. apiLens redirects to your provider with PKCE, a state and a nonce, and gets an `id_token` back.
-3. apiLens verifies the token and requires its email to be on one of the connection's domains.
-4. The user is found or created, and added to the organization with the connection's **default role** if they are not a member yet (just-in-time provisioning).
+3. apiLens verifies the token and requires its email to be verified by the provider (`email_verified: true`) and on one of the connection's verified domains.
+4. A new user is created and added to the organization with the connection's **default role** (just-in-time provisioning). An account that already exists signs in only if it is a member of the organization; otherwise the sign-in is refused with *sso_account_not_linked*, and an owner has to invite that person first.
 5. The session is marked as signed in with `sso`.
 
 Users are not removed automatically when you remove them from your provider. Remove them on the organization's **Team** page; their sessions end within seconds.
@@ -39,7 +39,17 @@ Provider notes:
 - **Google Workspace:** create an OAuth client in Google Cloud console → APIs & Services → Credentials, with audience *Internal*. Issuer: `https://accounts.google.com`.
 - **Keycloak:** Clients → Create client → OpenID Connect, client authentication on. Issuer: `https://<host>/realms/<realm>`.
 
-The provider must put a verified `email` in the `id_token` (or userinfo).
+The provider must put the `email` and `email_verified: true` in the `id_token`. A token without `email_verified` is refused.
+
+## Verify your domains
+
+A domain only works for SSO once your organization has proved it controls it:
+
+1. In **Organization settings → General**, add the domain under **Email domains** and save. It shows as *Not verified*, with a TXT record value like `apilens-verification=…`.
+2. Add a TXT record with that value on the domain itself (for example `example.com`, not a subdomain) at your DNS provider.
+3. Press **Verify**. DNS changes can take a while to show up; try again later if the record isn't found yet.
+
+Only one organization can hold a domain verified. Verifying a domain removes it from any other organization that listed it without verifying it.
 
 ## Configure the connection in apiLens
 
@@ -49,7 +59,7 @@ Open **Organization settings → SSO** (owners only) and fill in:
 |---|---|
 | Issuer URL | The provider's issuer. apiLens reads `<issuer>/.well-known/openid-configuration`. |
 | Client ID / Client secret | From the app you registered. The secret is encrypted at rest and never shown again. |
-| Domains | Email domains that use this connection, e.g. `example.com`. Public email domains are rejected. |
+| Domains | Email domains that use this connection, e.g. `example.com`. Each must be verified first (see above). Public email domains are rejected. |
 | Default role | Role for people who join through SSO: admin, member or viewer. |
 | Enforce SSO | When on, people on these domains can only sign in with SSO. |
 
@@ -68,5 +78,6 @@ To avoid locking yourself out, apiLens turns enforcement on only after you have 
 | Test connection fails | The issuer URL is reachable from the apiLens server and serves `/.well-known/openid-configuration`. No trailing path after the issuer. |
 | Provider says the redirect URI is invalid | It must be exactly `<issuer>/api/v1/auth/sso/<org-slug>/callback`. |
 | *Sign-in couldn't be completed* | The attempt took over 10 minutes or was replayed; start again. Clock skew over a few minutes between servers also breaks `id_token` validation. |
-| Users can sign in but are not added | Their email domain is not in the connection's domains. |
+| Users can sign in but are not added | Their email domain is not in the connection's domains, or the domain is not verified. |
+| *sso_account_not_linked* | The person already has an apiLens account and isn't a member of the organization. Invite them, then they can use SSO. |
 | No email in the token | Add the `email` scope or claim at the provider. |

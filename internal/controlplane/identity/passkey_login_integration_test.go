@@ -307,6 +307,10 @@ func TestPasskeyLoginSSOEnforcedIntegration(t *testing.T) {
 		VALUES ($1, 'https://idp.example.com', 'client', '\x01', ARRAY['acme.example.com'], true)`, org); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO org_domain_verifications (org_id, domain, token, verified_at)
+		SELECT org_id, d, md5(random()::text), now() FROM org_sso_connections, unnest(domains) AS d WHERE org_id = $1`, org); err != nil {
+		t.Fatal(err)
+	}
 	r := f.login(t, authr, nil)
 	if r.Code != http.StatusForbidden {
 		t.Fatalf("enforced: %d %s", r.Code, r.Body)

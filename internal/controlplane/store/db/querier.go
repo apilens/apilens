@@ -124,7 +124,12 @@ type Querier interface {
 	DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (int64, error)
 	DeleteMute(ctx context.Context, arg DeleteMuteParams) (Mute, error)
 	DeleteNotificationChannel(ctx context.Context, arg DeleteNotificationChannelParams) (int64, error)
+	// Drops the proofs of domains the organization no longer lists.
+	DeleteOrgDomainVerifications(ctx context.Context, arg DeleteOrgDomainVerificationsParams) error
 	DeleteOrgSSOConnection(ctx context.Context, orgID uuid.UUID) (int64, error)
+	// Drops the pending proofs of a domain other organizations started, once
+	// @org_id holds it.
+	DeleteOtherOrgsDomainVerifications(ctx context.Context, arg DeleteOtherOrgsDomainVerificationsParams) error
 	// Drops the grants of the address's pending invitation to the organization
 	// before RevokePendingInvitationByEmail replaces it.
 	DeletePendingInvitationProjectGrantsByEmail(ctx context.Context, arg DeletePendingInvitationProjectGrantsByEmailParams) error
@@ -148,6 +153,9 @@ type Querier interface {
 	// least 90 % of the memory limit, restart otherwise. A later heartbeat of an
 	// ended instance clears the end again (UpsertAppInstance).
 	EndReplacedInstances(ctx context.Context, arg EndReplacedInstancesParams) ([]EndReplacedInstancesRow, error)
+	// Starts a pending proof for a domain the organization lists; an existing
+	// one keeps its token and state.
+	EnsureOrgDomainVerification(ctx context.Context, arg EnsureOrgDomainVerificationParams) error
 	// Creates an environment's monitor on first sight (up, never checked) and
 	// locks it for the transaction that records a check, so two runs cannot
 	// step it at once.
@@ -455,6 +463,9 @@ type Querier interface {
 	ListNotificationChannelsByIDs(ctx context.Context, arg ListNotificationChannelsByIDsParams) ([]NotificationChannel, error)
 	// The active projects of the organization among ids.
 	ListOrgActiveProjectsByID(ctx context.Context, arg ListOrgActiveProjectsByIDParams) ([]ListOrgActiveProjectsByIDRow, error)
+	// The ownership proofs of an organization's listed domains (see migration
+	// 00092), by domain.
+	ListOrgDomainVerifications(ctx context.Context, orgID uuid.UUID) ([]OrgDomainVerification, error)
 	ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembersRow, error)
 	// Every membership of an organization, deleted or not (restore re-emits
 	// them all).
@@ -650,6 +661,8 @@ type Querier interface {
 	LockMemberOrganization(ctx context.Context, arg LockMemberOrganizationParams) (LockMemberOrganizationRow, error)
 	// GetMemberProject, row-locking the project for the rest of the transaction.
 	LockMemberProject(ctx context.Context, arg LockMemberProjectParams) (LockMemberProjectRow, error)
+	// One proof of the organization, row-locked for the rest of the transaction.
+	LockOrgDomainVerification(ctx context.Context, arg LockOrgDomainVerificationParams) (OrgDomainVerification, error)
 	// Row-locks an active organization for the rest of the transaction.
 	// Membership writes that could remove the last owner take this lock first,
 	// then check CountOrgOwners (the last-owner rule lives in the service layer).
@@ -696,6 +709,9 @@ type Querier interface {
 	MarkAlertEventNotified(ctx context.Context, arg MarkAlertEventNotifiedParams) (int64, error)
 	MarkAppFirstSeen(ctx context.Context, arg MarkAppFirstSeenParams) error
 	MarkIncidentCauseChecked(ctx context.Context, arg MarkIncidentCauseCheckedParams) error
+	// Records that the organization proved control of the domain. Fails on
+	// org_domain_verifications_verified when another organization holds it.
+	MarkOrgDomainVerified(ctx context.Context, arg MarkOrgDomainVerifiedParams) (OrgDomainVerification, error)
 	MarkOutboxProcessed(ctx context.Context, id int64) error
 	// Archives the source app and records which app it was merged into.
 	MergeApp(ctx context.Context, arg MergeAppParams) error
@@ -727,12 +743,13 @@ type Querier interface {
 	// Whether a member of the organization (with an account that is not
 	// deleted) uses the address; citext compares it case-insensitively.
 	OrgMemberEmailExists(ctx context.Context, arg OrgMemberEmailExistsParams) (bool, error)
-	// The active organization other than @org_id that already allows joining
-	// with a domain (lower-case, no "@"). Returns pgx.ErrNoRows when it is free.
-	OrganizationClaimingDomain(ctx context.Context, arg OrganizationClaimingDomainParams) (uuid.UUID, error)
 	// Whether the active organization slug has a member whose verified email is
 	// at @domain (lower-case, no "@"): a colleague of someone at that domain.
 	OrganizationHasMemberAtDomain(ctx context.Context, arg OrganizationHasMemberAtDomainParams) (bool, error)
+	// The active organization other than @org_id that has verified a domain
+	// (lower-case, no "@") by DNS. Another organization merely listing it does
+	// not count. Returns pgx.ErrNoRows when nobody else owns it.
+	OrganizationOwningDomain(ctx context.Context, arg OrganizationOwningDomainParams) (uuid.UUID, error)
 	OrganizationSlugTaken(ctx context.Context, slug string) (bool, error)
 	// Age of the oldest unprocessed row, 0 when the outbox is drained.
 	OutboxLagSeconds(ctx context.Context) (float64, error)
@@ -799,9 +816,18 @@ type Querier interface {
 	// of that name. It goes last in the project's order; production and prod are
 	// marked as production.
 	RegisterSDKEnvironment(ctx context.Context, arg RegisterSDKEnvironmentParams) (int64, error)
+	// Drops the proofs of a domain held by deleted organizations, so an active
+	// one can verify it.
+	ReleaseDeletedOrgsDomain(ctx context.Context, domain string) error
 	// Drops a deleted channel from every rule of its project that notifies it.
 	// Run in the same transaction as DeleteNotificationChannel.
 	RemoveChannelFromAlertRules(ctx context.Context, arg RemoveChannelFromAlertRulesParams) (int64, error)
+	// Takes a domain the organization @org_id just verified off every other
+	// organization's list; answers the organizations it was taken from.
+	RemoveDomainFromOtherOrgs(ctx context.Context, arg RemoveDomainFromOtherOrgsParams) ([]uuid.UUID, error)
+	// Takes a domain the organization @org_id just verified off every other
+	// organization's SSO connection.
+	RemoveSSODomainFromOtherOrgs(ctx context.Context, arg RemoveSSODomainFromOtherOrgsParams) error
 	RenameApp(ctx context.Context, arg RenameAppParams) error
 	// Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
 	ReopenIncident(ctx context.Context, id uuid.UUID) (Incident, error)
@@ -846,8 +872,9 @@ type Querier interface {
 	// a new one can replace it.
 	RevokePendingInvitationByEmail(ctx context.Context, arg RevokePendingInvitationByEmailParams) (int64, error)
 	// The domains among @domains that another active organization's SSO
-	// connection lists, enforcing or not. A connection signs in anyone at its
-	// domains, so a domain belongs to one organization.
+	// connection lists and that organization has verified, enforcing or not. A
+	// connection signs in anyone at its domains, so a domain belongs to one
+	// organization; a listing left unverified signs nobody in and does not count.
 	SSODomainsOfOtherOrgs(ctx context.Context, arg SSODomainsOfOtherOrgsParams) ([]string, error)
 	// Keeps the current token hash of a pending invitation before a resend
 	// rotates it, so the old link can say a newer one was sent.
@@ -1006,6 +1033,8 @@ type Querier interface {
 	// One commit of a release as CI sent it; a commit sent again replaces its
 	// details.
 	UpsertReleaseCommit(ctx context.Context, arg UpsertReleaseCommitParams) error
+	// The domains among @domains that the organization has verified.
+	VerifiedOrgDomains(ctx context.Context, arg VerifiedOrgDomainsParams) ([]string, error)
 }
 
 var _ Querier = (*Queries)(nil)

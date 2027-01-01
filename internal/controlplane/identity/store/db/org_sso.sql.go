@@ -58,7 +58,13 @@ func (q *Queries) GetOrgSSOConnection(ctx context.Context, orgID uuid.UUID) (Org
 }
 
 const getOrgSSOConnectionBySlug = `-- name: GetOrgSSOConnectionBySlug :one
-SELECT c.org_id, c.issuer, c.client_id, c.client_secret_enc, c.domains, c.enforce, c.default_role, c.created_at, c.updated_at, c.last_login_at, o.slug, o.name AS org_name FROM org_sso_connections c
+SELECT c.org_id, c.issuer, c.client_id, c.client_secret_enc, c.domains, c.enforce, c.default_role, c.created_at, c.updated_at, c.last_login_at, o.slug, o.name AS org_name,
+       ARRAY(
+           SELECT v.domain FROM org_domain_verifications v
+           WHERE v.org_id = c.org_id AND v.verified_at IS NOT NULL
+             AND v.domain = ANY (c.domains)
+           ORDER BY v.domain)::text[] AS verified_domains
+FROM org_sso_connections c
 JOIN organizations o ON o.id = c.org_id
 WHERE o.slug = $1
   AND o.deleted_at IS NULL
@@ -77,13 +83,16 @@ type GetOrgSSOConnectionBySlugRow struct {
 	LastLoginAt     *time.Time
 	Slug            string
 	OrgName         string
+	VerifiedDomains []string
 }
 
 // The OIDC connection of the active organization slug with the
 // organization's display name, for the SSO start and callback
 // (/auth/sso/{org}/…). client_secret_enc is ciphertext, decrypt it with the
 // identity key-encryption key. Returns pgx.ErrNoRows when there is no such
-// active organization or it has no connection.
+// active organization or it has no connection. verified_domains are the
+// connection's domains the organization has verified by DNS: the only ones
+// the callback accepts an address at.
 func (q *Queries) GetOrgSSOConnectionBySlug(ctx context.Context, slug string) (GetOrgSSOConnectionBySlugRow, error) {
 	row := q.db.QueryRow(ctx, getOrgSSOConnectionBySlug, slug)
 	var i GetOrgSSOConnectionBySlugRow
@@ -100,6 +109,7 @@ func (q *Queries) GetOrgSSOConnectionBySlug(ctx context.Context, slug string) (G
 		&i.LastLoginAt,
 		&i.Slug,
 		&i.OrgName,
+		&i.VerifiedDomains,
 	)
 	return i, err
 }
@@ -109,12 +119,16 @@ SELECT c.org_id, c.issuer, c.client_id, c.client_secret_enc, c.domains, c.enforc
 JOIN organizations o ON o.id = c.org_id
 WHERE c.domains @> ARRAY[$1::text]
   AND o.deleted_at IS NULL
+  AND EXISTS (
+      SELECT 1 FROM org_domain_verifications v
+      WHERE v.org_id = c.org_id AND v.domain = $1::text AND v.verified_at IS NOT NULL)
 ORDER BY c.enforce DESC, c.created_at, c.org_id
 LIMIT 1
 `
 
 // The connection of an active organization that lists an email domain
-// (lower-case, no "@"), for the SSO lookup at sign-in. An enforcing
+// (lower-case, no "@") and has verified it by DNS, for the SSO lookup at
+// sign-in; a domain only claimed is ignored (migration 00092). An enforcing
 // connection wins over non-enforcing ones; the service layer keeps a domain
 // enforced by at most one organization. Returns pgx.ErrNoRows when no
 // organization uses SSO for the domain.
@@ -136,11 +150,35 @@ func (q *Queries) GetOrgSSOConnectionForDomain(ctx context.Context, domain strin
 	return i, err
 }
 
+const isOrgMember = `-- name: IsOrgMember :one
+SELECT EXISTS (
+    SELECT 1 FROM memberships
+    WHERE org_id = $1 AND user_id = $2
+) AS member
+`
+
+type IsOrgMemberParams struct {
+	OrgID  uuid.UUID
+	UserID uuid.UUID
+}
+
+// Whether user is a member of the organization, for the SSO sign-in of an
+// existing account.
+func (q *Queries) IsOrgMember(ctx context.Context, arg IsOrgMemberParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isOrgMember, arg.OrgID, arg.UserID)
+	var member bool
+	err := row.Scan(&member)
+	return member, err
+}
+
 const lookupOrgSSOForDomain = `-- name: LookupOrgSSOForDomain :one
 SELECT o.slug, o.name, c.enforce FROM org_sso_connections c
 JOIN organizations o ON o.id = c.org_id
 WHERE c.domains @> ARRAY[$1::text]
   AND o.deleted_at IS NULL
+  AND EXISTS (
+      SELECT 1 FROM org_domain_verifications v
+      WHERE v.org_id = c.org_id AND v.domain = $1::text AND v.verified_at IS NOT NULL)
 ORDER BY c.enforce DESC, c.created_at, c.org_id
 LIMIT 1
 `
@@ -152,8 +190,9 @@ type LookupOrgSSOForDomainRow struct {
 }
 
 // What the public SSO lookup at sign-in may reveal about the active
-// organization that uses SSO for an email domain (lower-case, no "@"): its
-// slug (for the start URL), display name and whether SSO is enforced. Same
+// organization that uses SSO for an email domain (lower-case, no "@") it has
+// verified by DNS: its slug (for the start URL), display name and whether SSO
+// is enforced. Same
 // precedence as GetOrgSSOConnectionForDomain. Returns pgx.ErrNoRows when no
 // organization uses SSO for the domain.
 func (q *Queries) LookupOrgSSOForDomain(ctx context.Context, domain string) (LookupOrgSSOForDomainRow, error) {

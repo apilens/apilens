@@ -44,13 +44,28 @@ export async function saveOrgName(slug: string, name: string): Promise<OrgAction
   return patch(slug, { name: checked.name });
 }
 
-/** Replaces the allowed email domains and sets whether people with them join automatically. */
+/** Replaces the organization's email domains; new ones start unverified. */
 export async function saveOrgDomains(slug: string, domains: string[]): Promise<OrgActionResult> {
   if (typeof slug !== "string" || !SLUG.test(slug)) return { ok: false, error: orgSettingsError("not_found") };
   const checked = checkDomains(domains);
   if (!checked.ok) return { ok: false, error: checked.error };
   // Joining by domain needs at least one domain to match.
   return patch(slug, { allowed_domains: checked.domains });
+}
+
+/** Checks the domain's DNS TXT record and marks it verified when it is there. */
+export async function verifyOrgDomain(slug: string, domain: string): Promise<OrgActionResult> {
+  if (typeof slug !== "string" || !SLUG.test(slug)) return { ok: false, error: orgSettingsError("not_found") };
+  const checked = checkDomains([domain]);
+  if (!checked.ok || checked.domains.length !== 1) return { ok: false, error: checked.ok ? "Enter a domain like acme.com." : checked.error };
+  return withActionSession(async (session) => {
+    try {
+      const org = await session.call((o) => identity().verifyOrgDomain(slug, checked.domains[0], o));
+      return { ok: true, org };
+    } catch (err) {
+      return failed(err);
+    }
+  });
 }
 
 async function landingAfterDelete(session: ServerSession, deleted: string): Promise<string> {

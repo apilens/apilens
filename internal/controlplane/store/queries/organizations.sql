@@ -92,13 +92,16 @@ FOR UPDATE;
 SELECT email::text AS email, email_verified_at FROM users
 WHERE id = @id AND deleted_at IS NULL;
 
--- name: OrganizationClaimingDomain :one
--- The active organization other than @org_id that already allows joining
--- with a domain (lower-case, no "@"). Returns pgx.ErrNoRows when it is free.
-SELECT id FROM organizations
-WHERE @domain::text = ANY (allowed_domains)
-  AND deleted_at IS NULL
-  AND id <> @org_id
+-- name: OrganizationOwningDomain :one
+-- The active organization other than @org_id that has verified a domain
+-- (lower-case, no "@") by DNS. Another organization merely listing it does
+-- not count. Returns pgx.ErrNoRows when nobody else owns it.
+SELECT o.id FROM organizations o
+JOIN org_domain_verifications v ON v.org_id = o.id
+WHERE v.domain = @domain::text
+  AND v.verified_at IS NOT NULL
+  AND o.deleted_at IS NULL
+  AND o.id <> @org_id
 LIMIT 1;
 
 -- name: OrganizationHasMemberAtDomain :one

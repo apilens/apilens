@@ -107,7 +107,11 @@ export function orgSettingsError(code: string): string {
     case "domain_not_verified":
       return "You can only add your own email domain. Ask someone with an address at that domain to add it.";
     case "domain_taken":
-      return "Another organization already allows joining with this domain. Ask its owner to remove it first.";
+      return "Another organization has already verified this domain.";
+    case "domain_in_use":
+      return "Single sign-on uses this domain. Remove it from the single sign-on settings first.";
+    case "domain_txt_not_found":
+      return "The TXT record wasn’t found yet. DNS changes can take a while to show up, so try again in a few minutes.";
     case "slug_immutable":
       return "The address can’t be changed yet.";
     case "invalid_request":

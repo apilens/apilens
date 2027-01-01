@@ -64,6 +64,17 @@ func (f *orgsFixture) storedSecret(t *testing.T, org string) string {
 	return s
 }
 
+// verifyDomains lists domains on organization slug and marks them verified,
+// as POST …/domains/{domain}/verify does once it finds the TXT record.
+func (f *orgsFixture) verifyDomains(t *testing.T, slug string, domains ...string) {
+	t.Helper()
+	f.exec(t, `UPDATE organizations SET allowed_domains = ARRAY(SELECT DISTINCT unnest(allowed_domains || $2::text[])) WHERE slug = $1`, slug, domains)
+	f.exec(t, `INSERT INTO org_domain_verifications (org_id, domain, token, verified_at)
+		SELECT o.id, d, md5(random()::text), now() FROM organizations o, unnest($2::text[]) AS d
+		WHERE o.slug = $1 AND o.deleted_at IS NULL
+		ON CONFLICT (org_id, domain) DO UPDATE SET verified_at = now()`, slug, domains)
+}
+
 func TestSSOConnectionCRUD(t *testing.T) {
 	f := setupOrgs(t, ratelimit.Rate{})
 	owner := f.user(t, "sso-owner@example.com")
@@ -84,16 +95,15 @@ func TestSSOConnectionCRUD(t *testing.T) {
 		t.Fatalf("delete before create: %d %s", resp.Code, resp.Body)
 	}
 	// A new connection needs a secret.
+	f.verifyDomains(t, "acme", "example.com", "example.org")
 	if resp := f.api.Put(path, as(owner), ssoBody("https://idp.example.com", nil, false, "example.com")); resp.Code != http.StatusBadRequest || decode[problem](t, resp).Code != "invalid_request" {
 		t.Fatalf("put without secret: %d %s", resp.Code, resp.Body)
 	}
 
-	// A domain must be the owner's own verified one or one the organization
-	// already allows.
-	if resp := f.api.Put(path, as(owner), ssoBody("https://idp.example.com", ptr("s3cret-one"), false, "example.com", "example.org")); resp.Code != http.StatusUnprocessableEntity || decode[problem](t, resp).Code != "domain_not_verified" {
-		t.Fatalf("put with a domain that is not the owner's: %d %s", resp.Code, resp.Body)
+	// A domain must be verified by DNS first, even the owner's own.
+	if resp := f.api.Put(path, as(owner), ssoBody("https://idp.example.com", ptr("s3cret-one"), false, "example.com", "sso-owner.example")); resp.Code != http.StatusUnprocessableEntity || decode[problem](t, resp).Code != "domain_not_owned" {
+		t.Fatalf("put with an unverified domain: %d %s", resp.Code, resp.Body)
 	}
-	f.exec(t, `UPDATE organizations SET allowed_domains = '{example.org}' WHERE slug = 'acme'`)
 
 	resp := f.api.Put(path, as(owner), ssoBody("https://idp.example.com", ptr("s3cret-one"), false, "example.com", "example.org", "example.com"))
 	if resp.Code != http.StatusOK {
@@ -230,6 +240,9 @@ func TestSSOEnforceNeedsTestedSignIn(t *testing.T) {
 		}
 	}
 
+	f.verifyDomains(t, "acme", "acme.example")
+	f.verifyDomains(t, "globex", "globex.example")
+
 	// A new connection cannot start enforced: nobody has used it yet.
 	untested(f.api.Put(path, as(owner), ssoBody("https://idp.example.com", ptr("s"), true, "acme.example")), "create enforced")
 	if n := f.count(t, `SELECT count(*) FROM org_sso_connections`); n != 0 {
@@ -276,17 +289,11 @@ func TestSSOEnforceNeedsTestedSignIn(t *testing.T) {
 	}
 
 	// Another organization cannot list a domain of Acme's connection,
-	// enforcing or not: its owner is not at it, and once the organization
-	// allows it the domain is still Acme's.
+	// enforcing or not: it cannot verify a domain Acme holds verified.
 	gpath := OrgsPath + "/globex/sso"
 	resp = f.api.Put(gpath, as(other), ssoBody("https://idp.globex.example", ptr("g"), false, "globex.example", "acme.example"))
-	if resp.Code != http.StatusUnprocessableEntity || decode[problem](t, resp).Code != "domain_not_verified" {
-		t.Fatalf("globex lists a domain its owner is not at: %d %s", resp.Code, resp.Body)
-	}
-	f.exec(t, `UPDATE organizations SET allowed_domains = '{acme.example}' WHERE slug = 'globex'`)
-	resp = f.api.Put(gpath, as(other), ssoBody("https://idp.globex.example", ptr("g"), false, "globex.example", "acme.example"))
-	if resp.Code != http.StatusConflict || decode[problem](t, resp).Code != "sso_domain_taken" {
-		t.Fatalf("globex lists a taken domain: %d %s", resp.Code, resp.Body)
+	if resp.Code != http.StatusUnprocessableEntity || decode[problem](t, resp).Code != "domain_not_owned" {
+		t.Fatalf("globex lists a domain it has not verified: %d %s", resp.Code, resp.Body)
 	}
 	if resp := f.api.Put(gpath, as(other), ssoBody("https://idp.globex.example", ptr("g"), false, "globex.example")); resp.Code != http.StatusOK {
 		t.Fatalf("globex create: %d %s", resp.Code, resp.Body)
@@ -350,6 +357,7 @@ func TestSSOConnectionTest(t *testing.T) {
 	}
 
 	// Without an issuer the saved connection is tested.
+	f.verifyDomains(t, "acme", "acme.example")
 	if resp := f.api.Put(OrgsPath+"/acme/sso", as(owner), ssoBody(idp.URL, ptr("s"), false, "acme.example")); resp.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", resp.Code, resp.Body)
 	}

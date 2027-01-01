@@ -1168,6 +1168,80 @@ func TestPostgresAPIKeyCreatorMigrationBackfills(t *testing.T) {
 	}
 }
 
+// TestPostgresDomainVerificationsMigration checks 00092 on existing claims:
+// every domain an active organization lists, and every domain its SSO
+// connection lists (added to allowed_domains), starts pending with its own
+// token; deleted organizations get none; down drops the table.
+func TestPostgresDomainVerificationsMigration(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.MigratedPostgres(t)
+
+	db := stdlib.OpenDBFromPool(pool)
+	t.Cleanup(func() { _ = db.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.PostgresFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 91); err != nil {
+		t.Fatalf("roll back to 00091: %v", err)
+	}
+	const acme, gone = "00000000-0000-4000-8000-0000000000c1", "00000000-0000-4000-8000-0000000000c2"
+	for _, q := range []string{
+		`INSERT INTO organizations (id, slug, name, allowed_domains) VALUES ('` + acme + `', 'acme', 'Acme', '{acme.com}')`,
+		`INSERT INTO organizations (id, slug, name, allowed_domains, deleted_at) VALUES ('` + gone + `', 'gone', 'Gone', '{gone.com}', now())`,
+		`INSERT INTO org_sso_connections (org_id, issuer, client_id, client_secret_enc, domains)
+		 VALUES ('` + acme + `', 'https://idp.example.com', 'c', '\x01', '{acme.com,acme.io}')`,
+	} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := provider.UpTo(ctx, 92); err != nil {
+		t.Fatalf("apply 00092: %v", err)
+	}
+	var allowed []string
+	if err := pool.QueryRow(ctx, `SELECT allowed_domains FROM organizations WHERE id = $1`, acme).Scan(&allowed); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(allowed, []string{"acme.com", "acme.io"}) {
+		t.Fatalf("allowed_domains = %v, want the SSO domain appended", allowed)
+	}
+	rows, err := pool.Query(ctx, `SELECT org_id::text, domain, token, verified_at IS NOT NULL FROM org_domain_verifications ORDER BY domain`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	tokens := map[string]bool{}
+	for rows.Next() {
+		var org, domain, token string
+		var verified bool
+		if err := rows.Scan(&org, &domain, &token, &verified); err != nil {
+			t.Fatal(err)
+		}
+		if verified || len(token) != 32 || tokens[token] {
+			t.Errorf("%s: verified %v token %q, want pending with its own token", domain, verified, token)
+		}
+		tokens[token] = true
+		got = append(got, org+" "+domain)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{acme + " acme.com", acme + " acme.io"}; !slices.Equal(got, want) {
+		t.Fatalf("verifications = %v, want %v", got, want)
+	}
+
+	if _, err := provider.DownTo(ctx, 91); err != nil {
+		t.Fatalf("roll back 00092: %v", err)
+	}
+	if tableExists(t, pool, "org_domain_verifications") {
+		t.Fatal("org_domain_verifications should be dropped after rollback")
+	}
+	if err := migrations.UpPostgres(ctx, pool, testutil.Logger(t)); err != nil {
+		t.Fatalf("re-apply: %v", err)
+	}
+}
+
 // TestPostgresAuditScopeMigration checks 00031 on a database with existing
 // events: org and project ids are backfilled from metadata, org events get
 // the actor's name, user_id becomes ON DELETE SET NULL, and down restores

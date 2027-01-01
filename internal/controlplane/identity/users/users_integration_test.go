@@ -5,6 +5,7 @@ package users_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -203,5 +204,47 @@ func TestCompleteOnboardingIntegration(t *testing.T) {
 	}
 	if step != "done" || completedAt == nil || *completedAt == "" {
 		t.Fatalf("onboarding step = %q completed_at = %v", step, completedAt)
+	}
+}
+
+// TestFindOrCreateForSSOIntegration checks the account-takeover guard of the
+// SSO sign-in (#1278 H1): a new address gets a user, a member of the
+// connection's organization is found, and anyone else's existing account is
+// refused and left untouched.
+func TestFindOrCreateForSSOIntegration(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.MigratedPostgres(t)
+	q := db.New(pool)
+	svc := users.New(pool)
+	org := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO organizations (id, slug, name) VALUES ($1, 'acme', 'Acme')`, org); err != nil {
+		t.Fatal(err)
+	}
+
+	u, created, err := svc.FindOrCreateForSSO(ctx, "new@acme.example.com", org)
+	if err != nil || !created || u.EmailVerifiedAt == nil {
+		t.Fatalf("new address: %+v created=%v (%v)", u, created, err)
+	}
+
+	member, err := q.CreateUser(ctx, db.CreateUserParams{ID: uuid.New(), Email: "member@acme.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'member')`, org, member.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, created, err := svc.FindOrCreateForSSO(ctx, "member@acme.example.com", org); err != nil || created || got.ID != member.ID {
+		t.Fatalf("member: %+v created=%v (%v)", got, created, err)
+	}
+
+	outsider, err := q.CreateUser(ctx, db.CreateUserParams{ID: uuid.New(), Email: "ceo@acme.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.FindOrCreateForSSO(ctx, "ceo@acme.example.com", org); !errors.Is(err, users.ErrSSONotLinked) {
+		t.Fatalf("outsider: err = %v, want ErrSSONotLinked", err)
+	}
+	if got, err := q.GetUserByEmail(ctx, "ceo@acme.example.com"); err != nil || got.ID != outsider.ID || got.EmailVerifiedAt != nil {
+		t.Fatalf("outsider's account was touched: %+v (%v)", got, err)
 	}
 }

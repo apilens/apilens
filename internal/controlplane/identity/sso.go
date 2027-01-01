@@ -78,9 +78,11 @@ type SSOStore interface {
 // sign-in needs about them; *PGSignInUsers satisfies it.
 type SSOUsers interface {
 	// FindOrCreateSSO returns the active user with address email, marking
-	// it verified, or creates one (users.FindOrCreateByVerifiedEmail with
-	// source sso). created reports a new user.
-	FindOrCreateSSO(ctx context.Context, email string) (user db.User, created bool, err error)
+	// it verified, or creates one (users.FindOrCreateForSSO with source
+	// sso). An existing user is only returned when they are a member of org,
+	// the connection's organization: otherwise users.ErrSSONotLinked and the
+	// account is left untouched. created reports a new user.
+	FindOrCreateSSO(ctx context.Context, email string, org uuid.UUID) (user db.User, created bool, err error)
 	TOTPConfirmed(ctx context.Context, user uuid.UUID) (bool, error)
 	TouchLastLogin(ctx context.Context, user uuid.UUID) error
 	// CompleteOnboarding marks the user's onboarding done.
@@ -371,9 +373,8 @@ func (s *SSO) callback(ctx context.Context, in *SSOCallbackInput) (*OAuthCallbac
 // ssoClaims are the id_token claims the SSO sign-in reads.
 type ssoClaims struct {
 	Email string `json:"email"`
-	// EmailVerified is optional: many enterprise providers never send it.
-	// The connection's domains vouch for the address; an explicit false is
-	// refused.
+	// EmailVerified must be true: a provider that does not vouch for the
+	// address (false or absent) cannot sign anyone in with it.
 	EmailVerified *bool  `json:"email_verified"`
 	Name          string `json:"name"`
 	// AuthTime is when the provider authenticated the user (seconds since
@@ -422,7 +423,8 @@ func (s *SSO) finish(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow, 
 type ssoIdentity struct{ Email, Name string }
 
 // identify exchanges code, verifies the id_token and returns its email,
-// which must be at one of the connection's domains, and its name claim.
+// which must be verified by the provider and at one of the connection's
+// verified domains, and its name claim.
 func (s *SSO) identify(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow, st OAuthState, code string) (ssoIdentity, error) {
 	if s.deps.Sealer == nil {
 		return ssoIdentity{}, failure(CodeInternal, "not_configured", errors.New("sso sealer not set"))
@@ -466,7 +468,7 @@ func (s *SSO) identify(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow
 	if err := idt.Claims(&c); err != nil {
 		return ssoIdentity{}, failure(CodeOAuthStateMismatch, "invalid_id_token", err)
 	}
-	if c.EmailVerified != nil && !*c.EmailVerified {
+	if c.EmailVerified == nil || !*c.EmailVerified {
 		return ssoIdentity{}, failure(CodeOAuthEmailUnverified, "email_unverified", nil)
 	}
 	if st.Reauth && (c.AuthTime == nil || s.now().Sub(time.Unix(*c.AuthTime, 0)) > OAuthStateTTL+reauthClockSkew) {
@@ -477,24 +479,32 @@ func (s *SSO) identify(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow
 	if !ok {
 		return ssoIdentity{}, failure(CodeOAuthEmailUnverified, "invalid_email", nil)
 	}
-	// The connection may only vouch for addresses at its own domains, never
-	// at a public mailbox provider: otherwise an organization's provider
-	// could sign in as any account.
+	// The connection may only vouch for addresses at its own domains that
+	// the organization proved it controls (DNS TXT), never at a public
+	// mailbox provider: otherwise an organization's provider could sign in as
+	// any account.
 	domain := addr[strings.LastIndexByte(addr, '@')+1:]
-	if IsPublicEmailDomain(domain) || !slices.Contains(conn.Domains, domain) {
+	if IsPublicEmailDomain(domain) || !slices.Contains(conn.VerifiedDomains, domain) {
 		return ssoIdentity{}, failure(CodeForbidden, "email_domain_not_allowed", nil)
 	}
 	return ssoIdentity{Email: addr, Name: c.Name}, nil
 }
 
 // signInUser finds or creates the user, adds them to the organization and
-// answers the session bundle or 2fa_required.
+// answers the session bundle or 2fa_required. An account that already exists
+// is only signed in when it is a member of the connection's organization: an
+// organization's provider vouching for an address does not prove the
+// account's owner, so it cannot take over an account made some other way
+// (#1278 H1).
 func (s *SSO) signInUser(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow, who ssoIdentity, st OAuthState) (*SignInResponse, error) {
 	d := s.deps
 	if d.Users == nil || d.Memberships == nil || d.Sessions == nil || d.PreAuth == nil || d.Handoff == nil || d.Audit == nil {
 		return nil, failure(CodeInternal, "not_configured", errors.New("sso sign-in collaborators not set"))
 	}
-	user, created, err := d.Users.FindOrCreateSSO(ctx, who.Email)
+	user, created, err := d.Users.FindOrCreateSSO(ctx, who.Email, conn.OrgID)
+	if errors.Is(err, users.ErrSSONotLinked) {
+		return nil, failure(CodeSSOAccountNotLinked, "account_not_linked", nil)
+	}
 	if err != nil {
 		return nil, failure(CodeInternal, "find_or_create_user", err)
 	}
@@ -624,8 +634,8 @@ func (s *PGSignInUsers) SetNameIfEmpty(ctx context.Context, user uuid.UUID, name
 }
 
 // FindOrCreateSSO implements SSOUsers.
-func (s *PGSignInUsers) FindOrCreateSSO(ctx context.Context, email string) (db.User, bool, error) {
-	return s.users.FindOrCreateByVerifiedEmail(ctx, email, users.SourceSSO)
+func (s *PGSignInUsers) FindOrCreateSSO(ctx context.Context, email string, org uuid.UUID) (db.User, bool, error) {
+	return s.users.FindOrCreateForSSO(ctx, email, org)
 }
 
 // SSOEnforcement tells the email and social sign-ins whether an address must

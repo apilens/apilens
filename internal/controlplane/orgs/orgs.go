@@ -107,7 +107,10 @@ type Service struct {
 	// jobs enqueues the emails a change sends (the two-factor rule's);
 	// nil sends none.
 	jobs Enqueuer
-	now  func() time.Time
+	// resolver looks up the TXT records of domain verifications; nil uses
+	// net.DefaultResolver.
+	resolver TXTResolver
+	now      func() time.Time
 }
 
 // DefaultRestoreWindow is the restore window when WithRestoreWindow is not

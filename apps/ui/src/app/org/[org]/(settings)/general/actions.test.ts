@@ -3,6 +3,7 @@ import { ApiError, type UserContext } from "@/lib/identity";
 
 const updateOrg = vi.fn();
 const deleteOrg = vi.fn();
+const verifyOrgDomainApi = vi.fn();
 const context = vi.fn();
 const revalidatePath = vi.fn();
 let expired = false;
@@ -21,7 +22,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/identity", async (orig) => ({
   ...(await orig<typeof import("@/lib/identity")>()),
-  identity: () => ({ updateOrg, deleteOrg, context }),
+  identity: () => ({ updateOrg, deleteOrg, context, verifyOrgDomain: verifyOrgDomainApi }),
 }));
 vi.mock("@/lib/server-session", async (orig) => {
   const real = await orig<typeof import("@/lib/server-session")>();
@@ -45,7 +46,7 @@ vi.mock("@/lib/server-session", async (orig) => {
   };
 });
 
-const { deleteOrganization, saveOrgDomains, saveOrgName } = await import("./actions");
+const { deleteOrganization, saveOrgDomains, saveOrgName, verifyOrgDomain } = await import("./actions");
 
 const org = { id: "o1", slug: "acme", name: "Acme", role: "owner" as const, allowed_domains: [], domain_join: false };
 
@@ -108,6 +109,30 @@ describe("saveOrgDomains", () => {
   it("reports domain_not_allowed from the server", async () => {
     updateOrg.mockRejectedValue(new ApiError({ status: 400, code: "domain_not_allowed" }));
     expect(await saveOrgDomains("acme", ["gmail.com"])).toMatchObject({ ok: false, code: "domain_not_allowed" });
+  });
+});
+
+describe("verifyOrgDomain", () => {
+  it("asks the API to check the normalized domain", async () => {
+    const verified = { ...org, allowed_domains: ["acme.com"], domains: [{ domain: "acme.com", verified: true }] };
+    verifyOrgDomainApi.mockResolvedValue(verified);
+    expect(await verifyOrgDomain("acme", "ACME.com")).toEqual({ ok: true, org: verified });
+    expect(verifyOrgDomainApi).toHaveBeenCalledWith("acme", "acme.com", { accessToken: "a" });
+  });
+
+  it("rejects malformed input without calling the API", async () => {
+    expect(await verifyOrgDomain("acme", "not a domain")).toMatchObject({ ok: false });
+    expect(await verifyOrgDomain("../x", "acme.com")).toMatchObject({ ok: false });
+    expect(verifyOrgDomainApi).not.toHaveBeenCalled();
+  });
+
+  it("says when the TXT record is not there yet", async () => {
+    verifyOrgDomainApi.mockRejectedValue(new ApiError({ status: 422, code: "domain_txt_not_found" }));
+    expect(await verifyOrgDomain("acme", "acme.com")).toMatchObject({
+      ok: false,
+      code: "domain_txt_not_found",
+      error: expect.stringMatching(/TXT record/),
+    });
   });
 });
 

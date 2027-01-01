@@ -67,6 +67,10 @@ const OnboardingStepDone = "done"
 // unknown Source.
 var ErrInvalidSource = errors.New("users: invalid sign-in source")
 
+// ErrSSONotLinked means FindOrCreateForSSO found an account with the address
+// that is not a member of the connection's organization.
+var ErrSSONotLinked = errors.New("users: account not linked to the sso organization")
+
 // DefaultPreferences returns the preferences a new user starts with.
 func DefaultPreferences() map[string]any {
 	return map[string]any{"home": account.HomeEndpoints}
@@ -104,11 +108,38 @@ func New(pool TxBeginner) *Service {
 // the other, losing on the unique users_email_active index, retries once and
 // finds it.
 func (s *Service) FindOrCreateByVerifiedEmail(ctx context.Context, email string, source Source) (user db.User, created bool, err error) {
+	return s.findOrCreateRetrying(ctx, email, source, nil)
+}
+
+// FindOrCreateForSSO is FindOrCreateByVerifiedEmail with source sso for a
+// sign-in through the SSO connection of organization org, except that an
+// existing account is only returned when it is a member of org. Any other
+// existing account is ErrSSONotLinked and is left as it is (its address is
+// not marked verified): the organization's identity provider vouching for an
+// address is not proof enough to take over an account made some other way.
+func (s *Service) FindOrCreateForSSO(ctx context.Context, email string, org uuid.UUID) (user db.User, created bool, err error) {
+	return s.findOrCreateRetrying(ctx, email, SourceSSO, func(ctx context.Context, q *db.Queries, u db.User) error {
+		member, err := q.IsOrgMember(ctx, db.IsOrgMemberParams{OrgID: org, UserID: u.ID})
+		if err != nil {
+			return fmt.Errorf("users: check sso membership: %w", err)
+		}
+		if !member {
+			return ErrSSONotLinked
+		}
+		return nil
+	})
+}
+
+// existingCheck decides, in the transaction, whether an existing account
+// found by address may be returned; nil allows every one.
+type existingCheck func(ctx context.Context, q *db.Queries, user db.User) error
+
+func (s *Service) findOrCreateRetrying(ctx context.Context, email string, source Source, allow existingCheck) (db.User, bool, error) {
 	if !source.Valid() {
 		return db.User{}, false, fmt.Errorf("%w: %q", ErrInvalidSource, source)
 	}
 	for attempt := 0; ; attempt++ {
-		user, created, err := s.findOrCreate(ctx, email, source)
+		user, created, err := s.findOrCreate(ctx, email, source, allow)
 		var pgErr *pgconn.PgError
 		if err != nil && attempt == 0 && errors.As(err, &pgErr) && pgErr.Code == "23505" {
 			continue
@@ -117,7 +148,7 @@ func (s *Service) FindOrCreateByVerifiedEmail(ctx context.Context, email string,
 	}
 }
 
-func (s *Service) findOrCreate(ctx context.Context, email string, source Source) (db.User, bool, error) {
+func (s *Service) findOrCreate(ctx context.Context, email string, source Source, allow existingCheck) (db.User, bool, error) {
 	var (
 		user    db.User
 		created bool
@@ -127,6 +158,11 @@ func (s *Service) findOrCreate(ctx context.Context, email string, source Source)
 		user, err = q.GetUserByEmail(ctx, email)
 		switch {
 		case err == nil:
+			if allow != nil {
+				if err := allow(ctx, q, user); err != nil {
+					return err
+				}
+			}
 			if user.EmailVerifiedAt == nil {
 				if user, err = q.MarkUserEmailVerified(ctx, user.ID); err != nil {
 					return fmt.Errorf("users: mark email verified: %w", err)

@@ -15783,6 +15783,16 @@
             "format": "date-time",
             "type": "string"
           },
+          "domains": {
+            "description": "allowed_domains in the same order, each with its DNS verification.",
+            "items": {
+              "$ref": "#/components/schemas/OrgDomain"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -15810,12 +15820,38 @@
         },
         "required": [
           "allowed_domains",
+          "domains",
           "require_two_factor",
           "id",
           "slug",
           "name",
           "role",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "OrgDomain": {
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "txt_record": {
+            "description": "The value of the TXT record to add on the domain itself to verify it (apilens-verification=…). Empty only when the domain has no verification yet; verifying starts one.",
+            "type": "string"
+          },
+          "verified": {
+            "description": "Whether the organization proved control of the domain with a DNS TXT record. Only a verified domain can be used for SSO or keeps other organizations from listing it.",
+            "type": "boolean"
+          },
+          "verified_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "verified"
         ],
         "type": "object"
       },
@@ -36361,7 +36397,7 @@
         ]
       },
       "patch": {
-        "description": "Changes the name, claimed email domains or two-factor requirement of the organization. Needs `manage` (owners and admins; 403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). A public email domain answers `domain_not_allowed`; a slug other than the current one answers `slug_immutable`. Audited as `org.updated`.",
+        "description": "Changes the name, claimed email domains or two-factor requirement of the organization. Needs `manage` (owners and admins; 403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). A public email domain answers `domain_not_allowed`; a domain added that is not the caller's own email domain answers `domain_not_verified`; a domain another organization verified answers `domain_taken`; removing a domain the SSO connection lists answers `domain_in_use`. A newly listed domain starts unverified, with a `txt_record` to add (see verify-org-domain). A slug other than the current one answers `slug_immutable`. Audited as `org.updated`.",
         "operationId": "update-org",
         "parameters": [
           {
@@ -36458,9 +36494,24 @@
                 }
               }
             },
-            "description": "Conflict. Codes: `slug_immutable`.",
+            "description": "Conflict. Codes: `domain_in_use`, `domain_taken`, `slug_immutable`.",
             "x-apilens-codes": [
+              "domain_in_use",
+              "domain_taken",
               "slug_immutable"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity. Codes: `domain_not_verified`.",
+            "x-apilens-codes": [
+              "domain_not_verified"
             ]
           },
           "500": {
@@ -37023,6 +37074,170 @@
           }
         ],
         "summary": "Export an organization's audit events",
+        "tags": [
+          "Organizations"
+        ]
+      }
+    },
+    "/api/v1/orgs/{slug}/domains/{domain}/verify": {
+      "post": {
+        "description": "Looks up the TXT records of `domain`, which the organization lists, and marks it verified when one equals its `txt_record`. Needs `manage` (owners and admins). No matching record answers `domain_txt_not_found`; a domain another organization verified answers `domain_taken`; a domain the organization does not list answers `not_found`. Verifying takes the domain off other organizations that only listed it, and off their SSO connections. Rate-limited per user. Audited as `org.domain_verified`.",
+        "operationId": "verify-org-domain",
+        "parameters": [
+          {
+            "description": "The organization's slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "The organization's slug.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A domain the organization lists (allowed_domains).",
+            "in": "path",
+            "name": "domain",
+            "required": true,
+            "schema": {
+              "description": "A domain the organization lists (allowed_domains).",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict. Codes: `domain_taken`.",
+            "x-apilens-codes": [
+              "domain_taken"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity. Codes: `domain_txt_not_found`.",
+            "x-apilens-codes": [
+              "domain_txt_not_found"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Verify an organization's email domain",
         "tags": [
           "Organizations"
         ]
@@ -38751,7 +38966,7 @@
         ]
       },
       "put": {
-        "description": "Saves the organization's OIDC connection. The client secret is stored encrypted; omit it (or send `********`) to keep the stored one, a new connection needs one (`invalid_request`). Owners only (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Turning `enforce` on needs the caller to have signed in through this connection since it was created (`sso_untested`), and a domain another organization enforces SSO for answers `sso_domain_taken`. A public email domain answers `domain_not_allowed`. Audited as `sso.updated`.",
+        "description": "Saves the organization's OIDC connection. The client secret is stored encrypted; omit it (or send `********`) to keep the stored one, a new connection needs one (`invalid_request`). Owners only (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Turning `enforce` on needs the caller to have signed in through this connection since it was created (`sso_untested`), and a domain another organization enforces SSO for answers `sso_domain_taken`. A public email domain answers `domain_not_allowed`; a newly listed domain the organization has not verified by DNS (Organization settings) answers `domain_not_owned`. Audited as `sso.updated`.",
         "operationId": "put-org-sso",
         "parameters": [
           {
@@ -38852,6 +39067,19 @@
             "x-apilens-codes": [
               "sso_domain_taken",
               "sso_untested"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity. Codes: `domain_not_owned`.",
+            "x-apilens-codes": [
+              "domain_not_owned"
             ]
           },
           "500": {
