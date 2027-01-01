@@ -81,6 +81,10 @@ const (
 	// CodeOAuthStateMismatch: the OAuth/OIDC callback state or PKCE verifier
 	// does not match the login attempt.
 	CodeOAuthStateMismatch ErrCode = "oauth_state_mismatch"
+	// CodeBrowserMismatch: a browser sign-in's handoff code was redeemed
+	// from another browser than the one that started the sign-in (login
+	// CSRF guard). The code is spent; start signing in again.
+	CodeBrowserMismatch ErrCode = "browser_mismatch"
 	// CodeOAuthEmailUnverified: the external provider did not assert a
 	// verified email, so it cannot be linked to an account.
 	CodeOAuthEmailUnverified ErrCode = "oauth_email_unverified"
@@ -249,6 +253,7 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodePasskeyAccountMismatch: {http.StatusConflict, "Passkey for another account", "This passkey belongs to a different account than the one entered. Confirm to sign in to it."},
 	CodePasskeyGone:            {http.StatusGone, "Passkey removed", "The passkey was removed or is not on this account."},
 	CodeOAuthStateMismatch:     {http.StatusBadRequest, "Sign-in state mismatch", "The sign-in attempt could not be matched. Start again."},
+	CodeBrowserMismatch:        {http.StatusForbidden, "Different browser", "Finish signing in in the browser where you started."},
 	CodeOAuthEmailUnverified:   {http.StatusForbidden, "Email not verified", "The provider did not confirm a verified email address."},
 	CodeInviteExpired:          {http.StatusGone, "Invitation expired", "The invitation has expired or was revoked."},
 	CodeInviteEmailMismatch:    {http.StatusForbidden, "Invitation email mismatch", "The invitation was sent to a different email address."},

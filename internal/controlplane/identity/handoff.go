@@ -31,16 +31,25 @@ var ErrHandoffNotFound = errors.New("identity: handoff code not found")
 // ErrHandoffUnavailable means the handoff store is not configured.
 var ErrHandoffUnavailable = errors.New("identity: handoff store unavailable (valkey not configured)")
 
+// HandoffEntry is what a handoff code stands for.
+type HandoffEntry struct {
+	// Response is the sign-in answer the code redeems for.
+	Response SignInResponse `json:"response"`
+	// Binding is the BrowserBinding the sign-in was started with; only the
+	// matching nonce redeems the code.
+	Binding string `json:"binding"`
+}
+
 // HandoffStore keeps the outcome of a browser sign-in (the session bundle or
 // the 2fa_required answer) under a one-time code, so tokens never travel in a
 // URL: the browser carries only the code to the UI, whose server side redeems
 // it.
 type HandoffStore interface {
-	// Issue stores res under a new random code and returns the code.
-	Issue(ctx context.Context, res SignInResponse, ttl time.Duration) (string, error)
-	// Take returns and deletes the answer stored under code, so a code is
+	// Issue stores e under a new random code and returns the code.
+	Issue(ctx context.Context, e HandoffEntry, ttl time.Duration) (string, error)
+	// Take returns and deletes the entry stored under code, so a code is
 	// usable once. It returns ErrHandoffNotFound when there is none.
-	Take(ctx context.Context, code string) (SignInResponse, error)
+	Take(ctx context.Context, code string) (HandoffEntry, error)
 }
 
 // ValkeyHandoffStore is the HandoffStore shared by every identity replica.
@@ -58,7 +67,7 @@ func NewValkeyHandoffStore(client valkey.Client) *ValkeyHandoffStore {
 }
 
 // Issue implements HandoffStore.
-func (s *ValkeyHandoffStore) Issue(ctx context.Context, res SignInResponse, ttl time.Duration) (string, error) {
+func (s *ValkeyHandoffStore) Issue(ctx context.Context, e HandoffEntry, ttl time.Duration) (string, error) {
 	if s.client == nil {
 		return "", ErrHandoffUnavailable
 	}
@@ -67,7 +76,7 @@ func (s *ValkeyHandoffStore) Issue(ctx context.Context, res SignInResponse, ttl 
 		return "", fmt.Errorf("identity: handoff code: %w", err)
 	}
 	code := base64.RawURLEncoding.EncodeToString(buf)
-	b, err := json.Marshal(res) //nolint:gosec // G117: holding the session bundle for the UI to redeem is the point of a handoff
+	b, err := json.Marshal(e) //nolint:gosec // G117: holding the session bundle for the UI to redeem is the point of a handoff
 	if err != nil {
 		return "", fmt.Errorf("identity: encode handoff: %w", err)
 	}
@@ -84,22 +93,22 @@ func (s *ValkeyHandoffStore) Issue(ctx context.Context, res SignInResponse, ttl 
 
 // Take implements HandoffStore. GETDEL makes it atomic: two redemptions
 // racing on one code cannot both succeed.
-func (s *ValkeyHandoffStore) Take(ctx context.Context, code string) (SignInResponse, error) {
+func (s *ValkeyHandoffStore) Take(ctx context.Context, code string) (HandoffEntry, error) {
 	if s.client == nil {
-		return SignInResponse{}, ErrHandoffUnavailable
+		return HandoffEntry{}, ErrHandoffUnavailable
 	}
 	b, err := s.client.Do(ctx, s.client.B().Getdel().Key(HandoffKey(code)).Build()).AsBytes()
 	if err != nil {
 		if valkey.IsValkeyNil(err) {
-			return SignInResponse{}, ErrHandoffNotFound
+			return HandoffEntry{}, ErrHandoffNotFound
 		}
-		return SignInResponse{}, fmt.Errorf("identity: load handoff: %w", err)
+		return HandoffEntry{}, fmt.Errorf("identity: load handoff: %w", err)
 	}
-	var res SignInResponse
-	if err := json.Unmarshal(b, &res); err != nil {
-		return SignInResponse{}, fmt.Errorf("identity: decode handoff: %w", err)
+	var e HandoffEntry
+	if err := json.Unmarshal(b, &e); err != nil {
+		return HandoffEntry{}, fmt.Errorf("identity: decode handoff: %w", err)
 	}
-	return res, nil
+	return e, nil
 }
 
 // HandoffKey is the Valkey key of a raw handoff code.

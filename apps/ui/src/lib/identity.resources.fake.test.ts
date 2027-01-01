@@ -34,7 +34,7 @@ beforeAll(async () => {
     await new Promise((r) => setTimeout(r, 50));
   }
   const { code } = (await (await post("/__fake/handoff", { next: "/" })).json()) as { code: string };
-  const bundle = await client.handoff({ code });
+  const bundle = await client.handoff({ code, binding: "" });
   if (!("access_token" in bundle)) throw new Error("expected a session bundle");
   accessToken = bundle.access_token;
   expect((await post("/__fake/apps", { apps: [{ id: APP, slug: "checkout-api", name: "Checkout API", resources: "k8s-python" }] })).status).toBe(204);

@@ -40,7 +40,7 @@ func TestHandoffIntegration(t *testing.T) {
 	NewHandoff(cfg, store, limiter, logger).Register(api)
 	redeem := func(code string) (int, SignInResponse, string) {
 		t.Helper()
-		resp := api.Post(AuthPrefix+"/handoff", map[string]any{"code": code})
+		resp := api.Post(AuthPrefix+"/handoff", map[string]any{"code": code, "binding": testNonce})
 		var out SignInResponse
 		var problem Problem
 		if resp.Code == http.StatusOK {
@@ -61,7 +61,7 @@ func TestHandoffIntegration(t *testing.T) {
 		User:         &AuthUser{ID: "0193e5d2-0000-7000-8000-000000000001", Email: "ada@example.com", EmailVerified: true},
 		Next:         "/projects",
 	}
-	code, err := store.Issue(ctx, bundle, HandoffTTL)
+	code, err := store.Issue(ctx, bound(bundle), HandoffTTL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestHandoffIntegration(t *testing.T) {
 	}
 
 	// The 2fa_required answer is handed off the same way.
-	code, err = store.Issue(ctx, NewSignInTwoFactor("pre-auth", "/settings"), HandoffTTL)
+	code, err = store.Issue(ctx, bound(NewSignInTwoFactor("pre-auth", "/settings")), HandoffTTL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestHandoffIntegration(t *testing.T) {
 	}
 
 	// Racing redemptions of one code: exactly one wins (GETDEL).
-	code, err = store.Issue(ctx, bundle, HandoffTTL)
+	code, err = store.Issue(ctx, bound(bundle), HandoffTTL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestHandoffIntegration(t *testing.T) {
 			t.Fatalf("request %d: %d, want 401", i, status)
 		}
 	}
-	code, err = store.Issue(ctx, bundle, HandoffTTL)
+	code, err = store.Issue(ctx, bound(bundle), HandoffTTL)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ describe("signInNotice", () => {
         "2fa_locked",
         "account_deleted",
         "account_deleting",
+        "browser_mismatch",
         "oauth_denied",
         "oauth_email_unverified",
         "session_expired",

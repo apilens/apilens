@@ -4652,7 +4652,7 @@ export function createClient(config: ClientConfig) {
       request<SignInResult>("POST", "/auth/email/verify", { ...o, body }),
     emailVerifyLink: (body: { token: string; remember?: boolean }, o?: CallOptions) =>
       request<SignInResult>("POST", "/auth/email/verify-link", { ...o, body }),
-    handoff: (body: { code: string }, o?: CallOptions) =>
+    handoff: (body: { code: string; binding: string }, o?: CallOptions) =>
       request<SignInResult>("POST", "/auth/handoff", { ...o, body }),
     twoFactorExchange: (body: TwoFactorExchangeRequest, o?: CallOptions) =>
       request<TwoFactorExchangeResult>("POST", "/auth/2fa/exchange", { ...o, body }),

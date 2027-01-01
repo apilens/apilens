@@ -13,6 +13,8 @@
 //
 // Client-safe: no server imports. The Route Handler shares {@link ssoStartHref}.
 
+import { unwrapSignInStart, viaSignInStart } from "./sign-in-start-href";
+
 
 export const SSO_LOOKUP_PATH = "/api/auth/sso/lookup";
 
@@ -29,14 +31,15 @@ export type SSOLookupResult = { kind: "match"; match: SSOMatch } | { kind: "none
 
 /**
  * Identity's `start_url` with the sign-in's `next`, `remember` and `login_hint` (the typed email,
- * which the provider pre-fills). Null unless `startUrl` is an absolute http(s) URL, so a bad
- * answer can never become a `javascript:` link.
+ * which the provider pre-fills), behind the UI's `/auth/start` hop that binds the sign-in to this
+ * browser. Accepts its own output again (the Route Handlers' `start_url`). Null unless the start
+ * URL is an absolute http(s) URL, so a bad answer can never become a `javascript:` link.
  */
 export function ssoStartHref(startUrl: unknown, opts: { email?: string; next?: string; remember?: boolean } = {}): string | null {
   if (typeof startUrl !== "string" || startUrl === "") return null;
   let url: URL;
   try {
-    url = new URL(startUrl);
+    url = new URL(unwrapSignInStart(startUrl));
   } catch {
     return null;
   }
@@ -44,7 +47,7 @@ export function ssoStartHref(startUrl: unknown, opts: { email?: string; next?: s
   if (opts.next) url.searchParams.set("next", opts.next);
   url.searchParams.set("remember", String(opts.remember ?? true));
   if (opts.email) url.searchParams.set("login_hint", opts.email);
-  return url.href;
+  return viaSignInStart(url.href);
 }
 
 /** The match a `sso_required` refusal implies, or null when it carried no usable `start_url`. */
@@ -80,8 +83,9 @@ export async function lookupSSO(
   const startUrl = ssoStartHref(data.start_url);
   if (!startUrl) return { kind: "none" };
   const orgName = typeof data.org_name === "string" && data.org_name.trim() !== "" ? data.org_name.trim() : null;
-  // The Route Handler has already added next/remember/login_hint; keep its URL as is.
-  return { kind: "match", match: { orgName, enforced: data.enforced === true, startUrl: data.start_url as string } };
+  // The Route Handler has already added next/remember/login_hint (and the /auth/start hop); keep
+  // its URL as is, only making sure it starts through the hop.
+  return { kind: "match", match: { orgName, enforced: data.enforced === true, startUrl: viaSignInStart(data.start_url as string) } };
 }
 
 /** Who signs in with SSO in the note under the field: the organization, or "Your organization" (B2). */

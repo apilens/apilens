@@ -169,6 +169,7 @@ type SSOStartInput struct {
 	Next      string `query:"next" maxLength:"2048" doc:"Relative path (starting with a single /) to open after sign-in. Defaults to /."`
 	Remember  bool   `query:"remember" doc:"Keep the session for the long refresh-token lifetime."`
 	LoginHint string `query:"login_hint" maxLength:"254" doc:"Email typed on the sign-in page, passed to the identity provider as login_hint."`
+	Binding   string `query:"binding" maxLength:"64" doc:"Required. The browser binding: SHA-256 (base64url) of a random nonce the UI keeps in an httpOnly cookie on the starting browser. The handoff code is redeemable only with that nonce (login CSRF guard)."`
 	Reauth    bool   `query:"reauth" doc:"Re-authentication of a signed-in user (the sso_url of POST /api/v1/auth/reauth/options): the identity provider is asked to authenticate the user again (prompt=login, max_age=0), and the id_token's auth_time must be recent."`
 }
 
@@ -255,7 +256,7 @@ func (s *SSO) start(ctx context.Context, in *SSOStartInput) (*OAuthStartOutput, 
 		return nil, err
 	}
 	next, ok := SafeNext(in.Next)
-	if !ok {
+	if !ok || !validBinding(in.Binding) {
 		return nil, Err(CodeInvalidRequest)
 	}
 	op, err := s.discover(ctx, conn.Issuer)
@@ -274,6 +275,7 @@ func (s *SSO) start(ctx context.Context, in *SSOStartInput) (*OAuthStartOutput, 
 		Intent:   OAuthIntentLogin,
 		Remember: in.Remember,
 		Verifier: oauth2.GenerateVerifier(),
+		Binding:  in.Binding,
 		Reauth:   in.Reauth,
 	}
 	if st.Nonce, err = randomToken(); err != nil {
@@ -304,7 +306,7 @@ func (s *SSO) callback(ctx context.Context, in *SSOCallbackInput) (*OAuthCallbac
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.finish(ctx, conn, in)
+	res, binding, err := s.finish(ctx, conn, in)
 	if err != nil {
 		var f *callbackFailure
 		if !errors.As(err, &f) {
@@ -312,7 +314,7 @@ func (s *SSO) callback(ctx context.Context, in *SSOCallbackInput) (*OAuthCallbac
 		}
 		return s.failRedirect(ctx, conn, f), nil
 	}
-	code, err := s.deps.Handoff.Issue(ctx, *res, HandoffTTL)
+	code, err := s.deps.Handoff.Issue(ctx, HandoffEntry{Response: *res, Binding: binding}, HandoffTTL)
 	if err != nil {
 		s.logger.ErrorContext(ctx, "sso callback: issue handoff code", "org", conn.Slug, "error", err)
 		return s.redirect("/sign-in?" + url.Values{"error": {string(CodeInternal)}}.Encode()), nil
@@ -333,39 +335,41 @@ type ssoClaims struct {
 	AuthTime *int64 `json:"auth_time"`
 }
 
-// finish runs the callback up to the sign-in answer to hand off.
-func (s *SSO) finish(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow, in *SSOCallbackInput) (*SignInResponse, error) {
+// finish runs the callback up to the sign-in answer to hand off, and the
+// browser binding the sign-in was started with.
+func (s *SSO) finish(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow, in *SSOCallbackInput) (*SignInResponse, string, error) {
 	if in.State == "" {
-		return nil, failure(CodeOAuthStateMismatch, "missing_state", nil)
+		return nil, "", failure(CodeOAuthStateMismatch, "missing_state", nil)
 	}
 	// Taking the state burns it whatever happens next.
 	st, err := s.states.Take(ctx, in.State)
 	switch {
 	case errors.Is(err, ErrOAuthStateNotFound):
-		return nil, failure(CodeOAuthStateMismatch, "unknown_state", nil)
+		return nil, "", failure(CodeOAuthStateMismatch, "unknown_state", nil)
 	case err != nil:
-		return nil, failure(CodeInternal, "load_state", err)
+		return nil, "", failure(CodeInternal, "load_state", err)
 	}
 	if st.Provider != SSOProvider || st.OrgID != conn.OrgID.String() {
-		return nil, failure(CodeOAuthStateMismatch, "org_mismatch", nil)
+		return nil, "", failure(CodeOAuthStateMismatch, "org_mismatch", nil)
 	}
 	if in.Error != "" {
 		if in.Error == "access_denied" {
-			return nil, &callbackFailure{code: CodeOAuthDenied, reason: "access_denied"}
+			return nil, "", &callbackFailure{code: CodeOAuthDenied, reason: "access_denied"}
 		}
-		return nil, &callbackFailure{code: CodeOAuthDenied, reason: "provider_error", err: errors.New(in.Error)}
+		return nil, "", &callbackFailure{code: CodeOAuthDenied, reason: "provider_error", err: errors.New(in.Error)}
 	}
 	if in.Code == "" {
-		return nil, failure(CodeInvalidRequest, "missing_code", nil)
+		return nil, "", failure(CodeInvalidRequest, "missing_code", nil)
 	}
 	if st.Intent != OAuthIntentLogin {
-		return nil, failure(CodeInvalidRequest, "unsupported_intent", nil)
+		return nil, "", failure(CodeInvalidRequest, "unsupported_intent", nil)
 	}
 	who, err := s.identify(ctx, conn, st, in.Code)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return s.signInUser(ctx, conn, who, st)
+	res, err := s.signInUser(ctx, conn, who, st)
+	return res, st.Binding, err
 }
 
 // ssoIdentity is who the provider vouched for.

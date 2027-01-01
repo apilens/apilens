@@ -7,6 +7,7 @@ import type { NextRequest } from "next/server";
 import { fromError, optionalBoolean, readJson, success } from "@/lib/auth-routes";
 import { identity } from "@/lib/identity";
 import { safeNext } from "@/lib/safe-next";
+import { viaSignInStart } from "@/lib/sign-in-start-href";
 import { isSessionExpired, withSession } from "@/lib/server-session";
 
 export async function POST(req: NextRequest) {
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
       return success(next, {
         methods: options.methods,
         ...(options.passkey ? { passkey: options.passkey } : {}),
-        ...(options.sso_url ? { sso_url: options.sso_url } : {}),
+        ...(options.sso_url ? { sso_url: viaSignInStart(options.sso_url) } : {}),
         email_code_sent: options.email_code_sent === true,
         ...(options.retry_after ? { retry_after: options.retry_after } : {}),
       });

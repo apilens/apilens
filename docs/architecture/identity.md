@@ -340,8 +340,9 @@ connection lists them. It is rate-limited per IP
 handoff mechanics as social sign-in (`internal/controlplane/identity/sso.go`). The
 provider's endpoints come from OIDC discovery on the connection's `issuer`
 (cached per issuer); the redirect URI registered with it is
-`{issuer}/api/v1/auth/sso/{org}/callback`. Start takes `next`, `remember`
-and `login_hint` (forwarded to the provider), is rate-limited per IP
+`{issuer}/api/v1/auth/sso/{org}/callback`. Start takes `next`, `remember`,
+`login_hint` (forwarded to the provider) and the required `binding` (see
+below), is rate-limited per IP
 (`oauth_start_per_ip`) and answers 404 for an organization without a
 connection. The callback decrypts the client secret (AES-GCM under the
 identity key-encryption key, bound to the org id), verifies the `id_token`
@@ -357,6 +358,25 @@ connection's `last_login_at` is set, and `login.succeeded` is audited with
 those domains (`POST /auth/email/start`) answers 403 `sso_required` with the
 org's `start_url`, and social sign-in redirects to
 `/sign-in?error=sso_required`.
+
+Every browser sign-in is bound to the browser that started it (login CSRF
+guard, #1278 M5). The UI never links straight to a start endpoint: it goes
+through its own `GET /auth/start?to=<start url>`, which keeps a random nonce
+in the httpOnly, `SameSite=Lax` cookie `apilens_signin_binding` (30
+minutes, reused while it lives so parallel tabs share it) and
+redirects to the start URL with `binding=<base64url SHA-256 of the nonce>`.
+Google and SSO start refuse a missing or malformed `binding`
+(`invalid_request`); it rides in the sign-in state into the handoff, and
+`POST /auth/handoff` takes `{code, binding: <nonce>}` and answers 403
+`browser_mismatch` (the code is spent either way) unless the nonce hashes to
+it. So a handoff code an attacker got from their own sign-in cannot sign a
+victim into the attacker's account: the victim's browser holds a different
+nonce, and `/auth/callback` (and `POST /api/auth/handoff`) sends it to
+`/sign-in?error=browser_mismatch`.
+The magic link (`/verify?token=`, `POST /auth/email/verify-link`) is not
+bound: sign-in emails carry only the 6-digit code, and the only link issuer
+is the operator CLI (`apilens user magic-link`), whose link has no starting
+browser by design.
 
 Owners manage the connection with `GET/PUT/DELETE /api/v1/orgs/{slug}/sso`
 (api role, `internal/controlplane/api/sso.go`, `orgs.SSOConnections`). The
@@ -971,6 +991,7 @@ Rules:
 | `passkey_already_registered` | 409 Conflict | This passkey is already registered. Use another authenticator. |
 | `passkey_gone` | 410 Gone | This passkey was already removed. Refresh the page. |
 | `oauth_state_mismatch` | 400 Bad Request | Sign-in couldn't be completed. Start again. |
+| `browser_mismatch` | 403 Forbidden | Open this link in the browser where you started signing in. |
 | `oauth_email_unverified` | 403 Forbidden | Your account with this provider has no verified email. Verify it there, or sign in with email. |
 | `oauth_identity_gone` | 410 Gone | This account was already disconnected. Refresh the page. |
 | `invite_expired` | 410 Gone | This invitation has expired. Ask for a new one. |

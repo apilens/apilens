@@ -15,7 +15,8 @@ import (
 
 // HandoffBody is the request body of POST /api/v1/auth/handoff.
 type HandoffBody struct {
-	Code string `json:"code" minLength:"1" maxLength:"256" doc:"The one-time code from the {public_ui_url}/auth/callback?code=… redirect of a Google, GitHub or SSO sign-in."`
+	Code    string `json:"code" minLength:"1" maxLength:"256" doc:"The one-time code from the {public_ui_url}/auth/callback?code=… redirect of a Google, GitHub or SSO sign-in."`
+	Binding string `json:"binding" maxLength:"64" doc:"The nonce of the browser that started the sign-in (the UI keeps it in an httpOnly cookie). Its SHA-256 must be the binding the start endpoint was given, or the answer is 403 browser_mismatch."`
 }
 
 // HandoffInput is the request of POST /api/v1/auth/handoff.
@@ -54,14 +55,15 @@ func (h *Handoff) Register(api huma.API) {
 		Description: "Public. After a Google, GitHub or SSO sign-in the browser lands on `{public_ui_url}/auth/callback?code=…`; the UI's server side posts that code here. " +
 			"Answers what the sign-in produced: the session bundle or, when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`, either with the `next` path the sign-in started with. " +
 			"The code is deleted as it is read (atomic GETDEL), so it works once: an unknown, expired (60 s) or already redeemed code answers `invalid_token`. " +
+			"The code is bound to the browser that started the sign-in: `binding` must be the nonce whose SHA-256 the start was given, or the answer is 403 `browser_mismatch` and the code is spent (login CSRF guard). " +
 			"Rate-limited per client IP (429 `rate_limited` with Retry-After).",
 		Tags:        []string{server.TagAuth},
 		Middlewares: huma.Middlewares{h.limiter.Limit(api, "handoff", h.perIP, ratelimit.Key{})},
-	}, CodeInvalidToken, CodeRateLimited, CodeInternal), h.redeem)
+	}, CodeInvalidToken, CodeBrowserMismatch, CodeRateLimited, CodeInternal), h.redeem)
 }
 
 func (h *Handoff) redeem(ctx context.Context, in *HandoffInput) (*SignInOutput, error) {
-	res, err := h.store.Take(ctx, in.Body.Code)
+	e, err := h.store.Take(ctx, in.Body.Code)
 	switch {
 	case errors.Is(err, ErrHandoffNotFound):
 		return nil, Err(CodeInvalidToken)
@@ -69,5 +71,10 @@ func (h *Handoff) redeem(ctx context.Context, in *HandoffInput) (*SignInOutput, 
 		h.logger.ErrorContext(ctx, "handoff: redeem code", "error", err)
 		return nil, Err(CodeInternal)
 	}
-	return &SignInOutput{Body: res}, nil
+	// Taken above either way, so a code carried to another browser is spent.
+	if !bindingMatches(e.Binding, in.Body.Binding) {
+		h.logger.WarnContext(ctx, "handoff: redeemed from another browser than the one that started the sign-in")
+		return nil, Err(CodeBrowserMismatch)
+	}
+	return &SignInOutput{Body: e.Response}, nil
 }

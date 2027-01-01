@@ -108,6 +108,7 @@ func NewGoogle(cfg config.IdentityConfig, states OAuthStateStore, deps GoogleDep
 type GoogleStartInput struct {
 	Next     string `query:"next" maxLength:"2048" doc:"Relative path (starting with a single /) to open after sign-in."`
 	Remember bool   `query:"remember" doc:"Keep the session for the long refresh-token lifetime."`
+	Binding  string `query:"binding" maxLength:"64" doc:"Required. The browser binding: SHA-256 (base64url) of a random nonce the UI keeps in an httpOnly cookie on the starting browser. The handoff code is redeemable only with that nonce (login CSRF guard)."`
 }
 
 // GoogleCallbackInput is the request of GET /api/v1/auth/google/callback.
@@ -153,7 +154,7 @@ func (g *Google) start(ctx context.Context, in *GoogleStartInput) (*OAuthStartOu
 		return nil, huma.Error404NotFound("Google sign-in is not configured")
 	}
 	next, ok := SafeNext(in.Next)
-	if !ok {
+	if !ok || !validBinding(in.Binding) {
 		return nil, Err(CodeInvalidRequest)
 	}
 	op, err := g.discover(ctx)
@@ -165,7 +166,7 @@ func (g *Google) start(ctx context.Context, in *GoogleStartInput) (*OAuthStartOu
 	if err != nil {
 		return nil, Err(CodeInternal)
 	}
-	st := OAuthState{Provider: GoogleProvider, Next: next, Intent: OAuthIntentLogin, Remember: in.Remember, Verifier: oauth2.GenerateVerifier()}
+	st := OAuthState{Provider: GoogleProvider, Next: next, Intent: OAuthIntentLogin, Remember: in.Remember, Verifier: oauth2.GenerateVerifier(), Binding: in.Binding}
 	if st.Nonce, err = randomToken(); err != nil {
 		return nil, Err(CodeInternal)
 	}
@@ -206,7 +207,7 @@ func (g *Google) callback(ctx context.Context, in *GoogleCallbackInput) (*OAuthC
 	if !g.cfg.Enabled() {
 		return nil, huma.Error404NotFound("Google sign-in is not configured")
 	}
-	res, err := g.finish(ctx, in)
+	res, binding, err := g.finish(ctx, in)
 	if err != nil {
 		var f *callbackFailure
 		if !errors.As(err, &f) {
@@ -214,7 +215,7 @@ func (g *Google) callback(ctx context.Context, in *GoogleCallbackInput) (*OAuthC
 		}
 		return g.fail(ctx, f), nil
 	}
-	code, err := g.deps.Handoff.Issue(ctx, *res, HandoffTTL)
+	code, err := g.deps.Handoff.Issue(ctx, HandoffEntry{Response: *res, Binding: binding}, HandoffTTL)
 	if err != nil {
 		g.logger.ErrorContext(ctx, "google callback: issue handoff code", "error", err)
 		return g.to("/sign-in?" + url.Values{"error": {string(CodeInternal)}}.Encode()), nil
@@ -228,35 +229,36 @@ type googleClaims struct {
 	Name          string `json:"name"`
 }
 
-func (g *Google) finish(ctx context.Context, in *GoogleCallbackInput) (*SignInResponse, error) {
+func (g *Google) finish(ctx context.Context, in *GoogleCallbackInput) (*SignInResponse, string, error) {
 	if in.State == "" {
-		return nil, failure(CodeOAuthStateMismatch, "missing_state", nil)
+		return nil, "", failure(CodeOAuthStateMismatch, "missing_state", nil)
 	}
 	// Taking the state burns it whatever happens next.
 	st, err := g.states.Take(ctx, in.State)
 	switch {
 	case errors.Is(err, ErrOAuthStateNotFound):
-		return nil, failure(CodeOAuthStateMismatch, "unknown_state", nil)
+		return nil, "", failure(CodeOAuthStateMismatch, "unknown_state", nil)
 	case err != nil:
-		return nil, failure(CodeInternal, "load_state", err)
+		return nil, "", failure(CodeInternal, "load_state", err)
 	}
 	if st.Provider != GoogleProvider || st.Intent != OAuthIntentLogin {
-		return nil, failure(CodeOAuthStateMismatch, "provider_mismatch", nil)
+		return nil, "", failure(CodeOAuthStateMismatch, "provider_mismatch", nil)
 	}
 	if in.Error != "" {
 		if in.Error == "access_denied" {
-			return nil, &callbackFailure{code: string(CodeOAuthDenied), reason: "access_denied"}
+			return nil, "", &callbackFailure{code: string(CodeOAuthDenied), reason: "access_denied"}
 		}
-		return nil, &callbackFailure{code: string(CodeOAuthDenied), reason: "provider_error", err: errors.New(in.Error)}
+		return nil, "", &callbackFailure{code: string(CodeOAuthDenied), reason: "provider_error", err: errors.New(in.Error)}
 	}
 	if in.Code == "" {
-		return nil, failure(CodeInvalidRequest, "missing_code", nil)
+		return nil, "", failure(CodeInvalidRequest, "missing_code", nil)
 	}
 	addr, name, err := g.identify(ctx, st, in.Code)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return g.signIn(ctx, addr, name, st)
+	res, err := g.signIn(ctx, addr, name, st)
+	return res, st.Binding, err
 }
 
 // identify exchanges code, verifies the id_token and returns its verified email and name.
