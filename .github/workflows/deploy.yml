@@ -50,7 +50,7 @@ jobs:
       # The backend Dockerfile uses `COPY pyproject.toml ./` + `COPY . .`, so
       # its build context is apps/api (NOT the repo root).
       - name: Build & push backend image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: apps/api
           file: apps/api/Dockerfile
@@ -72,7 +72,7 @@ jobs:
           GCP_BACKEND_IMAGE_PATH: ${{ secrets.GCP_BACKEND_IMAGE_PATH }}
 
       - name: Build & push identity image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: apps/identity
           file: apps/identity/Dockerfile
@@ -94,7 +94,7 @@ jobs:
           GCP_BACKEND_IMAGE_PATH: ${{ secrets.GCP_BACKEND_IMAGE_PATH }}
 
       - name: Build & push ingest image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: apps/ingest
           file: apps/ingest/Dockerfile
@@ -110,7 +110,7 @@ jobs:
       # pnpm-lock.yaml + workspace manifest). NEXT_PUBLIC_API_URL is a
       # BUILD-TIME arg baked into the client bundle.
       - name: Build & push frontend image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/web/Dockerfile
