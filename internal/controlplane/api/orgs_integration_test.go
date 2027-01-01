@@ -103,7 +103,7 @@ func setupOrgs(t *testing.T, slugCheck ratelimit.Rate) *orgsFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	NewSSOConnections(orgs.NewSSOConnections(pool, audit.New(pool), sealer), guard, testIssuer, logger).Register(api)
+	NewSSOConnections(orgs.NewSSOConnections(pool, audit.New(pool), sealer, true), guard, testIssuer, logger).Register(api)
 	return &orgsFixture{api: api, pool: pool, ctx: context.Background(), authz: checker, sealer: sealer}
 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	idkeys "github.com/apilens/apilens/internal/controlplane/identity/keys"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/platform/safehttp"
 )
 
 // SSOSecretMask is what a read of an SSO connection shows in place of its
@@ -123,29 +124,32 @@ type SSOConnections struct {
 	audit  Auditor
 	sealer *idkeys.Sealer
 	client *http.Client
+	// localDev allows http issuers on loopback.
+	localDev bool
 }
 
 // NewSSOConnections returns the service over pool. sealer (the identity
 // key-encryption key) seals client secrets; nil makes saves fail with
-// ErrSSOUnavailable.
-func NewSSOConnections(pool *pgxpool.Pool, auditor Auditor, sealer *idkeys.Sealer) *SSOConnections {
+// ErrSSOUnavailable. localDev (config.IdentityConfig.LocalUI) is true on a
+// developer's machine: only then may an issuer be http on a loopback host
+// and a test reach a non-public address.
+func NewSSOConnections(pool *pgxpool.Pool, auditor Auditor, sealer *idkeys.Sealer, localDev bool) *SSOConnections {
 	return &SSOConnections{
 		pool:   pool,
 		audit:  auditor,
 		sealer: sealer,
-		client: &http.Client{
-			Timeout: ssoDiscoveryTimeout,
-			// A discovery document is served at a fixed URL; following
-			// redirects would only widen where a test can reach.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
+		// An owner chooses the issuer: a test must not reach the server's own
+		// network, or it would probe it. A discovery document is served at a
+		// fixed URL, so the client follows no redirects either.
+		client:   safehttp.NewClient(localDev, ssoDiscoveryTimeout),
+		localDev: localDev,
 	}
 }
 
 // ValidSSOIssuer reports whether issuer is an OIDC issuer URL a connection
-// may use: an absolute https URL without query, fragment or credentials, or
-// http on a loopback host (local development).
-func ValidSSOIssuer(issuer string) bool {
+// may use: an absolute https URL without query, fragment or credentials, or,
+// when localDev (local development), http on a loopback host.
+func ValidSSOIssuer(issuer string, localDev bool) bool {
 	if issuer == "" || len(issuer) > MaxSSOIssuerLen || strings.TrimSpace(issuer) != issuer {
 		return false
 	}
@@ -157,7 +161,7 @@ func ValidSSOIssuer(issuer string) bool {
 	case "https":
 		return true
 	case "http":
-		return isLoopback(u.Hostname())
+		return localDev && isLoopback(u.Hostname())
 	default:
 		return false
 	}
@@ -230,9 +234,10 @@ func (s *SSOConnections) Get(ctx context.Context, user uuid.UUID, slug string) (
 	return toSSOConnection(c, orgSlug), nil
 }
 
-// validateSSO checks set and returns its domains deduplicated.
-func validateSSO(set SSOSettings) ([]string, error) {
-	if !ValidSSOIssuer(set.Issuer) {
+// validateSSO checks set and returns its domains deduplicated. localDev is
+// as for ValidSSOIssuer.
+func validateSSO(set SSOSettings, localDev bool) ([]string, error) {
+	if !ValidSSOIssuer(set.Issuer, localDev) {
 		return nil, ErrInvalid
 	}
 	if set.ClientID == "" || len(set.ClientID) > MaxSSOClientIDLen || strings.TrimSpace(set.ClientID) != set.ClientID {
@@ -268,7 +273,7 @@ func validateSSO(set SSOSettings) ([]string, error) {
 // its domains may be enforced by another organization
 // (*SSODomainTakenError). The change is audited as sso.updated.
 func (s *SSOConnections) Put(ctx context.Context, user uuid.UUID, slug string, set SSOSettings) (SSOConnection, bool, error) {
-	domains, err := validateSSO(set)
+	domains, err := validateSSO(set, s.localDev)
 	if err != nil {
 		return SSOConnection{}, false, err
 	}
@@ -465,7 +470,7 @@ func (s *SSOConnections) Test(ctx context.Context, user uuid.UUID, slug, issuer 
 		}
 		issuer = c.Issuer
 	}
-	if !ValidSSOIssuer(issuer) {
+	if !ValidSSOIssuer(issuer, s.localDev) {
 		return SSOTestResult{}, ErrInvalid
 	}
 	return s.discover(ctx, issuer), nil
@@ -498,6 +503,9 @@ func (s *SSOConnections) discover(ctx context.Context, issuer string) SSOTestRes
 	req.Header.Set("Accept", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
+		// A refused (non-public) address answers unreachable like any other
+		// connection failure: a test reveals nothing about what listens on
+		// the server's own network.
 		res.Error = SSOTestUnreachable
 		return res
 	}

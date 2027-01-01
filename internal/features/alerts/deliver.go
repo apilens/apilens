@@ -12,11 +12,12 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/apilens/apilens/internal/platform/safehttp"
 )
 
 // Generic webhook deliveries carry these headers. The signature is
@@ -84,9 +85,6 @@ func (e *DeliveryError) Error() string {
 	return "alerts: delivery failed: " + e.reason
 }
 
-// errBlockedAddress is returned by the dialer for a non-public address.
-var errBlockedAddress = errors.New("address not allowed")
-
 // PosterOptions configures a Poster.
 type PosterOptions struct {
 	// Client sends the requests. Nil: a client that refuses to connect to
@@ -110,56 +108,12 @@ type Poster struct {
 func NewPoster(opts PosterOptions) *Poster {
 	p := &Poster{client: opts.Client, now: opts.Now}
 	if p.client == nil {
-		p.client = newGuardedClient(opts.AllowPrivateNetworks, deliverTimeout)
+		p.client = safehttp.NewClient(opts.AllowPrivateNetworks, deliverTimeout)
 	}
 	if p.now == nil {
 		p.now = time.Now
 	}
 	return p
-}
-
-// newGuardedClient returns a client whose requests time out after timeout,
-// that follows no redirects, uses no proxy and, unless allowPrivate, refuses
-// to connect to a non-public address. The address is checked when the
-// connection is dialed, after DNS resolution, so a public name that
-// resolves to a private address is refused too.
-func newGuardedClient(allowPrivate bool, timeout time.Duration) *http.Client {
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	if !allowPrivate {
-		dialer.Control = func(_, address string, _ syscall.RawConn) error {
-			ap, err := netip.ParseAddrPort(address)
-			if err != nil || !publicAddr(ap.Addr()) {
-				return errBlockedAddress
-			}
-			return nil
-		}
-	}
-	return &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			Proxy:                 nil,
-			DialContext:           dialer.DialContext,
-			TLSHandshakeTimeout:   5 * time.Second,
-			ResponseHeaderTimeout: timeout,
-			MaxIdleConnsPerHost:   2,
-			IdleConnTimeout:       90 * time.Second,
-		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-}
-
-// publicAddr reports whether a is a globally routable unicast address.
-func publicAddr(a netip.Addr) bool {
-	a = a.Unmap()
-	if !a.IsValid() || a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() ||
-		a.IsInterfaceLocalMulticast() || a.IsMulticast() || a.IsUnspecified() {
-		return false
-	}
-	// Carrier-grade NAT (100.64.0.0/10), not covered by IsPrivate.
-	if a.Is4() && netip.MustParsePrefix("100.64.0.0/10").Contains(a) {
-		return false
-	}
-	return true
 }
 
 // Post sends n to the Slack, Teams or webhook channel configured by cfg.
@@ -226,7 +180,7 @@ func transportError(err error) *DeliveryError {
 		cert *tls.CertificateVerificationError
 	)
 	switch {
-	case errors.Is(err, errBlockedAddress):
+	case errors.Is(err, safehttp.ErrBlockedAddress):
 		return &DeliveryError{Permanent: true, reason: "address not allowed (not a public address)"}
 	case errors.Is(err, context.Canceled):
 		return &DeliveryError{reason: "canceled"}

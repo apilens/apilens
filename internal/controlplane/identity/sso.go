@@ -26,6 +26,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/identity/users"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/ratelimit"
+	"github.com/apilens/apilens/internal/platform/safehttp"
 	"github.com/apilens/apilens/internal/platform/server"
 )
 
@@ -146,9 +147,13 @@ func NewSSO(cfg config.IdentityConfig, states OAuthStateStore, deps SSODeps, lim
 		issuer:     strings.TrimRight(cfg.Issuer, "/"),
 		uiURL:      strings.TrimRight(cfg.PublicUIURL, "/"),
 		preAuthTTL: ttl,
-		client:     &http.Client{Timeout: providerTimeout},
-		now:        time.Now,
-		providers:  map[string]*oidc.Provider{},
+		// An organization owner chooses the issuer, and its discovery
+		// document chooses the JWKS and token endpoints (the token request
+		// carries the client secret): none may reach the server's own
+		// network, except on a developer's machine.
+		client:    safehttp.NewClient(cfg.LocalUI(), providerTimeout),
+		now:       time.Now,
+		providers: map[string]*oidc.Provider{},
 	}
 }
 

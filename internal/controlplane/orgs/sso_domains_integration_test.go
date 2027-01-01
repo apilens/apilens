@@ -27,7 +27,7 @@ func TestPutSSODomainsVerifiedIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sso := NewSSOConnections(pool, auditor, sealer)
+	sso := NewSSOConnections(pool, auditor, sealer, false)
 
 	user := func(email string) uuid.UUID {
 		t.Helper()

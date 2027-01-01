@@ -25,6 +25,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/identity/store/db"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/ratelimit"
+	"github.com/apilens/apilens/internal/platform/safehttp"
 )
 
 // fakeSSOConns is an in-memory SSOStore keyed by organization slug.
@@ -204,6 +205,9 @@ func newSSOHarness(t *testing.T) *ssoHarness {
 		Audit:       h.audit,
 	}, limiter, logger)
 	h.s.now = func() time.Time { return now }
+	// The fake provider listens on loopback, which the guarded client refuses
+	// outside a developer's machine.
+	h.s.client = safehttp.NewClient(true, providerTimeout)
 	_, h.api = humatest.New(t)
 	h.s.Register(h.api)
 	return h

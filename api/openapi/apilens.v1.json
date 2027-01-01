@@ -17388,7 +17388,7 @@
             "type": "boolean"
           },
           "issuer": {
-            "description": "The identity provider's issuer URL, exactly as its discovery document states it: https (http only on a loopback host), no query or fragment.",
+            "description": "The identity provider's issuer URL, exactly as its discovery document states it: https (http only on a loopback host, in local development), no query or fragment.",
             "maxLength": 2048,
             "minLength": 1,
             "type": "string"

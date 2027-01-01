@@ -747,7 +747,7 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 		// runs the email worker (identity).
 		Invitations: orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs).WithMaxProjectMembers(a.cfg.Access.MaxDirectMembersPerProject),
 
-		SSO:    orgs.NewSSOConnections(a.pool, audit.New(a.pool), sealer),
+		SSO:    orgs.NewSSOConnections(a.pool, audit.New(a.pool), sealer, a.cfg.Identity.LocalUI()),
 		Issuer: a.cfg.Identity.Issuer,
 	})
 	return nil, nil
