@@ -53,6 +53,11 @@ export function sdkDocs(docs: string, language: string): { href: string; framewo
   return { href: `${docs.replace(/\/+$/, "")}/${guide.path}`, framework: guide.framework };
 }
 
+/** The SDKs' tracing guide under `docs`, where the Traces pages send people to set tracing up. */
+export function tracingDocsUrl(docs: string): string {
+  return `${docs.replace(/\/+$/, "")}/sdk-reference/tracing`;
+}
+
 /**
  * The snippets for `language`'s SDK, minimal (install, the key in the environment, the code that
  * sends data), with the key placeholder: a stored key is never shown. Capture tuning lives on the

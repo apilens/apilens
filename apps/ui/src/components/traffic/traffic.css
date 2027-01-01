@@ -463,6 +463,10 @@ a.exf-reset { display: inline-flex; align-items: center; text-decoration: none; 
   .tr .tr-sec--table { margin: 0 calc(-1 * var(--page-gutter)); }
   .tr .tr-table td, .tr .tr-table td.tbl-num { height: auto; padding: 2px 0; }
   .tr .tr-table td:first-child { padding-left: 0; }
+  /* The page scrolls on phones, so the title row wraps: its actions take the lines they need
+     instead of running past the screen. */
+  .tr-head .exr-head { flex-wrap: wrap; height: auto; min-height: 48px; padding-top: 8px; padding-bottom: 8px; row-gap: 8px; }
+  .tr-head .exr-head__end { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; }
 }
 
 /* Supabase's Unified Logs model (as Explore): the page never scrolls. It fills the content pane;

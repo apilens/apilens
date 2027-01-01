@@ -45,6 +45,7 @@ import { isEventStream, parseEventStream } from "@/lib/event-stream";
 import { Icon } from "../icons";
 import { ObIcon } from "../onboarding/ob";
 import { capturePath } from "@/lib/capture-policy";
+import { traceHref } from "@/lib/routes";
 import { ExceptionList } from "./exception-view";
 import { useAppName, useAppSlug } from "./app-names";
 import { CopyAction } from "../copy-action";
@@ -184,7 +185,7 @@ export function RequestPanel({
               className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act"
               icon="link"
               label="Copy link"
-              ariaLabel="Copy a link to this request"
+              ariaLabel="Copy link to this request"
               text={() => `${window.location.origin}${link}`}
             />
           </Tip>
@@ -240,7 +241,7 @@ export function RequestPanel({
         ) : null}
         <div className="exd-main" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}-tab`} tabIndex={0}>
           {load.kind === "loading" ? (
-            <div className="rd-loading" aria-busy="true" aria-label="Loading the request">
+            <div className="rd-loading" role="status" aria-busy="true" aria-label="Loading the request">
               {[0, 1, 2, 3, 4].map((i) => (
                 <span key={i} className="exl-bone" aria-hidden="true" />
               ))}
@@ -287,7 +288,8 @@ export function RequestPanel({
  * The drawer's key facts, a column left of the section content (under the tabs): status, time,
  * latency, sizes, app, environment, consumer and trace id, each a small muted label over its value
  * (mono, cut with an ellipsis, the whole value in its title). On phones they wrap in two columns
- * above the content.
+ * above the content. Under a trace id, Open trace opens the trace around the request's time
+ * (Figma 709:82506).
  */
 function Facts({ r, tz, project, api }: { r: RequestRow; tz: string; project: string; api: FilterApi }) {
   const app = useAppName(r.app_id);
@@ -302,9 +304,22 @@ function Facts({ r, tz, project, api }: { r: RequestRow; tz: string; project: st
     ["App", app ?? r.app_id ?? "", app ?? r.app_id ?? "", false],
     ["Environment", r.environment, r.environment, false],
     ["Consumer", r.consumer_id ? <ConsumerHover key="c" project={project} r={r} api={api} /> : (consumerOf(r) ?? ""), "", false],
-    ["Trace ID", r.trace_id, r.trace_id, true],
+    ["Trace ID", r.trace_id ? <TraceFact key="t" project={project} r={r} /> : "", r.trace_id, true],
   ];
   return <DrawerFacts label="Request facts" facts={facts.map(([label, value, title, mono]) => ({ label, value, title, mono, wrap: label === "Trace ID" }))} />;
+}
+
+/** The Trace ID fact: the id, then on its own line a link to the trace, read around the request's time. */
+function TraceFact({ project, r }: { project: string; r: Pick<RequestRow, "trace_id" | "timestamp"> }) {
+  return (
+    <>
+      {r.trace_id}
+      <br />
+      <a className="exf-link" href={traceHref(project, r.trace_id, { start: r.timestamp })}>
+        Open trace
+      </a>
+    </>
+  );
 }
 
 /** Text with the SDK's markers styled apart, each saying what it means. */

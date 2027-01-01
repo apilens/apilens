@@ -580,8 +580,11 @@ test("11. nothing stored and nothing matching each say so", async ({ page }) => 
   await expect(box(page)).toContainText("No traces stored yet");
   // Older traces may still be kept, so the time range and filters stay.
   await expect(page.getByRole("toolbar", { name: "Filters" })).toBeVisible();
-  await box(page).getByRole("link", { name: "Set up tracing" }).click();
-  await page.waitForURL((url) => url.pathname === "/project/shop/settings/sdk");
+  // The SDK tracing guide on the configured docs site, in a new tab.
+  const setup = box(page).getByRole("link", { name: "Set up tracing" });
+  await expect(setup).toHaveAttribute("href", "https://docs.apilens.ai/sdk-reference/tracing");
+  await expect(setup).toHaveAttribute("target", "_blank");
+  await expect(setup).toHaveAttribute("rel", "noreferrer");
 
   // Something is stored, but not in the last 24 hours.
   await seed({ rows: [OLD] });

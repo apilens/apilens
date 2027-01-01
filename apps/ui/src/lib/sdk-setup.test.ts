@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KEY_PLACEHOLDER, snippetsFor } from "./install";
-import { SDK_LANGUAGES, frameworkGuides, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "./sdk-setup";
+import { SDK_LANGUAGES, frameworkGuides, lastDataLine, reportedSdk, sdkDocs, setupSnippets, tracingDocsUrl } from "./sdk-setup";
 
 const INGEST = "https://ingest.example.com";
 
@@ -36,6 +36,14 @@ describe("sdkDocs", () => {
     expect(sdkDocs("https://apilens.ai/docs", "node")?.href).toBe("https://apilens.ai/docs/setup-guides/express");
     expect(sdkDocs("https://apilens.ai/docs", "java")?.href).toBe("https://apilens.ai/docs/setup-guides/spring-mvc");
     expect(sdkDocs("https://apilens.ai/docs", "go")).toBeUndefined();
+  });
+});
+
+describe("tracingDocsUrl", () => {
+  it("points at the SDK tracing guide, with or without a trailing slash on the docs origin", () => {
+    expect(tracingDocsUrl("https://docs.apilens.ai")).toBe("https://docs.apilens.ai/sdk-reference/tracing");
+    expect(tracingDocsUrl("https://docs.apilens.ai/")).toBe("https://docs.apilens.ai/sdk-reference/tracing");
+    expect(tracingDocsUrl("https://docs.example.com/apilens//")).toBe("https://docs.example.com/apilens/sdk-reference/tracing");
   });
 });
 

@@ -34,6 +34,7 @@ The two lines use the same built-in lists, so a pattern you add on the server ca
 | Trace spans (timing and endpoint/URL names, no payloads) | Yes | `capture_spans=False` | `captureSpans: false` | `capture-spans=false` |
 | Exception log (message and full stack trace on an exception or 5xx; [never sampled](/sdk-reference/exceptions#errors-are-never-sampled), sent even with spans off) | Yes | [`mask_log_record`](#masking-error-trace-logs); `enabled=False` | `enabled: false` | `enabled=false` |
 | Logged exceptions (`ERROR` log records, with their stack) | Yes | `capture_logs="off"` | Not captured | `capture-logs=off` |
+| Source lines around each frame in stack traces (up to 5 before and after, innermost 10 frames, [built-in masking](#default-masking-patterns)) | **Yes** (Python) | `capture_source_context=False` turns it off ([details](/sdk-reference/exceptions#source-lines-python)); forced off by the `metadata` and `redacted` profiles | Not captured | Not captured |
 | Frame local variables in stack traces | **No** | `capture_locals=True` opts in ([details](/sdk-reference/exceptions#local-variables-python)); forced off by the `metadata` and `redacted` profiles | Not available | Not available |
 
 Every option also has an `APILENS_*` environment variable with the same name in all three SDKs (`APILENS_CAPTURE_HEADERS`, `APILENS_REDACT_BODY_FIELDS`, `APILENS_SAMPLE_RATE`, …). Django reads the same names as settings. See [deploy-time kill switches](#deploy-time-kill-switches).
@@ -46,11 +47,11 @@ Unlike some tools that ship with request logging off, apiLens captures headers a
 
 `capture_profile` (TypeScript and Java: `captureProfile`, Spring `apilens.capture-profile`) picks a whole capture posture in one word, so the choice is explicit and greppable in your config. It sets the defaults of the capture flags; any flag you set explicitly (in code, its own `APILENS_*` env var, Django setting or Spring property) wins over the preset.
 
-| Profile | Headers | Request / response bodies | Validation errors (Python) | Body cap |
-|---|---|---|---|---|
-| `metadata` | Off | Off | Off | — |
-| `redacted` | On, [sensitive headers](#automatic-header-redaction) masked | On, [default patterns](#default-masking-patterns) masked | On | 16 KB |
-| `full` (default) | On, [sensitive headers](#automatic-header-redaction) masked | On, [default patterns](#default-masking-patterns) masked | On | 64 KB (TypeScript: `maxPayloadBytes`, 8 KB) |
+| Profile | Headers | Request / response bodies | Validation errors (Python) | Source lines and locals in stack traces (Python) | Body cap |
+|---|---|---|---|---|---|
+| `metadata` | Off | Off | Off | Off, even when set | — |
+| `redacted` | On, [sensitive headers](#automatic-header-redaction) masked | On, [default patterns](#default-masking-patterns) masked | On | Off, even when set | 16 KB |
+| `full` (default) | On, [sensitive headers](#automatic-header-redaction) masked | On, [default patterns](#default-masking-patterns) masked | On | Source lines on, locals off unless set | 64 KB (TypeScript: `maxPayloadBytes`, 8 KB) |
 
 Every profile still sends the base record (method, route, status, latency, sizes, consumer, IP, user agent, trace id), so dashboards and metrics stay exact. The built-in masking patterns apply under every profile.
 
