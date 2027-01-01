@@ -2,7 +2,7 @@
 # Go-based tools (task, buf, golangci-lint, govulncheck) are pinned in
 # tools/go.mod instead and installed with `go -C tools install tool`.
 [tools]
-go = "1.27.3"
+go = "1.27.5"
 node = "22.22"
 pnpm = "11.28.7"
 python = "3.14"
