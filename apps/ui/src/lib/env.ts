@@ -15,9 +15,8 @@ export interface ServerEnv {
   /** Public origin users reach the UI at, no trailing slash (links, redirects, cookie scope). */
   publicUrl: string;
   /**
-   * Base URL browsers reach the APILens API at, no trailing slash: the social sign-in buttons
-   * navigate there (`/api/v1/auth/oauth/{provider}/start`). Defaults to {@link apiUrl}, which is
-   * only right when that address is public too.
+   * Public base URL of the APILens API, without a trailing slash. Google and SSO sign-in
+   * redirect there from the UI's `/auth/start` route. Defaults to {@link apiUrl}.
    */
   publicApiUrl: string;
   /**

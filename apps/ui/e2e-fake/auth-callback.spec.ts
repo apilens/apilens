@@ -1,10 +1,7 @@
 // `/auth/callback` against the fake identity (e2e-fake/fake-identity.ts): the UI server redeems a
 // one-time handoff code, seals the session cookie and redirects, and refuses a code twice or a
-// `next` that points off this origin. Organization SSO is the flow that reaches it (sso.spec.ts
-// drives that end to end); these tests pin the callback's own behaviour.
-//
-// Google and GitHub sign-in is gone, API and all, so the pages are also checked for having no
-// provider button left to press.
+// `next` that points off this origin. These tests also check that sign-in and sign-up
+// offer Google and omit GitHub.
 import { expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
