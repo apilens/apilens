@@ -10,7 +10,7 @@ describe("accountSection", () => {
   it("resolves every known section", () => {
     expect(accountSection(["security"])?.label).toBe("Security");
     expect(accountSection(["sessions"])?.label).toBe("Sessions");
-    // Connected accounts is gone with Google and GitHub sign-in: the slug is now unknown.
+    // The former Connected accounts section has no settings route.
     expect(accountSection(["connected-accounts"])).toBeUndefined();
     expect(accountSection(["danger"])?.label).toBe("Danger zone");
   });

@@ -57,7 +57,7 @@ type PasskeyState = { kind: "waiting" } | { kind: "failed"; code: string };
 type Reminder = { kind: "low" | "none"; left: number; next: string };
 
 /**
- * The two-factor step (#320): a sign-in (email code, magic link, Google/GitHub, SSO) answered
+ * The two-factor step (#320): a sign-in (email code, magic link, Google, SSO) answered
  * `2fa_required` and parked its pre-auth token in an httpOnly cookie. This page asks for the
  * 6-digit code from the authenticator app (or, toggled, a `xxxx-xxxx` backup code) and posts it to
  * `/api/auth/2fa/exchange`, which reads the token from that cookie. Identity allows five wrong

@@ -74,7 +74,9 @@ Published ports: the API on 8080 and the dashboard on 3000. Postgres, ClickHouse
 |---|---|---|---|
 | `APILENS_PUBLIC_URL` | `http://localhost:3000` | `web`, `apilens` | Origin users open the dashboard at. `web` uses it for links, redirects and the session cookie (`Secure` when https); identity uses it for email links and as the default WebAuthn origin |
 | `APILENS_PUBLIC_INGEST_URL` | `http://localhost:8080` | `web` | Public URL of port 8080 that SDKs send events to, used in the dashboard's setup snippets |
-| `APILENS_IDENTITY__ISSUER` | `http://localhost:8080` | `apilens`, `web` | Token issuer: the public URL of the API (port 8080). `web` sends the SSO sign-in links there (`APILENS_PUBLIC_API_URL`) |
+| `APILENS_IDENTITY__ISSUER` | `http://localhost:8080` | `apilens`, `web` | Token issuer: the public URL of the API (port 8080). Google and SSO sign-in redirects use this URL (`APILENS_PUBLIC_API_URL` in `web`) |
+| `APILENS_IDENTITY__GOOGLE__CLIENT_ID` | | `apilens` | Google OAuth client ID. Set both Google variables to enable sign-in |
+| `APILENS_IDENTITY__GOOGLE__CLIENT_SECRET` | | `apilens` | Google OAuth client secret |
 | `APILENS_IDENTITY__WEBAUTHN__RP_ID` | `localhost` | `apilens` | Passkey relying party: the dashboard's registrable domain, no scheme or port |
 | `SESSION_SECRET` | (required) | `web` | Encrypts the dashboard session cookie; at least 32 characters. Rotating it signs everyone out |
 | `APILENS_IDENTITY__KEY_ENCRYPTION_KEY` | (required) | `apilens` | 32 random bytes, base64. Encrypts token signing keys and TOTP secrets at rest |
@@ -220,9 +222,26 @@ Email codes and passkeys work on every deployment, with no configuration. Organi
 SSO is offered once an organization has an OIDC connection; `GET /api/v1/auth/providers`
 reports it, and the sign-in page shows only the methods that work.
 
-Google and GitHub sign-in have been removed. SSO needs Valkey: the start endpoint keeps
-each attempt (state, PKCE verifier, nonce) there for 10 minutes so the callback can land
-on any replica, rate-limited per IP
+To enable "Continue with Google", set `APILENS_IDENTITY__GOOGLE__CLIENT_ID` and
+`APILENS_IDENTITY__GOOGLE__CLIENT_SECRET` in the identity process environment.
+Create a Google OAuth client for a web application. Register
+`{APILENS_IDENTITY__ISSUER}/api/v1/auth/google/callback` as its authorized redirect
+URI. Configure the Google consent screen for the `openid`, `email` and `profile` scopes.
+
+With Compose, set the two variables in `.env` and pass them to the `apilens` service
+with a `compose.override.yaml` alongside `compose.yaml`.
+
+```yaml
+services:
+  apilens:
+    environment:
+      APILENS_IDENTITY__GOOGLE__CLIENT_ID: ${APILENS_IDENTITY__GOOGLE__CLIENT_ID}
+      APILENS_IDENTITY__GOOGLE__CLIENT_SECRET: ${APILENS_IDENTITY__GOOGLE__CLIENT_SECRET}
+```
+
+Google sign-in and SSO use Valkey for sign-in state and one-time handoff codes.
+The start endpoints keep each attempt (state, PKCE verifier, nonce) there for
+10 minutes so the callback can land on any replica. Start is rate-limited per IP
 (`APILENS_IDENTITY__RATE_LIMITS__OAUTH_START_PER_IP__*`, 30 per 15 minutes by default).
 The compose stack bundles Valkey.
 

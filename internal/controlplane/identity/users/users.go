@@ -1,5 +1,5 @@
 // Package users holds the one "find or create user" step every sign-in
-// method ends in. Email codes and links, Google, GitHub and SSO callbacks all
+// method ends in. Email codes and links, Google and SSO callbacks all
 // prove control of an email address and then call
 // Service.FindOrCreateByVerifiedEmail; nothing else creates users (a test
 // checks), so every new account starts with the same defaults and audit

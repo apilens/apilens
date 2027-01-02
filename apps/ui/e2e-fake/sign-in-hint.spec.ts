@@ -1,7 +1,6 @@
 // "Last time you signed in as …" on /sign-in, against the fake identity: it names the method after
 // a redirect-based sign-in, a fresh browser has no line, and the line never takes another method
-// away. SSO drives the redirect here — it is the one the page still offers. A method recorded
-// before Google and GitHub left the page still renders its own word, which the third test pins.
+// away. SSO drives the redirect here. A separate test starts with a stored Google sign-in.
 import { expect, test } from "@playwright/test";
 
 const hint = (page: import("@playwright/test").Page) => page.getByTestId("last-signin");
