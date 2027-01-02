@@ -359,7 +359,11 @@ func (r *Query) shape(q spec.Query) error {
 	// timeseries and scalar
 	aggs := q.Aggregations
 	if len(aggs) == 0 {
-		aggs = []spec.Aggregation{{Measure: "requests"}}
+		// A dataset's first measure is its count (requests, logs, spans).
+		if len(r.Dataset.Measures) == 0 {
+			return errAt("aggregations", fmt.Sprintf("dataset %s has no measures", r.Dataset.Name), "")
+		}
+		aggs = []spec.Aggregation{{Measure: r.Dataset.Measures[0].Key}}
 	}
 	names := map[string]bool{}
 	for i, a := range aggs {

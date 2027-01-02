@@ -1,6 +1,6 @@
 -- name: ListOrgDomainVerifications :many
 -- The ownership proofs of an organization's listed domains (see migration
--- 00092), by domain.
+-- 00093), by domain.
 SELECT * FROM org_domain_verifications
 WHERE org_id = @org_id
 ORDER BY domain;

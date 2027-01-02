@@ -128,7 +128,7 @@ LIMIT 1
 
 // The connection of an active organization that lists an email domain
 // (lower-case, no "@") and has verified it by DNS, for the SSO lookup at
-// sign-in; a domain only claimed is ignored (migration 00092). An enforcing
+// sign-in; a domain only claimed is ignored (migration 00093). An enforcing
 // connection wins over non-enforcing ones; the service layer keeps a domain
 // enforced by at most one organization. Returns pgx.ErrNoRows when no
 // organization uses SSO for the domain.

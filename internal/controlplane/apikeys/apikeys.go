@@ -87,6 +87,12 @@ type Principal struct {
 	// AllowedOrigins are the origins a browser key (scope rum) accepts
 	// events from, as NormalizeOrigins returns them; nil for other keys.
 	AllowedOrigins []string
+	// QuotaRecordsPerMinute and QuotaBytesPerDay are the project's own
+	// ingest quotas (projects.quota_*); nil uses the install default
+	// (ingest.quota.*), 0 means unlimited. They change at most a key cache
+	// TTL late, or at once with Valkey invalidation.
+	QuotaRecordsPerMinute *int64
+	QuotaBytesPerDay      *int64
 }
 
 // AllowsEnvironment reports whether the key may send data for env, the
@@ -306,6 +312,11 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Principal, error) {
 		if row.RateLimitPerMinute != nil {
 			e.principal.RateLimitPerMinute = int(*row.RateLimitPerMinute)
 		}
+		if row.QuotaRecordsPerMinute != nil {
+			n := int64(*row.QuotaRecordsPerMinute)
+			e.principal.QuotaRecordsPerMinute = &n
+		}
+		e.principal.QuotaBytesPerDay = row.QuotaBytesPerDay
 		if fresh {
 			v.positive.Add(hash, e)
 		}

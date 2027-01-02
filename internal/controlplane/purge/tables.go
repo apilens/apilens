@@ -40,4 +40,6 @@ var ClickHouseTables = []string{
 	// releases (ADR 0026)
 	"api_releases_1m",       // per-minute request rollups by release
 	"api_release_errors_1m", // per-minute Fingerprint occurrences by release
+	// ingest outcomes
+	"ingest_outcomes", // what the edge did with every record, per minute
 }

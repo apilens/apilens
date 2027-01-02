@@ -59,17 +59,21 @@ type Edge struct {
 	verifier Verifier
 	apps     AppResolver
 	sink     pipeline.Sink
-	privacy  PolicySource   // nil: built-in defaults only
-	filters  FilterSource   // nil: no inbound filters
-	metadata MetadataStore  // nil: /v1/metadata answers 503
-	quota    Quota          // nil: no per-project quotas
-	capture  CaptureSource  // nil: default payload cap for every app
-	stats    StatsStore     // nil: no per-app health counters
-	replays  ReplayPayloads // nil: replay payloads go in their ClickHouse row
-	scrubber ReplayScrubber // nil: replay payloads are stored as sent
-	cfg      config.IngestConfig
-	logger   *slog.Logger
-	now      func() time.Time
+	privacy  PolicySource  // nil: built-in defaults only
+	filters  FilterSource  // nil: no inbound filters
+	metadata MetadataStore // nil: /v1/metadata answers 503
+	quota    Quota         // nil: no per-project quotas
+	spikes   SpikeDetector // nil: no spike protection
+	capture  CaptureSource // nil: default payload cap for every app
+	stats    StatsStore    // nil: no per-app health counters
+	outcomes *Outcomes     // nil: no ingest outcomes
+	// idempotency honours batch keys (Idempotency-Key); nil ignores them.
+	idempotency IdempotencyStore
+	replays     ReplayPayloads // nil: replay payloads go in their ClickHouse row
+	scrubber    ReplayScrubber // nil: replay payloads are stored as sent
+	cfg         config.IngestConfig
+	logger      *slog.Logger
+	now         func() time.Time
 
 	clientIP     func(*http.Request) netip.Addr // client IP for the per-IP limits
 	authFailures *ipBuckets                     // nil: unknown keys are not limited per IP
@@ -97,10 +101,18 @@ type Edge struct {
 	replayScrubbed *prometheus.CounterVec
 	// appRejected counts records refused because of their app, by reason.
 	appRejected *prometheus.CounterVec
+	// limited counts request records stored capture-limited (base record
+	// only), by reason.
+	limited     *prometheus.CounterVec
 	appsCreated prometheus.Counter
 	busy        prometheus.Counter // calls refused: ingest.max_concurrent_bodies in flight
-	quotaLog    atomic.Int64       // unix nanos of the last "quota unavailable" log line
-	statsLog    atomic.Int64       // unix nanos of the last "stats unavailable" log line
+	// idempotentReplays counts calls answered with the kept response of an
+	// earlier call with the same batch key.
+	idempotentReplays prometheus.Counter
+	idempotencyLog    atomic.Int64 // unix nanos of the last "idempotency store unavailable" log line
+	quotaLog          atomic.Int64 // unix nanos of the last "quota unavailable" log line
+	statsLog          atomic.Int64 // unix nanos of the last "stats unavailable" log line
+	spikeLog          atomic.Int64 // unix nanos of the last "spike detection unavailable" log line
 }
 
 // New builds the edge. reg may be nil.
@@ -133,11 +145,17 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		appRejected: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "apilens_ingest_app_rejected_records_total", Help: "Records refused because of the app they name (key may not create it, app scope, app limits, deleted app) or an environment the key is not pinned to, by reason.",
 		}, []string{"reason"}),
+		limited: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "apilens_ingest_capture_limited_total", Help: "Request records stored as base records only (headers and bodies dropped, sampled false) instead of refused, by reason (spike: the project's traffic is far above its usual rate).",
+		}, []string{"reason"}),
 		appsCreated: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "apilens_ingest_apps_created_total", Help: "Apps created by ingest from an app name it had not seen.",
 		}),
 		busy: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "apilens_ingest_busy_total", Help: "Ingest calls refused with 503 because ingest.max_concurrent_bodies calls were already in flight.",
+		}),
+		idempotentReplays: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "apilens_ingest_idempotent_replays_total", Help: "Ingest calls answered with the kept response of an earlier call with the same Idempotency-Key; nothing was stored again.",
 		}),
 	}
 	if cfg.MaxConcurrentBodies > 0 {
@@ -149,6 +167,7 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 	e.appRejected.WithLabelValues(ReasonEnvironmentNotAllowed)
 	e.rejected.WithLabelValues(CodeProjectPaused)
 	e.rejected.WithLabelValues(ReasonAuthFailuresPerIP)
+	e.limited.WithLabelValues(ReasonSpike)
 	for _, f := range truncatedFields {
 		e.truncated.WithLabelValues(f)
 	}
@@ -162,7 +181,7 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		e.replayScrubbed.WithLabelValues(r)
 	}
 	if reg != nil {
-		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.filtered, e.replayScrubbed, e.appRejected, e.appsCreated, e.busy)
+		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.filtered, e.replayScrubbed, e.appRejected, e.limited, e.appsCreated, e.idempotentReplays, e.busy)
 	}
 	return e
 }
@@ -179,20 +198,20 @@ func (e *Edge) Register(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "service": "apilens-ingest"})
 	})
 	// Every call with a body takes a slot of ingest.max_concurrent_bodies.
-	mux.HandleFunc("POST /v1/requests", e.limitBodies("requests", e.handleRequests))
-	mux.HandleFunc("POST /v1/logs", e.limitBodies("logs", e.handleLogs))
-	mux.HandleFunc("POST /v1/traces", e.limitBodies("spans", e.handleSpans))
-	mux.HandleFunc("POST /v1/deploys", e.limitBodies("deploys", e.handleDeploys))
+	mux.HandleFunc("POST /v1/requests", e.limitBodies("requests", e.idempotent(e.handleRequests)))
+	mux.HandleFunc("POST /v1/logs", e.limitBodies("logs", e.idempotent(e.handleLogs)))
+	mux.HandleFunc("POST /v1/traces", e.limitBodies("spans", e.idempotent(e.handleSpans)))
+	mux.HandleFunc("POST /v1/deploys", e.limitBodies("deploys", e.idempotent(e.handleDeploys)))
 	mux.HandleFunc("POST /v1/releases", e.limitBodies("releases", e.handleRelease))
 	mux.HandleFunc("GET /v1/releases/latest", e.handleLatestRelease)
 	mux.HandleFunc("POST /v1/metadata", e.limitBodies("metadata", e.handleMetadata))
 	mux.HandleFunc("POST /v1/heartbeat", e.limitBodies("heartbeat", e.handleHeartbeat))
-	mux.HandleFunc("POST /v1/rum", e.limitBodies(signalRum, e.handleRum))
+	mux.HandleFunc("POST /v1/rum", e.limitBodies(signalRum, e.idempotent(e.handleRum)))
 	mux.HandleFunc("OPTIONS /v1/rum", e.handleRumPreflight)
-	mux.HandleFunc("POST /v1/rum/replay", e.limitBodies(signalRumReplay, e.handleRumReplay))
+	mux.HandleFunc("POST /v1/rum/replay", e.limitBodies(signalRumReplay, e.idempotent(e.handleRumReplay)))
 	mux.HandleFunc("OPTIONS /v1/rum/replay", e.handleRumPreflight)
-	mux.HandleFunc("POST /otlp/v1/traces", e.limitBodies("otlp_spans", e.handleOTLPTraces))
-	mux.HandleFunc("POST /otlp/v1/logs", e.limitBodies("otlp_logs", e.handleOTLPLogs))
+	mux.HandleFunc("POST /otlp/v1/traces", e.limitBodies("otlp_spans", e.idempotent(e.handleOTLPTraces)))
+	mux.HandleFunc("POST /otlp/v1/logs", e.limitBodies("otlp_logs", e.idempotent(e.handleOTLPLogs)))
 }
 
 // apiError is the v1-compatible error body: {"error": code, "detail": ...}.

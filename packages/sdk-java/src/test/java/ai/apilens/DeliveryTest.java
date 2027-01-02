@@ -189,6 +189,73 @@ class DeliveryTest {
     }
   }
 
+  // ---- idempotent ingest --------------------------------------------------
+
+  @Test
+  void sendsTheSameIdempotencyKeyOnEveryRetryOfABatch() throws Exception {
+    try (StubIngest server = StubIngest.start(
+        reply(503, Map.of()), reply(502, Map.of()), reply(200, Map.of()))) {
+      ApiLensClient client = client(server, b -> b.maxRetries(3));
+      recordSleeps(client);
+      client.capture(record("/a", ""));
+
+      assertEquals(1, client.flushAll());
+      assertEquals(3, server.requests.size());
+      String key = server.requests.get(0).idempotencyKey();
+      assertNotNull(key);
+      assertTrue(key.matches("[A-Za-z0-9_-]{1,128}"), key);
+      for (Received req : server.requests) {
+        assertEquals(key, req.idempotencyKey());
+      }
+    }
+  }
+
+  @Test
+  void givesEachBatchItsOwnIdempotencyKey() throws Exception {
+    try (StubIngest server = StubIngest.start()) {
+      ApiLensClient client = client(server, b -> {});
+      client.capture(record("/a", ""));
+      client.flushAll();
+      client.capture(record("/b", ""));
+      client.flushAll();
+
+      assertEquals(2, server.requests.size());
+      assertNotNull(server.requests.get(0).idempotencyKey());
+      assertFalse(server.requests.get(0).idempotencyKey().equals(server.requests.get(1).idempotencyKey()));
+    }
+  }
+
+  @Test
+  void retriesIdempotencyConflictHonouringRetryAfter() throws Exception {
+    try (StubIngest server = StubIngest.start(
+        reply(409, Map.of("Retry-After", "1", "Content-Type", "application/json"),
+            "{\"error\":\"idempotency_conflict\"}"),
+        reply(200, Map.of()))) {
+      ApiLensClient client = client(server, b -> b.maxRetries(3));
+      List<Duration> waits = recordSleeps(client);
+      client.capture(record("/a", ""));
+
+      assertEquals(1, client.flushAll());
+      assertEquals(List.of(Duration.ofSeconds(1)), waits);
+      assertEquals(2, server.requests.size());
+      assertEquals(server.requests.get(0).idempotencyKey(), server.requests.get(1).idempotencyKey());
+      assertEquals(0L, client.dropCounts().get(ApiLensClient.DROP_NON_RETRYABLE));
+    }
+  }
+
+  @Test
+  void stillDropsOtherConflicts() throws Exception {
+    try (StubIngest server = StubIngest.start(reply(409, Map.of(), "{\"error\":\"other\"}"))) {
+      ApiLensClient client = client(server, b -> b.maxRetries(3));
+      recordSleeps(client);
+      client.capture(record("/a", ""));
+
+      assertEquals(0, client.flushAll());
+      assertEquals(1, server.requests.size());
+      assertEquals(1L, client.dropCounts().get(ApiLensClient.DROP_NON_RETRYABLE));
+    }
+  }
+
   @Test
   void retries408And5xxWithFullJitterBackoff() throws Exception {
     try (StubIngest server = StubIngest.start(reply(408, Map.of()), reply(502, Map.of()), reply(200, Map.of()))) {
@@ -428,7 +495,8 @@ class DeliveryTest {
 
   private record Reply(int status, Map<String, String> headers, String body) {}
 
-  private record Received(String path, String contentEncoding, byte[] raw, String body) {}
+  private record Received(
+      String path, String contentEncoding, byte[] raw, String body, String idempotencyKey) {}
 
   /** Local HTTP stub that replays scripted replies (then 200s) and records each request. */
   private static final class StubIngest implements AutoCloseable {
@@ -460,7 +528,8 @@ class DeliveryTest {
             ? new GZIPInputStream(new ByteArrayInputStream(raw)).readAllBytes()
             : raw;
         stub.requests.add(new Received(
-            exchange.getRequestURI().getPath(), encoding, raw, new String(decoded, StandardCharsets.UTF_8)));
+            exchange.getRequestURI().getPath(), encoding, raw, new String(decoded, StandardCharsets.UTF_8),
+            headers.getFirst("Idempotency-Key")));
         Reply reply = stub.replies.isEmpty() ? new Reply(200, Map.of(), "") : stub.replies.remove();
         reply.headers().forEach((name, value) -> exchange.getResponseHeaders().add(name, value));
         byte[] body = reply.body().getBytes(StandardCharsets.UTF_8);

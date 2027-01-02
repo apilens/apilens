@@ -82,7 +82,7 @@ func Bound(field, s string) (float64, error) {
 // Between reads the bounds of a between condition: two values, or one a-b
 // (a..b for an extracted field, whose values may be negative).
 func Between(c Cond, f *schema.Field) (float64, float64, error) {
-	extracted := f.Match == schema.MatchExtracted
+	extracted := signed(f)
 	var loS, hiS string
 	if len(c.Values) >= 2 {
 		loS, hiS = c.Values[0], c.Values[1]
@@ -125,9 +125,15 @@ func Between(c Cond, f *schema.Field) (float64, float64, error) {
 	return lo, hi, nil
 }
 
+// signed reports whether f's numbers may be negative: a field ingest
+// extracted or an attribute, whose values are whatever the app sent.
+func signed(f *schema.Field) bool {
+	return f.Match == schema.MatchExtracted || f.Match == schema.MatchAttribute
+}
+
 // Number reads the value of a gt, gte, lt or lte condition.
 func Number(c Cond, f *schema.Field) (float64, error) {
-	if f.Match == schema.MatchExtracted {
+	if signed(f) {
 		n, err := strconv.ParseFloat(strings.TrimSpace(c.Value()), 64)
 		if err != nil {
 			return 0, fmt.Errorf("filter %s:%s takes a number, not %q", c.Field, legacyOrOp(c.Op), c.Value())
@@ -163,7 +169,11 @@ func Check(c Cond, f *schema.Field) error {
 	switch f.Match {
 	case schema.MatchUUID:
 		if _, err := uuid.Parse(c.Value()); err != nil {
-			return fmt.Errorf("filter %s takes an app id, not %q", c.Field, c.Value())
+			what := "a UUID"
+			if c.Field == "app" {
+				what = "an app id"
+			}
+			return fmt.Errorf("filter %s takes %s, not %q", c.Field, what, c.Value())
 		}
 	case schema.MatchStatus:
 		r, err := ParseStatus(c.Value())

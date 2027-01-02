@@ -156,6 +156,9 @@ func Cond(c filter.Cond, f *schema.Field) (string, []any, error) {
 	if f.Match == schema.MatchExtracted {
 		return extracted(c, f, op)
 	}
+	if f.Match == schema.MatchAttribute {
+		return attribute(c, f, op)
+	}
 	if op == schema.OpExists {
 		return exists(f), nil, nil
 	}
@@ -287,6 +290,46 @@ func extracted(c filter.Cond, f *schema.Field, op schema.Op) (string, []any, err
 	}
 }
 
+// attribute renders a condition on an attr.<key> field the way the logs
+// list does: text operators read the attributes map, numeric ones
+// attr_number; each checks the key first, so the key index skips granules
+// without it. The key is a bound argument.
+func attribute(c filter.Cond, f *schema.Field, op schema.Op) (string, []any, error) {
+	key, ok := schema.AttrKey(c.Field)
+	if !ok {
+		return "", nil, fmt.Errorf("chsql: %q is not an attribute field", c.Field)
+	}
+	text, num := f.Columns[0], f.Columns[1]
+	switch op {
+	case schema.OpExists:
+		return "mapContains(" + text + ", ?)", []any{key}, nil
+	case schema.OpEq:
+		return "(mapContains(" + text + ", ?) AND " + text + "[?] = ?)", []any{key, key, c.Value()}, nil
+	case schema.OpContains:
+		return "(mapContains(" + text + ", ?) AND positionCaseInsensitiveUTF8(" + text + "[?], ?) > 0)", []any{key, key, c.Value()}, nil
+	case schema.OpBetween:
+		lo, hi, err := filter.Between(c, f)
+		if err != nil {
+			return "", nil, err
+		}
+		return "(mapContains(" + num + ", ?) AND " + num + "[?] BETWEEN ? AND ?)", []any{key, key, lo, hi}, nil
+	default:
+		n, err := filter.Number(c, f)
+		if err != nil {
+			return "", nil, err
+		}
+		return "(mapContains(" + num + ", ?) AND " + num + "[?] " + cmp(op) + " ?)", []any{key, key, n}, nil
+	}
+}
+
+// facetCount is what a facet of p counts each value with.
+func facetCount(p *plan.Plan) string {
+	if p.Dataset.Count != "" {
+		return p.Dataset.Count
+	}
+	return "count()"
+}
+
 // ident quotes a result alias. Aliases are positional (f0, g0, m0), never
 // a column's or a result's name: ClickHouse resolves an alias before a
 // column of the same name, so `sum(requests) AS requests` over a rollup
@@ -372,7 +415,7 @@ func renderFacet(p *plan.Plan) (Statement, error) {
 		// One row per value of the field: ARRAY JOIN its pairs; has() skips
 		// granules without it.
 		where := strings.TrimPrefix(from, "FROM "+p.Source.Table+" WHERE ")
-		sql := "SELECT fv AS value, '' AS label, count() AS count FROM " + p.Source.Table +
+		sql := "SELECT fv AS value, '' AS label, " + facetCount(p) + " AS count FROM " + p.Source.Table +
 			" ARRAY JOIN field_keys AS fk, field_values AS fv WHERE " + where + " AND has(field_keys, ?) AND fk = ?"
 		args = append(args, f.Key, f.Key)
 		if p.Search != "" {
@@ -397,7 +440,7 @@ func renderFacet(p *plan.Plan) (Statement, error) {
 	if fc.Label != "" {
 		label = fc.Label
 	}
-	sql := "SELECT " + fc.Value + " AS value, " + label + " AS label, count() AS count " + from +
+	sql := "SELECT " + fc.Value + " AS value, " + label + " AS label, " + facetCount(p) + " AS count " + from +
 		" GROUP BY value ORDER BY count DESC, value LIMIT ? OFFSET ?"
 	return Statement{SQL: sql, Args: append(args, p.Limit+1, p.Offset), Columns: cols}, nil
 }

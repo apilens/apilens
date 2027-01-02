@@ -60,7 +60,8 @@ func TestRumEventsRoundTrip(t *testing.T) {
 		with(func(r *pipeline.RumEventRow) {
 			r.Type, r.EventID, r.Timestamp = "error", "e-err", at.Add(3*time.Second)
 			r.ErrorType, r.Message, r.Stack, r.Handled = "TypeError", "x is undefined", "at cart.js:1:2", true
-			r.Attributes = map[string]string{"component": "cart"}
+			r.Attributes = map[string]string{"component": "cart", "n": "3"}
+			r.AttrNumber = map[string]float64{"n": 3}
 		}),
 	}
 	if err := pipeline.ClickHouseInserters(conn).RumEvents(ctx, rows); err != nil {
@@ -70,7 +71,7 @@ func TestRumEventsRoundTrip(t *testing.T) {
 	got := map[string]pipeline.RumEventRow{}
 	res, err := conn.Query(ctx, `SELECT project_id, app_id, environment, timestamp, type, event_id, session_id, view_id,
 		view_name, view_path, navigation_type, referrer_host, vital_name, vital_value, method, url_host, url_path,
-		status_code, duration_ms, trace_id, span_id, error_type, message, stack, handled, attributes, release, sdk_name,
+		status_code, duration_ms, trace_id, span_id, error_type, message, stack, handled, attributes, attr_number, release, sdk_name,
 		origin, browser_name, browser_version, os_name, device_type, sampling_weight
 		FROM rum_events WHERE project_id = ?`, project)
 	if err != nil {
@@ -83,7 +84,7 @@ func TestRumEventsRoundTrip(t *testing.T) {
 		if err := res.Scan(&r.ProjectID, &r.AppID, &r.Environment, &r.Timestamp, &r.Type, &r.EventID, &r.SessionID, &r.ViewID,
 			&r.ViewName, &r.ViewPath, &r.NavigationType, &r.ReferrerHost, &r.VitalName, &r.VitalValue, &r.Method, &r.URLHost,
 			&r.URLPath, &r.StatusCode, &r.DurationMs, &r.TraceID, &r.SpanID, &r.ErrorType, &r.Message, &r.Stack, &handled,
-			&r.Attributes, &r.Release, &r.SDKName, &r.Origin, &r.BrowserName, &r.BrowserVersion, &r.OSName, &r.DeviceType,
+			&r.Attributes, &r.AttrNumber, &r.Release, &r.SDKName, &r.Origin, &r.BrowserName, &r.BrowserVersion, &r.OSName, &r.DeviceType,
 			&r.SamplingWeight); err != nil {
 			t.Fatal(err)
 		}
@@ -103,6 +104,9 @@ func TestRumEventsRoundTrip(t *testing.T) {
 		want.Attributes, g.Attributes = nil, nil
 		if len(gotAttrs) != len(wantAttrs) || gotAttrs["component"] != wantAttrs["component"] {
 			t.Errorf("%s attributes = %v, want %v", want.EventID, gotAttrs, wantAttrs)
+		}
+		if len(g.AttrNumber) != len(want.AttrNumber) || g.AttrNumber["n"] != want.AttrNumber["n"] {
+			t.Errorf("%s attr_number = %v, want %v", want.EventID, g.AttrNumber, want.AttrNumber)
 		}
 		if !g.Timestamp.Equal(want.Timestamp) {
 			t.Errorf("%s timestamp = %s, want %s", want.EventID, g.Timestamp, want.Timestamp)

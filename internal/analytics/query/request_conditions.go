@@ -57,7 +57,7 @@ type condition struct {
 
 // requestsDataset is the requests dataset as the request log filters it;
 // filtering never lists dynamic fields, so it needs no catalog.
-var requestsDataset = requests.Dataset(nil)
+var requestsDataset = requests.Dataset(nil, nil)
 
 // extractedField reports whether field names an extracted field (body.,
 // response., query.).

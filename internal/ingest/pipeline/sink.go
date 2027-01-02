@@ -19,6 +19,11 @@ type Sink interface {
 	SubmitRumReplaySegments(ctx context.Context, rows []RumReplaySegmentRow) error
 }
 
+// OutcomeSink accepts the edge's ingest outcomes (table ingest_outcomes).
+type OutcomeSink interface {
+	SubmitOutcomes(ctx context.Context, rows []OutcomeRow) error
+}
+
 // Inserters bundles the per-table writers used by the direct sink.
 type Inserters struct {
 	Requests  Inserter[RequestRow]
@@ -30,6 +35,8 @@ type Inserters struct {
 	RumEvents Inserter[RumEventRow]
 	// RumReplaySegments writes session replay segments (ADR 0020).
 	RumReplaySegments Inserter[RumReplaySegmentRow]
+	// Outcomes writes what the edge did with the records it was sent.
+	Outcomes Inserter[OutcomeRow]
 }
 
 // DirectSink batches rows in-process and writes them straight to ClickHouse.
@@ -41,6 +48,7 @@ type DirectSink struct {
 	resources  *Batcher[ResourceRow]
 	rumEvents  *Batcher[RumEventRow]
 	rumReplays *Batcher[RumReplaySegmentRow]
+	outcomes   *Batcher[OutcomeRow]
 }
 
 // NewDirectSink builds the sink; Run starts its batchers.
@@ -64,13 +72,35 @@ func NewDirectSink(cfg config.SinkConfig, ins Inserters, logger *slog.Logger, m 
 		resources:  NewBatcher("app_instance_resources", ins.Resources, small, logger, m),
 		rumEvents:  NewBatcher("rum_events", ins.RumEvents, opts, logger, m),
 		rumReplays: NewBatcher("rum_replay_segments", ins.RumReplaySegments, replayOpts(small), logger, m).WithSize(RumReplaySegmentBytes),
+		outcomes:   NewBatcher("ingest_outcomes", ins.Outcomes, small, logger, m),
+	}
+}
+
+// WithSpool makes every batcher of the sink keep the batches ClickHouse
+// could not take in spool, and replay them (see Spool). Call it before Run.
+func (s *DirectSink) WithSpool(spool *Spool) error {
+	for _, with := range []func(*Spool) error{
+		spoolOf(s.requests), spoolOf(s.logs), spoolOf(s.spans), spoolOf(s.deploys), spoolOf(s.resources),
+		spoolOf(s.rumEvents), spoolOf(s.rumReplays), spoolOf(s.outcomes),
+	} {
+		if err := with(spool); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func spoolOf[T any](b *Batcher[T]) func(*Spool) error {
+	return func(spool *Spool) error {
+		_, err := b.WithSpool(spool)
+		return err
 	}
 }
 
 // Run runs all batchers until ctx is cancelled and they have drained.
 func (s *DirectSink) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context) error{s.requests.Run, s.logs.Run, s.spans.Run, s.deploys.Run, s.resources.Run, s.rumEvents.Run, s.rumReplays.Run} {
+	for _, run := range []func(context.Context) error{s.requests.Run, s.logs.Run, s.spans.Run, s.deploys.Run, s.resources.Run, s.rumEvents.Run, s.rumReplays.Run, s.outcomes.Run} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -114,6 +144,11 @@ func (s *DirectSink) SubmitRumEvents(ctx context.Context, rows []RumEventRow) er
 // SubmitRumReplaySegments implements Sink.
 func (s *DirectSink) SubmitRumReplaySegments(ctx context.Context, rows []RumReplaySegmentRow) error {
 	return s.rumReplays.Submit(ctx, rows)
+}
+
+// SubmitOutcomes implements OutcomeSink.
+func (s *DirectSink) SubmitOutcomes(ctx context.Context, rows []OutcomeRow) error {
+	return s.outcomes.Submit(ctx, rows)
 }
 
 // replayOpts are the replay segment batcher's options: a segment carries its

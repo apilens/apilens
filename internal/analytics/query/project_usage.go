@@ -13,6 +13,7 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/authz"
 	"github.com/apilens/apilens/internal/controlplane/identity"
+	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/ingest"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
@@ -25,6 +26,13 @@ const ProjectUsagePath = server.APIPrefix + "/projects/{" + authz.ParamProject +
 // ReasonUnspecified labels rejected records counted before the edge kept
 // rejection reasons.
 const ReasonUnspecified = "unspecified"
+
+// ProjectQuotaReader reads a project's own ingest limits; *db.Queries
+// satisfies it. A catalog that does not implement it reports the install
+// defaults.
+type ProjectQuotaReader interface {
+	GetProjectIngestQuotas(ctx context.Context, id uuid.UUID) (db.GetProjectIngestQuotasRow, error)
+}
 
 // UsageReader reads the per app and day counters with their breakdowns and
 // the per project bytes; *ingest.ValkeyStats satisfies it. The ingest stats
@@ -73,6 +81,7 @@ type QuotaUsage struct {
 	BytesToday      int64    `json:"bytes_today" doc:"Bytes admitted today (UTC)."`
 	BytesTodayRatio *float64 `json:"bytes_today_ratio" required:"true" nullable:"true" doc:"bytes_today over bytes_per_day; null when bytes are unlimited. The limit is a 24-hour rolling budget, so this is a close reading, not the exact refusal point."`
 	RejectedToday   int64    `json:"rejected_today" doc:"Records refused today by a quota limit (records_per_minute or bytes_per_day)."`
+	LimitedToday    int64    `json:"limited_today" doc:"Request records stored today as base records only (no headers or bodies) because of spike protection; they count as accepted."`
 }
 
 // ProjectUsage is a project's ingest usage over the last days.
@@ -84,7 +93,7 @@ type ProjectUsage struct {
 	Daily        []UsageDay         `json:"daily" doc:"One entry per day, oldest first; a day without traffic is all zero."`
 	Apps         []AppUsageTotals   `json:"apps" doc:"Totals per app of the project, most accepted records first."`
 	Environments []EnvironmentUsage `json:"environments" doc:"Accepted records per environment, most first. Records counted before environments were kept are in totals only."`
-	Quota        QuotaUsage         `json:"quota" doc:"The configured ingest limits and today's use of them."`
+	Quota        QuotaUsage         `json:"quota" doc:"The ingest limits that apply to the project (its own where set, else ingest.quota.*) and today's use of them."`
 }
 
 type projectUsageInput struct {
@@ -106,7 +115,7 @@ func registerProjectUsage(api huma.API, s *Service, guard *authz.Guard) {
 		Summary:     "Project ingest usage and quota: records and bytes per day, by app and environment",
 		Description: "Sums the ingest edge's per-app counters (the ones get-app-ingest-stats reads) over the project's apps: " +
 			"per UTC day the accepted, rejected (by reason), truncated and masked records and the bytes admitted; " +
-			"totals per app and per environment; the configured quotas (ingest.quota.*) and today's use of them. " +
+			"totals per app and per environment; the quotas that apply to the project (its own, see get-ingest-quotas, else ingest.quota.*) and today's use of them. " +
 			"Records not tied to an app are not counted. Days are kept for 30 days. " +
 			"503 when the install keeps no counters (no Valkey). Open to a session that can view the project.",
 		Tags:        []string{server.TagProjects},
@@ -180,7 +189,7 @@ func (s *Service) projectUsage(ctx context.Context, in *projectUsageInput) (*pro
 
 	daily := make([]usageSum, n)
 	var total usageSum
-	var quotaRejectedToday int64
+	var quotaRejectedToday, limitedToday int64
 	envs := map[string]int64{}
 	out := &projectUsageOutput{Body: ProjectUsage{Project: in.Project, Days: n, Apps: make([]AppUsageTotals, 0, len(apps))}}
 	for _, app := range apps {
@@ -202,6 +211,7 @@ func (s *Service) projectUsage(ctx context.Context, in *projectUsageInput) (*pro
 		}
 		last := usage[n-1].RejectedBy
 		quotaRejectedToday += last[ingest.ReasonRecordsPerMinute] + last[ingest.ReasonBytesPerDay]
+		limitedToday += usage[n-1].LimitedBy[ingest.ReasonSpike]
 		out.Body.Apps = append(out.Body.Apps, AppUsageTotals{AppID: app.ID.String(), App: app.Slug, UsageCounts: appSum.counts()})
 	}
 	slices.SortStableFunc(out.Body.Apps, func(a, b AppUsageTotals) int { return cmp.Compare(b.Accepted, a.Accepted) })
@@ -220,11 +230,36 @@ func (s *Service) projectUsage(ctx context.Context, in *projectUsageInput) (*pro
 		return cmp.Or(cmp.Compare(b.Accepted, a.Accepted), cmp.Compare(a.Environment, b.Environment))
 	})
 
-	q := QuotaUsage{IngestQuota: s.quota, BytesToday: bytes[n-1], RejectedToday: quotaRejectedToday}
-	if s.quota.BytesPerDay > 0 {
-		r := float64(q.BytesToday) / float64(s.quota.BytesPerDay)
+	limits, err := s.projectQuota(ctx, t.ProjectID)
+	if err != nil {
+		return nil, internalError("project quotas", err)
+	}
+	q := QuotaUsage{IngestQuota: limits, BytesToday: bytes[n-1], RejectedToday: quotaRejectedToday, LimitedToday: limitedToday}
+	if limits.BytesPerDay > 0 {
+		r := float64(q.BytesToday) / float64(limits.BytesPerDay)
 		q.BytesTodayRatio = &r
 	}
 	out.Body.Quota = q
+	return out, nil
+}
+
+// projectQuota returns the ingest limits of projectID: its own where set,
+// else the install defaults.
+func (s *Service) projectQuota(ctx context.Context, projectID uuid.UUID) (IngestQuota, error) {
+	r, ok := s.catalog.(ProjectQuotaReader)
+	if !ok {
+		return s.quota, nil
+	}
+	row, err := r.GetProjectIngestQuotas(ctx, projectID)
+	if err != nil {
+		return IngestQuota{}, err
+	}
+	out := s.quota
+	if row.QuotaRecordsPerMinute != nil {
+		out.RecordsPerMinute = int64(*row.QuotaRecordsPerMinute)
+	}
+	if row.QuotaBytesPerDay != nil {
+		out.BytesPerDay = *row.QuotaBytesPerDay
+	}
 	return out, nil
 }

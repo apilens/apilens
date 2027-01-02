@@ -87,10 +87,11 @@ Errors have the body `{"error": code, "detail": ...}`. The OTLP endpoints answer
 | `403` | `{"error": "project_deleted", ...}` | The key's project was deleted. Restoring the project within its grace period (7 days by default) makes the key work again. |
 | `403` | `{"error": "app_create_forbidden" \| "app_not_allowed" \| "environment_not_allowed", ...}` | Every record names an app the key cannot create, an app outside the key's app list, or an environment the key is not pinned to. |
 | `409` | `{"error": "app_deleted", ...}` | Every record names an app deleted less than 30 days ago. Its records are refused until the app is restored. |
+| `409` | `{"error": "idempotency_conflict", ...}` | A call with the same `Idempotency-Key` is still being handled. Retry after the `Retry-After` header. |
 | `413` | `{"error": "payload_too_large", ...}` | The body is over the size limit, before or after decompression, or holds more than 262,144 JSON objects once decompressed (`ingest.max_json_objects`). |
 | `415` | `{"error": "unsupported_media_type" \| "unsupported_encoding", ...}` | `Content-Type` is not `application/json`, or `Content-Encoding` is not gzip, zstd or identity. |
 | `422` | `{"error": "validation_error" \| "app_limit" \| "app_rate_limit", ...}` | The batch is empty, holds more than 1,000 records or names another project, every record names a new app over an app limit, or a heartbeat or metadata body is invalid. |
-| `429` | `{"error": "quota_exceeded", ...}` | The project's ingest quota or the key's rate limit is used up, or, for browser data, the client address's limit (`ingest.rum.events_per_ip_per_minute`). Retry after the `Retry-After` header. |
+| `429` | `{"error": "quota_exceeded", ...}` | The project's ingest quota (its own limit, or the install default) or the key's rate limit is used up, or, for browser data, the client address's limit (`ingest.rum.events_per_ip_per_minute`). Retry after the `Retry-After` header. |
 | `429` | `{"error": "too_many_auth_failures", ...}` | Too many calls with an invalid API key came from this address (`ingest.auth_failures_per_ip`, 60 a minute by default). Every call from it is refused until `Retry-After`. |
 | `429` | `{"error": "rate_limited", ...}` | A heartbeat came less than 10 seconds after the instance's last one. |
 | `503` | `{"error": "unavailable", ...}` | Ingest is overloaded, busy with `ingest.max_concurrent_bodies` calls or shutting down, or storage or key checks are down. Retry after the `Retry-After` header. |
@@ -98,12 +99,24 @@ Errors have the body `{"error": code, "detail": ...}`. The OTLP endpoints answer
 
 Each record is validated on its own. A record with a bad timestamp, an id that is not W3C hex, a missing `method`/`path` (requests) or `release` (deploys), or a field of the wrong type is left out; the rest of the batch is stored and the `200` carries `invalid` (how many records were left out) and `errors`, up to 20 `{"index": i, "reason": "..."}` entries where `i` is the record's position in the batch. **Ingest health** counts these records as rejected with reason `invalid`. Don't retry them: the same record is refused again.
 
+A `200` may carry `X-APILens-Capture: limited` with `X-APILens-Capture-Reason: spike`: the project is sending far more than its usual rate, so its successful requests were stored as base records (timing, status and sizes, no headers or bodies). Errors, logs and spans keep their detail. Nothing was refused, so don't retry.
+
 When only some records name an app that cannot be used, the others are stored and the answer is `200` with a `rejected` list: `error` is `app_create_forbidden` (the key cannot create apps), `app_not_allowed` (the key is limited to other apps), `app_deleted`, `app_limit` (`ingest.max_apps_per_project`), `app_rate_limit` (`ingest.max_new_apps_per_hour`), `invalid_app_name` or `unknown_app` (an app UUID that matches no app). Records of an environment a pinned key may not send for are rejected the same way, per record, with `error` `environment_not_allowed` and the record's `environment` in the entry; heartbeats and metadata reports for such an environment answer `403`.
+
+## Retries are stored once
+
+Send `Idempotency-Key: <key>` (1 to 128 letters, digits, `-` or `_`) on each batch, and the same key on every retry of that batch. The browser SDK sends it as `?idempotency_key=` instead, so its calls need no CORS preflight. It works on `/v1/requests`, `/v1/logs`, `/v1/traces`, `/v1/deploys`, `/v1/rum`, `/v1/rum/replay`, `/otlp/v1/traces` and `/otlp/v1/logs`.
+
+- A repeat of a key whose first call succeeded gets that first response again, with `Idempotent-Replayed: true`, and nothing is stored twice. Keys are kept for 24 hours, per API key and endpoint.
+- A repeat while the first call is still being handled gets `409` `idempotency_conflict`; retry it.
+- A call that failed frees its key, so its retry is handled normally.
+- Without Valkey, keys are ignored and every call is handled.
 
 ## Building a client? Copy the SDK's manners
 
 - Batch up to 200–1,000 records; flush every few seconds.
-- Retry `429` and `5xx` with exponential backoff; treat other `4xx` as permanent.
+- Retry `429`, `5xx` and `409` `idempotency_conflict` with exponential backoff; treat other `4xx` as permanent.
+- Name each batch with an `Idempotency-Key` and reuse it on its retries.
 - Bound your queue and drop oldest on overflow — never block the caller.
 - Set a versioned `User-Agent` so problems are diagnosable.
 

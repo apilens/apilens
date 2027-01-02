@@ -16,8 +16,10 @@ LEFT JOIN users u ON u.id = k.created_by AND u.deleted_at IS NULL;
 -- match; a key of a deleted project matches with project_deleted set, and
 -- the verifier refuses it (ingest answers project_deleted). project_paused:
 -- ingest is paused for the project (the edge refuses the key, the query
--- role does not).
+-- role does not). The project's ingest quotas (NULL: the install default)
+-- ride along so the edge's key cache holds them too.
 SELECT k.id, k.project_id, k.scopes, k.expires_at, k.app_ids, k.rate_limit_per_minute, k.environments, k.allowed_origins, p.slug AS project_slug, p.org_id,
+       p.quota_records_per_minute, p.quota_bytes_per_day,
        (p.paused_at IS NOT NULL)::bool AS project_paused,
        (p.deleted_at IS NOT NULL)::bool AS project_deleted
 FROM api_keys k

@@ -99,7 +99,7 @@ func TestSSOIntegration(t *testing.T) {
 		VALUES ($1, $2, 'g-id', $3, '{acme.example.com}', true, 'viewer')`, org, idp.srv.URL, secret); err != nil {
 		t.Fatal(err)
 	}
-	// Acme proved it controls acme.example.com (DNS TXT, migration 00092).
+	// Acme proved it controls acme.example.com (DNS TXT, migration 00093).
 	if _, err := pool.Exec(ctx, `INSERT INTO org_domain_verifications (org_id, domain, token, verified_at)
 		SELECT org_id, d, md5(random()::text), now() FROM org_sso_connections, unnest(domains) AS d WHERE org_id = $1`, org); err != nil {
 		t.Fatal(err)

@@ -44,7 +44,7 @@ func TestSSOLookupIntegration(t *testing.T) {
 		slug, name string
 		domains    []string
 		enforce    bool
-		// unverified: listed but never proved by DNS (migration 00092).
+		// unverified: listed but never proved by DNS (migration 00093).
 		unverified bool
 	}{
 		{"acme", "Acme Corp", []string{"acme.example.com"}, true, false},

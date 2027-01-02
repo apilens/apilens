@@ -1,6 +1,10 @@
 package query
 
-import "math"
+import (
+	"math"
+
+	"github.com/apilens/apilens/internal/analytics/query/datasets/spans"
+)
 
 // Estimates over stored spans (ADR 0018). Spans are kept for sampled, failed
 // and slow requests only, and each stored span carries sampling_weight, the
@@ -24,15 +28,15 @@ const (
 	// spanEstimateColumns are the three aggregates an estimate is built from:
 	// the stored spans, the estimated count and the Horvitz-Thompson variance
 	// of that count. Scan them with spanEstimateScan.dest.
-	spanEstimateColumns = `count() AS est_samples, sum(sampling_weight) AS est_count, ` +
-		`sum(sampling_weight * sampling_weight - sampling_weight) AS est_variance`
-	// spanWeightArg is a span's weight as the integer a weighted quantile takes.
-	spanWeightArg = `toUInt32(greatest(1, round(sampling_weight)))`
+	// The estimators are the spans dataset's, so the query engine and these
+	// reads can never disagree.
+	spanEstimateColumns = `count() AS est_samples, ` + spans.Count + ` AS est_count, ` + spans.Variance + ` AS est_variance`
 	// spanQuantiles is the weighted p50, p95 and p99 of the span duration,
-	// an Array(Float32). It reads a value some span had, to within 0.4%: a
-	// weighted t-digest interpolates between two spans of unlike weight, and
-	// so reports a duration no call of a small group ever took.
-	spanQuantiles = `arrayMap(x -> toFloat32(x), quantilesBFloat16Weighted(0.5, 0.95, 0.99)(duration_ms, ` + spanWeightArg + `))`
+	// an Array(Float32), each span weighed as spans.WeightArg. It reads a
+	// value some span had, to within 0.4%: a weighted t-digest interpolates
+	// between two spans of unlike weight, and so reports a duration no call
+	// of a small group ever took.
+	spanQuantiles = `arrayMap(x -> toFloat32(x), ` + spans.Quantiles + `)`
 
 	estimateMinSamples  = 30   // fewer stored spans than this is low
 	estimateMaxRelative = 0.25 // a margin above this share of the estimate is low

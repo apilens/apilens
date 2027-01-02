@@ -125,6 +125,12 @@ RETRYABLE_4XX = frozenset({408, 429})
 DEFAULT_MAX_RETRY_SECONDS = 300.0
 # A server-sent Retry-After is honoured up to this many seconds.
 RETRY_AFTER_MAX_SECONDS = 60.0
+# Idempotent ingest: every batch POST carries ``Idempotency-Key`` (one random
+# key per batch, the same on every retry of it). Ingest answers a repeat that
+# arrives while the first attempt is still in flight with 409 and this error
+# code; that 409 is retried like a 503, honouring Retry-After.
+IDEMPOTENCY_HEADER = "Idempotency-Key"
+IDEMPOTENCY_CONFLICT = "idempotency_conflict"
 # A non-retryable status logs its response body at most once per window.
 NON_RETRYABLE_LOG_INTERVAL_SECONDS = 300.0
 # Response bodies quoted in logs are truncated to this many bytes.
@@ -242,6 +248,22 @@ class _NonRetryableIngestError(_IngestError):
 
 def is_retryable_status(status: int) -> bool:
     return status >= 500 or status in RETRYABLE_4XX
+
+
+def new_idempotency_key() -> str:
+    """A fresh ``Idempotency-Key`` for one batch: 32 hex chars (UUIDv4)."""
+    return uuid.uuid4().hex
+
+
+def is_idempotency_conflict(status: int, body: str) -> bool:
+    """409 ``{"error":"idempotency_conflict"}``: the first attempt with this
+    key is still in flight, so retry later (like a 503)."""
+    if status != 409:
+        return False
+    try:
+        return json.loads(body).get("error") == IDEMPOTENCY_CONFLICT
+    except Exception:
+        return False
 
 
 def parse_retry_after(value: str | None, *, now: datetime | None = None) -> float | None:
@@ -588,6 +610,11 @@ class ApiLensClient:
         # attempt, for records put back after a failure; per queue: when it
         # may be sent again and how many attempts in a row have failed.
         self._failed_at: dict[int, float] = {}
+        # id(record) -> Idempotency-Key of the failed batch it was sent in.
+        # Records put back after a retryable failure keep their batch's key,
+        # and a batch with a key is re-sent with exactly those records, so a
+        # retry never sends a key with a different (larger) body.
+        self._batch_key: dict[int, str] = {}
         self._retry_at: dict[int, float] = dict.fromkeys(self._sizes, 0.0)
         self._retry_attempt: dict[int, int] = dict.fromkeys(self._sizes, 0)
         # Drops not yet acknowledged by a heartbeat: (app_id, signal, reason) -> records.
@@ -1331,6 +1358,7 @@ class ApiLensClient:
         self._bytes_by_queue[id(queue)] -= size
         self._queued_bytes -= size
         self._failed_at.pop(id(record), None)
+        self._batch_key.pop(id(record), None)
         return record
 
     def _queues(self) -> tuple[deque, deque, deque]:
@@ -1395,8 +1423,11 @@ class ApiLensClient:
             return 0
         delivered = 0
         for i, (encoded, entries) in enumerate(chunks):
+            # One key per batch, made when the batch is first sent and reused
+            # on every retry of it (the records carry it back into the queue).
+            key = entries[0][3] or new_idempotency_key()
             try:
-                raw = send(encoded)
+                raw = send(encoded, idempotency_key=key)
             except _NonRetryableIngestError as exc:
                 with self._lock:
                     self._count_drops_locked(DROP_NON_RETRYABLE, queue, [e[0] for e in entries])
@@ -1405,7 +1436,11 @@ class ApiLensClient:
                 self._log_non_retryable(exc, len(entries))
                 continue
             except Exception as exc:
-                self._retry_later(queue, [e for _enc, more in chunks[i:] for e in more], exc)
+                # The failed chunk keeps its key; chunks never sent stay
+                # keyless and get a fresh key when they are first sent.
+                failed = [(*e[:3], key) for e in entries]
+                unsent = [(*e[:3], None) for _enc, more in chunks[i + 1 :] for e in more]
+                self._retry_later(queue, failed + unsent, exc)
                 return delivered
             invalid = self._invalid_count(raw, len(entries))
             with self._lock:
@@ -1425,9 +1460,11 @@ class ApiLensClient:
         window = self.retry_window()
         keep: list = []
         expired: list = []
-        for record, size, failed_at in entries:
+        for entry in entries:
+            record, size, failed_at = entry[:3]
+            key = entry[3] if len(entry) > 3 else None
             first = now if failed_at is None else failed_at
-            (expired if now - first >= window else keep).append((record, size, first))
+            (expired if now - first >= window else keep).append((record, size, first, key))
         retry_after = getattr(exc, "retry_after", None)
         with self._lock:
             self._last_error = _describe_error(exc)
@@ -1444,12 +1481,14 @@ class ApiLensClient:
                 self._count_drops_locked(DROP_RETRIES_EXHAUSTED, queue, [e[0] for e in expired])
                 self._failed_batches += 1
             sizes = self._sizes[qid]
-            for record, size, first in reversed(keep):
+            for record, size, first, key in reversed(keep):
                 queue.appendleft(record)
                 sizes.appendleft(size)
                 self._bytes_by_queue[qid] += size
                 self._queued_bytes += size
                 self._failed_at[id(record)] = first
+                if key is not None:
+                    self._batch_key[id(record)] = key
         if expired:
             logger.warning(
                 "API Lens ingest still failing after max_retry_seconds=%g; dropping %d %s "
@@ -1606,19 +1645,29 @@ class ApiLensClient:
     def _pop_entries(self, queue: deque, size: int) -> list[tuple]:
         """Pop up to ``size`` records whose estimated sizes fit in
         ``max_batch_bytes`` (always at least one record), as
-        ``(record, estimated size, first failed attempt or None)``."""
+        ``(record, estimated size, first failed attempt or None,
+        Idempotency-Key or None)``.
+
+        Records put back after a failed send keep their batch's key: when the
+        front record has one, only the records sharing it are popped, so the
+        retry sends the same batch (or a subset, if some were dropped) and
+        never mixes newer records in under the old key."""
         max_bytes = self.config.max_batch_bytes
         with self._lock:
             sizes = self._sizes[id(queue)]
             batch: list[tuple] = []
             used = 0
+            batch_key = self._batch_key.get(id(queue[0])) if queue else None
             while queue and len(batch) < size:
+                key = self._batch_key.get(id(queue[0]))
+                if key != batch_key:
+                    break
                 record_size = sizes[0]
-                if batch and used + record_size > max_bytes:
+                if batch and batch_key is None and used + record_size > max_bytes:
                     break
                 used += record_size
                 failed_at = self._failed_at.get(id(queue[0]))
-                batch.append((self._popleft_locked(queue), record_size, failed_at))
+                batch.append((self._popleft_locked(queue), record_size, failed_at, key))
             return batch
 
     def _split_by_bytes(
@@ -1703,25 +1752,56 @@ class ApiLensClient:
     # ``batch`` is a list of records, or of already-encoded records (bytes)
     # as produced by ``_split_by_bytes`` on the flush path. They return the
     # response body (a partial accept names the records refused as invalid).
-    def _send_batch(self, batch: list[RequestRecord] | list[bytes]) -> bytes:
+    # ``idempotency_key`` is sent as ``Idempotency-Key``; the flush path
+    # passes the batch's key (the same on every retry of that batch).
+    def _send_batch(
+        self, batch: list[RequestRecord] | list[bytes], idempotency_key: str | None = None
+    ) -> bytes:
         return self._post_body(
-            self.config.ingest_path, _envelope("requests", batch), read_response=True
+            self.config.ingest_path,
+            _envelope("requests", batch),
+            read_response=True,
+            idempotency_key=idempotency_key,
         )
 
-    def _send_span_batch(self, batch: list[SpanRecord] | list[bytes]) -> bytes:
-        return self._post_body(self.config.spans_path, _envelope("spans", batch), read_response=True)
+    def _send_span_batch(
+        self, batch: list[SpanRecord] | list[bytes], idempotency_key: str | None = None
+    ) -> bytes:
+        return self._post_body(
+            self.config.spans_path,
+            _envelope("spans", batch),
+            read_response=True,
+            idempotency_key=idempotency_key,
+        )
 
-    def _send_log_batch(self, batch: list[LogRecord] | list[bytes]) -> bytes:
-        return self._post_body(self.config.logs_path, _envelope("logs", batch), read_response=True)
+    def _send_log_batch(
+        self, batch: list[LogRecord] | list[bytes], idempotency_key: str | None = None
+    ) -> bytes:
+        return self._post_body(
+            self.config.logs_path,
+            _envelope("logs", batch),
+            read_response=True,
+            idempotency_key=idempotency_key,
+        )
 
-    def _post_body(self, path: str, body: bytes, *, read_response: bool = False) -> bytes:
+    def _post_body(
+        self,
+        path: str,
+        body: bytes,
+        *,
+        read_response: bool = False,
+        idempotency_key: str | None = None,
+    ) -> bytes:
         """POST ``body`` to ``path``; returns the response body when
-        ``read_response`` (else ``b""``)."""
+        ``read_response`` (else ``b""``). ``idempotency_key`` is sent as the
+        ``Idempotency-Key`` header."""
         headers = {
             "Content-Type": "application/json",
             "X-API-Key": self.config.api_key,
             "User-Agent": self.config.user_agent,
         }
+        if idempotency_key:
+            headers[IDEMPOTENCY_HEADER] = idempotency_key
         if self.config.compress:
             # Runs on the flush thread (or an explicit flush/shutdown), never
             # on the request path: capture only enqueues.
@@ -1758,7 +1838,7 @@ class ApiLensClient:
         except urllib.error.HTTPError as exc:
             status = exc.code
             body = _read_error_body(exc)
-            if not is_retryable_status(status):
+            if not is_retryable_status(status) and not is_idempotency_conflict(status, body):
                 raise _NonRetryableIngestError(
                     f"Non-retryable ingest error status={status}", status=status, body=body
                 ) from exc

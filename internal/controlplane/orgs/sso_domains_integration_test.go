@@ -108,7 +108,7 @@ func TestPutSSODomainsVerifiedIntegration(t *testing.T) {
 	})
 
 	t.Run("an unverified listing from before verification stays but blocks nobody", func(t *testing.T) {
-		// A connection saved before 00092 lists legacy.dev, never verified.
+		// A connection saved before 00093 lists legacy.dev, never verified.
 		cat := user("cat@legacy.dev")
 		legacy, err := svc.Create(ctx, cat, "Legacy", "legacy-sso")
 		if err != nil {

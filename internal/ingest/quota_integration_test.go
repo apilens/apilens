@@ -108,6 +108,27 @@ func TestQuotaLowLimitsInValkey(t *testing.T) {
 		}
 	})
 
+	t.Run("a project's own limits replace the defaults", func(t *testing.T) {
+		q := NewValkeyQuota(client, config.QuotaConfig{RecordsPerMinute: 2})
+		project := uuid.New()
+		own := Charge{ProjectID: project, ProjectRecordsPerMinute: ptr64(5), Records: 1, Bytes: 1}
+		for i := range 5 {
+			if d, err := q.Admit(ctx, own); err != nil || !d.Allowed {
+				t.Fatalf("batch %d under the project's limit = %+v, %v", i+1, d, err)
+			}
+		}
+		if d, err := q.Admit(ctx, own); err != nil || d.Allowed || d.Reason != ReasonRecordsPerMinute {
+			t.Fatalf("over the project's limit = %+v, %v", d, err)
+		}
+		// 0: unlimited for this project, whatever the default.
+		free := Charge{ProjectID: uuid.New(), ProjectRecordsPerMinute: ptr64(0), Records: 1000, Bytes: 1}
+		for i := range 3 {
+			if d, err := q.Admit(ctx, free); err != nil || !d.Allowed {
+				t.Fatalf("unlimited project, batch %d = %+v, %v", i+1, d, err)
+			}
+		}
+	})
+
 	t.Run("a batch larger than the budget waits for a full refill", func(t *testing.T) {
 		q := NewValkeyQuota(client, config.QuotaConfig{RecordsPerMinute: 10})
 		project := uuid.New()

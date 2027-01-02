@@ -72,7 +72,7 @@ ORDER BY domain
 `
 
 // The ownership proofs of an organization's listed domains (see migration
-// 00092), by domain.
+// 00093), by domain.
 func (q *Queries) ListOrgDomainVerifications(ctx context.Context, orgID uuid.UUID) ([]OrgDomainVerification, error) {
 	rows, err := q.db.Query(ctx, listOrgDomainVerifications, orgID)
 	if err != nil {

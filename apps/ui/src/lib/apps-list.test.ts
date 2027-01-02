@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appFacets, appListRow, appsHref, attentionSummary, filterAppRows, inactiveAppText, parseAppsQuery, sortAppRows } from "./apps-list";
+import { appListRow, appStack, appsHref, attentionFor, groupOf, inactiveAppText, listSummary, parseAppsQuery, sortAppRows, typoOf } from "./apps-list";
 import type { AppTraffic, ManagedApp } from "./identity";
 
 const NOW = Date.parse("2027-01-01T10:00:00Z");
@@ -65,7 +65,7 @@ describe("appListRow", () => {
       tone: "default",
       environments: ["production", "staging"],
       version: "v1.9.0",
-      instances: "3",
+      instances: "3 running",
       sdk: "Python 0.6.1",
       sdks: ["Python"],
       lastSeen: "just now",
@@ -80,7 +80,7 @@ describe("appListRow", () => {
     expect(r.status).toBe("not_reporting");
     expect(r.statusText).toBe("Not reporting since 09:12");
     expect(r.tone).toBe("danger");
-    expect(r.instances).toBe("0");
+    expect(r.instances).toBe("0 running");
     expect(r.version).toBe("—");
   });
 
@@ -113,37 +113,71 @@ describe("the list", () => {
   const rows = sortAppRows([
     appListRow(app({ id: "a", slug: "orders-api" }), traffic(), NOW),
     appListRow(app({ id: "b", slug: "notifications", name: "notifications", created_by: "dashboard", first_seen_at: null, last_seen_at: null }), undefined, NOW),
-    appListRow(app({ id: "c", slug: "billing" , name: "billing"}), traffic({ reporting: { ...traffic().reporting!, status: "silent", last_seen_at: ago(3 * 3600) } }), NOW),
-    appListRow(app({ id: "d", slug: "search", name: "search" }), traffic({ ingest_today: { accepted: 1, rejected: 0, sdk_dropped: 9, drop_reason: "retries_exhausted" }, reporting: { ...traffic().reporting!, sdks: [{ name: "apilens-js-sdk", versions: ["0.5.2"], latest_version: "0.5.2", outdated_instances: 0 }] } }), NOW),
+    appListRow(app({ id: "c", slug: "billing", name: "billing" }), traffic({ reporting: { ...traffic().reporting!, status: "silent", last_seen_at: ago(3 * 3600) } }), NOW),
+    appListRow(app({ id: "d", slug: "search", name: "search" }), traffic({ ingest_today: { accepted: 1, rejected: 0, sdk_dropped: 9, drop_reason: "retries_exhausted" } }), NOW),
   ]);
 
-  it("sorts what needs someone first", () => {
+  it("sorts what needs someone first and puts each app in its group", () => {
     expect(rows.map((r) => r.slug)).toEqual(["billing", "search", "orders-api", "notifications"]);
-    expect(attentionSummary(rows)).toBe("4 apps · 1 not reporting · 1 dropping data");
+    expect(rows.map(groupOf)).toEqual(["attention", "attention", "fine", "waiting"]);
+    expect(listSummary(rows, "store")).toBe("4 apps in store · 2 need attention");
+    expect(listSummary(rows.filter((r) => groupOf(r) !== "attention"), "store")).toBe("2 apps in store · all reporting, no data lost today");
   });
 
-  it("filters by status, SDK, environment and name, and counts each facet under the others", () => {
-    const q = parseAppsQuery({ status: "dropping,not_reporting,bogus", sdk: "Node.js" });
-    expect(q.status).toEqual(["dropping", "not_reporting"]);
-    expect(filterAppRows(rows, q).map((r) => r.slug)).toEqual(["search"]);
-    expect(filterAppRows(rows, parseAppsQuery({ q: "BILL" })).map((r) => r.slug)).toEqual(["billing"]);
-    // Apps that never reported stay listed under an environment.
-    expect(filterAppRows(rows, parseAppsQuery({ env: "qa" })).map((r) => r.slug)).toEqual(["notifications"]);
-    const f = appFacets(rows, parseAppsQuery({ sdk: "Node.js" }));
-    expect(f.status.dropping).toBe(1);
-    expect(f.status.reporting).toBe(0);
-    expect(f.sdk).toEqual([
-      ["Python", 2],
-      ["Node.js", 1],
-    ]);
-    expect(f.env[0]).toEqual(["production", 1]);
-  });
-
-  it("keeps the filters in the URL", () => {
-    expect(appsHref("store", { env: "production", status: ["new"], sdk: ["Java"], q: "api", archived: true })).toBe(
-      "/project/store/apps?env=production&status=new&sdk=Java&q=api&archived=1",
-    );
+  it("keeps the environment and the archived section in the URL", () => {
+    expect(parseAppsQuery({ env: "production", archived: "1" })).toEqual({ env: "production", archived: true });
+    expect(appsHref("store", { env: "production", archived: true })).toBe("/project/store/apps?env=production&archived=1");
     expect(appsHref("store")).toBe("/project/store/apps");
+  });
+});
+
+describe("attentionFor", () => {
+  const links = { app: "/project/store/apps/x", sdkSetup: "/project/store/settings/sdk", stats: "/project/store/settings/stats", docs: "https://docs.apilens.ai" };
+
+  it("says what is wrong, why, and the one action that fixes it", () => {
+    const t = traffic();
+    t.reporting = { ...t.reporting!, status: "silent", last_seen_at: "2027-01-01T09:12:00Z", live_instances: 0 };
+    expect(attentionFor(appListRow(app(), t, NOW), links, [], NOW)).toEqual({
+      problem: "Stopped reporting at 09:12",
+      detail: "No heartbeat from production and staging since then. The process may be down, or its ingest key was changed.",
+      action: { label: "Check setup", href: "/project/store/settings/sdk" },
+    });
+    const rejecting = attentionFor(appListRow(app(), traffic({ ingest_today: { accepted: 1, rejected: 1240, sdk_dropped: 0, drop_reason: "" } }), NOW), links, [], NOW);
+    expect(rejecting).toMatchObject({ problem: "Refusing data", action: { label: "See usage", href: "/project/store/settings/stats" } });
+    expect(rejecting?.detail).toMatch(/^1,240 records were refused today/);
+    const dropping = attentionFor(appListRow(app(), traffic({ ingest_today: { accepted: 1, rejected: 0, sdk_dropped: 340, drop_reason: "queue_full" } }), NOW), links, [], NOW);
+    expect(dropping).toMatchObject({ problem: "Dropping data", action: { label: "How to fix", external: true } });
+    expect(dropping?.detail).toBe("The SDK dropped 340 records today: its send queue was full. Raise the queue size or lower the sample rate.");
+  });
+
+  it("suggests the app a new name is probably a typo of", () => {
+    const r = appListRow(app({ slug: "order-api", new: true, first_seen_at: ago(20 * 60), created_by_key_name: "ci-staging" }), traffic(), NOW);
+    expect(attentionFor(r, links, ["order-api", "orders-api", "billing"], NOW)).toEqual({
+      problem: "New app",
+      detail: "An SDK created it 20 min ago with the key ci-staging. Keep it, or merge it into orders-api if the name is a typo.",
+      action: { label: "Review", href: "/project/store/apps/x" },
+    });
+    expect(typoOf("inventory", ["orders-api", "billing"])).toBeNull();
+  });
+
+  it("counts instances on an old SDK", () => {
+    const t = traffic();
+    t.reporting = { ...t.reporting!, sdks: [{ name: "apilenss", versions: ["0.4.0", "0.6.1"], latest_version: "0.6.1", outdated_instances: 2 }], live_instances: 5 };
+    expect(attentionFor(appListRow(app(), t, NOW), links, [], NOW)).toMatchObject({ problem: "Old SDK on 2 of 5 instances", detail: "Python SDK 0.4.0 is running; 0.6.1 is the latest." });
+  });
+
+  it("has nothing to say about an app running fine", () => {
+    expect(attentionFor(appListRow(app(), traffic(), NOW), links, [], NOW)).toBeNull();
+  });
+});
+
+describe("appStack", () => {
+  it("names the framework and SDK and picks the logo, the language's when the framework has none", () => {
+    const r = appListRow(app(), traffic(), NOW);
+    const rep = (framework: string) => [{ environment: "production", framework, framework_version: "1", runtime_version: "3.12", sdk_version: "0.6.1", config: {}, received_at: ago(60) }];
+    expect(appStack(r, rep("fastapi"))).toEqual({ text: "FastAPI · Python SDK 0.6.1", logo: "fastapi" });
+    expect(appStack(r, rep("celery"))).toEqual({ text: "Celery · Python SDK 0.6.1", logo: "python" });
+    expect(appStack(r, null)).toEqual({ text: "Python SDK 0.6.1", logo: "python" });
   });
 });
 

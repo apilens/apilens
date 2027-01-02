@@ -409,7 +409,7 @@ are verified.
 token. An owner or admin adds a TXT record `apilens-verification=<token>` on
 the domain itself and calls `POST /api/v1/orgs/{slug}/domains/{domain}/verify`,
 which looks the record up (5 s timeout, rate-limited per user) and marks the
-domain verified (`org_domain_verifications`, migration 00092). At most one
+domain verified (`org_domain_verifications`, migration 00093). At most one
 organization holds a domain verified; verifying takes it off the lists and
 SSO connections of organizations that only claimed it (audited as
 `org.domain_verified` with `released_from`). Only a verified domain can be

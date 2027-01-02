@@ -1168,7 +1168,7 @@ func TestPostgresAPIKeyCreatorMigrationBackfills(t *testing.T) {
 	}
 }
 
-// TestPostgresDomainVerificationsMigration checks 00092 on existing claims:
+// TestPostgresDomainVerificationsMigration checks 00093 on existing claims:
 // every domain an active organization lists, and every domain its SSO
 // connection lists (added to allowed_domains), starts pending with its own
 // token; deleted organizations get none; down drops the table.
@@ -1197,7 +1197,7 @@ func TestPostgresDomainVerificationsMigration(t *testing.T) {
 		}
 	}
 	if _, err := provider.UpTo(ctx, 92); err != nil {
-		t.Fatalf("apply 00092: %v", err)
+		t.Fatalf("apply 00093: %v", err)
 	}
 	var allowed []string
 	if err := pool.QueryRow(ctx, `SELECT allowed_domains FROM organizations WHERE id = $1`, acme).Scan(&allowed); err != nil {
@@ -1232,7 +1232,7 @@ func TestPostgresDomainVerificationsMigration(t *testing.T) {
 	}
 
 	if _, err := provider.DownTo(ctx, 91); err != nil {
-		t.Fatalf("roll back 00092: %v", err)
+		t.Fatalf("roll back 00093: %v", err)
 	}
 	if tableExists(t, pool, "org_domain_verifications") {
 		t.Fatal("org_domain_verifications should be dropped after rollback")

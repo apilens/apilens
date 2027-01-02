@@ -1,52 +1,112 @@
-/* The Apps list (Figma 5.15 "Apps list · step 1"): Traffic's page and table (traffic.css), plus
-   the row's state in words. Colour only where something is wrong: red when data is not arriving,
-   amber when it is at risk. */
-.ap-summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin: 0; padding: 10px var(--tr-head); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
-.ap-summary__hint { font-size: 12px; color: var(--ink-muted); }
+/* The Apps list (Figma 5.15 "Apps list · redesign", R1–R3): three plain groups in one column.
+   Colour only on an attention item's problem words: red when data is not arriving, amber when it is
+   at risk, accent for a new app. */
+.ap2 { padding: 40px 64px 48px; }
+.ap2-col { display: flex; flex-direction: column; gap: 32px; max-width: 960px; }
+.ap2-head { display: flex; align-items: center; gap: 12px; }
+.ap2-head__text { flex: 1; min-width: 0; }
+.ap2-title { margin: 0; font: 600 20px/28px var(--font-sans); color: var(--ink); }
+.ap2-sub { margin: 4px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.ap2-envs { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg); }
+.ap2-env { padding: 4px 10px; border-radius: var(--radius-label); font: 500 13px/20px var(--font-sans); color: var(--ink-muted); text-decoration: none; white-space: nowrap; }
+.ap2-env:hover { color: var(--ink); }
+.ap2-env[aria-current="page"] { background: var(--surface-2); color: var(--ink); }
 
-.ap-table { table-layout: auto; }
-.page.ap .ap-table td { font-family: var(--font-sans); font-size: 13px; white-space: nowrap; }
-/* A little tighter than Traffic's cells: nine columns fit beside the facets at 1440 px. */
-.page.ap .ap-table th, .page.ap .ap-table td { padding-left: 8px; padding-right: 8px; }
-.page.ap .ap-table td.tbl-num, .page.ap .ap-table td.ap-version { font-family: var(--font-mono); font-size: 12px; }
-.page.ap .ap-table td.ap-status { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
-.page.ap .ap-table td.ap-dim { max-width: 116px; overflow: hidden; text-overflow: ellipsis; }
-.page.ap .ap-table .ap-seen { text-align: right; }
-/* The row's ⋯ shows on hover or focus, as Explore's row menus. */
-.ap-row .ah-more.ap-more { opacity: 0; }
-.ap-row:hover .ah-more.ap-more, .ap-row:focus-within .ah-more.ap-more, .ah-more.ap-more[aria-expanded="true"] { opacity: 1; }
-/* The Status section lists every state at once (seven rows), no inner scroll. */
-.exf--x .exf-list.ap-flist--all { max-height: none; }
-.ap-name { font-weight: 500; }
-.ap-name__text { overflow: hidden; text-overflow: ellipsis; }
-.ap-new { margin-left: var(--space-2); }
-.ap-status { color: var(--ink-muted); }
-.ap-row.is-danger .ap-status { color: var(--error); }
-.ap-row.is-warning .ap-status { color: var(--warn); }
-.ap-row.is-muted .ap-name, .ap-row.is-muted td { color: var(--ink-muted); }
-.ap-dim { color: var(--ink-muted); }
-.ap-rpm { display: inline-flex; align-items: center; gap: var(--space-2); }
-.ap-spark { fill: var(--chart-neutral); opacity: .7; }
-.page.ap .ap-table th.ap-menu-col, .page.ap .ap-table td.ap-menu-col { width: 28px; padding-left: 0; padding-right: 0; text-align: right; }
-.page.ap .tr-scroll { overflow-x: auto; }
+.ap2-group { display: flex; flex-direction: column; gap: 8px; }
+.ap2-group__title { display: flex; align-items: baseline; gap: 8px; margin: 0; font: 600 13px/20px var(--font-sans); color: var(--ink); }
+.ap2-group__count, .ap2-group__hint { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ap2-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; background: var(--bg); }
+
+.ap2-mark { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-control); background: var(--surface-2); color: var(--ink-muted); }
+.ap2-mark .cn-logo { width: 18px; height: 18px; }
+.ap2-name { display: inline-flex; align-items: center; gap: 8px; font: 500 14px/20px var(--font-sans); color: var(--ink); text-decoration: none; }
+a.ap2-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ap2-stack { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ap2-att { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+.ap2-att + .ap2-att { border-top: 1px solid var(--border); }
+.ap2-att__text { flex: 1; min-width: 0; }
+.ap2-att__line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; }
+.ap2-att__problem { font: 400 13px/20px var(--font-sans); }
+.ap2-att.is-danger .ap2-att__problem { color: var(--error); }
+.ap2-att.is-warning .ap2-att__problem { color: var(--warn); }
+.ap2-att.is-new .ap2-att__problem { color: var(--accent-ink); }
+.ap2-att__detail { margin: 2px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+
+.ap2-row { display: grid; grid-template-columns: minmax(0, 1fr) 200px 120px 96px 96px; align-items: center; gap: 12px; min-height: 56px; padding: 0 16px; color: var(--ink); text-decoration: none; }
+.ap2-row + .ap2-row { border-top: 1px solid var(--border); }
+a.ap2-row:hover { background: var(--surface-2); }
+a.ap2-row:hover .ap2-name { text-decoration: underline; text-underline-offset: 3px; }
+.ap2-row--head { min-height: 0; padding-top: 8px; padding-bottom: 8px; background: var(--surface-2); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ap2-row--waiting { grid-template-columns: minmax(0, 1fr) auto; }
+.ap2-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ap2-id__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ap2-dim { font: 400 13px/20px var(--font-sans); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap2-version { font: 400 12px/20px var(--font-mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap2-version.ap2-dim { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); }
+.ap2-row--waiting .cp-link, .ap2-foot .cp-link { font: 500 13px/20px var(--font-sans); }
+.ap2-num { text-align: right; }
+.ap2-row--head .ap2-num { text-align: right; }
+
+.ap2-note { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.ap2-foot { font: 400 13px/20px var(--font-sans); }
+.ap2-foot__hint { font-size: 12px; color: var(--ink-muted); }
+.ap2-inactive { margin-top: 8px; }
+.ap2-inactive__row { display: flex; align-items: center; gap: 16px; min-height: 40px; padding: 0 16px; color: var(--ink-muted); }
+.ap2-inactive__row + .ap2-inactive__row { border-top: 1px solid var(--border); }
+.ap2-inactive__name { flex: none; width: 200px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap2-inactive__state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ap-error { margin-left: var(--space-2); font: 400 12px/16px var(--font-sans); color: var(--error); }
 
-.ap-inactive { border-top: 1px solid var(--border); }
-.ap-inactive__toggle { display: flex; align-items: center; gap: 10px; padding: 10px var(--tr-head); color: var(--ink); text-decoration: none; font: 400 13px/20px var(--font-sans); }
-.ap-inactive__toggle:hover { background: var(--surface-2); }
-.ap-inactive__toggle svg { width: 14px; height: 14px; color: var(--ink-muted); }
-.ap-inactive__title { font-weight: 500; }
-.ap-inactive__count, .ap-inactive__hint { color: var(--ink-muted); }
-.ap-inactive__count { font-size: 12px; }
-.ap-inactive__list { margin: 0; padding: 0; list-style: none; }
-.ap-inactive__row { display: flex; align-items: center; gap: var(--space-4); height: 36px; padding: 0 var(--tr-head); border-top: 1px solid var(--border); color: var(--ink-muted); font: 400 13px/20px var(--font-sans); }
-.ap-inactive__name { flex: none; width: 188px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
-.ap-inactive__state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ap-restore { flex: none; }
+@media (max-width: 860px) {
+  .ap2 { padding: 24px 16px; }
+  .ap2-head { flex-wrap: wrap; }
+  .ap2-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .ap2-row > :nth-child(2), .ap2-row > :nth-child(3), .ap2-row > :nth-child(4) { display: none; }
+  .ap2-att { flex-wrap: wrap; }
+}
 
-.ap-search { flex: 1; min-width: 0; }
+/* An app's page header (Figma 5.15 B1–B4): the crumb title row, then one row of facts. */
+.ap-crumbs { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.ap-crumbs__up { color: var(--ink-muted); text-decoration: none; }
+.ap-crumbs__up:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.ap-crumbs__sep { color: var(--ink-muted); }
+.ap-crumbs__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-6); margin: 0; padding: 14px 16px; border-bottom: 1px solid var(--border); background: var(--bg); font: 400 13px/20px var(--font-sans); }
+.ap-fact { display: flex; gap: 6px; min-width: 0; }
+.ap-fact dt { color: var(--ink-muted); }
+.ap-fact dd { margin: 0; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap-facts.is-danger .ap-fact--status dd { color: var(--error); }
+.ap-facts.is-warning .ap-fact--status dd { color: var(--warn); }
 
-.ap-empty { padding: 40px var(--tr-head) 0; }
+/* The list's app name opens its page. */
+.ap-name__link { color: inherit; text-decoration: none; }
+.ap-row:hover .ap-name__link, .ap-name__link:focus-visible { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+
+.ap-notfound { padding: 40px 16px 0; }
+.ap-head .ex-tbtn svg.ap-head__ic { width: 14px; height: 14px; }
+
+/* An app page's sections (Running now, then the next ones): a small title, a hint, one table. */
+.ap-sec { padding-top: var(--space-6); }
+.ap-sec__head { display: flex; align-items: baseline; gap: var(--space-3); padding: 0 0 var(--space-2); }
+.ap-sec__title { margin: 0; font: 500 13px/20px var(--font-sans); color: var(--ink); }
+.ap-sec__hint { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ap-sec__note { margin: 0; padding: var(--space-2) 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.ap-sec__tip { margin: 0; padding: var(--space-3) 0 0; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.page.ap .ap-running th:first-child, .page.ap .ap-running td:first-child { padding-left: 0; }
+.page.ap .ap-running th:last-child, .page.ap .ap-running td:last-child { padding-right: 0; }
+.page.ap .ap-running { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.page.ap .ap-running td.ap-status { width: 100%; }
 .ap-empty__title { margin: 0 0 var(--space-2); font: 600 15px/22px var(--font-sans); color: var(--ink); }
 .ap-empty__body { max-width: 520px; margin: 0; font: 400 14px/20px var(--font-sans); color: var(--ink-muted); }
 .ap-empty__actions { display: flex; align-items: center; gap: var(--space-4); margin: var(--space-4) 0 0; }
+
+/* Running now's table: Traffic's table (traffic.css) with the state in words. */
+.page.ap .ap-running td { font-family: var(--font-sans); font-size: 13px; white-space: nowrap; }
+.page.ap .ap-running td.tbl-num, .page.ap .ap-running td.ap-version { font-family: var(--font-mono); font-size: 12px; }
+.page.ap .ap-running .ap-seen { text-align: right; }
+.ap-running .ap-name { font-weight: 500; }
+.ap-running .ap-status { color: var(--ink-muted); }
+.ap-running .ap-row.is-danger .ap-status { color: var(--error); }
+.ap-running .ap-row.is-warning .ap-status { color: var(--warn); }
+.ap-running .ap-dim { color: var(--ink-muted); }

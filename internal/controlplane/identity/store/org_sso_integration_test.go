@@ -49,7 +49,7 @@ func TestOrgSSOConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	// acme and gone proved their domains by DNS; other's listing of acme.com
-	// is only a claim (migration 00092).
+	// is only a claim (migration 00093).
 	if _, err := pool.Exec(ctx, `INSERT INTO org_domain_verifications (org_id, domain, token, verified_at)
 		VALUES ($1, 'acme.com', repeat('a', 32), now()), ($1, 'acme.io', repeat('b', 32), now()), ($2, 'gone.com', repeat('c', 32), now())`, acme, gone); err != nil {
 		t.Fatal(err)

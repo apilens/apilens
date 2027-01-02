@@ -37,6 +37,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
         -X github.com/apilens/apilens/internal/platform/buildinfo.Commit=${COMMIT} \
         -X github.com/apilens/apilens/internal/platform/buildinfo.Date=${DATE}" \
       -o /out/apilens ./cmd/apilens
+# The sink's disk spool directory, owned by the runtime user, so a named
+# volume mounted there starts writable (sink.spool_dir).
+RUN mkdir -p /out/spool
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:d62067879de890a1def9da0e7766b7d20810a5e5555cef8506b752437d7a3e88
 
@@ -51,6 +54,7 @@ LABEL org.opencontainers.image.title="apilens" \
       org.opencontainers.image.revision="${COMMIT}"
 
 COPY --from=build /out/apilens /apilens
+COPY --from=build --chown=65532:65532 /out/spool /var/lib/apilens/spool
 
 USER 65532:65532
 EXPOSE 8080

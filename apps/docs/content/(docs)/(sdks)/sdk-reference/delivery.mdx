@@ -128,10 +128,17 @@ Set `compress` to `false` only when CPU matters more than bandwidth, for example
 |---|---|---|
 | 2xx | Done. | `sent_batches`, `sent_records` |
 | 408, 429, 5xx, timeout, network or TLS error | Retried with backoff until `max_retry_seconds` (default 5 minutes) has passed since the batch first failed. Python puts the batch back at the front of its queue between attempts; TypeScript and Java retry one batch at a time while new records keep queueing. | `retries_exhausted` once the window has passed |
+| 409 `{"error": "idempotency_conflict"}` | The first attempt with the batch's `Idempotency-Key` is still being processed: retried like a 503, after the `Retry-After` (1 s). | `retries_exhausted` once the window has passed |
 | 2xx naming invalid records (partial accept) | The other records are stored; the refused ones are counted and not retried, since the same record would be refused again. | Python, Java: `invalid` (Java: `app_rejected` when the app or environment was refused); TypeScript: `server_rejected` |
-| Any other 4xx (400, 401, 403, 413, 422…) | Dropped at once, not retried. The response body is logged at most once per status every 5 minutes; a 401 logs a single message pointing at [Troubleshooting](/support/troubleshooting). | `non_retryable` |
+| Any other 4xx (400, 401, 403, 409, 413, 422…) | Dropped at once, not retried. The response body is logged at most once per status every 5 minutes; a 401 logs a single message pointing at [Troubleshooting](/support/troubleshooting). | `non_retryable` |
 
 The wait between attempts is full-jitter exponential backoff: a random time between 0 and `retry_backoff_base × 2^attempt`, capped at `retry_backoff_max` (0.25 s and 5 s by default), so many workers do not retry in lockstep. A `Retry-After` header (seconds or an HTTP date) takes precedence, capped at 60 s.
+
+### Retries are never stored twice
+
+Every batch POST carries an `Idempotency-Key` header: a random key made when the batch is created and sent again, unchanged, on every retry of that batch. Ingest remembers each key for 24 hours, so when a batch was stored but its answer was lost (a timeout, a dropped connection), the retry gets the first answer back and nothing is stored twice. A retry always carries exactly the records of the first attempt: in Python, records queued after a failed batch go out in the next batch, under a new key.
+
+The browser SDK sends the key as an `idempotency_key` query parameter on `/v1/rum` and `/v1/rum/replay` instead, because a custom header would make every post a CORS preflight.
 
 While one batch is retrying, new records keep queueing under the [queue limits](#queue-limits-and-the-memory-math). An outage shorter than the retry window loses nothing as long as the queue has room; a longer one shows up as `queue_full` or `queue_bytes` once the queue fills, then as `retries_exhausted`. Set `max_retries` (an attempt cap) only if you prefer to give up sooner. None of these ever raises into your application: SDK errors are caught and logged under the `apilens` logger.
 

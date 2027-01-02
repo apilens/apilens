@@ -121,6 +121,7 @@ Each field takes the operators its type allows. `GET /api/v1/datasets/requests/f
 | `payload` | text in either body | `CONTAINS` |
 | `sampled` | `true`, `false` | `=` |
 | `body.<path>`, `response.<path>`, `query.<name>` | extracted | all of the above, and `EXISTS` |
+| `attr.<key>` | attribute | all of the above, and `EXISTS` |
 
 Some values read specially:
 
@@ -131,6 +132,7 @@ Some values read specially:
 - **`app`** takes the app's id.
 - **`db_ms`** and **`http_ms`** come from the request's dependency summary. A request without one has no value and matches no bound.
 - **Extracted fields** use the paths `GET /api/v1/requests/fields` lists: `body.customer.id`, `response.items[].sku`, `query.page`. `=` and `CONTAINS` read their text values; `>`, `<` and `BETWEEN` read their numeric values.
+- **Attributes** (`attr.tenant`, `attr.cart.items`) read the same way, on every dataset: text for `=` and `CONTAINS`, the number for `>`, `<` and `BETWEEN` (bounds may be negative: `attr.delta:between:-5..5`). The `logs`, `spans` and `rum` datasets list their own fields at `GET /api/v1/datasets/{dataset}/fields`; the grammar is the same.
 
 ## Errors
 

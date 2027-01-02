@@ -243,7 +243,7 @@ func redactRumError(r *privacy.Redactor, row *pipeline.RumEventRow) bool {
 	row.Message = truncate(row.Message, maxRumMessageChars)
 	row.Stack = truncate(row.Stack, maxRumStackChars)
 	// The attributes had redactSecrets before their cut (attributesMapped).
-	return redactLogAttributes(r, row.Attributes, nil) || masked
+	return redactLogAttributes(r, row.Attributes, row.AttrNumber) || masked
 }
 
 // authenticateRum verifies the browser key of r (?key=). Unlike
@@ -369,7 +369,7 @@ func (e *Edge) handleRum(w http.ResponseWriter, r *http.Request) {
 	ident := appID.String()
 	e.flushSDKDrops(r.Context(), appID, rumDrops(body.Dropped))
 
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
@@ -454,6 +454,7 @@ func (e *Edge) handleRum(w http.ResponseWriter, r *http.Request) {
 			row.Message, row.Stack = strings.TrimSpace(ev.Message), ev.Stack
 			row.Handled = ev.Handled
 			row.Attributes = attributesMapped(ev.Attributes, maxRumAttributes, redactSecrets)
+			row.AttrNumber = attributeNumbers(ev.Attributes, row.Attributes)
 			if redactRumError(red, &row) {
 				e.masked.WithLabelValues(signal).Inc()
 				t.app(appID).Masked++

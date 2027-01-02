@@ -248,6 +248,9 @@ func TestRequestsNewSDKFields(t *testing.T) {
 	if want := map[string]string{"tenant.id": "acme", "plan": "3"}; !reflect.DeepEqual(row.Attributes, want) {
 		t.Errorf("attributes = %v, want %v", row.Attributes, want)
 	}
+	if want := map[string]float64{"plan": 3}; !reflect.DeepEqual(row.AttrNumber, want) {
+		t.Errorf("attr_number = %v, want %v", row.AttrNumber, want)
+	}
 	if want := []pipeline.ValidationError{{Loc: "body.email", Msg: "field required", Type: "missing"}}; !reflect.DeepEqual(row.ValidationErrors, want) {
 		t.Errorf("validation_errors = %+v, want %+v", row.ValidationErrors, want)
 	}
@@ -392,13 +395,18 @@ func TestLegacyLogsSpansDeploys(t *testing.T) {
 	}
 
 	spans := `{"spans":[{"app_id":"storefront","timestamp":1792670400.5,"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736",
-	  "span_id":"00f067aa0ba902b7","name":"GET /orders","kind":"SERVER","status":"ERROR","duration_ms":3}]}`
+	  "span_id":"00f067aa0ba902b7","name":"GET /orders","kind":"SERVER","status":"ERROR","duration_ms":3,
+	  "attributes":{"db.rows":12,"db.system":"postgresql","retry":"2"}}]}`
 	if rec := post(t, h, "/v1/traces", spans, nil); rec.Code != 200 {
 		t.Fatalf("spans: %d %s", rec.Code, rec.Body)
 	}
 	s := sink.spans[0]
 	if s.Kind != "server" || s.Status != "error" || s.Timestamp.Unix() != 1792670400 {
 		t.Errorf("span row: %+v", s)
+	}
+	// A JSON number is a number in attr_number too; a numeric string stays text.
+	if want := map[string]float64{"db.rows": 12}; !reflect.DeepEqual(s.AttrNumber, want) || s.Attributes["db.rows"] != "12" || s.Attributes["retry"] != "2" {
+		t.Errorf("span attributes %v, attr_number %v", s.Attributes, s.AttrNumber)
 	}
 
 	deploys := `{"deploys":[{"release":"v2","commit":"abc"},{"app_id":"storefront","release":"v3","deployed_at":"2026-10-22T10:00:00Z"}]}`

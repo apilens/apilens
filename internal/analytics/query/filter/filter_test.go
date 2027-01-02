@@ -10,7 +10,7 @@ import (
 	"github.com/apilens/apilens/internal/analytics/query/schema"
 )
 
-var ds = requests.Dataset(nil)
+var ds = requests.Dataset(nil, nil)
 
 func TestParseConditionsGroupsAsExplore(t *testing.T) {
 	got, err := filter.ParseConditions([]string{"status:eq:4xx", "method:neq:get", "status:eq:500", "latency:gt:10", "path:contains:pay"}, &ds)

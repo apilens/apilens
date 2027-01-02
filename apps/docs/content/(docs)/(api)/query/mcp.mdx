@@ -31,9 +31,9 @@ The endpoint speaks streamable HTTP with plain JSON responses and keeps no sessi
 
 | Tool | What it does |
 |---|---|
-| `list_datasets` | The datasets the agent can read and their measures |
-| `describe_fields` | A dataset's fields (type, unit, operators, description), its measures, and the body/response/query fields seen in your data |
-| `get_field_values` | The values of one field with request counts, such as status codes, endpoints or consumers |
+| `list_datasets` | The datasets the agent can read (requests, logs, spans, rum) and their measures |
+| `describe_fields` | A dataset's fields (type, unit, operators, description), its measures, and the body/response/query fields and attributes (`attr.<key>`) seen in your data |
+| `get_field_values` | The values of one field with counts, such as status codes, endpoints, consumers, log levels or an attribute |
 | `run_query` | Runs a query and returns the frame as structured content, a short text summary, and a link that opens the rows in Explore |
 | `validate_query` | Checks a query and says which table it would read, without running it |
 

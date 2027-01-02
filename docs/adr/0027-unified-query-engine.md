@@ -76,7 +76,7 @@ Research behind the decision (`reports/Unified query engine for apiLens.md`) loo
 3. Server-side typed parameters.
 4. Exports through the `export` workload.
 5. Routing every remaining ClickHouse call through `exec`, enforced by a lint.
-6. The module datasets as modules return.
+6. ~~The module datasets as modules return.~~ Done for logs, spans and RUM: `logs` (api_logs), `spans` (api_spans) and `rum` (rum_events) live beside `requests` in `internal/analytics/query/datasets/`, since those signals ship in core; a module outside core still registers through `pkg/apilens/query`. All four read attributes one way, `attr.<key>`, because every signal table now follows one attribute convention (ClickHouse migration 00029): `attributes Map(LowCardinality(String), String)` with every attribute as text, and `attr_number Map(LowCardinality(String), Float64)` with those sent as numbers. Spans and RUM are sampled, so their counts, sums and facets weigh by `sampling_weight` with the trace pages' estimators (`spans.Count`, `spans.Quantiles`, which `span_estimates.go` reads). Left: `api_traces` is not a rollup the planner can use (its rows are traces, not spans, and it counts stored spans unweighted), so trace-level questions still read raw spans; RUM has no vital percentile (a vital is re-sent under one event id, and only the overview's last-value read dedupes it); `run_query`'s Explore link is for requests only.
 7. An evaluation set of real Explore questions before the AI surface is promoted.
 
 **Revisit if** a single query must join datasets beyond a `trace_id` link, or agents need free-form SQL often enough to justify a dialect parser.

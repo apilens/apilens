@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -85,6 +86,10 @@ func TestOTLPTracesWithPartialSuccess(t *testing.T) {
 		s.DurationMs != 25 || s.Environment != "staging" || s.Release != "1.4.0" ||
 		s.TraceID != "4bf92f3577b34da6a3ce929d0e0e4736" || s.ServiceName != "storefront" {
 		t.Fatalf("span row = %+v", s)
+	}
+	// Typed int and double attributes are numbers too; strings are text only.
+	if want := map[string]float64{"http.response.status_code": 502}; !reflect.DeepEqual(s.AttrNumber, want) || s.Attributes["http.response.status_code"] != "502" {
+		t.Errorf("attributes %v, attr_number %v", s.Attributes, s.AttrNumber)
 	}
 }
 
