@@ -54,7 +54,7 @@ spec:
             - name: APILENS_PUBLIC_URL
               value: {{ include "apilens.webPublicUrl" . | quote }}
             {{- with include "apilens.identityIssuer" . }}
-            # Public API URL: the Google and GitHub sign-in buttons link here.
+            # Public API URL for Google and organization SSO sign-in redirects.
             - name: APILENS_PUBLIC_API_URL
               value: {{ . | quote }}
             {{- end }}

@@ -10,10 +10,8 @@ import (
 	"time"
 )
 
-// Plumbing shared by every sign-in that happens by redirecting the browser to
-// an identity provider and back. Organization SSO (sso.go) is the only such
-// flow now that Google and GitHub are gone; the `OAuth*` names stay because
-// they are the wire shape SSO's own endpoints already answer with.
+// Browser redirects and handoff helpers shared by Google sign-in (google.go)
+// and organization SSO (sso.go).
 
 // maxNextLen bounds the post-sign-in path carried through the flow.
 const maxNextLen = 2048

@@ -2,7 +2,7 @@
 // `localStorage` and nothing leaves the browser. Storage can be blocked or hold junk, so every
 // access is wrapped and anything unexpected reads as "nothing remembered".
 //
-// Google, GitHub and SSO leave the page, so the click only marks the method as pending (this tab
+// Google and SSO leave the page, so the click only marks the method as pending (this tab
 // only) and the server's one-shot cookie, set when the session is created, completes it.
 
 export type SignInMethod = "email" | "google" | "github" | "sso" | "passkey";

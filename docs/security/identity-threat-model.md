@@ -31,7 +31,7 @@ scope; SAML gets its own section in this document when the `saml` role lands.
 | Pre-auth tokens, OAuth state/PKCE/nonce, WebAuthn challenges, handoff codes | Valkey, short TTL | Each can finish a sign-in half-way through |
 | TOTP secrets and backup codes | Secret encrypted under the KEK; backup codes hashed | The second factor |
 | Passkey public keys and sign counts | Postgres | Passkey sign-in; clone detection |
-| OAuth/OIDC client secrets (Google, GitHub, per-org SSO, OIDC provider clients) | Config/secret store; SSO secrets encrypted at rest | Impersonating APILens to a provider |
+| OAuth/OIDC client secrets (Google, per-org SSO, OIDC provider clients) | Config/secret store; SSO secrets encrypted at rest | Impersonating APILens to a provider |
 | Memberships and roles | Postgres (source of truth), SpiceDB (copy) | Who can see which org's telemetry |
 | Audit events | `audit_events` in Postgres | Detection and forensics; must not be forgeable or leak secrets |
 | Telemetry | ClickHouse | What the attacker is usually after: request, trace and log data that can hold customer PII |
@@ -49,7 +49,7 @@ scope; SAML gets its own section in this document when the `saml` role lands.
    └──HTTPS (OAuth/SSO redirects, magic-link              JWKS ──► api / query / mcp
         landing only)──► identity                                  (verify JWTs locally;
                                                                     authz via SpiceDB)
- Google / GitHub / org IdP ◄──HTTPS (3) third-party── identity
+ Google / org IdP ◄──HTTPS (3) third-party── identity
  SMTP relay ◄──(4) email── identity (River job)
 ```
 
@@ -92,7 +92,7 @@ scope; SAML gets its own section in this document when the `saml` role lands.
 
 Every flow ends in the same session bundle `{access_token, refresh_token,
 expires_in, user}` (#238), or in `2fa_required` with a pre-auth token (#269).
-The `amr` claim records how the user signed in (`email`, `google`, `github`,
+The `amr` claim records how the user signed in (`email`, `google`,
 `passkey`, `totp`, `backup_code`, `sso`).
 
 ### 4.0 HTTP posture of identity endpoints (#246)
@@ -133,13 +133,15 @@ Tests: `internal/controlplane/identity/http_test.go`.
 | Login CSRF: an attacker sends the victim the attacker's own link (A3) | The landing page names the email being signed in and asks for a click before exchanging the token, so a link the victim did not request does not silently switch accounts |
 | Open redirect via `next` | `safeNext()` accepts same-origin relative paths only (#311) |
 
-### 4.3 OAuth: Google and GitHub (removed)
+### 4.3 Google sign-in (OIDC)
 
-Social sign-in is gone, so its threats are too. The controls that protected it and
-still protect organization SSO — single-use Valkey `state`, PKCE S256, `nonce`,
-`email_verified`, the one-time handoff code instead of tokens in URLs, and `safeNext()`
-— are in 4.9 (Per-org SSO). The `oauth_identities` table was dropped in migration
-`00047_drop_oauth_identities.sql`.
+| Threat | Control |
+|---|---|
+| Callback replay or code injection | Single-use state in Valkey, PKCE S256 and an OIDC nonce. Identity verifies the ID token and checks the nonce. |
+| Login CSRF or tokens in redirect URLs | The callback redirects with a one-time handoff code. The UI redeems it using the nonce from the starting browser's cookie. |
+| Sign-in with an unverified address | Identity requires a verified email from the ID token and looks up the account by that email. |
+| Open redirect via `next` | `SafeNext()` accepts same-origin relative paths only. |
+| Bypassing organization SSO | The callback checks SSO enforcement. Handoff redemption rechecks it before releasing a session (§4.9). |
 
 ### 4.4 Passkeys (WebAuthn)
 
@@ -202,8 +204,8 @@ still protect organization SSO — single-use Valkey `state`, PKCE S256, `nonce`
 |---|---|
 | A compromised or malicious org IdP signing in users from other orgs (A6) | The `id_token` email must be in that org's verified `domains`; JIT membership only in that org, with its `default_role` (#299) |
 | Domain hijack: an org claiming a domain it does not own | Domain ownership must be verified before `enforce` or JIT applies (open item, §10) |
-| CSRF or code injection | Same state, PKCE and nonce handling as §4.3 |
-| Bypassing enforcement through email or social sign-in | Email start and social callbacks return `sso_required` for enforced domains (#299) |
+| CSRF or code injection | Same state, PKCE, nonce and browser binding as §4.3 |
+| Bypassing enforcement through email or Google sign-in | Email start returns `sso_required` and the Google callback redirects with `sso_required` for enforced domains |
 | Stored client secrets | Encrypted at rest; never returned by the API after creation (#300) |
 
 ### 4.10 OIDC provider (MCP and agents)
