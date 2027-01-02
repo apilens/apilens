@@ -3,7 +3,7 @@
 // components import only the answer types, with `import type`.
 import "server-only";
 import { type DependenciesQuery, type DependencyId, type ExampleCall, callTitle, explorerQuery, hasFilters } from "./dependencies";
-import { type Dependencies, type DependencyApp, type DependencyTimeseries, type IdentityClient, identity } from "./identity";
+import { type Dependencies, type DependencyApp, type DependencyLatencyRow, type DependencyTimeseries, type IdentityClient, identity } from "./identity";
 import { type ServerSession, isSessionExpired } from "./server-session";
 import { scopeParams } from "./traces";
 import { STORED_CHECK_MS, logReadFailure } from "./traces-read";
@@ -22,12 +22,13 @@ export type SummaryAnswer = { ok: true } & DependenciesSummary;
 export type CallsAnswer = { ok: true; calls: ExampleCall[] };
 export type TimeseriesAnswer = { ok: true } & DependencyTimeseries;
 export type AppsAnswer = { ok: true; apps: DependencyApp[] };
+export type LatencyAnswer = { ok: true; dependencies: DependencyLatencyRow[] };
 
 /** How many example calls the drawer lists. */
 const CALLS_LIMIT = 20;
 
 type Session = Pick<ServerSession, "call">;
-type Client = Pick<IdentityClient, "dependencies" | "dependencySpans" | "dependencyTimeseries" | "dependencyApps">;
+type Client = Pick<IdentityClient, "dependencies" | "dependencySpans" | "dependencyTimeseries" | "dependencyApps" | "dependencyLatency">;
 
 /** The time, environment, app and endpoint, which every read takes. */
 const scoped = (q: DependenciesQuery) => ({ ...scopeParams(explorerQuery(q)), ...(q.path ? { method: q.method, path: q.path } : {}) });
@@ -80,6 +81,12 @@ export async function readTimeseries(session: Session, project: string, q: Depen
 export async function readApps(session: Session, project: string, q: DependenciesQuery, client: Client = identity()): Promise<DependencyApp[]> {
   const { apps } = await session.call((o) => client.dependencyApps(project, scoped({ ...q, app: "" }), o));
   return apps ?? [];
+}
+
+/** Per-call latency of the dependencies of the table's state (kind included), estimated from stored spans, for p95. */
+export async function readLatency(session: Session, project: string, q: DependenciesQuery, client: Client = identity()): Promise<DependencyLatencyRow[]> {
+  const { dependencies } = await session.call((o) => client.dependencyLatency(project, { ...scoped(q), ...(q.dep ? { kind: q.dep } : {}) }, o));
+  return dependencies ?? [];
 }
 
 /**

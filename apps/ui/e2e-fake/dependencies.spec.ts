@@ -51,7 +51,7 @@ const post = async (path: string, body: unknown) => {
 };
 const seed = (s: DependencySeed) => post("/__fake/dependencies", s);
 /** The reads since the last seed, by name. */
-async function reads(): Promise<Record<Exclude<DependencyReadName, "timeseries" | "apps">, Record<string, string>[]>> {
+async function reads(): Promise<Record<Exclude<DependencyReadName, "timeseries" | "apps" | "latency">, Record<string, string>[]>> {
   const all = (await (await fetch(`${IDENTITY}/__fake/dependencies`)).json()) as { reads: { read: DependencyReadName; query: Record<string, string> }[] };
   const of = (name: DependencyReadName) => all.reads.filter((r) => r.read === name).map((r) => r.query);
   return { all: of("all"), kind: of("kind"), check: of("check"), calls: of("calls") };
@@ -149,7 +149,8 @@ test("1. the sidebar opens the page, with the numbers of every request by total 
 
   await expect(table(page).getByRole("columnheader")).toHaveText(["Dependency", "Operation", "Calls", "Failed", "Per request", "Average", "Slowest", "Of request time", "Total time"]);
   await expect(table(page).getByRole("columnheader", { name: "Total time" })).toHaveAttribute("aria-sort", "descending");
-  await expect(table(page).getByRole("columnheader").getByRole("button")).toHaveCount(0);
+  // Each number orders the rows (p95 is hidden until the Columns menu shows it).
+  await expect(table(page).getByRole("columnheader").getByRole("button")).toHaveText(["Calls", "Failed", "Per request", "Average", "Slowest", "Of request time", "Total time"]);
   await expect(names(page)).toHaveText(NAMES.slice(0, 3));
   await expect(cells(page, 0)).toHaveText(["postgresql · payments", "SELECT", "214,806", "–", "4.6", "14 ms", "412 ms", "16.1%", "50m 7s"]);
   await expect(cells(page, 1)).toHaveText(["api.stripe.com", "POST", "9,412", "212", "1.1", "238 ms", "4.21 s", "12.0%", "37m 20s"]);
@@ -340,15 +341,17 @@ test("5. an endpoint is picked from the busiest first, searched, changed and rem
   await expect(names(page)).toHaveText(NAMES);
 });
 
-test("5b. Clear drops the endpoint, and keeps the page filters and the kind", async ({ page }) => {
+test("5b. Clear drops the filter bar's filters, the kind among them, and keeps the page filters", async ({ page }) => {
   const clear = page.getByRole("button", { name: "Clear", exact: true });
-  await signIn(page, `${PAGE}?range=7d&env=all&dep=http`);
-  await expect(names(page)).toHaveText([NAMES[1]]);
+  await signIn(page, `${PAGE}?range=7d&env=all`);
+  await expect(names(page)).toHaveText(NAMES);
   await expect(clear).toHaveCount(0);
+  // As the Explorer's Type and Outcome, the sidebar's kind is a filter of the bar too.
   await open(page, `range=7d&env=all&app=${SHOP}&method=POST&path=%2Fv1%2Fcharges&dep=http`);
+  await expect(page.getByRole("button", { name: /^Change filter: Kind\s*=\s*HTTP$/ })).toBeVisible();
   await expect(summary(page)).toContainText("40,000 requests");
   await clear.click();
-  await expectParams(page, { range: "7d", env: "all", app: SHOP, dep: "http" });
+  await expectParams(page, { range: "7d", env: "all", app: SHOP });
   await expect(summary(page)).toContainText("48,218 requests");
   await expect(clear).toHaveCount(0);
   await expect(bar(page)).toBeFocused();
@@ -851,7 +854,8 @@ test("17. the 200 largest of 245 dependencies", async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await open(page, `env=all&method=GET&path=${encodeURIComponent("/v1/organizations/{organization_id}/projects/{project_id}/invoices")}&dep=http`);
     const row = await page.locator(".dpx .exr-tools").boundingBox();
-    const parts = await Promise.all([timeRange(page), page.locator(".dpx .exp-pill"), page.locator(".dpx .exp-pill__x")].map((l) => l.boundingBox()));
+    // The endpoint's pill, the first; the kind's follows it.
+    const parts = await Promise.all([timeRange(page), page.locator(".dpx .exp-pill").first(), page.locator(".dpx .exp-pill__x").first()].map((l) => l.boundingBox()));
     if (!row || parts.some((c) => !c)) throw new Error("the filter row has a part without a box");
     const [time, endpoint, remove] = parts as { x: number; y: number; width: number; height: number }[];
     expect(await timeRange(page).locator(".exr-scope__text").evaluate((e) => e.scrollWidth <= e.clientWidth), `${width}`).toBe(true);
@@ -931,7 +935,7 @@ test("20. no serious accessibility problem on the page, its panel, drawer and st
     await open(page, "env=all&dep=db&method=POST&path=%2Fv1%2Fcharges");
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await check(`${theme} page`, names(page).first());
-    await page.getByRole("button", { name: /^Change filter/ }).click();
+    await page.getByRole("button", { name: /^Change filter: Endpoint/ }).click();
     await check(`${theme} endpoints`, endpoints(page).getByRole("option").first());
     await open(page, `env=all&${OPEN_STRIPE}&failed=1`);
     await check(`${theme} drawer`, calls(page).first());
@@ -1131,7 +1135,8 @@ test("27. Columns hides and remembers columns, and Export writes the rows shown"
   await page.getByRole("button", { name: "Columns" }).click();
   await page.getByRole("dialog", { name: "Columns" }).getByRole("button", { name: "Reset columns" }).click();
   await page.keyboard.press("Escape");
-  await expect.poll(async () => (await shown()).length).toBe(9);
+  // Reset shows every column, p95 too, as the Traces menu's Reset does.
+  await expect.poll(async () => (await shown()).length).toBe(10);
 
   // Export writes the rows the table shows, Failed only included, as CSV and as JSON.
   await page.getByRole("region", { name: "Filters" }).getByRole("checkbox", { name: "Failed calls" }).click();
@@ -1173,4 +1178,59 @@ test("28. Live reads again every 10 s until it is paused, and waits for a relati
   // A fixed window has nothing newer.
   await open(page, `env=all&from=${encodeURIComponent(minutesAgo(120))}&to=${encodeURIComponent(minutesAgo(60))}`);
   await expect(live).toBeDisabled();
+});
+
+test("29. a header orders the rows, p95 shows from stored calls, and System, Target, Operation narrow the rows", async ({ page }) => {
+  await signIn(page);
+  await expect(names(page)).toHaveText(NAMES);
+  const header = (name: string) => table(page).getByRole("columnheader", { name });
+  // A failed call has Explore's dot; the share of request time has a bar.
+  await expect(cells(page, 1).nth(3).locator(".dpx-fdot")).toHaveCount(1);
+  await expect(cells(page, 0).nth(3).locator(".dpx-fdot")).toHaveCount(0);
+  await expect(table(page).locator(".dpx-share__fill")).toHaveCount(4);
+
+  // A header orders the rows here, without a read; Total time is the API's order again.
+  const before = (await reads()).all.length;
+  await header("Failed").getByRole("button").click();
+  await expectParams(page, { env: "all", order: "failed" });
+  await expect(header("Failed")).toHaveAttribute("aria-sort", "descending");
+  await expect(names(page)).toHaveText([NAMES[1], NAMES[0], NAMES[2], NAMES[3]]);
+  expect((await reads()).all.length).toBe(before);
+
+  // p95 is read only once its column shows: exact here, as every stored call stands for itself.
+  await page.getByRole("button", { name: "Columns" }).click();
+  await page.getByRole("dialog", { name: "Columns" }).getByRole("checkbox", { name: "p95 per call" }).check();
+  await page.keyboard.press("Escape");
+  await expect(cells(page, 0).nth(7)).toHaveText(/4[.,]?2/);
+  await header("p95 per call").getByRole("button").click();
+  await expectParams(page, { env: "all", order: "p95" });
+  // Those without a stored call go last, with a dash.
+  await expect(names(page)).toHaveText([NAMES[1], NAMES[0], NAMES[2], NAMES[3]]);
+  await expect(cells(page, 3).nth(7)).toHaveText("–");
+  await header("Total time").getByRole("button").click();
+  await expectParams(page, { env: "all" });
+  await expect(names(page)).toHaveText(NAMES);
+
+  // System, Target and Operation list the values of the rows read and narrow them here.
+  const pickValue = async (field: string, value: string) => {
+    // As the Traces tests' openField: the bar keeps the focus after a pick, with its menu closed.
+    await page.waitForTimeout(200);
+    await bar(page).focus();
+    if (!(await page.getByRole("listbox", { name: "Fields" }).isVisible())) await page.keyboard.press("ArrowDown");
+    await page.getByRole("listbox", { name: "Fields" }).getByRole("option", { name: field }).click();
+    await page.getByRole("listbox", { name: `${field} values` }).getByRole("option", { name: value, exact: true }).click();
+  };
+  await pickValue("System", "postgresql");
+  await expectParams(page, { env: "all", system: "postgresql" });
+  await expect(names(page)).toHaveText([NAMES[0], NAMES[2]]);
+  await expect(footer(page)).toContainText("2 match");
+  await pickValue("Operation", "INSERT");
+  await expectParams(page, { env: "all", system: "postgresql", op: "INSERT" });
+  await expect(names(page)).toHaveText([NAMES[2]]);
+  await pickValue("Target", "payments");
+  await expect(box(page)).toContainText("No dependency matches these filters");
+  await page.getByRole("button", { name: "Show every dependency" }).click();
+  await expectParams(page, { env: "all" });
+  await expect(names(page)).toHaveText(NAMES);
+  expect((await reads()).all.length).toBe(before);
 });

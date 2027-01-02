@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type DependencyId, parseDependenciesQuery } from "./dependencies";
-import { readApps, readCalls, readDependencies, readSummary, readTimeseries } from "./dependencies-read";
+import { readApps, readCalls, readDependencies, readLatency, readSummary, readTimeseries } from "./dependencies-read";
 import { ApiError, type Dependencies, type DependencyRow, type DependencySpan, type DependencySpans } from "./identity";
 import { SessionExpiredError } from "./server-session";
 import { STORED_CHECK_MS } from "./traces-read";
@@ -157,5 +157,15 @@ describe("readTimeseries and readApps", () => {
   it("27. lets a failed read fail, for the route to answer it", async () => {
     const dependencyTimeseries = answering([down()]);
     await expect(readTimeseries(session, "shop", query({}), { dependencyTimeseries } as never)).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe("readLatency", () => {
+  it("32. reads the estimates of the table's state, the kind included", async () => {
+    const rows = [{ kind: "db", system: "postgresql", target: "payments", operation: "SELECT", samples: 3, estimated_calls: 3, margin: 0, reliability: "exact", p50_ms: 1, p95_ms: 2, p99_ms: 3 }];
+    const dependencyLatency = answering([{ range: "6h", from: "", to: "", dependencies: rows, more: 0 }, { range: "24h", from: "", to: "", dependencies: null, more: 0 }]);
+    expect(await readLatency(session, "shop", query({ range: "6h", dep: "db", app: APP, system: "x", order: "p95" }), { dependencyLatency } as never)).toEqual(rows);
+    expect(dependencyLatency.mock.calls[0][1]).toEqual({ range: "6h", env: "production", app: APP, kind: "db" });
+    expect(await readLatency(session, "shop", query({}), { dependencyLatency } as never)).toEqual([]);
   });
 });
