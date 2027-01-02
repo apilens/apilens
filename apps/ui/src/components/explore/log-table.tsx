@@ -50,6 +50,7 @@ export function LogTable({
   moreFailed = false,
   onLoadMore,
   onOpen,
+  rowHref,
   caption,
   openId = null,
   selected,
@@ -72,6 +73,8 @@ export function LogTable({
   onLoadMore: () => void;
   /** A click (or Enter) on a row; `how` says whether it selects instead of opening. */
   onOpen?: (row: RequestRow, how: RowClick) => void;
+  /** A row's own page: a middle-click opens it in a new tab. */
+  rowHref?: (row: RequestRow) => string | null;
   caption?: ReactNode;
   /** The id of the request open in the panel: its row is marked and kept in view. */
   openId?: string | null;
@@ -233,6 +236,7 @@ export function LogTable({
           focusable={i === focusIndex}
           onFocus={setFocusKey}
           onOpen={onOpen}
+          href={rowHref?.(rows[i]) ?? null}
           rowId={keys[i]}
           open={Boolean(openId) && rows[i].id === openId}
           checked={selected?.has(keys[i]) ?? false}
@@ -320,6 +324,7 @@ const LogRow = memo(function LogRow({
   focusable,
   onFocus,
   onOpen,
+  href,
   rowId,
   open,
   checked,
@@ -343,11 +348,17 @@ const LogRow = memo(function LogRow({
   focusable: boolean;
   onFocus: (key: string) => void;
   onOpen?: (row: RequestRow, how: RowClick) => void;
+  href: string | null;
   rowId: string;
 }) {
   const tz = useTimeZone();
   const cls = statusClass(r.status_code);
   const openable = Boolean(onOpen && r.id);
+  const aux = (e: MouseEvent) => {
+    if (e.button !== 1 || !href || (e.target as HTMLElement).closest("button, a, input, .exa")) return;
+    e.preventDefault();
+    window.open(href, "_blank", "noopener");
+  };
   const click = (e: MouseEvent) => {
     if ((e.target as HTMLElement).closest("button, a, input, .exa")) return;
     if (e.shiftKey) window.getSelection()?.removeAllRanges();
@@ -357,6 +368,8 @@ const LogRow = memo(function LogRow({
   // can swallow the click or paint the rows blue: with a modifier the mousedown is cancelled and the
   // row takes focus itself.
   const down = (e: MouseEvent<HTMLDivElement>) => {
+    // A middle-click opens the row's page in a new tab (aux), so it must not start autoscroll.
+    if (e.button === 1 && href) return void e.preventDefault();
     if (!(e.shiftKey || e.metaKey || e.ctrlKey) || e.button !== 0) return;
     if ((e.target as HTMLElement).closest("button, a, .exa")) return;
     e.preventDefault();
@@ -381,6 +394,7 @@ const LogRow = memo(function LogRow({
       onFocus={() => onFocus(rowId)}
       onClick={openable ? click : undefined}
       onMouseDown={openable ? down : undefined}
+      onAuxClick={openable ? aux : undefined}
       style={{ transform: `translateY(${index * rowH}px)`, height: rowH, gridTemplateColumns: template }}
     >
       <div role="gridcell" className="exl-cell exl-cell--dot">
