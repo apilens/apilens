@@ -25,13 +25,13 @@ change to one of them updates this page in the same pull request.
 | Signing-key storage (`00003_signing_keys.sql`, AES-256-GCM with the KEK) | done |
 | `users`, `audit_events`, `sessions` tables; audit recorder | done |
 | `email.send` River job, `smtp` and `log` providers | done |
-| `GET /api/v1/auth/providers`, `GET /api/v1/auth/oauth/{provider}/start` | done |
+| `GET /api/v1/auth/providers`, Google OIDC sign-in | done |
 | SpiceDB schema, Go client (fail-closed, ZedTokens), SpiceDB in compose/Helm | done |
 | UI: encrypted session cookie, auth gate, `/api/auth/*` Route Handlers, refresh coalescing | done |
 | Key rotation and JWKS, access-token issuer, session verifier (#233–#236) | done |
 | Refresh rotation and logout (#238) | done |
 | Email code and magic link (#248–#254) | done |
-| OAuth callback and handoff (#255, #258–#260) | done |
+| Browser sign-in callback and handoff for Google and SSO | done |
 | Passkeys (#261–#265), TOTP and recovery (#266–#270) | done |
 | `GET/PATCH/DELETE /api/v1/users/me` (#245) | done |
 | Device labels, `GET /api/v1/users/me/sessions` (#271) | done |
@@ -130,16 +130,41 @@ or, when the user has confirmed TOTP and the method was not a passkey, in
    Code checks are rate-limited per address
    (`identity.rate_limits.code_verify_per_email`).
 
-### Google and GitHub (removed)
+### Google
 
-Social sign-in is gone. The ways in are an emailed code, a passkey and per-org SSO.
-The endpoints, the `identity.oauth.*` config and the `oauth_identities` table were
-removed in migration `00047_drop_oauth_identities.sql`; the branch point before the
-removal is kept as `archive/google-github-oauth`. The audit kinds `oauth.linked` and
-`oauth.unlinked` remain, without a writer, so events already logged still have a name.
+Set both `identity.google.client_id` and `identity.google.client_secret` to enable
+Google sign-in. Register `{identity.issuer}/api/v1/auth/google/callback` as the
+redirect URI. `GET /api/v1/auth/providers` reports whether Google is configured
+so the UI can show "Continue with Google". Both Google endpoints return 404
+when it is disabled.
 
-The provider-agnostic plumbing this shared with SSO lives in
-`internal/controlplane/identity/browser_signin.go`.
+1. The UI goes through `GET /auth/start` to add the required browser `binding`
+   described under Per-org SSO below. `GET /api/v1/auth/google/start` takes
+   `binding`, optional `next` and `remember`, and redirects to Google with
+   the `openid`, `email` and `profile` scopes. It stores the single-use
+   state, PKCE verifier, nonce and binding in Valkey for 10 minutes. Start is
+   rate-limited per IP (`identity.rate_limits.oauth_start_per_ip`).
+2. `GET /api/v1/auth/google/callback` consumes the state, exchanges the code
+   with PKCE and verifies the ID token (signature, issuer, audience, expiry
+   and nonce). Identity finds or creates the user by Google's verified email
+   (`FindOrCreateByVerifiedEmail`, source `google`). There is no linked
+   identities table.
+3. The callback redirects to the UI at `/auth/callback?code=…`. The UI posts
+   the one-time code and the starting browser's binding nonce to
+   `POST /api/v1/auth/handoff` within 60 seconds. The handoff carries a session
+   with `amr: ["google"]` or `2fa_required` if the user has confirmed TOTP.
+
+Callback failures redirect to `/sign-in?error=<code>`. The code is
+`sso_required` for an SSO-enforced domain, `account_deleting` for an account
+in its deletion grace period, `oauth_email_unverified` for an unverified or
+invalid email, and `oauth_denied` if Google returns an error such as a user
+cancelling. Other callback errors are `oauth_state_mismatch`, `invalid_request`
+and `internal_error`.
+
+GitHub sign-in was removed. Migration `00051_drop_oauth_identities.sql` dropped
+the `oauth_identities` table. The branch before removal is archived as
+`archive/google-github-oauth`. The audit kinds `oauth.linked` and `oauth.unlinked`
+remain for existing events and have no writer.
 
 ### Passkeys
 
@@ -336,8 +361,8 @@ domains (gmail.com, outlook.com, yahoo.co.uk, …) never match, even if a
 connection lists them. It is rate-limited per IP
 (`identity.rate_limits.sso_lookup_per_ip`, 60 / 15 min).
 `GET /api/v1/auth/sso/{org}/start` → IdP →
-`GET /api/v1/auth/sso/{org}/callback` uses the same state, PKCE, nonce and
-handoff mechanics as social sign-in (`internal/controlplane/identity/sso.go`). The
+`GET /api/v1/auth/sso/{org}/callback` shares the state, PKCE, nonce and
+handoff flow with Google sign-in (`internal/controlplane/identity/sso.go`). The
 provider's endpoints come from OIDC discovery on the connection's `issuer`
 (cached per issuer); the redirect URI registered with it is
 `{issuer}/api/v1/auth/sso/{org}/callback`. Start takes `next`, `remember`
@@ -355,7 +380,7 @@ session has `amr: ["sso"]` (or the sign-in answers `2fa_required`), the
 connection's `last_login_at` is set, and `login.succeeded` is audited with
 `method: sso`, `org_id` and `joined`. With `enforce` on, email sign-in for
 those domains (`POST /auth/email/start`) answers 403 `sso_required` with the
-org's `start_url`, and social sign-in redirects to
+org's `start_url`, and Google sign-in redirects to
 `/sign-in?error=sso_required`.
 
 Owners manage the connection with `GET/PUT/DELETE /api/v1/orgs/{slug}/sso`
@@ -536,7 +561,7 @@ recently retired, so rotation never breaks live tokens).
 | `aud` | `apilens` |
 | `iat`, `exp` | issue time, issue time + `access_token_ttl` |
 | `sid` | session id (the `sessions` row) |
-| `amr` | how the session was authenticated: `email`, `google`, `github`, `passkey`, `totp`, `backup_code`, `sso` |
+| `amr` | how the session was authenticated: `email`, `google`, `passkey`, `totp`, `backup_code`, `sso`. The `github` value is retained for older sessions. |
 | `auth_time` | when the user signed in to the session (OIDC Core `auth_time`, seconds): the session's `created_at`, unchanged by refreshes and moved to now by re-authentication |
 
 Verifiers (`api`, `query`, later `mcp`) accept only RS256 and only keys from

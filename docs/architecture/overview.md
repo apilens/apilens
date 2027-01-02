@@ -130,7 +130,7 @@ against the published JWKS; identity uses `token.Issuer.Verify`.
 | payload | `iat` | issue time (seconds) |
 | payload | `exp` | `iat` + `identity.access_token_ttl` |
 | payload | `sid` | session id (UUID) the token was issued for; authz uses it to tie a request to a revocable session |
-| payload | `amr` | how the user authenticated (RFC 8176 style), one or more of `email`, `google`, `github`, `passkey`, `totp`, `sso` |
+| payload | `amr` | how the user authenticated (RFC 8176 style), one or more of `email`, `google`, `passkey`, `totp`, `backup_code`, `sso` |
 | payload | `auth_time` | when the user signed in to the session (seconds; unchanged by refreshes); sensitive operations need it within `identity.sensitive_action_max_age` (see identity.md) |
 | payload | `setup_2fa` | present (`true`) only when an organization of the user requires two-factor authentication and they have none: the session may only set it up (see identity.md) |
 
@@ -167,7 +167,7 @@ Raw tokens and their hashes are never logged or written to audit metadata.
 
 ## Identity and authorization (M2)
 
-Sign-in flows (email code and magic link, Google/GitHub, passkeys, TOTP, SSO),
+Sign-in flows (email code and magic link, Google, passkeys, TOTP, SSO),
 access-token claims, sessions, the outbox relay to SpiceDB, the capabilities
 vocabulary and the error catalogue are documented in
 [`identity.md`](identity.md).

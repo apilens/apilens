@@ -59,7 +59,7 @@ func TestDefaults(t *testing.T) {
 var createUserCall = regexp.MustCompile(`\.(CreateUser|CreateFirstLoginUser)\(`)
 
 // TestOnlyThisPackageCreatesUsers is the guard that every sign-in method
-// (email code and link, Google, GitHub, SSO) ends in
+// (email code and link, Google, SSO) ends in
 // FindOrCreateByVerifiedEmail: no production code outside this package and
 // the generated queries calls a query that inserts a user.
 func TestOnlyThisPackageCreatesUsers(t *testing.T) {
