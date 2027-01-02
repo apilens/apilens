@@ -8,6 +8,8 @@ import {
   callTitle,
   calledBy,
   callsKey,
+  chartLayers,
+  clearFacets,
   clearFilters,
   closeDrawer,
   dependenciesApi,
@@ -16,6 +18,8 @@ import {
   dependencyName,
   dependencyTitle,
   explorerQuery,
+  facetsSet,
+  filterRows,
   footerText,
   hasFilters,
   isGrouped,
@@ -23,11 +27,13 @@ import {
   noMatch,
   ownCodeMs,
   ownCodeShare,
+  ownCodeShareOf,
   parseDependenciesQuery,
   scopeKey,
   shareText,
   shownKinds,
   timeSpent,
+  timelineOf,
   viewKey,
   wider,
 } from "./dependencies";
@@ -51,12 +57,12 @@ describe("URL state", () => {
     for (const kind of KINDS) {
       const url = {
         range: "7d", from: "2026-12-26T10:00:00Z", to: "2026-12-27T10:00:00Z", env: "staging", app: APP, method: "POST", path: "/v1/charges",
-        dep: kind, sel_kind: kind, sel_system: "kafka", sel_target: "orders", sel_op: "PUBLISH", calls: "latest", failed: "1",
+        dep: kind, failed_only: "1", sel_kind: kind, sel_system: "kafka", sel_target: "orders", sel_op: "PUBLISH", calls: "latest", failed: "1",
       };
       const q = parse(url);
       expect(q).toEqual({
         range: "7d", from: url.from, to: url.to, env: "staging", app: APP, method: "POST", path: "/v1/charges",
-        dep: kind, open: id(kind, "kafka", "orders", "PUBLISH"), sort: "latest", failed: true,
+        dep: kind, open: id(kind, "kafka", "orders", "PUBLISH"), sort: "latest", failed: true, failedOnly: true,
       });
       expect(Object.fromEntries(new URLSearchParams(dependenciesSearch(q)))).toEqual(url);
       expect(again(q)).toEqual(q);
@@ -64,7 +70,7 @@ describe("URL state", () => {
   });
 
   it("2. reads the default environment, and all of them for env=all", () => {
-    expect(BASE).toEqual({ range: "24h", from: "", to: "", env: "production", app: "", method: "", path: "", dep: "", open: null, sort: "slowest", failed: false });
+    expect(BASE).toEqual({ range: "24h", from: "", to: "", env: "production", app: "", method: "", path: "", dep: "", open: null, sort: "slowest", failed: false, failedOnly: false });
     const all = parse({ env: "all" });
     expect(all).toEqual({ ...BASE, env: "" });
     expect(dependenciesHref("shop", all)).toBe("/project/shop/dependencies?env=all");
@@ -263,5 +269,61 @@ describe("labels", () => {
 
   it("16. counts the dependencies in the footer", () => {
     expect([footerText(1, 0), footerText(10, 0), footerText(200, 45)]).toEqual(["1 dependency", "10 dependencies", "Showing the top 200 of 245 dependencies by total time"]);
+  });
+});
+
+describe("sidebar and chart", () => {
+  it("20. reads and writes Failed only, and an old link reads as before", () => {
+    const q = parse({ failed_only: "1", dep: "http" });
+    expect(q.failedOnly).toBe(true);
+    expect(again(q)).toEqual(q);
+    expect(dependenciesSearch(q)).toContain("failed_only=1");
+    // Anything else is not Failed only, and a link without it writes nothing new.
+    expect(parse({ failed_only: "yes" }).failedOnly).toBe(false);
+    expect(dependenciesSearch(parse({ dep: "db" }))).not.toContain("failed_only");
+  });
+
+  it("21. narrows the rows read here, so Failed only starts no read of its own", () => {
+    const q = parse({ failed_only: "1" });
+    expect(viewKey("shop", q)).toBe(viewKey("shop", BASE));
+    expect(scopeKey("shop", q)).toBe(scopeKey("shop", BASE));
+    expect(dependenciesApi("shop", q)).toBe(dependenciesApi("shop", BASE));
+    expect(dependenciesApi("shop", q, "timeseries")).toBe("/api/projects/shop/dependencies?env=production&part=timeseries");
+    expect(dependenciesApi("shop", { ...q, app: APP }, "apps")).toBe(`/api/projects/shop/dependencies?env=production&app=${APP}&part=apps`);
+    expect(callsKey("shop", { ...q, open: STRIPE })).toBe(callsKey("shop", { ...BASE, open: STRIPE }));
+    const rows = [{ errors: 0, n: 1 }, { errors: 2, n: 2 }, { errors: 1, n: 3 }];
+    expect(filterRows(rows, q).map((r) => r.n)).toEqual([2, 3]);
+    expect(filterRows(rows, BASE)).toBe(rows);
+  });
+
+  it("22. counts and resets the sidebar's filters, keeping time, environment and endpoint", () => {
+    const q: DependenciesQuery = { ...BASE, range: "6h", env: "staging", method: "GET", path: "/", dep: "db", app: APP, failedOnly: true, open: PAYMENTS };
+    expect(facetsSet(q)).toBe(3);
+    expect(facetsSet(BASE)).toBe(0);
+    expect(clearFacets(q)).toEqual({ ...BASE, range: "6h", env: "staging", method: "GET", path: "/" });
+    expect(clearFilters(q)).toEqual({ ...BASE, range: "6h", env: "staging" });
+    expect(hasFilters(clearFacets(q))).toBe(true);
+  });
+
+  it("23. splits a bucket into own code and calls, lifting out the picked kind", () => {
+    const p = { app_ms: 40, db_ms: 30, http_ms: 20, cache_ms: 5, queue_ms: 0, other_ms: 5 };
+    expect(chartLayers(p, "")).toEqual({ own: 40, calls: 60 });
+    expect(chartLayers(p, "http")).toEqual({ own: 80, calls: 20 });
+    expect(chartLayers(p, "queue")).toEqual({ own: 100, calls: 0 });
+    // Nothing below zero, whatever the rollups send.
+    expect(chartLayers({ ...p, app_ms: -3, db_ms: -1 }, "db")).toEqual({ own: 30, calls: 0 });
+    expect(ownCodeShareOf({ app_ms: 25, request_ms: 100 })).toBe(0.25);
+    expect(ownCodeShareOf({ app_ms: 0, request_ms: 0 })).toBeNull();
+  });
+
+  it("24. gives Explore's chart helpers the buckets' times", () => {
+    const point = { ts: "2026-12-27T10:00:00Z", requests: 4, request_ms: 0, db_ms: 0, http_ms: 0, cache_ms: 0, queue_ms: 0, other_ms: 0, app_ms: 0, calls: 0, errors: 0, total_ms: 0 };
+    expect(timelineOf({ from: "a", to: "b", bucket_seconds: 60, points: [point] })).toEqual({
+      from: "a",
+      to: "b",
+      bucket_seconds: 60,
+      buckets: [{ ts: point.ts, requests: 4, successful: 0, client_errors: 0, server_errors: 0 }],
+    });
+    expect(timelineOf({ from: "a", to: "b", bucket_seconds: 60, points: null as never }).buckets).toEqual([]);
   });
 });

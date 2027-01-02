@@ -51,7 +51,7 @@ const post = async (path: string, body: unknown) => {
 };
 const seed = (s: DependencySeed) => post("/__fake/dependencies", s);
 /** The reads since the last seed, by name. */
-async function reads(): Promise<Record<DependencyReadName, Record<string, string>[]>> {
+async function reads(): Promise<Record<Exclude<DependencyReadName, "timeseries" | "apps">, Record<string, string>[]>> {
   const all = (await (await fetch(`${IDENTITY}/__fake/dependencies`)).json()) as { reads: { read: DependencyReadName; query: Record<string, string> }[] };
   const of = (name: DependencyReadName) => all.reads.filter((r) => r.read === name).map((r) => r.query);
   return { all: of("all"), kind: of("kind"), check: of("check"), calls: of("calls") };
@@ -81,7 +81,12 @@ const footer = (page: Page) => page.locator(".trx-foot");
 const summary = (page: Page) => page.locator(".dpx-time");
 /** The summary as `label value note`, a column each. */
 const times = (page: Page) => summary(page).locator("> div").evaluateAll((all) => all.map((d) => [...d.children].map((c) => c.textContent).join(" ")));
-const kind = (page: Page, name: string) => page.getByRole("group", { name: "Kind" }).getByRole("button", { name, exact: true });
+/** The sidebar's Kind facet (facets.tsx): one checkbox per kind; Reset Kind shows every kind again. */
+const kindList = (page: Page) => page.getByRole("list", { name: "Kind values" });
+const kind = (page: Page, name: string) => kindList(page).getByRole("checkbox", { name, exact: true });
+const allKinds = (page: Page) => page.getByRole("button", { name: "Reset Kind", exact: true }).click();
+/** Folds the sidebar, as Hide filters does, for a check of the filter row at its full width from the next load on. */
+const hideFacets = (page: Page) => page.evaluate(() => localStorage.setItem("apilens.dependencies.facets.hidden", "true"));
 const refresh = (page: Page) => page.getByRole("button", { name: "Refresh dependencies" });
 const box = (page: Page) => page.locator(".ps-box");
 const bar = (page: Page) => page.getByRole("combobox", { name: "Filter dependencies" });
@@ -92,7 +97,7 @@ const byEndpoint = async (page: Page) => {
   await page.getByRole("listbox", { name: "Fields" }).getByRole("option", { name: "Endpoint" }).click();
 };
 const chip = (page: Page, endpoint: string) => page.getByRole("button", { name: new RegExp(`^Change filter: Endpoint\\s*=\\s*${endpoint}$`) });
-const timeRange = (page: Page, name = "") => page.getByRole("button", { name: `Time range: ${name}` });
+const timeRange = (page: Page, name = "") => page.getByRole("group", { name: "Page filters" }).getByRole("button", { name: `Time range: ${name}` });
 const drawer = (page: Page, name: string | RegExp = /./) => page.locator(".dpx-drawer").and(page.getByRole("dialog", { name }));
 const facts = (page: Page) => drawer(page).locator(".dpx-facts dd");
 const calls = (page: Page) => drawer(page).locator(".dpx-call__title");
@@ -152,8 +157,8 @@ test("1. the sidebar opens the page, with the numbers of every request by total 
     "Caches – None counted",
     "Queues – None counted",
   ]);
-  await expect(kind(page, "All")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("group", { name: "Kind" }).getByRole("button")).toHaveText(["All", "Databases", "HTTP", "Caches", "Queues"]);
+  await expect(kindList(page).getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await expect(kindList(page).locator(".exf-label")).toHaveText(["Databases", "HTTP", "Caches", "Queues"]);
   // One read gave the summary and the table.
   expect(await reads()).toEqual({ all: [{ range: "24h", env: "production" }], kind: [], check: [], calls: [] });
 });
@@ -227,8 +232,8 @@ test("4. a kind changes the table and leaves the summary", async ({ page }) => {
     await kind(page, name).click();
     await expect(footer(page)).toHaveText("Loading dependencies…");
     expect(await times(page)).toEqual(before);
-    await expect(kind(page, name)).toHaveAttribute("aria-pressed", "true");
-    await expect(kind(page, "All")).toHaveAttribute("aria-pressed", "false");
+    await expect(kind(page, name)).toBeChecked();
+    await expect(kindList(page).getByRole("checkbox", { checked: true })).toHaveCount(1);
     await expect(names(page)).toHaveText([...rows]);
     await expectParams(page, { env: "all", dep });
     expect((await reads()).kind.at(-1)).toEqual({ range: "24h", kind: dep });
@@ -241,14 +246,14 @@ test("4. a kind changes the table and leaves the summary", async ({ page }) => {
   }
   // All reads every kind, which refreshes the summary too.
   await seed({ ...DATA, requests: [...REQUESTS, { requests: 1, request_ms: 0 }] });
-  await kind(page, "All").click();
+  await allKinds(page);
   await expect(names(page)).toHaveText(NAMES);
   await expect(summary(page)).toContainText("48,220 requests");
 
   await kind(page, "HTTP").click();
   await expect(names(page)).toHaveText([NAMES[1]]);
   await seed({ ...DATA, fail: ["all"] });
-  await kind(page, "All").click();
+  await allKinds(page);
   await expect(box(page)).toContainText("Couldn’t load dependencies");
   await expect(summary(page)).toContainText("48,220 requests");
   await expect(page.getByText("Couldn’t load request time.")).toHaveCount(0);
@@ -262,7 +267,7 @@ test("4. a kind changes the table and leaves the summary", async ({ page }) => {
   await refresh(page).click();
   await expect.poll(async () => (await reads()).all.length).toBe(1);
   await seed({ ...DATA, fail: ["all"], delay_ms: { all: 5500 } });
-  await kind(page, "All").click();
+  await allKinds(page);
   await expect.poll(async () => (await reads()).all.length).toBe(1);
   await page.waitForTimeout(3000);
   await expect(footer(page)).toHaveText("Loading dependencies…");
@@ -445,7 +450,8 @@ test("9. Refresh brings new numbers, and an open drawer covers the controls unde
   await bar(page).focus();
   await expect(drawer(page)).toHaveCount(0);
   await expect(page.locator(".dpx .exr-head__end")).not.toHaveAttribute("inert", /.*/);
-  // One click on a control in view works at every width.
+  // One click on a control in view works at every width (the sidebar folded, as the row is measured alone).
+  await hideFacets(page);
   for (const width of [1100, 1230, 1280]) {
     await page.setViewportSize({ width, height: 720 });
     await open(page, `env=all&${OPEN_STRIPE}`);
@@ -454,14 +460,17 @@ test("9. Refresh brings new numbers, and an open drawer covers the controls unde
     await expect(page.getByRole("dialog", { name: "Environments" })).toBeVisible();
     await expect(drawer(page)).toHaveCount(0);
   }
+  await page.evaluate(() => localStorage.removeItem("apilens.dependencies.facets.hidden"));
   await page.setViewportSize({ width: 1100, height: 720 });
   await open(page, `env=all&${OPEN_STRIPE}`);
   await expect(calls(page)).toHaveCount(3);
+  // The sidebar is beside the drawer, so its kinds stay in reach.
   await kind(page, "Databases").click();
   await expectParams(page, { env: "all", dep: "db" });
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  // Back does not open again what a click elsewhere closed.
+  // Back does not open again what a click elsewhere closed (the sidebar folded again, so the drawer covers none of these).
+  await hideFacets(page);
   await open(page, "env=all&method=POST&path=%2Fv1%2Fcharges&dep=http");
   await names(page).first().click();
   await expect(calls(page)).toHaveCount(2);
@@ -624,7 +633,7 @@ test("12. a link, a reload and Back show the same view", async ({ page }) => {
   const same = async () => {
     await expect(names(page)).toHaveText(["api.stripe.com"]);
     await expect(summary(page)).toContainText("40,000 requests");
-    await expect(kind(page, "HTTP")).toHaveAttribute("aria-pressed", "true");
+    await expect(kind(page, "HTTP")).toBeChecked();
     await expect(timeRange(page, "Last 7 days")).toBeVisible();
     await expect(chip(page, "POST /v1/charges")).toBeVisible();
     await expect(calls(page)).toHaveText([STRIPE_CALLS[2], STRIPE_CALLS[0]]);
@@ -686,7 +695,7 @@ test("13. the keyboard picks an endpoint and a kind, and opens and closes a row"
   await expect(chip(page, "POST /v1/charges")).toBeVisible();
   await expect(bar(page)).toBeFocused();
   await kind(page, "HTTP").focus();
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
   await expect(names(page)).toHaveText(["api.stripe.com"]);
   await expect(kind(page, "HTTP")).toBeFocused();
 
@@ -731,7 +740,7 @@ test("14. a slow answer does not replace a newer one", async ({ page }) => {
   await page.waitForTimeout(1800);
   await expect(names(page)).toHaveText(["api.stripe.com"]);
 
-  await kind(page, "All").click();
+  await allKinds(page);
   await expect(names(page)).toHaveText(NAMES);
   await seed({ ...DATA, delay_ms: { calls: 1500 } });
   await names(page).nth(1).click();
@@ -802,7 +811,7 @@ test("15. other, grouped and partly named dependencies", async ({ page }) => {
   await seed(DATA);
   await open(page, "env=all&dep=other");
   await expect(box(page)).toContainText("No other calls");
-  await expect(kind(page, "Other")).toHaveAttribute("aria-pressed", "true");
+  await expect(kind(page, "Other")).toBeChecked();
 });
 
 test("16. no stored calls, a call without an endpoint, and one from another day", async ({ page }) => {
@@ -830,19 +839,19 @@ test("17. the 200 largest of 245 dependencies", async ({ page }) => {
   // On a phone the summary wraps, so every kind is in view.
   await page.setViewportSize({ width: 390, height: 812 });
   expect(await summary(page).evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
-  // Between a desktop and a phone, a long endpoint gives way and the time stays whole.
+  // Between a desktop and a phone, a long endpoint gives way and the time stays whole (the sidebar folded).
+  await hideFacets(page);
   for (const width of [1330, 1280, 1110, 960, 870]) {
     await page.setViewportSize({ width, height: 800 });
     await open(page, `env=all&method=GET&path=${encodeURIComponent("/v1/organizations/{organization_id}/projects/{project_id}/invoices")}&dep=http`);
     const row = await page.locator(".dpx .exr-tools").boundingBox();
-    const parts = await Promise.all([timeRange(page), page.locator(".dpx .exp-pill"), page.locator(".dpx .exp-pill__x"), page.locator(".dpx-kinds")].map((l) => l.boundingBox()));
+    const parts = await Promise.all([timeRange(page), page.locator(".dpx .exp-pill"), page.locator(".dpx .exp-pill__x")].map((l) => l.boundingBox()));
     if (!row || parts.some((c) => !c)) throw new Error("the filter row has a part without a box");
-    const [time, endpoint, remove, kinds] = parts as { x: number; y: number; width: number; height: number }[];
+    const [time, endpoint, remove] = parts as { x: number; y: number; width: number; height: number }[];
     expect(await timeRange(page).locator(".exr-scope__text").evaluate((e) => e.scrollWidth <= e.clientWidth), `${width}`).toBe(true);
     expect(time.x + time.width <= endpoint.x || time.y + time.height <= endpoint.y, `${width}`).toBe(true);
     expect(remove.x + remove.width, `${width}`).toBeLessThanOrEqual(endpoint.x + endpoint.width);
-    expect(endpoint.x + endpoint.width <= kinds.x || endpoint.y + endpoint.height <= kinds.y, `${width}`).toBe(true);
-    for (const c of [endpoint, kinds]) expect(c.x + c.width, `${width}`).toBeLessThanOrEqual(row.x + row.width);
+    expect(endpoint.x + endpoint.width, `${width}`).toBeLessThanOrEqual(row.x + row.width);
   }
   await page.setViewportSize({ width: 1280, height: 720 });
   await open(page, "env=all");
@@ -969,8 +978,7 @@ test("21. the environment is the default until one is picked, and then the remem
 test("22. a session that ends while the page is open leads to sign-in", async ({ page }) => {
   // Near its end from the start: the page still reads with it, a route handler must renew it first.
   await signIn(page, `${PAGE}?env=all`, { expires_in: 60, refreshable: false });
-  await expect(names(page)).toHaveText(NAMES);
-  await kind(page, "HTTP").click();
+  // The sidebar counts apps through a route handler as soon as the page is shown, so no click is needed.
   await page.waitForURL((url) => url.pathname === "/sign-in" && url.searchParams.get("reason") === "session_expired");
 });
 
@@ -989,4 +997,66 @@ test("23. the route handlers refuse another project and calls of no dependency",
     const refused = await get(`shop/dependencies/calls?${query}`);
     expect([refused.status, refused.body.ok, "calls" in refused.body], query).toEqual([422, false, false]);
   }
+});
+
+test("24. the sidebar counts kinds, failed calls and apps, and Failed only narrows the rows without a read", async ({ page }) => {
+  await signIn(page);
+  await expect(names(page)).toHaveText(NAMES);
+  const menu = page.getByRole("region", { name: "Filters" });
+  // Counted over every kind and app, whatever is picked: the page's summary gives the kinds and failed calls.
+  await expect(kindList(page).locator(".exf-count").first()).toHaveAttribute("title", "223,677 calls");
+  await expect(menu.getByRole("list", { name: "Status values" }).locator(".exf-count")).toHaveAttribute("title", "212 calls");
+  await expect(menu.getByRole("list", { name: "App values" }).locator(".exf-label")).toHaveText(["Shop", "Billing"]);
+
+  const before = (await reads()).all.length;
+  await menu.getByRole("checkbox", { name: "Failed calls" }).click();
+  await expectParams(page, { env: "all", failed_only: "1" });
+  await expect(names(page)).toHaveText(["api.stripe.com"]);
+  await expect(footer(page)).toContainText("1 with failed calls");
+  expect((await reads()).all.length).toBe(before);
+  // With a kind of no failed call, the page says so and shows every dependency again in one click.
+  await kind(page, "Databases").click();
+  await expect(box(page)).toContainText("No dependency with failed calls");
+  await page.getByRole("button", { name: "Show every dependency" }).click();
+  await expectParams(page, { env: "all", dep: "db" });
+  await expect(names(page)).toHaveText([NAMES[0], NAMES[2], NAMES[3]]);
+
+  // An app filter from the sidebar; Reset clears the sidebar's filters and keeps the time range.
+  await menu.getByRole("list", { name: "App values" }).getByRole("checkbox", { name: "Shop" }).click();
+  await expectParams(page, { env: "all", dep: "db", app: SHOP });
+  await page.locator(".exf-reset").click();
+  await expectParams(page, { env: "all" });
+  await expect(names(page)).toHaveText(NAMES);
+
+  // Hide filters folds the sidebar and is remembered; the URL stays as it was.
+  await page.getByRole("button", { name: "Hide filters" }).click();
+  await expect(page.locator(".shell-menu")).toHaveAttribute("data-ex-hidden", /.*/);
+  await page.reload();
+  await ready(page);
+  await expect(page.getByRole("button", { name: "Show filters" })).toBeVisible();
+  await page.getByRole("button", { name: "Show filters" }).click();
+  await expect(page.locator(".shell-menu")).not.toHaveAttribute("data-ex-hidden", /.*/);
+  await expectParams(page, { env: "all" });
+});
+
+test("25. the chart shows own code and calls over the range, zooms to a bar, and fails alone", async ({ page }) => {
+  await seed({ ...DATA, fail: ["timeseries"] });
+  await signIn(page);
+  await expect(names(page)).toHaveText(NAMES);
+  const chart = page.locator(".dpx-chart");
+  await expect(chart).toContainText("Couldn’t load the chart just now.");
+  await seed(DATA);
+  await chart.getByRole("button", { name: "Try again" }).click();
+  await expect(chart.locator(".exc-legend__sum")).toContainText("48,219 requests");
+  await expect(chart.locator(".exc-legend__lv")).toHaveText(["Own code", "Dependencies"]);
+  // With a kind, that kind is lifted out and the other calls join own code.
+  await kind(page, "HTTP").click();
+  await expect(chart.locator(".exc-legend__lv")).toHaveText(["Own code and other calls", "HTTP"]);
+
+  // The keyboard picks the last bar; Filter to selected range sets from and to, and keeps the kind.
+  await chart.getByRole("group", { name: /^Request time over time: / }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Filter to selected range" }).click();
+  await expect.poll(() => [param(page, "from"), param(page, "to"), param(page, "dep")]).toEqual([expect.any(String), expect.any(String), "http"]);
+  await expect.poll(async () => (await reads()).kind.at(-1)).toMatchObject({ kind: "http", from: param(page, "from"), to: param(page, "to") });
 });

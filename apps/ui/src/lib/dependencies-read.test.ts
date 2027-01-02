@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type DependencyId, parseDependenciesQuery } from "./dependencies";
-import { readCalls, readDependencies, readSummary } from "./dependencies-read";
+import { readApps, readCalls, readDependencies, readSummary, readTimeseries } from "./dependencies-read";
 import { ApiError, type Dependencies, type DependencyRow, type DependencySpan, type DependencySpans } from "./identity";
 import { SessionExpiredError } from "./server-session";
 import { STORED_CHECK_MS } from "./traces-read";
@@ -134,5 +134,28 @@ describe("readCalls", () => {
     await expect(readSummary(session, "shop", query({ dep: "db" }), client(over()) as never)).rejects.toThrow(SessionExpiredError);
     await expect(calls({}, { kind: "db", system: "sqlite", target: "", operation: "" }, over())).rejects.toThrow(SessionExpiredError);
     await expect(read({}, client(down()))).rejects.toThrow("unavailable");
+  });
+});
+
+describe("readTimeseries and readApps", () => {
+  it("25. reads the time over the range for the scope, whatever the kind", async () => {
+    const series = { range: "6h", from: "a", to: "b", bucket_seconds: 300, totals: {}, points: null };
+    const dependencyTimeseries = answering([series]);
+    const t = await readTimeseries(session, "shop", query({ range: "6h", app: APP, method: "GET", path: "/", dep: "db", failed_only: "1" }), { dependencyTimeseries } as never);
+    expect(t.points).toEqual([]);
+    expect(dependencyTimeseries.mock.calls[0][1]).toEqual({ range: "6h", env: "production", app: APP, method: "GET", path: "/" });
+  });
+
+  it("26. counts every app, whatever the app filter", async () => {
+    const apps = [{ app_id: APP, slug: "shop", name: "Shop", calls: 3 }];
+    const dependencyApps = answering([{ range: "24h", from: "", to: "", apps }, { range: "24h", from: "", to: "", apps: null }]);
+    expect(await readApps(session, "shop", query({ app: APP, path: "/", method: "GET" }), { dependencyApps } as never)).toEqual(apps);
+    expect(dependencyApps.mock.calls[0][1]).toEqual({ range: "24h", env: "production", method: "GET", path: "/" });
+    expect(await readApps(session, "shop", query({}), { dependencyApps } as never)).toEqual([]);
+  });
+
+  it("27. lets a failed read fail, for the route to answer it", async () => {
+    const dependencyTimeseries = answering([down()]);
+    await expect(readTimeseries(session, "shop", query({}), { dependencyTimeseries } as never)).rejects.toBeInstanceOf(ApiError);
   });
 });

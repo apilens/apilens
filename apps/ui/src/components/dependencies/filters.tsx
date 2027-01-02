@@ -1,8 +1,7 @@
 "use client";
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { type DependenciesQuery, closeDrawer, explorerQuery, shownKinds } from "@/lib/dependencies";
-import type { DependencyKindTotal } from "@/lib/identity";
+import { type DependenciesQuery, closeDrawer, explorerQuery } from "@/lib/dependencies";
 import { type EndpointOption, askRoute, tracesApi } from "@/lib/traces";
 import type { EndpointsAnswer } from "@/lib/traces-read";
 import { ENDPOINTS_LIMIT } from "@/lib/traffic";
@@ -12,43 +11,35 @@ import { FilterIcon } from "../explore/filter-icons";
 const ENDPOINT = "endpoint";
 
 /**
- * The filter row, Explore's: the page filters and the shared filter bar on the left, whose one field
- * is the endpoint, and the kinds (Figma 645:1032) on the right. The
- * drawer can lie over any of it, so it closes once the focus comes here.
+ * The filter row, Explore's: the sidebar toggle and a hairline, then the page filters and the shared
+ * filter bar, whose one field is the endpoint. The kinds are in the sidebar (facets.tsx). The drawer
+ * can lie over any of it, so it closes once the focus comes here.
  */
 export function DependencyFilters({
   project,
   query,
-  kinds,
+  side,
   onUse,
   href,
-  onChange,
   children,
 }: {
   project: string;
   query: DependenciesQuery;
-  /** What the summary counted; "Other" is offered only when it has calls. */
-  kinds: readonly DependencyKindTotal[];
+  /** The sidebar toggle, Explore's, before the filters. */
+  side: ReactNode;
   /** The focus came into the row. */
   onUse: () => void;
   href: (next: DependenciesQuery) => string;
-  onChange: (next: DependenciesQuery) => void;
   /** The page filters. */
   children: ReactNode;
 }) {
   const q = closeDrawer(query);
   return (
     <div className="exr-tools" role="toolbar" aria-label="Filters" onFocusCapture={onUse}>
+      {side}
       <div className="exr-filter">
         {children}
         <EndpointFilter project={project} query={q} href={href} />
-      </div>
-      <div className="dpx-kinds" role="group" aria-label="Kind">
-        {[{ kind: "" as const, label: "All" }, ...shownKinds(kinds, q.dep)].map(({ kind, label }) => (
-          <button key={kind} type="button" className="dpx-chip" aria-pressed={q.dep === kind} onClick={() => onChange({ ...q, dep: kind })}>
-            {label}
-          </button>
-        ))}
       </div>
     </div>
   );

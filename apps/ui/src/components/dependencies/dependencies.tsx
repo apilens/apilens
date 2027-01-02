@@ -9,9 +9,11 @@ import {
   callsKey,
   clearFilters,
   closeDrawer,
+  count,
   dependenciesApi,
   dependenciesHref,
   dependencyKey,
+  filterRows,
   footerText,
   hasFilters,
   isGrouped,
@@ -21,20 +23,24 @@ import {
   viewKey,
   wider,
 } from "@/lib/dependencies";
-import type { CallsAnswer, DependenciesAnswer, DependenciesPage, DependenciesSummary, SummaryAnswer } from "@/lib/dependencies-read";
+import type { CallsAnswer, DependenciesAnswer, DependenciesPage, DependenciesSummary, SummaryAnswer, TimeseriesAnswer } from "@/lib/dependencies-read";
 import { paramsRecord } from "@/lib/explore-query";
-import type { NamedApp } from "@/lib/identity";
+import type { DependencyTimeseries, NamedApp } from "@/lib/identity";
 import { LINKS, extLink } from "@/lib/links";
 import { tracingDocsUrl } from "@/lib/sdk-setup";
 import { askRoute } from "@/lib/traces";
+import { useNarrow } from "../explore/explore-app";
 import { FilterIcon } from "../explore/filter-icons";
+import { useStored } from "../explore/use-stored";
 import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
 import { type Part, ScopeFilters, type Streamed, part, useEnvInUrl, useStreamed } from "../traces/page-parts";
 import { DependencyTable } from "./dependency-table";
 import { ExampleCalls } from "./example-calls";
+import { DEPENDENCIES_REFRESH_EVENT, DEPENDENCIES_SUMMARY_RETRY_EVENT, shareSummary } from "./facets";
 import { DependencyFilters } from "./filters";
+import { DependencyTimeChart } from "./time-chart";
 import { TimeSummary } from "./time-summary";
 import "../explore/explore.css";
 import "../explore/explore-filter.css";
@@ -53,9 +59,12 @@ export interface DependenciesFirst {
   table: Streamed<DependenciesPage>;
   summary?: Streamed<DependenciesSummary>;
   calls?: Streamed<ExampleCall[]>;
+  /** The request time over the range, for the chart; keyed by the scope, as the summary. */
+  timeseries?: Streamed<DependencyTimeseries>;
 }
 
-type Slot = "table" | "summary" | "calls";
+type Slot = "table" | "summary" | "calls" | "timeseries";
+const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 
 const loading = (key: string) => ({ key, state: "loading" }) as const;
 
@@ -101,6 +110,7 @@ export function DependenciesView({
   const [summaryPart, setSummaryPart] = useState<Part<DependenciesSummary>>(loading(scope));
   const [tablePart, setTablePart] = useState<Part<DependenciesPage>>(loading(view));
   const [callsPart, setCallsPart] = useState<Part<ExampleCall[]>>(loading(calls));
+  const [chartPart, setChartPart] = useState<Part<DependencyTimeseries>>(loading(scope));
   const [refreshing, setRefreshing] = useState(false);
 
   const root = useRef<HTMLDivElement>(null);
@@ -112,7 +122,7 @@ export function DependenciesView({
   const refreshes = useRef(0);
   const running = useRef(new Map<Slot, AbortController>());
   /** What the page holds or is reading of the table and the calls, and whether this browser read it. */
-  const held = useRef<Record<"table" | "calls", { key: string; own: boolean }> | null>(null);
+  const held = useRef<Record<"table" | "calls" | "chart", { key: string; own: boolean }> | null>(null);
   /** The summary as last set, for reads that end between two renders. */
   const summary = useRef(summaryPart);
   const taken = useRef<DependenciesFirst | null>(null);
@@ -165,6 +175,11 @@ export function DependenciesView({
       }),
     [read, showSummary, project, q, view, scope],
   );
+  const readChart = useCallback(
+    (streamed?: Streamed<DependencyTimeseries>) =>
+      read("timeseries", streamed, (signal) => askRoute<TimeseriesAnswer>(dependenciesApi(project, q, "timeseries"), signal), (t) => setChartPart(part(scope, t))),
+    [read, project, q, scope],
+  );
   const readCalls = useCallback(
     (streamed?: Streamed<ExampleCall[]>) =>
       read("calls", streamed, async (signal) => {
@@ -184,7 +199,7 @@ export function DependenciesView({
     shown.add(first.id);
     const server = arrived && first.key === href ? first : null;
     const had = held.current;
-    held.current ??= { table: { key: "", own: false }, calls: { key: "", own: false } };
+    held.current ??= { table: { key: "", own: false }, calls: { key: "", own: false }, chart: { key: "", own: false } };
     const now = held.current;
 
     // What the browser already holds, or is reading, is newer than the server's answer.
@@ -204,6 +219,12 @@ export function DependenciesView({
       readTable(server?.table);
       if (q.dep && (missing || server)) readSummary(server?.summary);
     }
+    // The chart shows the scope, whatever the kind: a kind only changes which layer is lifted out.
+    if (now.chart.key !== scope || (server && !now.chart.own)) {
+      if (now.chart.key !== scope) setChartPart(loading(scope));
+      now.chart = { key: scope, own: !server };
+      readChart(server?.timeseries);
+    }
     if (now.calls.key !== calls || (server && calls && !now.calls.own)) {
       // Closing the drawer drops its calls, so opening it again reads them again.
       if (now.calls.key !== calls) setCallsPart(loading(calls));
@@ -211,7 +232,7 @@ export function DependenciesView({
       if (calls) readCalls(server?.calls);
       else cancel("calls");
     }
-  }, [first, href, scope, view, calls, q.dep, cancel, showSummary, readTable, readSummary, readCalls]);
+  }, [first, href, scope, view, calls, q.dep, cancel, showSummary, readTable, readSummary, readChart, readCalls]);
 
   useEffect(
     () => () => {
@@ -237,17 +258,23 @@ export function DependenciesView({
     if (!drawerOpen) pushedOpen.current = false;
   }, [drawerOpen]);
 
-  /** Reads the table again, and the summary too when that is on its own or failed as well. */
-  const readAgain = (withSummary: boolean) => {
+  /** Reads the table again, and the summary too when that is on its own or failed as well; with the chart, the chart too. */
+  const readAgain = (withSummary: boolean, withChart = false) => {
     if (held.current) held.current.table.own = true;
     setTablePart((p) => (p.state === "failed" ? loading(view) : p));
     if (summary.current.state === "failed") showSummary(loading(scope));
-    return Promise.all([readTable(), q.dep && withSummary ? readSummary() : undefined]);
+    if (withChart) {
+      if (held.current) held.current.chart.own = true;
+      setChartPart((p) => (p.state === "failed" ? loading(scope) : p));
+    }
+    return Promise.all([readTable(), q.dep && withSummary ? readSummary() : undefined, withChart ? readChart() : undefined]);
   };
   const refresh = async () => {
     setRefreshing(true);
+    // The sidebar counts again too.
+    window.dispatchEvent(new Event(DEPENDENCIES_REFRESH_EVENT));
     const mine = ++refreshes.current;
-    await readAgain(true);
+    await readAgain(true, true);
     if (refreshes.current === mine) setRefreshing(false);
   };
 
@@ -255,7 +282,42 @@ export function DependenciesView({
   const table = at(tablePart, view);
   const time = at(summaryPart, scope);
   const examples = at(callsPart, calls);
-  const rows = table.state === "ok" ? table.data.dependencies : null;
+  const chart = at(chartPart, scope);
+  // The sidebar counts kinds and failed calls from this summary instead of reading its own.
+  useEffect(() => {
+    if (time.state === "ok") shareSummary({ key: scope, state: "ok", kinds: time.data.kinds });
+    else if (time.state === "failed") shareSummary({ key: scope, state: "failed" });
+  }, [time, scope]);
+  const retrySummary = useRef<() => void>(() => {});
+  retrySummary.current = () => {
+    showSummary(loading(scope));
+    if (q.dep) readSummary();
+    else void readAgain(false);
+  };
+  useEffect(() => {
+    const again = () => retrySummary.current();
+    window.addEventListener(DEPENDENCIES_SUMMARY_RETRY_EVENT, again);
+    return () => window.removeEventListener(DEPENDENCIES_SUMMARY_RETRY_EVENT, again);
+  }, []);
+  /** What the table shows: the rows read, narrowed by Failed only. */
+  const rows = table.state === "ok" ? filterRows(table.data.dependencies, q) : null;
+  const allFiltered = table.state === "ok" && table.data.dependencies.length > 0 && rows !== null && rows.length === 0;
+
+  // The sidebar toggle, Explore's: folds the shell's menu on wide screens, opens its drawer on phones.
+  const narrow = useNarrow();
+  const [facetsHidden, setFacetsHidden] = useStored<boolean>("apilens.dependencies.facets.hidden", false, isBool);
+  useEffect(() => {
+    const menu = document.querySelector<HTMLElement>(".shell-menu");
+    if (!menu) return;
+    if (facetsHidden && !narrow) menu.setAttribute("data-ex-hidden", "");
+    else menu.removeAttribute("data-ex-hidden");
+    return () => menu.removeAttribute("data-ex-hidden");
+  }, [facetsHidden, narrow]);
+  const toggleFacets = () => {
+    if (narrow) document.querySelector<HTMLButtonElement>(".tb-menu")?.click();
+    else setFacetsHidden(!facetsHidden);
+  };
+  const sideLabel = narrow || facetsHidden ? "Show filters" : "Hide filters";
 
   const filtered = hasFilters(q);
   const empty = table.state === "ok" && table.data.dependencies.length === 0;
@@ -327,10 +389,20 @@ export function DependenciesView({
       <DependencyFilters
         project={project}
         query={q}
-        kinds={time.state === "ok" ? time.data.kinds : []}
+        side={
+          <>
+            <div className="exr-side">
+              <Tip label={sideLabel}>
+                <button type="button" className="exr-sidebtn" aria-label={sideLabel} aria-expanded={narrow ? false : !facetsHidden} onClick={toggleFacets}>
+                  <Icon name={!narrow && facetsHidden ? "panelOpen" : "panelClose"} />
+                </button>
+              </Tip>
+            </div>
+            <span className="exr-divider" aria-hidden="true" />
+          </>
+        }
         onUse={dismiss}
         href={(next) => dependenciesHref(project, next)}
-        onChange={go}
       >
         <ScopeFilters project={project} scope={q} apps={apps} environments={environments} href={(change) => dependenciesHref(project, { ...closed, ...change })} onChange={(change) => go({ ...closed, ...change })} />
       </DependencyFilters>
@@ -376,6 +448,15 @@ export function DependenciesView({
                   </button>
                 </div>
               )}
+              <DependencyTimeChart
+                series={chart.state === "ok" ? chart.data : chart.state === "failed" ? null : "loading"}
+                dep={q.dep}
+                onRange={(from, to) => go({ ...closed, from, to })}
+                onRetry={() => {
+                  setChartPart(loading(scope));
+                  readChart();
+                }}
+              />
               {table.state === "failed" ? (
                 <StateBox
                   tone="error"
@@ -388,11 +469,28 @@ export function DependenciesView({
                     </button>
                   }
                 />
+              ) : allFiltered ? (
+                <StateBox
+                  icon={<Icon name="explore" />}
+                  title="No dependency with failed calls"
+                  text="None of the dependencies here had a failed call in this time range."
+                  action={
+                    <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => go({ ...closed, failedOnly: false })}>
+                      Show every dependency
+                    </button>
+                  }
+                />
               ) : (
                 <>
                   <DependencyTable rows={rows} open={q.open} href={(id) => dependenciesHref(project, { ...q, open: id })} onOpen={open} />
                   <footer className="exl-foot trx-foot">
-                    <p role="status">{table.state === "ok" ? footerText(table.data.dependencies.length, table.data.more) : "Loading dependencies…"}</p>
+                    <p role="status">
+                      {table.state !== "ok" || rows === null
+                        ? "Loading dependencies…"
+                        : q.failedOnly
+                          ? `${count(rows.length)} with failed calls · ${footerText(table.data.dependencies.length, table.data.more)}`
+                          : footerText(table.data.dependencies.length, table.data.more)}
+                    </p>
                   </footer>
                 </>
               )}

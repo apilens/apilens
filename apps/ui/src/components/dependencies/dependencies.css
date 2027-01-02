@@ -12,8 +12,7 @@
 .dpx .exp-pill { max-width: min(320px, 100%); }
 .dpx .exp-pill > .ex-tipw:last-child { flex: none; }
 
-/* The kinds, and the drawer's choices. */
-.dpx-kinds { flex: none; display: flex; align-items: center; min-height: 28px; gap: var(--space-2); margin-left: auto; }
+/* The drawer's choices. */
 .dpx-chip { flex: none; box-sizing: border-box; height: 26px; padding: 0 var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius-label); background: var(--bg); color: var(--ink-soft); font: 400 12px/16px var(--font-sans); white-space: nowrap; cursor: pointer; }
 .dpx-chip:hover { background: var(--surface-2); color: var(--ink); }
 .dpx-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
@@ -97,3 +96,11 @@
   .trx-table.trx-table--dependencies { min-width: 0; }
   .trx-table--dependencies :is(th, td):nth-child(n+3):nth-child(-n+8) { display: none; }
 }
+
+/* The time chart: Explore's status timeline (explore.css .exc) with two layers, own code in the quiet
+   grey and the dependency time in the accent; existing chart tokens only (no colour per kind yet). */
+.dpx-own { fill: var(--chart-muted); }
+.dpx-calls { fill: var(--chart-accent); fill-opacity: .85; }
+.dpx-dot--own { background: var(--chart-muted); }
+.dpx-dot--calls { background: var(--chart-accent); }
+.dpx-chart.exc--error { display: flex; align-items: center; gap: var(--space-3); }
