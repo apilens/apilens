@@ -478,6 +478,7 @@ var restrictedBodies = map[string]any{
 	"update-api-key-access":        map[string]any{"can_create_apps": true, "app_ids": nil},
 	"put-endpoint-settings":        map[string]any{"excluded": true},
 	"reorder-project-environments": map[string]any{"names": []string{"production"}},
+	"put-inbound-filters":          map[string]any{"health_checks": true, "bots": true, "localhost": false},
 	"put-capture-policy": map[string]any{
 		"enabled": true, "sample_rate": 1, "capture_headers": true, "capture_request_body": true, "capture_response_body": true,
 	},
