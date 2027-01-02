@@ -184,6 +184,6 @@ describe("/ (app/page.tsx)", () => {
 
 describe("connectPath", () => {
   it("opens Connect an app for the project", () => {
-    expect(connectPath("billing")).toBe("/project/billing/connect");
+    expect(connectPath("billing")).toBe("/project/billing/apps/new");
   });
 });

@@ -15,7 +15,8 @@ export interface AppHeader extends AppListRow {
 }
 
 /** An app's page. */
-export const appHref = (project: string, slug: string) => `${appsHref(project).split("?")[0]}/${encodeURIComponent(slug)}`;
+/** An app's page. An app named `new` would collide with Connect an app (`apps/new`), so its page lives at `apps/new/app`. */
+export const appHref = (project: string, slug: string) => `${appsHref(project).split("?")[0]}/${slug === "new" ? "new/app" : encodeURIComponent(slug)}`;
 
 /** The newest report, by when it arrived. */
 function latest(reports: readonly AppEnvironmentReport[]): AppEnvironmentReport | undefined {

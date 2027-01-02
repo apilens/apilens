@@ -42,9 +42,9 @@ export function sdkSetupPath(project: string): string {
   return projectSectionHref(project, { slug: "sdk" });
 }
 
-/** Where a project without any ingested data opens: the Connect an app wizard. */
+/** Where a project without any ingested data opens: the Connect an app wizard, under Apps. */
 export function connectPath(project: string): string {
-  return projectHref(project, "connect");
+  return projectHref(project, "apps", "new");
 }
 
 /** The organization the shell falls back to: the last project's when still visible, else the first one. */

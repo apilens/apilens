@@ -85,8 +85,9 @@ describe("appHeader", () => {
   });
 });
 
-it("links an app's page by its slug", () => {
+it("links an app's page by its slug, and an app named new beside Connect an app", () => {
   expect(appHref("store", "orders-api")).toBe("/project/store/apps/orders-api");
+  expect(appHref("store", "new")).toBe("/project/store/apps/new/app");
 });
 
 describe("runningNow", () => {

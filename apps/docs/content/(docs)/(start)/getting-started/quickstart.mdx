@@ -24,12 +24,14 @@ Running apiLens on your own server? [Install it with one command](/self-host/ins
     Choose the language, then the framework: FastAPI, Django, Flask, Starlette, Litestar or BlackSheep for Python; Express, Fastify, NestJS, Koa or Hono for Node.js; Spring for Java.
   </Step>
   <Step title="Install the SDK">
-    apiLens creates an API key for this app and fills it into the code with the app name and environment, so you can paste it as is. The key stays masked; point at the code or click **Show key** to see it. **Copy** always copies the real code.
+    The code has the app name and environment filled in and reads the key from the `APILENS_API_KEY` environment variable, so the key never lands in your source. **Create an ingest key** makes a project key that can send data and create apps, and fills it into the `export` line; or use a key you already have. The key stays masked; point at it or click **Show key** to see it. **Copy** always copies the real value.
 
-    Paste the install command and the code, then restart your app. The page checks every few seconds and tells you when the app is connected and when the first request arrives. Then click **Open Traffic**.
+    Run the install command, set `APILENS_API_KEY`, paste the code, then restart your app. The page checks every few seconds and tells you when the app is connected and when the first request arrives, counting only what arrives after you opened this step. Then click **Open Traffic**.
+
+    On Kubernetes, open **Running on Kubernetes?** for the container settings (`POD_NAME`, `NODE_NAME`, `APILENS_RELEASE` and resource limits) that let the app's page name each pod and node, show the version it runs, and show CPU and memory against their limits.
 
     <Note>
-    Not the one who deploys the code? **Send setup to a developer** invites a teammate to the project, and they land on these same steps. **Set up later** skips the wizard; it is always at `/project/<project>/connect`.
+    Not the one who deploys the code? **Send setup to a developer** invites a teammate to the project; send them the page's link so they open the same step. **Set up later** skips the wizard; it is always at `/project/<project>/apps/new`, and **Connect an app** on the Apps page opens it.
     </Note>
   </Step>
 </Steps>
