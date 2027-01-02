@@ -215,7 +215,7 @@
 //                                                  test hook: those traces; which reads fail or wait; `apps_down`
 //                                                  makes GET /api/v1/project answer 503. An omitted field is empty,
 //                                                  so {} resets. GET answers the reads since then
-//   GET  /api/v1/dependencies[/spans|/timeseries|/apps|/latency]?project=
+//   GET  /api/v1/dependencies[/spans|/timeseries|/apps|/latency|/endpoints|/status-codes]?project=
 //                                                  what the requests called, stored calls to one
 //                                                  dependency, the time over the range and each app's
 //                                                  calls, from what /__fake/dependencies seeded
@@ -4122,7 +4122,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     seedDependencies(await readBody(req));
     return send(res, 204);
   }
-  if (req.method === "GET" && /^\/api\/v1\/dependencies(\/spans|\/timeseries|\/apps|\/latency)?$/.test(path)) {
+  if (req.method === "GET" && /^\/api\/v1\/dependencies(\/spans|\/timeseries|\/apps|\/latency|\/endpoints|\/status-codes)?$/.test(path)) {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated");
     if (url.searchParams.get("project") !== PROJECT) return problem(res, 404, "not_found");

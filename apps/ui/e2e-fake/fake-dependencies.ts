@@ -1,8 +1,9 @@
 // The query role's dependencies for the fake server: `GET /dependencies`, `/dependencies/spans`,
-// `/dependencies/timeseries`, `/dependencies/apps` and `/dependencies/latency` over seeded groups and spans, with the API's
+// `/dependencies/timeseries`, `/dependencies/apps`, `/dependencies/latency`, `/dependencies/endpoints` and
+// `/dependencies/status-codes` over seeded groups and spans, with the API's
 // filters, order and limits (internal/analytics/query/traces.go, dependency_detail.go). `fake-identity.ts` checks the user and the project first.
 // Types only are imported, because Node runs this file as it is.
-import type { Dependencies, DependencyApp, DependencyApps, DependencyKind, DependencyLatency, DependencyLatencyRow, DependencyRow, DependencySpan, DependencySpans, DependencyTime, DependencyTimeseries } from "../src/lib/identity.ts";
+import type { Dependencies, DependencyApp, DependencyApps, DependencyEndpoint, DependencyEndpoints, DependencyKind, DependencyLatency, DependencyLatencyRow, DependencyStatusCodes, DependencyRow, DependencySpan, DependencySpans, DependencyTime, DependencyTimeseries } from "../src/lib/identity.ts";
 
 /** Whose requests made the calls, and when; what it leaves out is production, no app, no endpoint and now. */
 interface Caller {
@@ -49,7 +50,7 @@ export interface FakeCall extends Caller {
  * environment and nothing else, `all` any other list, `calls` the stored spans, `timeseries` the
  * time over the range, `apps` each app's calls and `latency` the per-call estimates.
  */
-export type DependencyReadName = "all" | "kind" | "check" | "calls" | "timeseries" | "apps" | "latency";
+export type DependencyReadName = "all" | "kind" | "check" | "calls" | "timeseries" | "apps" | "latency" | "endpoints" | "status";
 
 export interface DependencySeed {
   requests?: FakeRequests[];
@@ -70,7 +71,7 @@ export function seedDependencies(next: DependencySeed): void {
 /** The reads answered (or failed) since the last seed, oldest first, without `project`. */
 export const dependencyReads = () => reads;
 
-type Answer = { status: 200; body: Dependencies | DependencySpans | DependencyTimeseries | DependencyApps | DependencyLatency } | { status: 422 | 503; code: string };
+type Answer = { status: 200; body: Dependencies | DependencySpans | DependencyTimeseries | DependencyApps | DependencyLatency | DependencyEndpoints | DependencyStatusCodes } | { status: 422 | 503; code: string };
 
 /** The bucket of each range, as the rollups read it. */
 const BUCKET_S: Record<string, number> = { "1h": 60, "6h": 300, "24h": 1800, "7d": 10_800 };
@@ -95,6 +96,10 @@ export async function dependenciesAnswer(path: string, p: URLSearchParams): Prom
         ? "apps"
         : path.endsWith("/latency")
           ? "latency"
+          : path.endsWith("/endpoints")
+            ? "endpoints"
+            : path.endsWith("/status-codes")
+              ? "status"
         : get("kind")
           ? "kind"
           : Object.keys(query).length === 1 && query.range === "7d"
@@ -119,6 +124,47 @@ export async function dependenciesAnswer(path: string, p: URLSearchParams): Prom
     );
   };
   const window = { range: get("range") || "24h", from: new Date(from).toISOString(), to: new Date(to).toISOString() };
+
+  /** The target filter: an empty target is every target unless `has_target` says it means the empty one. */
+  const targets = (g: { target?: string }) => (!get("target") && get("has_target") !== "true") || (g.target ?? "") === get("target");
+  const oneOf = (g: FakeGroup | FakeCall) =>
+    inScope(g) && (!get("kind") || g.kind === get("kind")) && (!get("system") || g.system === get("system")) && targets(g) && (!get("operation") || (g.operation ?? "") === get("operation"));
+
+  if (read === "endpoints") {
+    const byPath = new Map<string, FakeGroup[]>();
+    for (const g of groups.filter(oneOf)) byPath.set(`${g.method ?? "GET"} ${g.path ?? "/"}`, [...(byPath.get(`${g.method ?? "GET"} ${g.path ?? "/"}`) ?? []), g]);
+    const endpoints = [...byPath.values()].map((list): DependencyEndpoint => {
+      const [{ method = "GET", path = "/" }] = list;
+      const rs = requests.filter((r) => inScope(r) && (r.method ?? "GET") === method && (r.path ?? "/") === path);
+      const n = { requests: sum(rs, (r) => r.requests), request_ms: sum(rs, (r) => r.request_ms), calling: sum(list, (g) => g.requests ?? g.calls), calls: sum(list, (g) => g.calls), errors: sum(list, (g) => g.errors ?? 0), total_ms: sum(list, (g) => g.total_ms) };
+      return {
+        method, path, requests: n.requests, request_ms: n.request_ms, calling_requests: n.calling, calls: n.calls, errors: n.errors, total_ms: n.total_ms,
+        avg_ms: round(n.total_ms / n.calls, 2), calls_per_request: round(n.calls / n.calling, 2), error_rate: round(n.errors / n.calls, 4),
+        share_of_request_ms: n.request_ms ? round(n.total_ms / n.request_ms, 4) : null,
+      } as DependencyEndpoint;
+    });
+    endpoints.sort((a, b) => b.total_ms - a.total_ms);
+    const limit = Number(get("limit") || 20);
+    return { status: 200, body: { ...window, endpoints: endpoints.slice(0, limit), more: Math.max(0, endpoints.length - limit) } };
+  }
+
+  if (read === "status") {
+    // Every stored call stands for itself; its code is `http.response.status_code`, else 502 for a failed call and 200.
+    const found = calls.filter((c) => c.kind === "http" && oneOf(c));
+    const codeOf = (c: FakeCall) => Number(c.attributes?.["http.response.status_code"]) || (c.status === "error" ? 502 : 200);
+    const codes = new Map<number, number>();
+    for (const c of found) codes.set(codeOf(c), (codes.get(codeOf(c)) ?? 0) + 1);
+    const inClass = (lo: number) => sum([...codes].filter(([k]) => k >= lo && k < lo + 100), ([, n]) => n);
+    return {
+      status: 200,
+      body: {
+        ...window, stored_calls: found.length, samples: found.length, estimated_calls: found.length, margin: 0, reliability: "exact",
+        success: inClass(200), redirects: inClass(300), client_errors: inClass(400), server_errors: inClass(500), no_status: 0,
+        failed: found.filter((c) => c.status === "error").length,
+        codes: [...codes].map(([status_code, n]) => ({ status_code, calls: n })).sort((a, b) => b.calls - a.calls),
+      },
+    };
+  }
 
   if (read === "latency") {
     // Every stored call stands for itself here (weight 1), so the estimates are exact: the nearest-rank percentiles.
@@ -183,7 +229,7 @@ export async function dependenciesAnswer(path: string, p: URLSearchParams): Prom
     const rs = requests.filter(inScope);
     // Apps are read without the app filter; the time series takes the dependency filter.
     const gs = groups.filter(
-      (g) => inScope(g) && (!get("kind") || g.kind === get("kind")) && (!get("system") || g.system === get("system")) && (!get("operation") || (g.operation ?? "") === get("operation")),
+      (g) => inScope(g) && (!get("kind") || g.kind === get("kind")) && (!get("system") || g.system === get("system")) && targets(g) && (!get("operation") || (g.operation ?? "") === get("operation")),
     );
     if (read === "apps") {
       const ids = [...new Set([...rs, ...gs].map((c) => c.app_id ?? "").filter(Boolean))];

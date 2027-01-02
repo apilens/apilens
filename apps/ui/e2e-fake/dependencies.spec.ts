@@ -42,7 +42,8 @@ const CALLS: FakeCall[] = [
 const DATA: DependencySeed = { requests: REQUESTS, groups: GROUPS, calls: CALLS };
 const NAMES = ["postgresql · payments", "api.stripe.com", "postgresql · ledger", "sqlite"];
 const STRIPE_CALLS = ["POST api.stripe.com/v1/charges", "POST api.stripe.com/v1/refunds", "POST api.stripe.com/v1/tokens"];
-const OPEN_STRIPE = "sel_kind=http&sel_system=http&sel_target=api.stripe.com&sel_op=POST";
+// With the drawer's Example calls tab: Overview is its default.
+const OPEN_STRIPE = "sel_kind=http&sel_system=http&sel_target=api.stripe.com&sel_op=POST&tab=calls";
 
 const post = async (path: string, body: unknown) => {
   const res = await fetch(`${IDENTITY}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -51,7 +52,7 @@ const post = async (path: string, body: unknown) => {
 };
 const seed = (s: DependencySeed) => post("/__fake/dependencies", s);
 /** The reads since the last seed, by name. */
-async function reads(): Promise<Record<Exclude<DependencyReadName, "timeseries" | "apps" | "latency">, Record<string, string>[]>> {
+async function reads(): Promise<Record<Exclude<DependencyReadName, "timeseries" | "apps" | "latency" | "endpoints" | "status">, Record<string, string>[]>> {
   const all = (await (await fetch(`${IDENTITY}/__fake/dependencies`)).json()) as { reads: { read: DependencyReadName; query: Record<string, string> }[] };
   const of = (name: DependencyReadName) => all.reads.filter((r) => r.read === name).map((r) => r.query);
   return { all: of("all"), kind: of("kind"), check: of("check"), calls: of("calls") };
@@ -107,10 +108,14 @@ const timeRange = (page: Page, name = "") => page.getByRole("group", { name: "Pa
 const drawer = (page: Page, name: string | RegExp = /./) => page.locator(".dpx-drawer").and(page.getByRole("dialog", { name }));
 const facts = (page: Page) => drawer(page).locator(".dpx-facts dd");
 const calls = (page: Page) => drawer(page).locator(".dpx-call__title");
+/** Opens the drawer's Example calls tab, which adds `tab=calls` to the URL. */
+const showCalls = (page: Page) => drawer(page).getByRole("tab", { name: "Example calls" }).click();
 const choice = (page: Page, name: string) => drawer(page).getByRole("button", { name, exact: true });
 const param = (page: Page, key: string) => new URL(page.url()).searchParams.get(key);
 const expectParams = (page: Page, want: Record<string, string>) => expect.poll(() => Object.fromEntries(new URL(page.url()).searchParams)).toEqual(want);
 const STRIPE = { sel_kind: "http", sel_system: "http", sel_target: "api.stripe.com", sel_op: "POST" };
+/** STRIPE as OPEN_STRIPE opens it, on the Example calls tab. */
+const STRIPE_CALLS_TAB = { ...STRIPE, tab: "calls" };
 
 const pickRange = async (page: Page, name: string) => {
   await timeRange(page).click();
@@ -368,11 +373,13 @@ test("6. a row opens its drawer, another row changes it, and a modifier key open
   await expect(drawer(page, "POST api.stripe.com")).toBeVisible();
   await expectParams(page, { env: "all", ...STRIPE });
   await expect(facts(page)).toHaveText(["9,412", "212", "238 ms", "4.21 s", "37m 20s"]);
+  await expect(drawer(page).getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+  await showCalls(page);
+  await expectParams(page, { env: "all", ...STRIPE_CALLS_TAB });
   await expect(drawer(page).getByText("Loading example calls…")).toBeAttached();
   await expect(calls(page)).toHaveText(STRIPE_CALLS);
   await expect(drawer(page)).toContainText("From stored traces, so this is a sample. Select a call to open its trace.");
   await expect(table(page).locator('tr[aria-current="true"] .trx-link')).toHaveText("api.stripe.com");
-  await expect(drawer(page).getByRole("heading", { level: 2 })).toBeFocused();
 
   await choice(page, "Latest").click();
   await expect(calls(page)).toHaveText([...STRIPE_CALLS].reverse());
@@ -381,7 +388,7 @@ test("6. a row opens its drawer, another row changes it, and a modifier key open
   await expect(calls(page)).toHaveText(["SELECT customers", "SELECT payment_methods"]);
   await expect(facts(page).first()).toHaveText("214,806");
   await expect(choice(page, "Latest")).toHaveAttribute("aria-pressed", "true");
-  await expectParams(page, { env: "all", sel_kind: "db", sel_system: "postgresql", sel_target: "payments", sel_op: "SELECT", calls: "latest" });
+  await expectParams(page, { env: "all", sel_kind: "db", sel_system: "postgresql", sel_target: "payments", sel_op: "SELECT", tab: "calls", calls: "latest" });
   const after = await reads();
   expect([after.all, after.kind, after.calls.length]).toEqual([[], [], 3]);
 
@@ -402,17 +409,17 @@ test("7. Slowest, Latest and Failed only order and narrow the calls", async ({ p
 
   await choice(page, "Failed only").click();
   await expect(calls(page)).toHaveText([STRIPE_CALLS[0], STRIPE_CALLS[2]]);
-  await expectParams(page, { env: "all", ...STRIPE, failed: "1" });
+  await expectParams(page, { env: "all", ...STRIPE_CALLS_TAB, failed: "1" });
   await choice(page, "Latest").click();
   await expect(calls(page)).toHaveText([STRIPE_CALLS[2], STRIPE_CALLS[0]]);
-  await expectParams(page, { env: "all", ...STRIPE, failed: "1", calls: "latest" });
+  await expectParams(page, { env: "all", ...STRIPE_CALLS_TAB, failed: "1", calls: "latest" });
   await expect(choice(page, "Failed only")).toHaveAttribute("aria-pressed", "true");
   await expect(choice(page, "Slowest")).toHaveAttribute("aria-pressed", "false");
   expect((await reads()).calls.at(-1)).toEqual({ ...asked, sort: "latest", status: "error" });
   await choice(page, "Failed only").click();
   await expect(calls(page)).toHaveText([...STRIPE_CALLS].reverse());
   await choice(page, "Slowest").click();
-  await expectParams(page, { env: "all", ...STRIPE });
+  await expectParams(page, { env: "all", ...STRIPE_CALLS_TAB });
   await expect(calls(page)).toHaveText(STRIPE_CALLS);
 });
 
@@ -451,6 +458,7 @@ test("9. Refresh brings new numbers, and an open drawer covers the controls unde
   expect([once.all.length, once.kind.length, once.check.length]).toEqual([1, 1, 0]);
 
   await names(page).first().click();
+  await showCalls(page);
   await expect(calls(page)).toHaveText([STRIPE_CALLS[0], STRIPE_CALLS[2]]);
   // The drawer lies over Refresh, which is then out of reach.
   await expect(page.locator(".dpx .exr-head__end")).toHaveAttribute("inert", /.*/);
@@ -482,7 +490,7 @@ test("9. Refresh brings new numbers, and an open drawer covers the controls unde
   await hideFacets(page);
   await open(page, "env=all&method=POST&path=%2Fv1%2Fcharges&dep=http");
   await names(page).first().click();
-  await expect(calls(page)).toHaveCount(2);
+  await expect(drawer(page, "POST api.stripe.com")).toBeVisible();
   // A click elsewhere on the page closes the drawer, and still does what it is for.
   await page.getByRole("button", { name: "App: All apps" }).click();
   await expect(drawer(page)).toHaveCount(0);
@@ -495,13 +503,14 @@ test("9. Refresh brings new numbers, and an open drawer covers the controls unde
   await expectParams(page, { env: "all", app: SHOP, method: "POST", path: "/v1/charges", dep: "http" });
   await page.setViewportSize({ width: 1440, height: 720 });
   await names(page).first().click();
-  await expect(calls(page)).toHaveCount(2);
+  await expect(drawer(page, "POST api.stripe.com")).toBeVisible();
   await page.getByRole("button", { name: "Remove filter: Endpoint is POST /v1/charges" }).click();
   await expectParams(page, { env: "all", app: SHOP, dep: "http" });
   await expect(drawer(page)).toHaveCount(0);
 
   // Set from the keyboard, a filter closes it too, and the calls are read again for the next drawer.
   await names(page).first().click();
+  await showCalls(page);
   await expect(calls(page)).toHaveCount(3);
   await seed(more);
   await timeRange(page).focus();
@@ -511,6 +520,7 @@ test("9. Refresh brings new numbers, and an open drawer covers the controls unde
   await expectParams(page, { range: "7d", env: "all", app: SHOP, dep: "http" });
   await expect(drawer(page)).toHaveCount(0);
   await names(page).first().click();
+  await showCalls(page);
   await expect(calls(page)).toHaveCount(3);
   expect((await reads()).calls.map((c) => c.range)).toEqual(["7d"]);
 });
@@ -673,6 +683,7 @@ test("12. a link, a reload and Back show the same view", async ({ page }) => {
   for (const leave of ["Back", "Close"]) {
     await names(page).nth(1).click();
     await expect(drawer(page, "INSERT postgresql · ledger")).toBeVisible();
+    await showCalls(page);
     await names(page).first().click();
     await expect(drawer(page, "SELECT postgresql · payments")).toBeVisible();
     await choice(page, "Latest").click();
@@ -753,6 +764,7 @@ test("14. a slow answer does not replace a newer one", async ({ page }) => {
   await expect(names(page)).toHaveText(NAMES);
   await seed({ ...DATA, delay_ms: { calls: 1500 } });
   await names(page).nth(1).click();
+  await showCalls(page);
   await expect.poll(async () => (await reads()).calls.length).toBe(1);
   await seed(DATA);
   await names(page).first().click();
@@ -789,6 +801,7 @@ test("15. other, grouped and partly named dependencies", async ({ page }) => {
   const mixed = drawer(page).getByText("This dependency has no operation name, so other operations may be listed.");
   await names(page).nth(1).click();
   await expect(drawer(page, "mysql · orders")).toBeVisible();
+  await showCalls(page);
   await expect(mixed).toBeVisible();
   await expect(drawer(page).getByText("No stored calls.")).toBeVisible();
   // The only one of its name has nothing to be mixed with.
@@ -800,7 +813,7 @@ test("15. other, grouped and partly named dependencies", async ({ page }) => {
   const before = (await reads()).calls;
   expect(before.map((c) => "operation" in c)).toEqual([false, false]);
   await names(page).nth(3).click();
-  await expect(drawer(page, "Other HTTP calls")).toContainText("These are many small dependencies counted together, so there are no example calls.");
+  await expect(drawer(page, "Other HTTP calls")).toContainText("These are many small dependencies counted together, so there is nothing more to show for them one by one.");
   await expect(facts(page).first()).toHaveText("90");
   await expect(choice(page, "Slowest")).toHaveCount(0);
 
@@ -824,7 +837,7 @@ test("15. other, grouped and partly named dependencies", async ({ page }) => {
 });
 
 test("16. no stored calls, a call without an endpoint, and one from another day", async ({ page }) => {
-  await signIn(page, `${PAGE}?range=7d&env=all&sel_kind=db&sel_system=postgresql&sel_target=ledger&sel_op=INSERT`);
+  await signIn(page, `${PAGE}?range=7d&env=all&sel_kind=db&sel_system=postgresql&sel_target=ledger&sel_op=INSERT&tab=calls`);
   const none = "Traces are kept for only some requests, so a counted call may have no example.";
   await expect(drawer(page).getByText(`No stored calls. ${none}`)).toBeVisible();
   await choice(page, "Failed only").click();
@@ -911,6 +924,7 @@ test("19. names with HTML in them are text", async ({ page }) => {
   await expect(names(page)).toHaveText([`postgresql · ${html}`]);
   await expect(page.getByRole("button", { name: `Remove filter: Endpoint is GET /${html}` })).toBeVisible();
   await names(page).first().click();
+  await showCalls(page);
   await expect(calls(page)).toHaveText([html]);
   await expect(drawer(page)).toContainText(`Called by GET /${html}`);
   expect(await page.locator(".dpx img").count()).toBe(0);
@@ -939,7 +953,11 @@ test("20. no serious accessibility problem on the page, its panel, drawer and st
     await check(`${theme} endpoints`, endpoints(page).getByRole("option").first());
     await open(page, `env=all&${OPEN_STRIPE}&failed=1`);
     await check(`${theme} drawer`, calls(page).first());
-    await open(page, "env=all&sel_kind=db&sel_system=postgresql&sel_target=ledger");
+    await open(page, `env=all&${OPEN_STRIPE.replace("&tab=calls", "")}`);
+    await check(`${theme} drawer overview`, drawer(page).getByText("Status codes"));
+    await open(page, `env=all&${OPEN_STRIPE.replace("tab=calls", "tab=endpoints")}`);
+    await check(`${theme} drawer endpoints`, drawer(page).getByRole("table", { name: "Endpoints that call it" }));
+    await open(page, "env=all&sel_kind=db&sel_system=postgresql&sel_target=ledger&tab=calls");
     await check(`${theme} no calls`, drawer(page).getByText("No stored calls."));
     await open(page, "env=all&sel_kind=db&sel_system=other");
     await check(`${theme} grouped`, drawer(page).getByText("These are many small dependencies"));
@@ -1233,6 +1251,74 @@ test("29. a header orders the rows, p95 shows from stored calls, and System, Tar
   await expectParams(page, { env: "all" });
   await expect(names(page)).toHaveText(NAMES);
   expect((await reads()).all.length).toBe(before);
+});
+
+test("30. the drawer's tabs show the overview, endpoints and apps, and j / k walk the rows", async ({ page }) => {
+  test.setTimeout(60_000);
+  await signIn(page);
+  await expect(names(page)).toHaveText(NAMES);
+  await names(page).nth(1).click();
+  await expect(drawer(page, "POST api.stripe.com")).toBeVisible();
+  // Whichever dependency it shows.
+  const d = drawer(page);
+  const tab = (name: string) => d.getByRole("tab", { name });
+  await expect(d.getByRole("tab")).toHaveText(["Overview", "Endpoints", "Apps", "Example calls"]);
+
+  // Overview: the calls over time (exact), the percentiles and, for HTTP, the status codes of the stored calls.
+  await expect(tab("Overview")).toHaveAttribute("aria-selected", "true");
+  await expect(d.getByRole("img", { name: /^9,412 calls, 212 failed/ })).toBeVisible();
+  await expect(d.locator(".dpx-pcts dd")).toHaveText(["731 ms", "4.21 s", "4.21 s"]);
+  await expect(d).toContainText("From 3 stored calls.");
+  await expect(d.getByRole("list", { name: "Status codes" }).locator("li")).toHaveText(["2xx1", "5xx2"]);
+  await expect(d).toContainText("502 × 2 · 200 × 1");
+  const overview = (await reads()).all.length;
+
+  // ←/→ move between the tabs; the tab is in the URL and reads nothing of the table.
+  await tab("Overview").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tab("Endpoints")).toBeFocused();
+  await expectParams(page, { env: "all", ...STRIPE, tab: "endpoints" });
+  const endpoints = d.getByRole("table", { name: "Endpoints that call it" });
+  await expect(endpoints.locator("tbody tr")).toHaveText([/^POST \/v1\/charges9,412212/]);
+
+  // j / k walk the rows with the tab kept; the open row stays marked.
+  await page.keyboard.press("k");
+  await expect(drawer(page, "SELECT postgresql · payments")).toBeVisible();
+  await expectParams(page, { env: "all", sel_kind: "db", sel_system: "postgresql", sel_target: "payments", sel_op: "SELECT", tab: "endpoints" });
+  await expect(endpoints.locator("tbody tr td:first-child")).toHaveText(["POST /v1/charges", "POST /v1/refunds"]);
+  await expect(table(page).locator('tr[aria-current="true"] .trx-link')).toHaveText("postgresql · payments");
+  await expect(drawer(page).getByRole("button", { name: "Previous dependency" })).toBeDisabled();
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await expect(drawer(page, "INSERT postgresql · ledger")).toBeVisible();
+  // (The footer's buttons lie under the dev server's overlay in this corner; k is the same.)
+  await page.keyboard.press("k");
+  await expect(drawer(page, "POST api.stripe.com")).toBeVisible();
+
+  // Apps: the busiest apps' calls to it; an app narrows the page to it.
+  await tab("Apps").click();
+  const apps = d.getByRole("table", { name: "Apps that call it" });
+  await expect(apps.locator("tbody tr")).toHaveText([/^Shop9,412212/]);
+  await apps.getByRole("link", { name: "Shop" }).click();
+  await expectParams(page, { env: "all", app: SHOP, ...STRIPE, tab: "apps" });
+
+  // An endpoint narrows the page to it, the drawer still open on it.
+  await tab("Endpoints").click();
+  await endpoints.getByRole("link", { name: "POST /v1/charges" }).click();
+  await expectParams(page, { env: "all", app: SHOP, method: "POST", path: "/v1/charges", ...STRIPE, tab: "endpoints" });
+  await expect(d).toBeVisible();
+  expect((await reads()).all.length).toBeGreaterThan(overview);
+
+  // A failed read says so in its tab, and Try again repairs it.
+  await seed({ ...DATA, fail: ["endpoints"] });
+  // Refresh is under the drawer; a tab shown again reads again.
+  await tab("Overview").click();
+  await tab("Endpoints").click();
+  await expect(d.getByRole("alert")).toContainText("Couldn’t load the endpoints.");
+  await seed(DATA);
+  await d.getByRole("button", { name: "Try again" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(endpoints.locator("tbody tr")).toHaveCount(1);
 });
 
 test("31. at a narrow width the filter bar's values stay in view, and a filter keeps Clear beside it", async ({ page }) => {

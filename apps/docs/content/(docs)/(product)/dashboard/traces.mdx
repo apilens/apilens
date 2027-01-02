@@ -144,7 +144,7 @@ Searching inside a trace is an API read (`GET /api/v1/traces/{trace_id}/search`)
 Open it from **Traces → Dependencies** in the sidebar, or at `/project/<project>/dependencies`.
 
 <Frame>
-  <ThemeImage src="/images/trace-dependencies.png" alt="Dependencies: the request time split by kind, the table of dependencies, and the example calls of one of them" />
+  <ThemeImage src="/images/trace-dependencies.png" alt="Dependencies: the sidebar, the request time split by kind, the chart, the table of dependencies, and the drawer of one of them on its Overview tab" />
 </Frame>
 
 ### Counted on every request
@@ -162,32 +162,65 @@ It never holds SQL text, URL paths or parameters. See [Data privacy](/getting-st
 
 The counts are on by default (`capture_dependencies` in Python, `captureDependencies` in TypeScript and Java) and need span capture to be on.
 
+### Filters
+
+The page follows the **Time range**, **App** and **Environment** at the top, as the explorer does.
+
+The sidebar counts what the page shows:
+
+- **Kind**: calls of each kind. Pick one to show only that kind.
+- **Status**: **Failed calls** keeps the dependencies with at least one failed call.
+- **App**: each app's calls. Pick one to show only that app.
+
+**Reset** clears them. The sidebar button at the left of the filter row folds the sidebar away.
+
+**Add filter** in the filter row takes an **Endpoint**, a **Kind**, a **System**, a **Target**, an **Operation** or **Status**. System, Target and Operation list the values of the dependencies shown, and narrow the table without a new read. **Clear** removes them all but the time range, app and environment.
+
+Every filter is in the URL, so a link shows the same view.
+
 ### Where the time goes
 
 The top of the page splits the time of the requests in scope: **Request time** (with the number of requests), **Own code** (the time left after the calls below, with its share), then the time and calls of **Databases**, **HTTP**, **Caches** and **Queues**. Calls that run in parallel add up, so they can sum to more than the request time; own code is then 0, never negative.
 
+The chart below shows the same split over the time range: own code and the time spent in dependencies, or in the one kind you picked. Drag across it to zoom into that window.
+
 ### The table
 
-One row per dependency, the one with the most total time first. The page follows the **Time range**, **App** and **Environment**, an **Endpoint** filter, and the **Kind** buttons.
+One row per dependency, the one with the most total time first. Click a number column's header to order the rows by it, largest first; **Total time** is the default.
 
 | Column | What it shows |
 |---|---|
 | **Dependency** | System and target, for example `postgresql · payments` or `api.stripe.com`. |
 | **Operation** | The SQL verb or HTTP method. |
 | **Calls** | Calls in the time range. |
-| **Failed** | Calls that raised an error or, for HTTP, returned a 5xx. |
+| **Failed** | Calls that raised an error or, for HTTP, returned a 5xx, with a red dot. |
 | **Per request** | Calls divided by the requests that made them. |
 | **Average**, **Slowest** | Average and longest duration of one call. |
-| **Of request time** | The dependency's time as a share of the request time in scope. |
+| **p95 per call** | Hidden until you show it. The 95th percentile of one call, estimated from stored spans: `~` marks an estimate, and a grey one is based on too few calls to trust. |
+| **Of request time** | The dependency's time as a share of the request time in scope, with a bar. |
 | **Total time** | Summed duration of all calls. |
 
 The table lists the 200 dependencies with the most time and says how many more there are.
 
-### Example calls
+### Views, columns and export
 
-Click a row to open it in a drawer: its totals, then up to 20 stored calls, the slowest first. **Latest** orders them newest first, and **Failed only** keeps the failed ones. Each call says which endpoint made it and when; click it to open its trace at that call's span.
+- **Save view** keeps the filters, the order and the time range under a name, for you or for the whole project. The title above the page opens your saved views.
+- **Columns** hides or shows columns. Your choice is kept in this browser.
+- **Export** downloads the rows shown as CSV or JSON.
+- **Live** reads the page again every 10 seconds while the time range is relative, such as **Last 24 hours**. It pauses while a drawer is open or the tab is hidden.
 
-These are spans of stored traces, so they are examples, not every call. A counted call may have none. The numbers in the table are the exact ones.
+### One dependency
+
+Click a row to open it in a drawer. Its totals are at the top, then four tabs:
+
+- **Overview**: the calls over the time range, failed calls in red; p50, p95 and p99 of one call, estimated from stored spans; and, for HTTP, the status codes of the stored calls.
+- **Endpoints**: the endpoints that call it, with their calls, failed calls, calls per request and the share of their time it takes. Click one to filter the page by it.
+- **Apps**: the apps that call it, the 10 busiest at most. Click one to filter the page by it.
+- **Example calls**: up to 20 stored calls, the slowest first. **Latest** orders them newest first, and **Failed only** keeps the failed ones. Each call says which endpoint made it and when; click it to open its trace at that call's span.
+
+Press **j** and **k** (or **↓** and **↑**) to move to the next or previous dependency with the same tab open, and **Esc** to close the drawer. The tab is in the URL.
+
+Example calls, p50, p95, p99 and status codes come from stored traces, so they are examples and estimates, not every call. A counted call may have none. The numbers in the table and the chart are exact.
 
 ## Permissions
 

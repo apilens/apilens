@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type DependencyId, parseDependenciesQuery } from "./dependencies";
-import { readApps, readCalls, readDependencies, readLatency, readSummary, readTimeseries } from "./dependencies-read";
+import { readAppCalls, readApps, readCalls, readDependencies, readEndpoints, readLatency, readOverview, readSummary, readTimeseries } from "./dependencies-read";
 import { ApiError, type Dependencies, type DependencyRow, type DependencySpan, type DependencySpans } from "./identity";
 import { SessionExpiredError } from "./server-session";
 import { STORED_CHECK_MS } from "./traces-read";
@@ -167,5 +167,54 @@ describe("readLatency", () => {
     expect(await readLatency(session, "shop", query({ range: "6h", dep: "db", app: APP, system: "x", order: "p95" }), { dependencyLatency } as never)).toEqual(rows);
     expect(dependencyLatency.mock.calls[0][1]).toEqual({ range: "6h", env: "production", app: APP, kind: "db" });
     expect(await readLatency(session, "shop", query({}), { dependencyLatency } as never)).toEqual([]);
+  });
+});
+
+describe("the drawer's reads", () => {
+  const OPEN = { sel_kind: "http", sel_system: "http", sel_target: "api.stripe.com", sel_op: "POST" };
+  const one = { kind: "http", system: "http", target: "api.stripe.com", has_target: true, operation: "POST" };
+  const open = () => {
+    const q = query({ range: "6h", ...OPEN });
+    return { ...q, open: q.open! };
+  };
+  const time = (calls: number) => ({ range: "6h", from: "", to: "", bucket_seconds: 60, points: [], totals: { calls, errors: 1, total_ms: 10 } });
+  const lat = (target: string) => ({ kind: "http", system: "http", target, operation: "POST", samples: 3, estimated_calls: 3, margin: 0, reliability: "exact", p50_ms: 1, p95_ms: 2, p99_ms: 3 });
+
+  it("35. the overview reads the time series by the dependency, picks its percentiles, and survives failed estimates", async () => {
+    const dependencyTimeseries = answering([time(9)]);
+    const dependencyLatency = answering([{ range: "6h", from: "", to: "", dependencies: [lat("other.com"), lat("api.stripe.com")], more: 0 }]);
+    const dependencyStatusCodes = answering([new Error("down")]);
+    const got = await readOverview(session, "shop", open(), { dependencyTimeseries, dependencyLatency, dependencyStatusCodes } as never);
+    expect(dependencyTimeseries.mock.calls[0][1]).toEqual({ range: "6h", env: "production", ...one });
+    expect(dependencyLatency.mock.calls[0][1]).toEqual({ range: "6h", env: "production", kind: "http" });
+    const { kind: _k, ...notKind } = one;
+    expect(dependencyStatusCodes.mock.calls[0][1]).toEqual({ range: "6h", env: "production", ...notKind });
+    expect(got.timeseries.totals.calls).toBe(9);
+    expect(got.latency).toMatchObject({ target: "api.stripe.com" });
+    expect(got.status).toBe("failed");
+  });
+
+  it("36. a database has no status codes, and no stored call means no percentiles", async () => {
+    const q = query({ range: "6h", sel_kind: "db", sel_system: "postgresql", sel_target: "payments" });
+    const dependencyStatusCodes = answering([]);
+    const got = await readOverview(session, "shop", { ...q, open: q.open! }, { dependencyTimeseries: answering([time(1)]), dependencyLatency: answering([{ dependencies: null }]), dependencyStatusCodes } as never);
+    expect([got.latency, got.status, dependencyStatusCodes.mock.calls.length]).toEqual([null, null, 0]);
+  });
+
+  it("37. the endpoints are read by the dependency, at most 50", async () => {
+    const dependencyEndpoints = answering([{ endpoints: null, more: 0 }]);
+    expect(await readEndpoints(session, "shop", open(), { dependencyEndpoints } as never)).toEqual({ endpoints: [], more: 0 });
+    expect(dependencyEndpoints.mock.calls[0][1]).toEqual({ range: "6h", env: "production", ...one, limit: 50 });
+  });
+
+  it("38. the apps are the ten busiest, each read by app and dependency, without the ones that never called it", async () => {
+    const apps = Array.from({ length: 12 }, (_, i) => ({ app_id: `a${i}`, name: `App ${i}`, requests: 1, dependency_ms: 100 - i }));
+    const dependencyApps = answering([{ apps }]);
+    const dependencyTimeseries = answering(Array.from({ length: 10 }, (_, i) => time(i === 3 ? 0 : 10 - i)));
+    const got = await readAppCalls(session, "shop", open(), { dependencyApps, dependencyTimeseries } as never);
+    expect(dependencyTimeseries.mock.calls).toHaveLength(10);
+    expect(dependencyTimeseries.mock.calls[2][1]).toEqual({ range: "6h", env: "production", app: "a2", ...one });
+    expect(got.apps.map((a) => a.app_id)).toEqual(["a0", "a1", "a2", "a4", "a5", "a6", "a7", "a8", "a9"]);
+    expect(got.more).toBe(2);
   });
 });

@@ -16,6 +16,15 @@ import { formatLatency } from "./traffic";
 /** One row of the table: what the API groups by. */
 export type DependencyId = Pick<DependencyRow, "kind" | "system" | "target" | "operation">;
 export type CallSort = "slowest" | "latest";
+/** The drawer's tabs, in order; Overview is the default and stays out of the URL. */
+export const DRAWER_TABS = [
+  { tab: "overview", label: "Overview" },
+  { tab: "endpoints", label: "Endpoints" },
+  { tab: "apps", label: "Apps" },
+  { tab: "calls", label: "Example calls" },
+] as const;
+export type DependencyTab = (typeof DRAWER_TABS)[number]["tab"];
+const isTab = (v: string): v is DependencyTab => DRAWER_TABS.some((t) => t.tab === v);
 
 /** The page's state, all of it in the URL. "" means no filter. */
 export interface DependenciesQuery {
@@ -34,6 +43,8 @@ export interface DependenciesQuery {
   dep: DependencyKind | "";
   /** The dependency in the drawer. */
   open: DependencyId | null;
+  /** The drawer's tab (URL `tab`). */
+  tab: DependencyTab;
   sort: CallSort;
   /** Only failed calls. */
   failed: boolean;
@@ -129,6 +140,7 @@ export function parseDependenciesQuery(params: SearchParams, defaultEnv: string)
     path,
     dep,
     open,
+    tab: open && isTab(first(params.tab)) ? (first(params.tab) as DependencyTab) : "overview",
     sort: open && first(params.calls) === "latest" ? "latest" : "slowest",
     failed: open !== null && first(params.failed) === "1",
     failedOnly: first(params.failed_only) === "1",
@@ -163,6 +175,7 @@ export function dependenciesSearch(q: DependenciesQuery): string {
     p.set("sel_system", q.open.system);
     set("sel_target", q.open.target);
     set("sel_op", q.open.operation);
+    if (q.tab !== "overview") p.set("tab", q.tab);
     if (q.sort === "latest") p.set("calls", "latest");
     if (q.failed) p.set("failed", "1");
   }
@@ -180,12 +193,20 @@ export function dependenciesHref(project: string, q: DependenciesQuery): string 
  */
 export function dependenciesApi(project: string, q: DependenciesQuery, part: "" | "summary" | "timeseries" | "apps" | "latency" | "calls" = ""): string {
   const base = `/api/projects/${encodeURIComponent(project)}/dependencies`;
-  if (part === "calls") return `${base}/calls${dependenciesSearch(rowsRead(q))}`;
+  if (part === "calls") return `${base}/calls${dependenciesSearch(callsRead(q))}`;
   return `${base}${dependenciesSearch(serverQuery(q))}${part ? `&part=${part}` : ""}`;
 }
 
 /** `q` with nothing open. The drawer's choices go with it. */
-export const closeDrawer = (q: DependenciesQuery): DependenciesQuery => ({ ...q, open: null, sort: "slowest", failed: false });
+export const closeDrawer = (q: DependenciesQuery): DependenciesQuery => ({ ...q, open: null, tab: "overview", sort: "slowest", failed: false });
+
+/** What the drawer's Overview, Endpoints and Apps read for the open dependency. */
+export type DetailPart = "overview" | "endpoints" | "apps";
+/** The route handler of a drawer tab's read: the state's time, scope and open dependency, nothing of the calls' choices. */
+export function detailApi(project: string, q: DependenciesQuery, part: DetailPart): string {
+  const search = dependenciesSearch({ ...rowsRead(q), dep: "", tab: "overview", sort: "slowest", failed: false });
+  return `/api/projects/${encodeURIComponent(project)}/dependencies/detail${search}&part=${part}`;
+}
 
 /** Names what the summary shows: the state without the kind and the drawer. */
 export const scopeKey = (project: string, q: DependenciesQuery): string => viewKey(project, { ...q, dep: "" });
@@ -196,7 +217,9 @@ const serverQuery = (q: DependenciesQuery): DependenciesQuery => rowsRead(closeD
 /** Names what the table read returns: the state without the drawer and what the page applies to the rows. */
 export const viewKey = (project: string, q: DependenciesQuery): string => dependenciesHref(project, serverQuery(q));
 /** Names what the example calls depend on, which the kind filter is not; "" when nothing is open. */
-export const callsKey = (project: string, q: DependenciesQuery): string => (q.open ? dependenciesHref(project, { ...rowsRead(q), dep: "" }) : "");
+export const callsKey = (project: string, q: DependenciesQuery): string => (q.open ? dependenciesHref(project, { ...callsRead(q), dep: "" }) : "");
+/** What the example calls read: the tab is not part of it. */
+const callsRead = (q: DependenciesQuery): DependenciesQuery => ({ ...rowsRead(q), tab: "overview" });
 
 /** The explorer's state for the same time, environment and app, for the helpers and the handler shared with it. */
 export function explorerQuery(q: Pick<DependenciesQuery, "range" | "from" | "to" | "env" | "app">): TracesQuery {

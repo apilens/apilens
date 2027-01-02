@@ -74,6 +74,8 @@ export interface DependenciesFirst {
 
 type Slot = "table" | "summary" | "calls" | "timeseries";
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
+/** A field that takes its own keys. */
+const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
 /** Live reads the table, the summary and the chart again this often (Explore's 10 s), while the tab is shown. */
 const LIVE_MS = 10_000;
 
@@ -420,6 +422,39 @@ export function DependenciesView({
   /** The state a filter changes: without the drawer, which using the filters closes. */
   const closed = closeDrawer(q);
   /** Another part of the page is used: the drawer goes, without an entry for Back to open it again. */
+  /** Where the open dependency is among the rows shown, -1 when it is not there. */
+  const openKey = q.open ? dependencyKey(q.open) : "";
+  const openAt = openKey && rows ? rows.findIndex((r) => dependencyKey(r) === openKey) : -1;
+  /** Previous or next row in the drawer: the tab and the calls' choices stay, the focus too. */
+  const move = (by: -1 | 1) => {
+    // From the URL as it is now: a second key can come before the render of the first.
+    const now = inUrl();
+    const at = now.open && rows ? rows.findIndex((r) => dependencyKey(r) === dependencyKey(now.open!)) : -1;
+    const next = rows?.[at + by];
+    if (at < 0 || !next) return;
+    const { kind, system, target, operation } = next;
+    goInDrawer({ ...now, open: { kind, system, target, operation } });
+  };
+  const moveRef = useRef(move);
+  moveRef.current = move;
+  // The open row stays in view as j / k walk the table.
+  useEffect(() => {
+    if (openKey) root.current?.querySelector('.trx-table tbody tr[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [openKey]);
+  // Explore's keys while a dependency is open: j / k and ↓ / ↑ walk the rows. Typing in a field
+  // keeps its keys, and so does a tab list or an open menu.
+  useEffect(() => {
+    if (!openKey) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented || isTyping(e.target)) return;
+      if (!["j", "k", "ArrowDown", "ArrowUp"].includes(e.key) || document.querySelector('[role="menu"], [role="listbox"], dialog[open]')) return;
+      e.preventDefault();
+      moveRef.current(e.key === "j" || e.key === "ArrowDown" ? 1 : -1);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [openKey]);
+
   const dismiss = () => {
     const now = inUrl();
     if (now.open) window.history.replaceState(null, "", link(closeDrawer(now)));
@@ -597,6 +632,14 @@ export function DependenciesView({
       {q.open ? (
         <ExampleCalls
           project={project}
+          query={q}
+          apps={apps ?? []}
+          href={link}
+          onGo={go}
+          onTab={(tab) => goInDrawer({ ...q, tab })}
+          canPrev={openAt > 0}
+          canNext={openAt >= 0 && rows !== null && openAt < rows.length - 1}
+          onMove={move}
           dependency={q.open}
           rows={rows}
           calls={examples.state === "ok" ? examples.data : null}
