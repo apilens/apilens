@@ -476,15 +476,18 @@ type traceRequest struct {
 	Deps *requestDeps `json:"deps" required:"true" doc:"The request's dependency summary, as GET /api/v1/requests/{id} answers it: exact when the SDK counted it, else the estimate built from stored spans (estimated true, a lower bound), else null."`
 }
 
-// traceRequests reads the requests of one trace of a project, oldest first,
-// within bounds when some are given.
+// traceRequests reads the requests of one trace of a project in the order they
+// started, within bounds when some are given. The SDKs stamp a request when its
+// response is done, so an inner request (a call from one service to another)
+// is stamped before the request that made it; ordered by that stamp, it would
+// come first and name the trace. Its start is the stamp less its response time.
 func (s *Service) traceRequests(ctx context.Context, project uuid.UUID, traceID string, bounds *traceBounds) ([]traceRequest, error) {
 	out := []traceRequest{}
 	within, args := bounds.clause()
 	args = append(append([]any{project, traceID}, args...), maxTraceRequests)
 	rows, err := s.ch.Query(ctx, `
 		SELECT span_id, method, path, status_code, timestamp, response_time_ms, consumer_id, environment, sampled, `+depColumns+`
-		FROM api_requests WHERE project_id = ? AND trace_id = ?`+within+` ORDER BY timestamp LIMIT ?`, args...)
+		FROM api_requests WHERE project_id = ? AND trace_id = ?`+within+` ORDER BY timestamp - toIntervalMicrosecond(toInt64(response_time_ms * 1000)), timestamp LIMIT ?`, args...)
 	if err != nil {
 		return nil, internalError("trace requests", err)
 	}
@@ -513,8 +516,17 @@ func (s *Service) traceRequests(ctx context.Context, project uuid.UUID, traceID 
 		return nil, internalError("trace requests rows", err)
 	}
 	if len(missing) > 0 {
-		// Rows come oldest first.
-		est, err := s.estimatedDeps(ctx, project, traceID, out[missing[0]].Timestamp, out[missing[len(missing)-1]].Timestamp)
+		// Rows come in the order they started, not stamped: the stamps' range
+		// is their earliest and latest.
+		first, last := out[missing[0]].Timestamp, out[missing[0]].Timestamp
+		for _, i := range missing[1:] {
+			if t := out[i].Timestamp; t.Before(first) {
+				first = t
+			} else if t.After(last) {
+				last = t
+			}
+		}
+		est, err := s.estimatedDeps(ctx, project, traceID, first, last)
 		if err != nil {
 			return nil, err
 		}
