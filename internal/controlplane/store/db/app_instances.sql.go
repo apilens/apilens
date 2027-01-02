@@ -167,7 +167,7 @@ func (q *Queries) GetProjectApp(ctx context.Context, arg GetProjectAppParams) (G
 
 const listAppEnvironmentsLastSeen = `-- name: ListAppEnvironmentsLastSeen :many
 SELECT environment, max(last_seen_at)::timestamptz AS last_seen_at,
-       count(*) FILTER (WHERE last_seen_at >= $1)::int AS live_instances
+       count(*) FILTER (WHERE ended_at IS NULL AND last_seen_at >= $1)::int AS live_instances
 FROM app_instances
 WHERE app_id = $2
 GROUP BY environment
@@ -186,7 +186,7 @@ type ListAppEnvironmentsLastSeenRow struct {
 }
 
 // The last heartbeat of an app per environment, and how many of its
-// instances were seen since @since.
+// running instances were seen since @since.
 func (q *Queries) ListAppEnvironmentsLastSeen(ctx context.Context, arg ListAppEnvironmentsLastSeenParams) ([]ListAppEnvironmentsLastSeenRow, error) {
 	rows, err := q.db.Query(ctx, listAppEnvironmentsLastSeen, arg.Since, arg.AppID)
 	if err != nil {

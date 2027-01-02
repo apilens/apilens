@@ -1481,10 +1481,25 @@
             "description": "The reason behind most of sdk_dropped, as the SDKs name it (queue_full, retries_exhausted, ...); empty without drops.",
             "type": "string"
           },
-          "rejected": {
-            "description": "Records refused today by the project's ingest quota (429) or dropped as invalid from an OTLP export.",
+          "filtered": {
+            "description": "The part of rejected the project's inbound filters dropped on purpose (health checks, bots, ...): not a problem to fix.",
             "format": "int64",
             "type": "integer"
+          },
+          "rejected": {
+            "description": "Records refused today for any reason, inbound filters (filtered) and retried batches included; see rejected_by_reason.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rejected_by_reason": {
+            "description": "rejected split by reason (records_per_minute, bytes_per_day, key_records_per_minute, invalid, storage_unavailable, filtered_*, an app or environment refusal code), most records first. A batch the SDK retries counts once per attempt.",
+            "items": {
+              "$ref": "#/components/schemas/RejectedRecords"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "sdk_dropped": {
             "description": "Records the app's SDKs dropped today before sending, every signal and reason.",
@@ -1495,6 +1510,8 @@
         "required": [
           "accepted",
           "rejected",
+          "filtered",
+          "rejected_by_reason",
           "sdk_dropped",
           "drop_reason"
         ],
@@ -1917,7 +1934,7 @@
         "additionalProperties": false,
         "properties": {
           "environments": {
-            "description": "Reporting state per environment, by name.",
+            "description": "Reporting state per environment, by name; an environment silent for over 7 days is left out unless it is the app's newest.",
             "items": {
               "$ref": "#/components/schemas/AppEnvironmentReporting"
             },
@@ -1950,7 +1967,7 @@
             ]
           },
           "sdks": {
-            "description": "SDKs the app's instances ran in the day before its last heartbeat, by name; outdated_instances counts those instances.",
+            "description": "SDKs the app's instances ran in the day before its last heartbeat, by name; outdated_instances counts the live instances that run an outdated version.",
             "items": {
               "$ref": "#/components/schemas/AppSDK"
             },
@@ -2180,7 +2197,7 @@
             "type": "string"
           },
           "environments": {
-            "description": "Reporting state per environment the app sent heartbeats from, by name.",
+            "description": "Reporting state per environment the app sent heartbeats from, by name; an environment silent for over 7 days is left out unless it is the app's newest.",
             "items": {
               "$ref": "#/components/schemas/AppEnvironmentStatus"
             },

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { appHref } from "@/lib/app-page";
-import { type AppListRow, type Attention, type AttentionLinks, appStack, appsHref, attentionFor, groupOf, inactiveAppText, listSummary } from "@/lib/apps-list";
+import { type AppListRow, type Attention, type AttentionLinks, appStack, appsHref, attentionFor, finishSetupHref, groupOf, guideFor, inactiveAppText, listSummary } from "@/lib/apps-list";
 import type { AppEnvironmentReport, ManagedApp } from "@/lib/identity";
 import { connectPath } from "@/lib/landing";
 import { LINKS } from "@/lib/links";
@@ -35,6 +35,7 @@ export function AppsView({
   reports,
   inactive,
   archivedOpen,
+  trafficFailed = false,
   now,
   tz,
 }: {
@@ -48,6 +49,8 @@ export function AppsView({
   reports: Map<string, AppEnvironmentReport[]>;
   inactive: ManagedApp[];
   archivedOpen: boolean;
+  /** `/traffic/apps` could not be read: no app's reporting state is known. */
+  trafficFailed?: boolean;
   now: number;
   tz: string;
 }) {
@@ -57,11 +60,16 @@ export function AppsView({
   const waiting = (shown ?? []).filter((r) => groupOf(r) === "waiting");
   const fresh = rows !== null && rows.every((r) => r.status === "waiting") && inactive.length === 0;
   const slugs = (rows ?? []).map((r) => r.slug);
+  const newestFramework = (id: string) => {
+    const rs = reports.get(id) ?? [];
+    return rs.reduce<AppEnvironmentReport | undefined>((a, x) => (!a || x.received_at > a.received_at ? x : a), undefined)?.framework;
+  };
   const links = (r: AppListRow): AttentionLinks => ({
     app: appHref(project, r.slug),
     sdkSetup: projectHref(project, "settings", "sdk"),
-    stats: projectHref(project, "settings", "stats"),
+    stats: `${projectHref(project, "settings", "stats")}?app=${encodeURIComponent(r.slug)}#apps`,
     docs: LINKS.docs.replace(/\/$/, ""),
+    guide: guideFor(newestFramework(r.id)),
   });
   return (
     <div className="page ap2">
@@ -90,6 +98,14 @@ export function AppsView({
           <ErrorState text={APPS_LOAD_FAILED} href={appsHref(project, { env })} />
         ) : (
           <>
+            {trafficFailed ? (
+              <p className="ap2-note" role="status">
+                Which apps are reporting couldn’t be read, so problems may be missing below.{" "}
+                <Link className="cp-link" href={appsHref(project, { env, archived: archivedOpen })}>
+                  Try again
+                </Link>
+              </p>
+            ) : null}
             {attention.length > 0 ? (
               <Group title="Needs attention" count={attention.length} hint="Worst first">
                 <ul className="ap2-list">
@@ -142,7 +158,7 @@ export function AppsView({
                         </span>
                       </span>
                       <span className="ap2-num" role="cell">
-                        <Link className="cp-link" href={connectPath(project)}>
+                        <Link className="cp-link" href={finishSetupHref(connectPath(project), r)}>
                           Finish setup
                         </Link>
                       </span>

@@ -68,6 +68,7 @@ export default async function AppsPage({ params, searchParams }: { params: Promi
         reports={reports}
         inactive={(all ?? []).filter((a) => a.state !== "active")}
         archivedOpen={q.archived}
+        trafficFailed={traffic === null}
         now={now}
         tz={tz}
       />

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -28,6 +29,17 @@ type AppHeartbeatStore interface {
 // sdkVersionWindow is how far back from an app's last heartbeat the overview lists SDK versions:
 // versions no instance ran in the day before it are history.
 const sdkVersionWindow = 24 * time.Hour
+
+// environmentWindow is how long after its last heartbeat an environment is still listed: an
+// environment used once (a laptop's "development") drops out instead of reading "not reporting"
+// forever. An app's newest environment always stays, so a stopped app still says where it ran.
+const environmentWindow = 7 * 24 * time.Hour
+
+// recentEnvironment reports whether an environment last seen at seen is still listed, the app's
+// newest heartbeat being newest.
+func recentEnvironment(now, seen, newest time.Time) bool {
+	return !seen.Before(now.Add(-environmentWindow)) || !seen.Before(newest)
+}
 
 type appTrafficInput struct {
 	RangeInput
@@ -70,7 +82,10 @@ type AppRunningRelease struct {
 // edge refused and records its SDKs dropped before sending.
 type AppIngestToday struct {
 	Accepted   int64  `json:"accepted" doc:"Records stored today."`
-	Rejected   int64  `json:"rejected" doc:"Records refused today by the project's ingest quota (429) or dropped as invalid from an OTLP export."`
+	Rejected   int64  `json:"rejected" doc:"Records refused today for any reason, inbound filters (filtered) and retried batches included; see rejected_by_reason."`
+	Filtered   int64  `json:"filtered" doc:"The part of rejected the project's inbound filters dropped on purpose (health checks, bots, ...): not a problem to fix."`
+	// RejectedByReason splits rejected; empty when the counter store keeps no reasons.
+	RejectedByReason []RejectedRecords `json:"rejected_by_reason" doc:"rejected split by reason (records_per_minute, bytes_per_day, key_records_per_minute, invalid, storage_unavailable, filtered_*, an app or environment refusal code), most records first. A batch the SDK retries counts once per attempt."`
 	SDKDropped int64  `json:"sdk_dropped" doc:"Records the app's SDKs dropped today before sending, every signal and reason."`
 	DropReason string `json:"drop_reason" doc:"The reason behind most of sdk_dropped, as the SDKs name it (queue_full, retries_exhausted, ...); empty without drops."`
 }
@@ -80,8 +95,8 @@ type AppIngestToday struct {
 type AppReporting struct {
 	Status        string                    `json:"status" enum:"reporting,stale,silent,never" doc:"reporting when any instance sent a heartbeat in the last 2 minutes, stale in the last hour, silent when the last one is older, never when none arrived."`
 	LastSeenAt    *time.Time                `json:"last_seen_at" required:"true" nullable:"true" doc:"Time of the last heartbeat; null when none arrived."`
-	Environments  []AppEnvironmentReporting `json:"environments" doc:"Reporting state per environment, by name."`
-	SDKs          []AppSDK                  `json:"sdks" doc:"SDKs the app's instances ran in the day before its last heartbeat, by name; outdated_instances counts those instances."`
+	Environments  []AppEnvironmentReporting `json:"environments" doc:"Reporting state per environment, by name; an environment silent for over 7 days is left out unless it is the app's newest."`
+	SDKs          []AppSDK                  `json:"sdks" doc:"SDKs the app's instances ran in the day before its last heartbeat, by name; outdated_instances counts the live instances that run an outdated version."`
 	LiveInstances int                       `json:"live_instances" doc:"Running instances that sent a heartbeat in the last 2 minutes."`
 	Releases      []AppRunningRelease       `json:"releases" doc:"Releases the live instances run, per environment, by environment then release; empty when no instance is live."`
 }
@@ -245,9 +260,30 @@ func (s *Service) appIngestToday(ctx context.Context, app uuid.UUID, now time.Ti
 	if err != nil {
 		return nil, internalError("ingest stats", err)
 	}
-	out := &AppIngestToday{}
+	out := &AppIngestToday{RejectedByReason: []RejectedRecords{}}
 	if len(counts) == 1 {
 		out.Accepted, out.Rejected = counts[0].Accepted, counts[0].Rejected
+	}
+	if u, ok := s.ingestStats.(UsageReader); ok && out.Rejected > 0 {
+		usage, err := u.AppUsage(ctx, app, days)
+		if err != nil {
+			return nil, internalError("ingest usage", err)
+		}
+		byReason := map[string]int64{}
+		for _, d := range usage {
+			for reason, n := range d.RejectedBy {
+				byReason[reason] += n
+			}
+		}
+		for reason, n := range byReason {
+			if strings.HasPrefix(reason, "filtered_") {
+				out.Filtered += n
+			}
+			out.RejectedByReason = append(out.RejectedByReason, RejectedRecords{Reason: reason, Records: n})
+		}
+		slices.SortFunc(out.RejectedByReason, func(a, b RejectedRecords) int {
+			return cmp.Or(cmp.Compare(b.Records, a.Records), cmp.Compare(a.Reason, b.Reason))
+		})
 	}
 	r, ok := s.ingestStats.(SDKDropReader)
 	if !ok {
@@ -414,6 +450,9 @@ func appReportings(rows []db.ListProjectAppHeartbeatsRow, now time.Time) map[uui
 			rep.Status = reportingState(now, last)
 		}
 		for env, seen := range envs {
+			if !recentEnvironment(now, seen, last) {
+				continue
+			}
 			rep.Environments = append(rep.Environments, AppEnvironmentReporting{Environment: env, Status: reportingState(now, seen), LastSeenAt: seen})
 		}
 		slices.SortFunc(rep.Environments, func(a, b AppEnvironmentReporting) int { return cmp.Compare(a.Environment, b.Environment) })
@@ -432,7 +471,8 @@ func appReportings(rows []db.ListProjectAppHeartbeatsRow, now time.Time) map[uui
 				sdk.Versions = append(sdk.Versions, r.SdkVersion)
 			}
 			if sdkOutdated(r.SdkVersion, sdk.LatestVersion) {
-				sdk.OutdatedInstances += int(r.Instances)
+				// Only running instances: processes of earlier deploys are history.
+				sdk.OutdatedInstances += int(r.LiveInstances)
 			}
 		}
 		for _, sdk := range sdks {

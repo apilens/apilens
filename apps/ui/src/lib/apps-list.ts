@@ -2,8 +2,9 @@
 // says, in words, whether it needs someone now. Apps answers "what is running, and is its data
 // reaching us"; requests, errors and latency stay on Traffic and Explore. Pure; safe in Client
 // Components.
+import { REJECTION_REASON } from "./app-manage";
 import { CONNECT_LANGUAGES, FRAMEWORKS } from "./connect";
-import type { AppEnvironmentReport, AppTraffic, ManagedApp } from "./identity";
+import type { AppEnvironmentReport, AppIngestToday, AppRejectionReason, AppTraffic, ManagedApp } from "./identity";
 import { lastSeenShort } from "./settings-apps";
 
 /** What a cell shows when there is nothing to say. */
@@ -50,6 +51,10 @@ const DROP_REASON: Record<string, string> = {
   queue_bytes: "queue full",
   retries_exhausted: "sends keep failing",
   non_retryable: "sends refused",
+  shutdown: "lost at shutdown",
+  span_cap: "too many spans",
+  unencodable: "records it couldn't encode",
+  app_rejected: "app name refused",
 };
 const dropWords = (reason: string) => DROP_REASON[reason] ?? reason.replaceAll("_", " ");
 
@@ -78,7 +83,15 @@ export interface AppListRow {
   points: number[];
   /** Raw facts the attention items explain. */
   live: number;
+  /** Records refused today that someone should fix: inbound filters and our own storage faults left out. */
   rejectedToday: number;
+  /** The reason behind most of them (`records_per_minute`, `invalid`, an app refusal code), or "". */
+  rejectReason: string;
+  /** Environments that stopped reporting while the app was running there (empty when it all stopped or runs fine). */
+  silentEnvironments: string[];
+  /** Whether /traffic/apps answered for this app, and whether it had today's ingest counters. */
+  known: boolean;
+  ingestKnown: boolean;
   droppedToday: number;
   dropReason: string;
   /** The oldest outdated SDK version, the latest, and how many instances run an outdated one. */
@@ -87,9 +100,6 @@ export interface AppListRow {
   firstSeenAt: string | null;
   createdByKey: string | null;
 }
-
-/** HH:MM in the viewer's zone. */
-const clock = (iso: string, tz: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz });
 
 /**
  * One row from the app's lifecycle (`GET /projects/{slug}/apps`) and its traffic and reporting
@@ -106,19 +116,30 @@ export function appListRow(app: ManagedApp, t: AppTraffic | undefined, now: numb
   const seen = rep?.last_seen_at ?? app.last_seen_at;
   const today = t?.ingest_today;
   const hasData = Boolean(app.first_seen_at || seen || (t?.requests ?? 0) > 0);
+  const refused = refusedOf(today);
+  const quiet = (e: { status: string }) => e.status === "stale" || e.status === "silent";
+  // Requests after the last heartbeat mean data still arrives, whatever the heartbeats say (heartbeats off or refused).
+  const arriving = Boolean(rep?.last_seen_at && (t?.points ?? []).some((p) => p.requests > 0 && Date.parse(p.ts) > Date.parse(rep.last_seen_at ?? "")));
+  const allQuiet = Boolean(rep && quiet(rep) && rep.last_seen_at && !arriving);
+  const silentEnvs = rep && !quiet(rep) ? (rep.environments ?? []).filter(quiet) : [];
+  const smallShutdownDrop = today?.drop_reason === "shutdown" && today.sdk_dropped < 100;
 
   let status: AppStatus;
   let statusText: string;
   if (!hasData) {
     status = "waiting";
     statusText = STATUS_LABEL.waiting;
-  } else if (rep && (rep.status === "stale" || rep.status === "silent") && rep.last_seen_at) {
+  } else if (allQuiet && rep?.last_seen_at) {
     status = "not_reporting";
-    statusText = `Not reporting since ${lastSeenSince(rep.last_seen_at, now, tz)}`;
-  } else if (today && today.rejected > 0) {
+    statusText = `Not reporting since ${sinceWords(rep.last_seen_at, now, tz)}`;
+  } else if (silentEnvs.length) {
+    status = "not_reporting";
+    const last = silentEnvs.reduce((a, e) => (e.last_seen_at > a ? e.last_seen_at : a), "");
+    statusText = `Not reporting in ${and(silentEnvs.map((e) => e.environment))} since ${sinceWords(last, now, tz)}`;
+  } else if (refused.records > 0) {
     status = "rejecting";
-    statusText = `Rejecting data · ${countWords(today.rejected)} refused today`;
-  } else if (today && today.sdk_dropped > 0) {
+    statusText = `Rejecting data · ${countWords(refused.records)} refused today`;
+  } else if (today && today.sdk_dropped > 0 && !smallShutdownDrop) {
     status = "dropping";
     statusText = `Dropping data · ${today.drop_reason ? dropWords(today.drop_reason) : `${countWords(today.sdk_dropped)} today`}`;
   } else if (app.new) {
@@ -155,7 +176,11 @@ export function appListRow(app: ManagedApp, t: AppTraffic | undefined, now: numb
     rpm: hasData ? perMinute(t?.requests_per_minute ?? 0) : NO_VALUE,
     points: (t?.points ?? []).map((p) => p.requests),
     live,
-    rejectedToday: today?.rejected ?? 0,
+    rejectedToday: refused.records,
+    rejectReason: refused.reason,
+    silentEnvironments: allQuiet ? [] : silentEnvs.map((e) => e.environment),
+    known: Boolean(t),
+    ingestKnown: Boolean(today),
     droppedToday: today?.sdk_dropped ?? 0,
     dropReason: today?.drop_reason ?? "",
     outdated: outdated ? { name: outdated.name, version: outdated.versions?.[0] ?? "", latest: outdated.latest_version, instances: outdated.outdated_instances } : null,
@@ -171,10 +196,26 @@ const perMinute = (n: number) => (n <= 0 ? "0" : n < 1 ? "<1" : Math.round(n).to
 /** `v1.9.0` for a bare semver, the release as sent otherwise (a commit, a date). */
 const versionText = (r: string) => (/^\d+\.\d+/.test(r) ? `v${r}` : r);
 
-/** HH:MM when the last heartbeat was today, else how long ago. */
-function lastSeenSince(iso: string, now: number, tz: string): string {
-  const t = Date.parse(iso);
-  return now - t < 24 * 3600_000 ? clock(iso, tz) : lastSeenShort(iso, now).replace(" ago", "");
+/** `09:12` when it was today in the viewer's zone, else `Dec 30`. */
+function sinceWords(iso: string, now: number, tz: string): string {
+  return sinceClock(iso, now, tz).replace(/^(at|on) /, "");
+}
+
+/** Reasons the edge refuses records that nobody needs to fix: inbound filters drop on purpose, and our own storage faults are retried by the SDK. */
+const notAProblem = (reason: string) => reason.startsWith("filtered_") || reason === "storage_unavailable";
+
+/**
+ * Today's refused records someone should act on, and the reason behind most of them. Without a
+ * breakdown (counters kept before reasons were) every refusal but the filtered ones counts, reason "".
+ */
+export function refusedOf(today: AppIngestToday | undefined): { records: number; reason: string } {
+  if (!today || today.rejected <= 0) return { records: 0, reason: "" };
+  const by = (today.rejected_by_reason ?? []).filter((r) => r.records > 0);
+  if (!by.length) return { records: Math.max(0, today.rejected - (today.filtered ?? 0)), reason: "" };
+  const real = by.filter((r) => !notAProblem(r.reason));
+  const records = real.reduce((n, r) => n + r.records, 0);
+  const top = real.reduce<{ reason: string; records: number } | null>((a, r) => (!a || r.records > a.records ? r : a), null);
+  return { records, reason: top?.reason ?? "" };
 }
 
 /** `1.2k`, `340` — records, rounded. */
@@ -248,6 +289,10 @@ const DROP_FIX: Record<string, string> = {
   queue_bytes: "its send queue hit its memory cap. Raise the queue size or lower the sample rate.",
   retries_exhausted: "sends kept failing until it gave up. Check the network path to ingest.",
   non_retryable: "ingest refused the batches. Check the ingest key and the SDK version.",
+  shutdown: "the process exited before its queue was sent. Give it time to flush on shutdown.",
+  span_cap: "requests had more spans than the per-request cap.",
+  unencodable: "records held values it couldn't encode.",
+  app_rejected: "ingest refused the app name. Check the key's apps.",
 };
 
 /** `a, b and c`. */
@@ -285,11 +330,46 @@ export interface AttentionLinks {
   app: string;
   /** Project settings › SDK setup. */
   sdkSetup: string;
-  /** Project settings › Stats. */
+  /** Project settings › Stats, on this app's ingest health. */
   stats: string;
   /** The docs site's root. */
   docs: string;
+  /** The docs path of the app's framework guide (`/setup-guides/fastapi`), when known. */
+  guide?: string;
 }
+
+/** Ingest limit reasons in plain words. */
+const LIMIT_WORDS: Record<string, string> = {
+  records_per_minute: "the project's records-per-minute limit",
+  bytes_per_day: "the project's daily data limit",
+  key_records_per_minute: "its ingest key's records-per-minute limit",
+  ip_records_per_minute: "the per-address records-per-minute limit",
+};
+
+/** Why records were refused, in one sentence after "N records were refused today". */
+function refusalWhy(reason: string): { why: string; fix: "usage" | "setup" } {
+  if (LIMIT_WORDS[reason]) return { why: `: the app hit ${LIMIT_WORDS[reason]}. The SDK retries refused batches, so some may still arrive, and each retry counts again.`, fix: "usage" };
+  if (reason === "invalid") return { why: " as invalid: bad ids, timestamps or fields.", fix: "usage" };
+  if (reason === "environment_not_allowed") return { why: ": the ingest key isn't allowed to send from that environment.", fix: "setup" };
+  const app = REJECTION_REASON[reason as AppRejectionReason];
+  if (app) return { why: `: ${app.label}.`, fix: "setup" };
+  return { why: ". Usage shows why.", fix: "usage" };
+}
+
+/** The delivery docs section for each drop reason. */
+const DROP_ANCHOR: Record<string, string> = {
+  queue_full: "queue-limits-and-the-memory-math",
+  queue_bytes: "queue-limits-and-the-memory-math",
+  retries_exhausted: "retries",
+  non_retryable: "retries",
+  shutdown: "shutdown",
+};
+
+/** How each SDK is upgraded. */
+const UPGRADE: Record<string, string> = {
+  apilenss: "pip install -U apilenss",
+  "apilens-js-sdk": "npm install apilens-js-sdk@latest",
+};
 
 /** The attention item of a row in the attention group (null for the others). */
 export function attentionFor(r: AppListRow, links: AttentionLinks, others: readonly string[], now: number, tz = "UTC"): Attention | null {
@@ -297,41 +377,48 @@ export function attentionFor(r: AppListRow, links: AttentionLinks, others: reado
   const n = (x: number) => x.toLocaleString("en-US");
   switch (r.status) {
     case "not_reporting": {
-      const at = r.lastSeenAt ? sinceClock(r.lastSeenAt, now, tz) : "";
+      const some = r.silentEnvironments.length > 0;
+      const at = r.lastSeenAt && !some ? sinceClock(r.lastSeenAt, now, tz) : "";
       return {
-        problem: at ? `Stopped reporting ${at}` : "Stopped reporting",
-        detail: `No heartbeat from ${envs} since then. The process may be down, or its ingest key was changed.`,
+        problem: some ? `Stopped reporting in ${and(r.silentEnvironments)}` : at ? `Stopped reporting ${at}` : "Stopped reporting",
+        detail: some
+          ? `No heartbeat from ${and(r.silentEnvironments)} in the last 2 minutes, while other environments still report. The process there may be down.`
+          : `No heartbeat or request from ${envs} since then. The process may be down, or its ingest key was changed.`,
         action: { label: "Check setup", href: links.sdkSetup },
       };
     }
-    case "rejecting":
+    case "rejecting": {
+      const { why, fix } = refusalWhy(r.rejectReason);
       return {
         problem: "Refusing data",
-        detail: `${n(r.rejectedToday)} ${r.rejectedToday === 1 ? "record was" : "records were"} refused today: the project is over its ingest quota, or the data was invalid. Refused records are not stored.`,
-        action: { label: "See usage", href: links.stats },
+        detail: `${n(r.rejectedToday)} ${r.rejectedToday === 1 ? "record was" : "records were"} refused today${why}`,
+        action: fix === "usage" ? { label: "See usage", href: links.stats } : { label: "Check setup", href: links.sdkSetup },
       };
+    }
     case "dropping":
       return {
         problem: "Dropping data",
-        detail: `The SDK dropped ${n(r.droppedToday)} ${r.droppedToday === 1 ? "record" : "records"} today: ${DROP_FIX[r.dropReason] ?? "check its delivery stats."}`,
-        action: { label: "How to fix", href: `${links.docs}/sdk-reference/delivery#queue-limits-and-the-memory-math`, external: true },
+        detail: `The SDK dropped ${n(r.droppedToday)} ${r.droppedToday === 1 ? "record" : "records"} today, most because ${DROP_FIX[r.dropReason] ?? "of the reason its delivery stats name."}`,
+        action: { label: "How to fix", href: `${links.docs}/sdk-reference/delivery#${DROP_ANCHOR[r.dropReason] ?? "stats"}`, external: true },
       };
     case "new": {
       const typo = typoOf(r.slug, others);
       const when = r.firstSeenAt ? lastSeenShort(r.firstSeenAt, now).toLowerCase() : "";
       return {
         problem: "New app",
-        detail: `An SDK created it${when ? ` ${when}` : ""}${r.createdByKey ? ` with the key ${r.createdByKey}` : ""}. ${typo ? `Keep it, or merge it into ${typo} if the name is a typo.` : "Keep it if it is a real app."}`,
+        detail: `An SDK created it${when ? ` ${when}` : ""}${r.createdByKey ? ` with the key ${r.createdByKey}` : ""}. ${typo ? `It looks like a typo of ${typo}: archive it if so, or keep it.` : "Keep it if it is a real app."}`,
         action: { label: "Review", href: links.app },
       };
     }
     case "old_sdk": {
       const o = r.outdated;
       const lang = o ? sdkLabel(o.name) : "";
+      const cmd = o ? UPGRADE[o.name] : undefined;
+      const guide = links.guide ?? (o?.name === "apilens-java-sdk" ? "/setup-guides/spring-mvc" : o?.name === "apilens-js-sdk" ? "/setup-guides/express" : "/setup-guides/fastapi");
       return {
-        problem: o && r.live > 0 ? `Old SDK on ${o.instances} of ${r.live} instances` : "Old SDK",
-        detail: o ? `${lang} SDK ${o.version} is running; ${o.latest} is the latest.` : "An instance runs an SDK older than the latest.",
-        action: { label: "Update guide", href: `${links.docs}/setup-guides/${o?.name === "apilens-java-sdk" ? "spring-mvc" : "other-frameworks"}`, external: true },
+        problem: o && r.live > 0 ? `Old SDK on ${o.instances} of ${r.live} running ${r.live === 1 ? "instance" : "instances"}` : "Old SDK",
+        detail: o ? `${lang} SDK ${o.version} is running; ${o.latest} is the latest.${cmd ? ` Update with ${cmd}.` : ` Raise the ${o.name} version to ${o.latest}.`}` : "An instance runs an SDK older than the latest.",
+        action: { label: "Setup guide", href: `${links.docs}${guide}`, external: true },
       };
     }
     default:
@@ -348,13 +435,30 @@ function sinceClock(iso: string, now: number, tz: string): string {
     : `on ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz })}`;
 }
 
-/** The header's line: how many apps, and how many need attention (or that all is well). */
+/**
+ * The header's line: how many apps, and how many need attention. All is well is said only when it
+ * is known: every active app's reporting state was read, and its ingest counters for "no data lost".
+ */
 export function listSummary(rows: readonly AppListRow[], project: string): string {
   const active = rows.filter((r) => r.status !== "waiting");
   const need = rows.filter((r) => groupOf(r) === "attention").length;
   const apps = `${rows.length} ${rows.length === 1 ? "app" : "apps"} in ${project}`;
   if (need > 0) return `${apps} · ${need} ${need === 1 ? "needs" : "need"} attention`;
-  return active.length ? `${apps} · all reporting, no data lost today` : apps;
+  if (!active.length || !active.every((r) => r.known)) return apps;
+  return active.every((r) => r.ingestKnown) ? `${apps} · all reporting, no data lost today` : `${apps} · all reporting`;
+}
+
+/** The framework's docs guide for an app, from what its SDK reported (`/setup-guides/fastapi`), or undefined. */
+export function guideFor(framework: string | undefined): string | undefined {
+  const f = framework?.trim().toLowerCase() ?? "";
+  const id = FRAMEWORKS.find((o) => f === o.id || f.startsWith(`${o.id}-`))?.id;
+  if (!id) return undefined;
+  return `/setup-guides/${id === "spring" ? "spring-mvc" : id}`;
+}
+
+/** The wizard for an app still waiting for data: the framework step with its name filled in (blank for the default app). */
+export function finishSetupHref(connect: string, r: { slug: string; isDefault: boolean }): string {
+  return r.isDefault ? connect : `${connect}?step=framework&app=${encodeURIComponent(r.slug)}`;
 }
 
 /** `fastapi` → `FastAPI`; a framework the wizard doesn't list keeps its name, capitalised. */

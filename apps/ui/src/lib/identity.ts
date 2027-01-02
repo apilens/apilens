@@ -3601,7 +3601,12 @@ export interface AppTrafficReporting {
 /** Today's (UTC) records of an app that did not arrive: refused by the edge, dropped by its SDKs. */
 export interface AppIngestToday {
   accepted: number;
+  /** Refused for any reason: inbound filters and each retry of a batch included. */
   rejected: number;
+  /** The part of `rejected` the project's inbound filters dropped on purpose (health checks, bots). */
+  filtered?: number;
+  /** `rejected` by reason, most records first; empty when the store keeps no reasons. */
+  rejected_by_reason?: { reason: string; records: number }[] | null;
   sdk_dropped: number;
   /** The reason behind most drops, as the SDKs name it; empty without drops. */
   drop_reason: string;

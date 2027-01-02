@@ -53,9 +53,9 @@ WHERE a.id = @id AND a.project_id = @project_id AND a.deleted_at IS NULL;
 
 -- name: ListAppEnvironmentsLastSeen :many
 -- The last heartbeat of an app per environment, and how many of its
--- instances were seen since @since.
+-- running instances were seen since @since.
 SELECT environment, max(last_seen_at)::timestamptz AS last_seen_at,
-       count(*) FILTER (WHERE last_seen_at >= @since)::int AS live_instances
+       count(*) FILTER (WHERE ended_at IS NULL AND last_seen_at >= @since)::int AS live_instances
 FROM app_instances
 WHERE app_id = @app_id
 GROUP BY environment
