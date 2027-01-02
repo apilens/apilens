@@ -2,7 +2,7 @@
 // The snippets come from `snippetsFor` in lib/install.ts and the languages from lib/instrument.ts. Pure; safe in Client Components.
 import { runtimeLine } from "./capture-policy";
 import type { AppEnvironmentReport, IngestStatus, NamedApp } from "./identity";
-import { DEFAULT_POSTURE, type Snippet, appIdFor, snippetsFor } from "./install";
+import { DEFAULT_POSTURE, type Snippet, snippetsFor } from "./install";
 import { LANGUAGES, type Language } from "./instrument";
 
 /** The languages with an APILens SDK, one tab each. */
@@ -53,13 +53,17 @@ export function sdkDocs(docs: string, language: string): { href: string; framewo
   return { href: `${docs.replace(/\/+$/, "")}/${guide.path}`, framework: guide.framework };
 }
 
+/** The app name the setup snippets show: each service sends its own, or they all land in one app. */
+export const APP_NAME_PLACEHOLDER = "your-app-name";
+
 /**
  * The snippets for `language`'s SDK, minimal (install, the key in the environment, the code that
- * sends data), with the key placeholder: a stored key is never shown. Capture tuning lives on the
- * Capture and Privacy pages.
+ * sends data), with the key and app name placeholders: a stored key is never shown, and the
+ * project's name would make every service one app. Capture tuning lives on the Capture and Privacy
+ * pages.
  */
-export function setupSnippets(language: string, project: string, ingestUrl: string): Snippet[] {
-  return snippetsFor({ language, appId: appIdFor(project), ingestUrl, posture: DEFAULT_POSTURE, minimal: true });
+export function setupSnippets(language: string, _project: string, ingestUrl: string): Snippet[] {
+  return snippetsFor({ language, appId: APP_NAME_PLACEHOLDER, ingestUrl, posture: DEFAULT_POSTURE, minimal: true });
 }
 
 /** One app's status: what its SDKs reported per environment; null when it could not be loaded. */

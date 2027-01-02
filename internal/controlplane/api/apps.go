@@ -106,7 +106,7 @@ type AppRejectionsInput struct {
 // AppRejectionCount is the records naming one app refused for one reason.
 type AppRejectionCount struct {
 	App     string `json:"app" doc:"The normalised app name the records carried (empty when it was unusable)."`
-	Reason  string `json:"reason" enum:"app_create_forbidden,app_not_allowed,app_deleted,app_limit,app_rate_limit,invalid_app_name,unknown_app" doc:"app_create_forbidden: the key cannot create apps; app_not_allowed: the key is limited to other apps; app_deleted: the app was deleted less than 30 days ago; app_limit: ingest.max_apps_per_project reached; app_rate_limit: ingest.max_new_apps_per_hour reached; invalid_app_name; unknown_app: an app id that matches no app."`
+	Reason  string `json:"reason" enum:"app_create_forbidden,app_not_allowed,app_deleted,app_limit,app_rate_limit,invalid_app_name,unknown_app,environment_not_allowed" doc:"app_create_forbidden: the key cannot create apps; app_not_allowed: the key is limited to other apps; app_deleted: the app was deleted less than 30 days ago; app_limit: ingest.max_apps_per_project reached; app_rate_limit: ingest.max_new_apps_per_hour reached; invalid_app_name; unknown_app: an app id that matches no app; environment_not_allowed: the key may not send for the environment the records carried."`
 	Records int64  `json:"records"`
 	LastDay string `json:"last_day" format:"date" doc:"The last UTC day with such rejections."`
 }

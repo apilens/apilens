@@ -37,7 +37,7 @@ export function SdkSetup({ project, load }: { project: string; projectName: stri
   return (
     <SettingsPage
       title="SDK setup"
-      lead="Connect an app in two steps. Your first request shows up here."
+      lead="Connect an app in three steps. Your first request shows up here."
       actions={
         <Link className="ah-btn ah-btn--primary ah-btn--sm" href={connectPath(project)}>
           Connect an app

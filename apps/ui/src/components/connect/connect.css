@@ -67,3 +67,9 @@
   .cn-tiles { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .cn-steps { flex-wrap: wrap; }
 }
+
+/* Optional setup detail (Kubernetes): folded under the status line. */
+.cn-more { margin-top: 16px; }
+.cn-more > summary { cursor: pointer; font-size: 13px; color: var(--ink-muted); }
+.cn-more > summary:hover { color: var(--ink); }
+.cn-more[open] > summary { margin-bottom: 8px; }

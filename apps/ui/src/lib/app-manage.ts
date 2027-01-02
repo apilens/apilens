@@ -182,11 +182,11 @@ export function appActionError(code: string, detail?: string | null): string {
 export const REJECTION_REASON: Record<AppRejectionReason, { label: string; fix: string }> = {
   app_create_forbidden: {
     label: "the key can’t create apps",
-    fix: "Turn on “Can create apps” for the key in Settings → API keys, or send an existing app name.",
+    fix: "Turn on “Can create apps” for the key in Access → API keys, or send an existing app name.",
   },
   app_not_allowed: {
     label: "the key is limited to other apps",
-    fix: "Add the app to the key’s apps in Settings → API keys, or use a key that may send for it.",
+    fix: "Add the app to the key’s apps in Access → API keys, or use a key that may send for it.",
   },
   app_deleted: {
     label: "the app was deleted",
@@ -207,6 +207,10 @@ export const REJECTION_REASON: Record<AppRejectionReason, { label: string; fix: 
   unknown_app: {
     label: "no app has that id",
     fix: "The SDK sent an app id that matches no app. Send the app’s name instead, for example APILENS_APP_ID=orders-api.",
+  },
+  environment_not_allowed: {
+    label: "the key may not send for this environment",
+    fix: "Use a key for that environment, or add the environment to the key’s environments in Access → API keys.",
   },
 };
 

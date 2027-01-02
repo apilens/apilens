@@ -43,6 +43,8 @@ func newPinnedEdge(t *testing.T, envs []string, sink *fakeSink, meta *fakeMetada
 func TestEnvironmentPinnedKeyRejectsPerRecord(t *testing.T) {
 	sink := &fakeSink{}
 	e, h := newPinnedEdge(t, []string{"staging"}, sink, &fakeMetadata{}, &fakeHeartbeats{})
+	rejections := &memRejections{}
+	e.WithAppRejections(rejections)
 
 	body := `{"logs":[
 	 {"app_id":"storefront","environment":"staging","timestamp":"2026-10-22T11:59:00Z","level":"info","message":"a"},
@@ -66,6 +68,10 @@ func TestEnvironmentPinnedKeyRejectsPerRecord(t *testing.T) {
 	}
 	if n := testutil.ToFloat64(e.appRejected.WithLabelValues(ReasonEnvironmentNotAllowed)); n != 2 {
 		t.Fatalf("app rejected metric = %v", n)
+	}
+	// Counted per app name too, for Connect an app's "why nothing arrives".
+	if n := rejections.counts[appRejectionKey{Reason: ReasonEnvironmentNotAllowed, App: "storefront"}]; n != 2 {
+		t.Fatalf("app rejections = %v", rejections.counts)
 	}
 	if n := testutil.ToFloat64(e.records.WithLabelValues("logs", "rejected")); n != 2 {
 		t.Fatalf("records rejected metric = %v", n)

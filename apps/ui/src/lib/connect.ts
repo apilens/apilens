@@ -86,6 +86,8 @@ export interface ConnectSnippetInput {
 export interface ConnectSnippet {
   /** One line to run (or, for Java, the dependency to add). */
   install: string;
+  /** The key, set as an environment variable of the app's process: never in the source. */
+  env: string;
   /** The file the code goes into. */
   file: string;
   code: string;
@@ -98,62 +100,70 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
   const fw = frameworkOf(framework);
   const base = sdkBaseUrl(ingestUrl);
   const custom = base !== DEFAULT_SDK_BASE_URL;
-  const key = q(apiKey);
+  const env0 = `export APILENS_API_KEY=${apiKey}`;
   const app = q(appName);
   const env = q(environment);
   // Python clients built with ApiLensConfig (Flask, Starlette, Litestar, BlackSheep).
-  const pyClient = `client = ApiLensClient(ApiLensConfig(api_key=${key}, environment=${env}${custom ? `, base_url=${q(base)}` : ""}))`;
-  const nodeOpts = [`  apiKey: ${key},`, `  appId: ${app},`, `  environment: ${env},`, ...(custom ? [`  baseUrl: ${q(base)},`] : [])];
+  const pyKey = 'os.environ["APILENS_API_KEY"]';
+  const pyClient = `client = ApiLensClient(ApiLensConfig(api_key=${pyKey}, environment=${env}${custom ? `, base_url=${q(base)}` : ""}))`;
+  const nodeOpts = ["  apiKey: process.env.APILENS_API_KEY,", `  appId: ${app},`, `  environment: ${env},`, ...(custom ? [`  baseUrl: ${q(base)},`] : [])];
+  const s = (x: Omit<ConnectSnippet, "env">): ConnectSnippet => ({ ...x, env: env0 });
   switch (fw.id) {
     case "fastapi":
-      return {
+      return s({
         install: 'pip install "apilenss[fastapi]"',
         file: "main.py",
         code: [
+          "import os",
+          "",
           "from apilens.fastapi import ApiLensMiddleware",
           "",
           "app.add_middleware(",
           "    ApiLensMiddleware,",
-          `    api_key=${key},`,
+          `    api_key=${pyKey},`,
           `    app_id=${app},`,
           `    env=${env},`,
           ...(custom ? [`    base_url=${q(base)},`] : []),
           ")",
         ].join("\n"),
-      };
+      });
     case "django":
-      return {
+      return s({
         install: 'pip install "apilenss[django]"',
         file: "settings.py",
         code: [
+          "import os",
+          "",
           "MIDDLEWARE = [",
           "    # ... your other middleware ...",
           '    "apilens.django.ApiLensDjangoMiddleware",  # keep last',
           "]",
           "",
-          `APILENS_API_KEY = ${key}`,
+          `APILENS_API_KEY = ${pyKey}`,
           `APILENS_APP_ID = ${app}`,
           `APILENS_ENVIRONMENT = ${env}`,
           ...(custom ? [`APILENS_BASE_URL = ${q(base)}`] : []),
         ].join("\n"),
-      };
+      });
     case "flask":
-      return {
+      return s({
         install: 'pip install "apilenss[flask]"',
         file: "app.py",
-        code: ["from apilens import ApiLensClient, ApiLensConfig", "from apilens.flask import instrument_flask", "", pyClient, `instrument_flask(app, client, app_id=${app})`].join("\n"),
-      };
+        code: ["import os", "", "from apilens import ApiLensClient, ApiLensConfig", "from apilens.flask import instrument_flask", "", pyClient, `instrument_flask(app, client, app_id=${app})`].join("\n"),
+      });
     case "starlette":
-      return {
+      return s({
         install: 'pip install "apilenss[starlette]"',
         file: "app.py",
-        code: ["from apilens import ApiLensClient, ApiLensConfig", "from apilens.starlette import instrument_app", "", pyClient, `instrument_app(app, client, app_id=${app})`].join("\n"),
-      };
+        code: ["import os", "", "from apilens import ApiLensClient, ApiLensConfig", "from apilens.starlette import instrument_app", "", pyClient, `instrument_app(app, client, app_id=${app})`].join("\n"),
+      });
     case "litestar":
-      return {
+      return s({
         install: 'pip install "apilenss[litestar]"',
         file: "app.py",
         code: [
+          "import os",
+          "",
           "from apilens import ApiLensClient, ApiLensConfig, ApiLensPlugin",
           "",
           pyClient,
@@ -163,27 +173,27 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
           `    plugins=[ApiLensPlugin(client=client, app_id=${app})],`,
           ")",
         ].join("\n"),
-      };
+      });
     case "blacksheep":
-      return {
+      return s({
         install: 'pip install "apilenss[blacksheep]"',
         file: "app.py",
-        code: ["from apilens import ApiLensClient, ApiLensConfig", "from apilens.blacksheep import instrument_app", "", pyClient, `instrument_app(app, client, app_id=${app})`].join("\n"),
-      };
+        code: ["import os", "", "from apilens import ApiLensClient, ApiLensConfig", "from apilens.blacksheep import instrument_app", "", pyClient, `instrument_app(app, client, app_id=${app})`].join("\n"),
+      });
     case "express":
-      return {
+      return s({
         install: "npm install apilens-js-sdk",
         file: "app.js",
-        code: ['import { useApiLens } from "apilens-js-sdk";', "", "useApiLens(app, {", ...nodeOpts, "});"].join("\n"),
-      };
+        code: ['import { useApiLens } from "apilens-js-sdk";', "", "// Before your routes", "useApiLens(app, {", ...nodeOpts, "});"].join("\n"),
+      });
     case "fastify":
-      return {
+      return s({
         install: "npm install apilens-js-sdk",
         file: "app.js",
-        code: ['import { apiLensFastify } from "apilens-js-sdk/fastify";', "", "await app.register(apiLensFastify, {", ...nodeOpts, "});"].join("\n"),
-      };
+        code: ['import { apiLensFastify } from "apilens-js-sdk/fastify";', "", "// Before your routes", "await app.register(apiLensFastify, {", ...nodeOpts, "});"].join("\n"),
+      });
     case "nestjs":
-      return {
+      return s({
         install: "npm install apilens-js-sdk",
         file: "app.module.ts",
         code: [
@@ -198,27 +208,27 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
           "})",
           "export class AppModule {}",
         ].join("\n"),
-      };
+      });
     case "koa":
-      return {
+      return s({
         install: "npm install apilens-js-sdk",
         file: "app.js",
-        code: ['import { apiLensKoa } from "apilens-js-sdk/koa";', "", "app.use(apiLensKoa({", ...nodeOpts, "}));"].join("\n"),
-      };
+        code: ['import { apiLensKoa } from "apilens-js-sdk/koa";', "", "// Before your routes", "app.use(apiLensKoa({", ...nodeOpts, "}));"].join("\n"),
+      });
     case "hono":
-      return {
+      return s({
         install: "npm install apilens-js-sdk",
         file: "app.ts",
-        code: ['import { instrumentHono } from "apilens-js-sdk/hono";', "", "instrumentHono(app, {", ...nodeOpts, "});"].join("\n"),
-      };
+        code: ['import { instrumentHono } from "apilens-js-sdk/hono";', "", "// Before your routes", "instrumentHono(app, {", ...nodeOpts, "});"].join("\n"),
+      });
     case "spring":
-      return {
+      return s({
         install: "ai.apilens:apilens-java-sdk:0.1.0",
         file: "application.properties",
-        code: [`apilens.api-key=${apiKey}`, `apilens.app-id=${appName}`, `apilens.environment=${environment}`, ...(custom ? [`apilens.base-url=${base}`] : [])].join("\n"),
-      };
+        code: ["apilens.api-key=${APILENS_API_KEY}", `apilens.app-id=${appName}`, `apilens.environment=${environment}`, ...(custom ? [`apilens.base-url=${base}`] : [])].join("\n"),
+      });
     default:
-      return { install: "", file: "", code: "" };
+      return { install: "", env: "", file: "", code: "" };
   }
 }
 
@@ -229,6 +239,9 @@ export const STILL_WAITING_MS = 120_000;
 /** What `GET /api/projects/<p>/connect-status?app=` answers when it worked. */
 export interface ConnectStatusBody {
   app: { id: string; slug: string; name: string } | null;
+  /** The app's SDK started (data or a heartbeat arrived) since step 3 opened. */
+  connected?: boolean;
+  /** A request arrived since step 3 opened, in the wizard's environment. */
   received: boolean;
   rejection: { reason: string; records: number } | null;
 }
@@ -236,14 +249,15 @@ export interface ConnectStatusBody {
 export type ConnectState = "starting" | "connected" | "still-waiting" | "refused" | "received";
 
 /**
- * The status line of step 3. A first request wins over everything; a refusal of this app's name
- * comes next (the data is being dropped); an app that exists is connected; with nothing at all
- * for two minutes the checklist shows.
+ * The status line of step 3. A first request since the step opened wins over everything; a refusal
+ * of this app's name comes next (the data is being dropped); an app whose SDK started since the step
+ * opened is connected (an app that only existed before is not); with nothing at all for two minutes
+ * the checklist shows.
  */
 export function connectState(body: ConnectStatusBody | null, elapsedMs: number): ConnectState {
   if (body?.received) return "received";
   if (body?.rejection) return "refused";
-  if (body?.app) return "connected";
+  if (body?.app && body.connected !== false) return "connected";
   return elapsedMs >= STILL_WAITING_MS ? "still-waiting" : "starting";
 }
 
