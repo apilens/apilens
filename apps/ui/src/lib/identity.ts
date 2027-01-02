@@ -1357,7 +1357,7 @@ export interface TraceRead {
   trace_id: string;
   spans: TraceSpan[] | null;
   logs: TraceLog[] | null;
-  /** The API requests of the trace, oldest first (at most 20). Absent from older servers. */
+  /** The API requests of the trace, in the order they started (at most 20). Absent from older servers. */
   requests?: TraceRequest[] | null;
   truncated: boolean;
   /** What the trace is, with the reason the stored data gives. Absent from older servers. */
