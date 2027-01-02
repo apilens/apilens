@@ -36,7 +36,7 @@ type traceSummaryOutput struct {
 		HTTPCalls      uint64        `json:"http_calls" doc:"Outbound HTTP calls among the stored spans."`
 		HTTPMs         float64       `json:"http_ms" doc:"Their summed duration, in milliseconds."`
 
-		Requests          []traceRequest            `json:"requests" nullable:"false" doc:"API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace."`
+		Requests          []traceRequest            `json:"requests" nullable:"false" doc:"API requests of the trace in the project, in the order they started (at most 20). The first is usually the request that started the trace."`
 		Attribution       traceAttribution          `json:"attribution" doc:"What the trace is: the trace of an API request, of a background job, or of neither, with the reason when the stored data gives one."`
 		PerformanceIssues []TracePerformanceFinding `json:"performance_issues" nullable:"false" doc:"Performance findings in the trace, in span order, each on its offender span and with its Issue (at most 50). Empty until the trace has been scanned, a few minutes after it was stored."`
 

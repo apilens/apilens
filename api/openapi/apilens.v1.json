@@ -24823,7 +24823,7 @@
             "type": "array"
           },
           "requests": {
-            "description": "API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace.",
+            "description": "API requests of the trace in the project, in the order they started (at most 20). The first is usually the request that started the trace.",
             "items": {
               "$ref": "#/components/schemas/TraceRequest"
             },
@@ -25359,7 +25359,7 @@
             "type": "string"
           },
           "requests": {
-            "description": "API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace.",
+            "description": "API requests of the trace in the project, in the order they started (at most 20). The first is usually the request that started the trace.",
             "items": {
               "$ref": "#/components/schemas/TraceRequest"
             },
