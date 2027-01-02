@@ -33,6 +33,7 @@ import {
   shareText,
   shownKinds,
   sortRows,
+  detailApi,
   clearRowFilters,
   rowsFiltered,
   timeSpent,
@@ -60,12 +61,12 @@ describe("URL state", () => {
     for (const kind of KINDS) {
       const url = {
         range: "7d", from: "2026-12-26T10:00:00Z", to: "2026-12-27T10:00:00Z", env: "staging", app: APP, method: "POST", path: "/v1/charges",
-        dep: kind, failed_only: "1", system: "kafka", target: "orders", op: "PUBLISH", order: "p95", sel_kind: kind, sel_system: "kafka", sel_target: "orders", sel_op: "PUBLISH", calls: "latest", failed: "1",
+        dep: kind, failed_only: "1", system: "kafka", target: "orders", op: "PUBLISH", order: "p95", tab: "apps", sel_kind: kind, sel_system: "kafka", sel_target: "orders", sel_op: "PUBLISH", calls: "latest", failed: "1",
       };
       const q = parse(url);
       expect(q).toEqual({
         range: "7d", from: url.from, to: url.to, env: "staging", app: APP, method: "POST", path: "/v1/charges",
-        dep: kind, open: id(kind, "kafka", "orders", "PUBLISH"), sort: "latest", failed: true, failedOnly: true, system: "kafka", target: "orders", operation: "PUBLISH", order: "p95",
+        dep: kind, open: id(kind, "kafka", "orders", "PUBLISH"), sort: "latest", failed: true, failedOnly: true, system: "kafka", target: "orders", operation: "PUBLISH", order: "p95", tab: "apps",
       });
       expect(Object.fromEntries(new URLSearchParams(dependenciesSearch(q)))).toEqual(url);
       expect(again(q)).toEqual(q);
@@ -73,7 +74,7 @@ describe("URL state", () => {
   });
 
   it("2. reads the default environment, and all of them for env=all", () => {
-    expect(BASE).toEqual({ range: "24h", from: "", to: "", env: "production", app: "", method: "", path: "", dep: "", open: null, sort: "slowest", failed: false, failedOnly: false, system: "", target: "", operation: "", order: "total" });
+    expect(BASE).toEqual({ range: "24h", from: "", to: "", env: "production", app: "", method: "", path: "", dep: "", open: null, sort: "slowest", failed: false, failedOnly: false, system: "", target: "", operation: "", order: "total", tab: "overview" });
     const all = parse({ env: "all" });
     expect(all).toEqual({ ...BASE, env: "" });
     expect(dependenciesHref("shop", all)).toBe("/project/shop/dependencies?env=all");
@@ -361,5 +362,27 @@ describe("table order and filters of the rows", () => {
     expect(clearFilters({ ...q, dep: "db" })).toEqual({ ...BASE, order: "calls" });
     // An unknown order is the default, and a value longer than the API takes is not read.
     expect(parse({ order: "nope", system: "x".repeat(65) })).toEqual(BASE);
+  });
+});
+
+describe("the drawer's tab", () => {
+  const open = { sel_kind: "http", sel_system: "http", sel_target: "api.stripe.com", sel_op: "POST" };
+  it("33. is in the URL only with a dependency open, Overview left out, and no read depends on it", () => {
+    expect(parse({ ...open, tab: "endpoints" }).tab).toBe("endpoints");
+    expect(parse({ tab: "endpoints" }).tab).toBe("overview");
+    expect(parse({ ...open, tab: "nope" }).tab).toBe("overview");
+    expect(dependenciesSearch(parse({ ...open, tab: "overview" }))).not.toContain("tab=");
+    expect(closeDrawer(parse({ ...open, tab: "apps" })).tab).toBe("overview");
+    const onTab = parse({ ...open, tab: "calls", calls: "latest" });
+    expect(callsKey("shop", onTab)).toBe(callsKey("shop", { ...onTab, tab: "overview" }));
+    expect(dependenciesApi("shop", onTab, "calls")).not.toContain("tab=");
+    expect(viewKey("shop", onTab)).toBe(viewKey("shop", BASE));
+  });
+
+  it("34. names the detail read by time, scope and dependency, without the calls' choices, the kind or the row filters", () => {
+    const q = parse({ ...open, range: "7d", dep: "http", tab: "apps", calls: "latest", failed: "1", system: "x", order: "calls" });
+    expect(detailApi("shop", q, "endpoints")).toBe(
+      "/api/projects/shop/dependencies/detail?range=7d&env=production&sel_kind=http&sel_system=http&sel_target=api.stripe.com&sel_op=POST&part=endpoints",
+    );
   });
 });

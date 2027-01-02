@@ -2,8 +2,18 @@
 // the list with its "was anything counted?" check, the summary and the example calls. Client
 // components import only the answer types, with `import type`.
 import "server-only";
-import { type DependenciesQuery, type DependencyId, type ExampleCall, callTitle, explorerQuery, hasFilters } from "./dependencies";
-import { type Dependencies, type DependencyApp, type DependencyLatencyRow, type DependencyTimeseries, type IdentityClient, identity } from "./identity";
+import { type DependenciesQuery, type DependencyId, type ExampleCall, callTitle, dependencyKey, explorerQuery, hasFilters } from "./dependencies";
+import {
+  type Dependencies,
+  type DependencyApp,
+  type DependencyEndpoint,
+  type DependencyFilterQuery,
+  type DependencyLatencyRow,
+  type DependencyStatusCodes,
+  type DependencyTimeseries,
+  type IdentityClient,
+  identity,
+} from "./identity";
 import { type ServerSession, isSessionExpired } from "./server-session";
 import { scopeParams } from "./traces";
 import { STORED_CHECK_MS, logReadFailure } from "./traces-read";
@@ -24,11 +34,47 @@ export type TimeseriesAnswer = { ok: true } & DependencyTimeseries;
 export type AppsAnswer = { ok: true; apps: DependencyApp[] };
 export type LatencyAnswer = { ok: true; dependencies: DependencyLatencyRow[] };
 
+/** The drawer's Overview of one dependency: its calls over time, and the estimates that failed or do not apply as null. */
+export interface DependencyOverview {
+  timeseries: DependencyTimeseries;
+  /** From stored spans; null when none is stored, "failed" when the read failed. */
+  latency: DependencyLatencyRow | null | "failed";
+  /** HTTP only; null for another kind, "failed" when the read failed. */
+  status: DependencyStatusCodes | null | "failed";
+}
+/** One app's calls to the open dependency. */
+export interface DependencyAppCalls {
+  app_id: string;
+  name: string;
+  calls: number;
+  errors: number;
+  total_ms: number;
+}
+export type OverviewAnswer = { ok: true } & DependencyOverview;
+export type EndpointsAnswer = { ok: true; endpoints: DependencyEndpoint[]; more: number };
+export type AppCallsAnswer = { ok: true; apps: DependencyAppCalls[]; more: number };
+
+/** How many endpoints the drawer lists, and how many apps it reads, the busiest first. */
+const ENDPOINTS_LIMIT = 50;
+const APPS_LIMIT = 10;
+
 /** How many example calls the drawer lists. */
 const CALLS_LIMIT = 20;
 
 type Session = Pick<ServerSession, "call">;
-type Client = Pick<IdentityClient, "dependencies" | "dependencySpans" | "dependencyTimeseries" | "dependencyApps" | "dependencyLatency">;
+type Client = Pick<
+  IdentityClient,
+  "dependencies" | "dependencySpans" | "dependencyTimeseries" | "dependencyApps" | "dependencyLatency" | "dependencyStatusCodes" | "dependencyEndpoints"
+>;
+
+/** The filter that names one dependency. Otherwise the API takes an empty target for every target. */
+const oneDependency = ({ kind, system, target, operation }: DependencyId) => ({
+  kind,
+  system,
+  target,
+  has_target: true,
+  ...(operation ? { operation } : {}),
+}) satisfies DependencyFilterQuery;
 
 /** The time, environment, app and endpoint, which every read takes. */
 const scoped = (q: DependenciesQuery) => ({ ...scopeParams(explorerQuery(q)), ...(q.path ? { method: q.method, path: q.path } : {}) });
@@ -94,18 +140,12 @@ export async function readLatency(session: Session, project: string, q: Dependen
  * hold a customer's statements and URLs, and stay here.
  */
 export async function readCalls(session: Session, project: string, q: DependenciesQuery & { open: DependencyId }, client: Client = identity()): Promise<ExampleCall[]> {
-  const { kind, system, target, operation } = q.open;
   const { spans } = await session.call((o) =>
     client.dependencySpans(
       project,
       {
         ...scoped(q),
-        kind,
-        system,
-        target,
-        // Otherwise the API takes an empty target for every target.
-        has_target: true,
-        ...(operation ? { operation } : {}),
+        ...oneDependency(q.open),
         ...(q.failed ? { status: "error" } : {}),
         sort: q.sort,
         limit: CALLS_LIMIT,
@@ -123,4 +163,47 @@ export async function readCalls(session: Session, project: string, q: Dependenci
     method: s.method,
     path: s.path,
   }));
+}
+
+/**
+ * The drawer's Overview: the open dependency's calls over time (exact), its per-call percentiles and,
+ * for HTTP, its status codes (estimates from stored spans). Only the time series must succeed.
+ */
+export async function readOverview(session: Session, project: string, q: DependenciesQuery & { open: DependencyId }, client: Client = identity()): Promise<DependencyOverview> {
+  const one = oneDependency(q.open);
+  const settle = <T>(p: Promise<T>): Promise<T | "failed"> =>
+    p.catch((err) => {
+      if (isSessionExpired(err)) throw err;
+      logReadFailure("dependencies/detail", err);
+      return "failed" as const;
+    });
+  const { kind: _kind, ...notKind } = one;
+  const [timeseries, latency, status] = await Promise.all([
+    session.call((o) => client.dependencyTimeseries(project, { ...scoped(q), ...one }, o)),
+    settle(session.call((o) => client.dependencyLatency(project, { ...scoped(q), kind: q.open.kind }, o)).then((l) => (l.dependencies ?? []).find((d) => dependencyKey(d) === dependencyKey(q.open)) ?? null)),
+    q.open.kind === "http" ? settle(session.call((o) => client.dependencyStatusCodes(project, { ...scoped(q), ...notKind }, o))) : Promise.resolve(null),
+  ]);
+  return { timeseries, latency, status };
+}
+
+/** The endpoints that call the open dependency, by its time in them. */
+export async function readEndpoints(session: Session, project: string, q: DependenciesQuery & { open: DependencyId }, client: Client = identity()): Promise<{ endpoints: DependencyEndpoint[]; more: number }> {
+  const { endpoints, more } = await session.call((o) => client.dependencyEndpoints(project, { ...scoped(q), ...oneDependency(q.open), limit: ENDPOINTS_LIMIT }, o));
+  return { endpoints: endpoints ?? [], more: more ?? 0 };
+}
+
+/**
+ * Which apps call the open dependency. The apps read has no dependency filter, so the busiest apps
+ * (at most ten; only the app filter's own, when set) each read the dependency's totals.
+ */
+export async function readAppCalls(session: Session, project: string, q: DependenciesQuery & { open: DependencyId }, client: Client = identity()): Promise<{ apps: DependencyAppCalls[]; more: number }> {
+  const all = (await readApps(session, project, q, client)).filter((a) => !q.app || a.app_id === q.app);
+  const busiest = [...all].sort((a, b) => b.dependency_ms - a.dependency_ms || b.requests - a.requests).slice(0, APPS_LIMIT);
+  const one = oneDependency(q.open);
+  const totals = await Promise.all(busiest.map((a) => session.call((o) => client.dependencyTimeseries(project, { ...scoped({ ...q, app: a.app_id }), ...one }, o))));
+  const apps = busiest
+    .map((a, i) => ({ app_id: a.app_id, name: a.name, calls: totals[i].totals.calls, errors: totals[i].totals.errors, total_ms: totals[i].totals.total_ms }))
+    .filter((a) => a.calls > 0)
+    .sort((a, b) => b.total_ms - a.total_ms || b.calls - a.calls);
+  return { apps, more: Math.max(0, all.length - busiest.length) };
 }

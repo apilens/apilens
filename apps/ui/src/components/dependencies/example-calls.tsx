@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { type RefObject, useEffect, useId, useRef } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type RefObject, useEffect, useId, useRef } from "react";
 import {
   type CallSort,
+  DRAWER_TABS,
+  type DependenciesQuery,
   type DependencyId,
+  type DependencyTab,
   type ExampleCall,
   callDuration,
   callHref,
@@ -16,11 +19,12 @@ import {
   mixesOperations,
   timeSpent,
 } from "@/lib/dependencies";
-import type { DependencyRow } from "@/lib/identity";
+import type { DependencyRow, NamedApp } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { DrawerSheet } from "../explore/drawer-sheet";
 import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
+import { AppsTab, EndpointsTab, OverviewTab } from "./drawer-tabs";
 
 /** Rows drawn while the calls are read. */
 const BONES = 6;
@@ -31,13 +35,33 @@ const SORTS: readonly { sort: CallSort; label: string }[] = [
 /** A menu or dialog that is open, other than the drawer. It takes Escape first. */
 const OPEN_MENU = '[role="dialog"]:not(.dpx-drawer), [role="menu"], dialog[open]';
 
+/** ←/→, Home and End between the tabs, as in Explore's request drawer. */
+function moveTab(key: string, current: DependencyTab): DependencyTab | null {
+  const tabs = DRAWER_TABS.map((t) => t.tab);
+  const i = tabs.indexOf(current);
+  if (key === "ArrowRight") return tabs[(i + 1) % tabs.length];
+  if (key === "ArrowLeft") return tabs[(i - 1 + tabs.length) % tabs.length];
+  if (key === "Home") return tabs[0];
+  if (key === "End") return tabs[tabs.length - 1];
+  return null;
+}
+
 /**
- * One dependency in Explore's drawer (Figma 645:2158): its numbers from the table's row, then stored
- * calls to it, each a link to its trace with its span selected. Another row changes what it shows.
+ * One dependency in Explore's drawer (Figma 645:2158): its numbers from the table's row, then the
+ * tabs Overview (calls over time, percentiles, status codes), Endpoints, Apps and Example calls,
+ * each a link to its trace with its span selected. Another row, or j / k, changes what it shows.
  * ×, Escape and a click elsewhere on the page close it.
  */
 export function ExampleCalls({
   project,
+  query,
+  apps,
+  href,
+  onGo,
+  onTab,
+  canPrev,
+  canNext,
+  onMove,
   dependency: d,
   rows,
   calls,
@@ -52,6 +76,18 @@ export function ExampleCalls({
   onDismiss,
 }: {
   project: string;
+  /** The page's state, whose time and scope the tabs read. */
+  query: DependenciesQuery;
+  /** The project's apps, for the Apps tab's names. */
+  apps: readonly NamedApp[];
+  href: (next: DependenciesQuery) => string;
+  /** Endpoints' and apps' links: the page in that state. */
+  onGo: (next: DependenciesQuery) => void;
+  onTab: (tab: DependencyTab) => void;
+  canPrev: boolean;
+  canNext: boolean;
+  /** Previous (-1) or next (1) dependency of the table. */
+  onMove: (by: -1 | 1) => void;
   dependency: DependencyId;
   /** The table's rows; null while it has none. */
   rows: readonly DependencyRow[] | null;
@@ -99,6 +135,37 @@ export function ExampleCalls({
     { label: "Total time", value: row && timeSpent(row.total_ms) },
   ];
 
+  const tab = query.tab;
+  const onTabKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const next = moveTab(e.key, tab);
+    if (next === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onTab(next);
+    document.getElementById(`${id}-${next}-tab`)?.focus();
+  };
+
+  const callsPanel = (
+    <section aria-labelledby={`${id}-calls`}>
+      <div className="dpx-calls__head">
+        <h3 id={`${id}-calls`}>Example calls</h3>
+        <div className="dpx-calls__sort" role="group" aria-label="Order">
+          {SORTS.map((s) => (
+            <button key={s.sort} type="button" className="dpx-chip" aria-pressed={sort === s.sort} onClick={() => onSort(s.sort)}>
+              {s.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="dpx-chip" aria-pressed={onlyFailed} onClick={() => onOnlyFailed(!onlyFailed)}>
+          Failed only
+        </button>
+      </div>
+      <p className="dpx-note">From stored traces, so this is a sample. Select a call to open its trace.</p>
+      {mixesOperations(d, rows ?? []) ? <p className="dpx-note">This dependency has no operation name, so other operations may be listed.</p> : null}
+      <CallList project={project} calls={calls} failed={failed} onlyFailed={onlyFailed} onRetry={onRetry} />
+    </section>
+  );
+
   return (
     <DrawerSheet label={dependencyTitle(d)} rows=".trx-table tbody tr" className="dpx-drawer" onClose={onDismiss}>
       <div className="exd">
@@ -120,34 +187,54 @@ export function ExampleCalls({
             </div>
           ))}
         </dl>
-        <section className="dpx-drawer__body" aria-labelledby={`${id}-calls`}>
-          <div className="dpx-calls__head">
-            <h3 id={`${id}-calls`}>Example calls</h3>
-            {isGrouped(d) ? null : (
-              <>
-                <div className="dpx-calls__sort" role="group" aria-label="Order">
-                  {SORTS.map((s) => (
-                    <button key={s.sort} type="button" className="dpx-chip" aria-pressed={sort === s.sort} onClick={() => onSort(s.sort)}>
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-                <button type="button" className="dpx-chip" aria-pressed={onlyFailed} onClick={() => onOnlyFailed(!onlyFailed)}>
-                  Failed only
-                </button>
-              </>
-            )}
+        {isGrouped(d) ? (
+          <div className="dpx-drawer__body">
+            <p className="dpx-note">These are many small dependencies counted together, so there is nothing more to show for them one by one.</p>
           </div>
-          {isGrouped(d) ? (
-            <p className="dpx-note">These are many small dependencies counted together, so there are no example calls.</p>
-          ) : (
-            <>
-              <p className="dpx-note">From stored traces, so this is a sample. Select a call to open its trace.</p>
-              {mixesOperations(d, rows ?? []) ? <p className="dpx-note">This dependency has no operation name, so other operations may be listed.</p> : null}
-              <CallList project={project} calls={calls} failed={failed} onlyFailed={onlyFailed} onRetry={onRetry} />
-            </>
-          )}
-        </section>
+        ) : (
+          <>
+            <div className="exd-menu dpx-tabs" role="tablist" aria-label="Dependency details" aria-orientation="horizontal" onKeyDown={onTabKey}>
+              {DRAWER_TABS.map((t) => (
+                <button
+                  key={t.tab}
+                  type="button"
+                  role="tab"
+                  id={`${id}-${t.tab}-tab`}
+                  aria-controls={`${id}-panel`}
+                  aria-selected={tab === t.tab}
+                  tabIndex={tab === t.tab ? 0 : -1}
+                  onClick={() => onTab(t.tab)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="dpx-drawer__body" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}-tab`} tabIndex={0}>
+              {tab === "overview" ? (
+                <OverviewTab project={project} query={query} />
+              ) : tab === "endpoints" ? (
+                <EndpointsTab project={project} query={query} href={href} onGo={onGo} />
+              ) : tab === "apps" ? (
+                <AppsTab project={project} query={query} href={href} onGo={onGo} apps={apps} />
+              ) : (
+                callsPanel
+              )}
+            </div>
+          </>
+        )}
+        <footer className="exd-foot">
+          <span className="exd-keys">j k to move · Esc to close</span>
+          <Tip label="Previous dependency" keys={["K"]}>
+            <button type="button" className="exd-nav" aria-label="Previous dependency" aria-keyshortcuts="K" disabled={!canPrev} onClick={() => onMove(-1)}>
+              <Icon name="chevronUp" />
+            </button>
+          </Tip>
+          <Tip label="Next dependency" keys={["J"]}>
+            <button type="button" className="exd-nav" aria-label="Next dependency" aria-keyshortcuts="J" disabled={!canNext} onClick={() => onMove(1)}>
+              <Icon name="chevronDown" />
+            </button>
+          </Tip>
+        </footer>
       </div>
     </DrawerSheet>
   );
