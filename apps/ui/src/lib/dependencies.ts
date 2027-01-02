@@ -4,6 +4,7 @@
 //
 // The numbers are counted by the SDK on every request. Example calls come from stored traces, which
 // are a sample.
+import { csvField } from "./explore-detail";
 import { formatPercent, ratio } from "./format";
 import type { Dependencies, DependencyKind, DependencyKindTotal, DependencyRow, DependencySpan, DependencyTime, DependencyTimeseries, QueryRange, RequestTimeline } from "./identity";
 import { projectHref } from "./routes";
@@ -365,4 +366,37 @@ export function wider(q: DependenciesQuery): { label: string; query: Dependencie
 export function footerText(shown: number, more: number): string {
   const all = `${count(shown + more)} ${shown + more === 1 ? "dependency" : "dependencies"}`;
   return more > 0 ? `Showing the top ${count(shown)} of ${all} by total time` : all;
+}
+
+/** The fields an export writes for each dependency, as the API names them. */
+export const DEPENDENCY_EXPORT_COLUMNS = [
+  "kind",
+  "system",
+  "target",
+  "operation",
+  "requests",
+  "calls",
+  "errors",
+  "calls_per_request",
+  "avg_ms",
+  "max_ms",
+  "total_ms",
+  "share_of_request_ms",
+  "share_of_requests",
+] as const satisfies readonly (keyof DependencyRow)[];
+
+/** The rows the table shows, as CSV, one dependency each. */
+export function dependenciesCsv(rows: readonly DependencyRow[]): string {
+  const lines = [DEPENDENCY_EXPORT_COLUMNS.join(",")];
+  for (const r of rows) lines.push(DEPENDENCY_EXPORT_COLUMNS.map((c) => csvField(r[c])).join(","));
+  return `${lines.join("\r\n")}\r\n`;
+}
+
+/** The rows the table shows, as pretty JSON, only the exported fields. */
+export function dependenciesJson(rows: readonly DependencyRow[]): string {
+  return JSON.stringify(
+    rows.map((r) => Object.fromEntries(DEPENDENCY_EXPORT_COLUMNS.map((c) => [c, r[c] ?? null]))),
+    null,
+    2,
+  );
 }

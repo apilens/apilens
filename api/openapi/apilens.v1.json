@@ -4516,7 +4516,8 @@
               "consumers",
               "apps",
               "logs",
-              "traces"
+              "traces",
+              "dependencies"
             ],
             "type": "string"
           }
@@ -22339,7 +22340,8 @@
               "consumers",
               "apps",
               "logs",
-              "traces"
+              "traces",
+              "dependencies"
             ],
             "type": "string"
           },
@@ -46047,7 +46049,8 @@
                 "consumers",
                 "apps",
                 "logs",
-                "traces"
+                "traces",
+                "dependencies"
               ],
               "type": "string"
             }

@@ -5,6 +5,7 @@ import { exportFileName } from "@/lib/explore-detail";
 import type { TraceRow } from "@/lib/identity";
 import { type TracesQuery, askRoute, tracesApi, tracesCsv, tracesJson } from "@/lib/traces";
 import type { TraceListAnswer } from "@/lib/traces-read";
+import { ColumnsToggleMenu } from "../explore/columns-toggle-menu";
 import { download } from "../explore/export-dialog";
 import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
@@ -14,55 +15,18 @@ import { TRACE_COLUMNS, type TraceColumn } from "./trace-table";
 /** How many of the newest traces an export can read (pages of the list, 50 each). */
 const EXPORT_LIMITS = [100, 500, 1000] as const;
 
-/**
- * Columns, Explore's menu (Popover/Explore/Columns) for the trace table: tick a column to show or
- * hide it; Time and Trace always show. Remembered in this browser by the page.
- */
+/** Columns for the trace table (ColumnsToggleMenu): Time and Trace always show. */
 export function TraceColumnsMenu({ hidden, onHidden }: { hidden: readonly TraceColumn[]; onHidden: (next: TraceColumn[]) => void }) {
-  const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      <Tip label="Columns">
-        <button ref={trigger} type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn" aria-haspopup="dialog" aria-expanded={open} aria-label="Columns" onClick={() => setOpen((o) => !o)}>
-          <Icon name="columns" />
-          Columns
-        </button>
-      </Tip>
-      <PopMenu open={open} onClose={() => setOpen(false)} triggerRef={trigger} label="Columns" role="dialog" id={`${id}-pop`} align="end" width={240} className="exm-pop">
-        <div className="exm-cols">
-          <p className="exm-cols__head" id={`${id}-cols`}>
-            Columns
-          </p>
-          <ul className="exm-cols__list" aria-labelledby={`${id}-cols`}>
-            {[
-              { id: "time", label: "Time", fixed: true },
-              { id: "trace", label: "Trace", fixed: true },
-            ]
-              .concat(TRACE_COLUMNS.map((c) => ({ ...c, fixed: false })))
-              .map((c) => (
-                <li key={c.id} className={`exm-cols__item${c.fixed ? " is-fixed" : ""}`}>
-                  <label className="exm-cols__label">
-                    <input
-                      type="checkbox"
-                      checked={c.fixed || !hidden.includes(c.id as TraceColumn)}
-                      disabled={c.fixed}
-                      onChange={(e) => onHidden(e.target.checked ? hidden.filter((h) => h !== c.id) : [...hidden, c.id as TraceColumn])}
-                    />
-                    <span className="exm-cols__name">{c.label}</span>
-                  </label>
-                  {c.fixed ? <span className="exm-cols__note">always on</span> : null}
-                </li>
-              ))}
-          </ul>
-          <hr />
-          <button type="button" className="exm-cols__reset" onClick={() => onHidden([])}>
-            Reset columns
-          </button>
-        </div>
-      </PopMenu>
-    </>
+    <ColumnsToggleMenu
+      fixed={[
+        { id: "time", label: "Time" },
+        { id: "trace", label: "Trace" },
+      ]}
+      columns={TRACE_COLUMNS}
+      hidden={hidden}
+      onHidden={onHidden}
+    />
   );
 }
 

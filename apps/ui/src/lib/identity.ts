@@ -2351,7 +2351,7 @@ export interface LogFields {
 }
 
 /** The dashboard surfaces a saved view belongs to. */
-export type SavedViewSurface = "explore" | "endpoints" | "errors" | "performance" | "consumers" | "apps" | "logs" | "traces";
+export type SavedViewSurface = "explore" | "endpoints" | "errors" | "performance" | "consumers" | "apps" | "logs" | "traces" | "dependencies";
 
 /** A saved view (`/projects/{project}/views`): a named filter state of one surface, private or shared. */
 export interface SavedView {

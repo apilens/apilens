@@ -40,6 +40,15 @@
 .trx-table--dependencies th:nth-child(7) { width: 92px; }
 .trx-table--dependencies th:nth-child(8) { width: 124px; }
 .trx-table--dependencies th:nth-child(9) { width: 116px; }
+/* Columns the Columns menu hid (dependency-table.tsx DEPENDENCY_COLUMNS), by their place in the row. */
+.trx-table--dependencies[data-hide~="operation"] :is(th, td):nth-child(2),
+.trx-table--dependencies[data-hide~="calls"] :is(th, td):nth-child(3),
+.trx-table--dependencies[data-hide~="failed"] :is(th, td):nth-child(4),
+.trx-table--dependencies[data-hide~="per_request"] :is(th, td):nth-child(5),
+.trx-table--dependencies[data-hide~="average"] :is(th, td):nth-child(6),
+.trx-table--dependencies[data-hide~="slowest"] :is(th, td):nth-child(7),
+.trx-table--dependencies[data-hide~="share"] :is(th, td):nth-child(8),
+.trx-table--dependencies[data-hide~="total"] :is(th, td):nth-child(9) { display: none; }
 /* Loading rows hold nothing to focus, so the keyboard could not scroll them. */
 .trx-scroll:has(> .trx-table--dependencies[aria-busy="true"]) { overflow: hidden; }
 .trx-table.trx-table--dependencies tbody tr[aria-current="true"] { background: var(--accent-soft); }

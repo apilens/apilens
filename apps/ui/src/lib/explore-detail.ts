@@ -122,7 +122,7 @@ export function toJson(rows: readonly RequestRow[]): string {
 }
 
 /** An export's file name: `apilens-shop-requests-1h-20261105T101500Z.csv`. */
-export function exportFileName(project: string, range: string, now: number, ext: "csv" | "json", what: "requests" | "traces" = "requests"): string {
+export function exportFileName(project: string, range: string, now: number, ext: "csv" | "json", what: "requests" | "traces" | "dependencies" = "requests"): string {
   const stamp = new Date(now).toISOString().replace(/\.\d{3}Z$/, "Z").replaceAll(/[-:]/g, "");
   const safe = (s: string) => s.replaceAll(/[^A-Za-z0-9_.-]+/g, "-").replaceAll(/^-+|-+$/g, "");
   return `apilens-${safe(project)}-${what}-${safe(range)}-${stamp}.${ext}`;

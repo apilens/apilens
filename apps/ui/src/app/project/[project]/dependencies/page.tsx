@@ -4,6 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { type DependenciesFirst, DependenciesView } from "@/components/dependencies/dependencies";
 import { DependenciesMenu } from "@/components/dependencies/facets";
 import { getProjectContext, getSession } from "@/lib/auth/server";
+import { can } from "@/lib/capabilities";
 import { dependenciesHref, isGrouped, parseDependenciesQuery } from "@/lib/dependencies";
 import { readCalls, readDependencies, readSummary, readTimeseries } from "@/lib/dependencies-read";
 import { visibleEnvironments } from "@/lib/environments";
@@ -41,9 +42,21 @@ export default async function DependenciesPage({ params, searchParams }: { param
   };
   const apps = streamedRead(() => session.call((o) => identity().projectApps(project, o))).then((a) => (a ? (a.apps ?? []) : null));
   const environments = streamedRead(() => session.call((o) => identity().listEnvironments(project, o))).then((e) => (e ? visibleEnvironments(e.environments ?? []).map((v) => v.name) : null));
+  // Saved views of Dependencies (surface "dependencies"): the title's views select. A small read, awaited so the title has them.
+  const saved = await streamedRead(() => session.call((o) => identity().listSavedViews(project, "dependencies", o)));
   return (
     <AppShell context={context} project={project} view="dependencies" menu={<DependenciesMenu project={project} defaultEnvironment={fallback} apps={apps} />}>
-      <DependenciesView project={project} first={first} defaultEnvironment={fallback} knownEnvironments={names} environments={environments} apps={apps} />
+      <DependenciesView
+        project={project}
+        first={first}
+        defaultEnvironment={fallback}
+        knownEnvironments={names}
+        environments={environments}
+        apps={apps}
+        views={saved ? (saved.views ?? []) : null}
+        userId={context.user.id}
+        admin={can(context.capabilities, project, "capture.manage")}
+      />
     </AppShell>
   );
 }

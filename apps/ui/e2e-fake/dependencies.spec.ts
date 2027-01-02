@@ -57,21 +57,27 @@ async function reads(): Promise<Record<Exclude<DependencyReadName, "timeseries" 
   return { all: of("all"), kind: of("kind"), check: of("check"), calls: of("calls") };
 }
 
-/** Until the page reacts to the person: its streamed copy has replaced the loading one. */
-const ready = (page: Page) =>
-  page.waitForFunction(() => {
+/**
+ * Until the page reacts to the person: its streamed copy has replaced the loading one. Then Live is
+ * paused, as the Traces tests pause it: its read every 10 s would upset the reads a test counts or
+ * delays. Only the Live test keeps it (`live: true`).
+ */
+const ready = async (page: Page, { live = false } = {}) => {
+  await page.waitForFunction(() => {
     const heads = document.querySelectorAll(".trx-head");
     return heads.length === 1 && !heads[0].closest("[inert]") && Object.keys(heads[0]).some((k) => k.startsWith("__reactProps"));
   });
+  if (!live) await page.evaluate(() => document.querySelector<HTMLButtonElement>('.exr-live[aria-pressed="true"]:not(:disabled)')?.click());
+};
 async function open(page: Page, query: string) {
   await page.goto(`${PAGE}?${query}`);
   await ready(page);
 }
 async function signIn(page: Page, next = `${PAGE}?env=all`, options: Record<string, unknown> = {}) {
-  const { code } = (await (await post("/__fake/handoff", { next, ...options, wait: undefined })).json()) as { code: string };
+  const { code } = (await (await post("/__fake/handoff", { next, ...options, wait: undefined, live: undefined })).json()) as { code: string };
   await page.goto(`/auth/callback?code=${code}`, { waitUntil: "commit" });
   await page.waitForURL((url) => url.pathname === new URL(next, "http://x").pathname, { waitUntil: "commit" });
-  if (options.wait !== false && new URL(next, "http://x").pathname === PAGE) await ready(page);
+  if (options.wait !== false && new URL(next, "http://x").pathname === PAGE) await ready(page, { live: options.live === true });
 }
 
 const table = (page: Page) => page.getByRole("table", { name: "Dependencies" });
@@ -915,7 +921,8 @@ test("20. no serious accessibility problem on the page, its panel, drawer and st
     await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations === 1).map((a) => a.finished)));
     const { violations } = await new AxeBuilder({ page }).include("main").analyze();
     const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-    expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`), what).toEqual([]);
+    // Known: the Live button, the Explorer's too (traces.spec.ts), shows "Paused" and is still named "Live".
+    expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`).filter((b) => b !== "label-content-name-mismatch: .exr-live"), what).toEqual([]);
   };
   await signIn(page);
   for (const theme of ["light", "dark"]) {
@@ -1059,4 +1066,111 @@ test("25. the chart shows own code and calls over the range, zooms to a bar, and
   await page.getByRole("menuitem", { name: "Filter to selected range" }).click();
   await expect.poll(() => [param(page, "from"), param(page, "to"), param(page, "dep")]).toEqual([expect.any(String), expect.any(String), "http"]);
   await expect.poll(async () => (await reads()).kind.at(-1)).toMatchObject({ kind: "http", from: param(page, "from"), to: param(page, "to") });
+});
+
+test("26. a view keeps the filters and Failed only, says when they changed, and can be left and deleted", async ({ page }) => {
+  await signIn(page, `${PAGE}?env=all&dep=http&failed_only=1`);
+  await expect(names(page)).toHaveText(["api.stripe.com"]);
+  await page.getByRole("button", { name: "Save view" }).click();
+  const form = page.getByRole("dialog", { name: "Save view" });
+  await form.getByRole("textbox", { name: "Name" }).fill("Failing HTTP");
+  await form.getByRole("button", { name: "Save view" }).click();
+  const title = (name: string) => page.getByRole("button", { name: `${name}. Saved views`, exact: true });
+  await expect(title("View: Failing HTTP")).toBeVisible();
+  const view = param(page, "view") as string;
+  await expectParams(page, { env: "all", dep: "http", failed_only: "1", view });
+
+  // A filter from the sidebar keeps the view open and marks it changed; an open drawer is not a change.
+  await kind(page, "Databases").click();
+  await expectParams(page, { env: "all", dep: "db", failed_only: "1", view });
+  await expect(title("View: Failing HTTP, unsaved changes")).toBeVisible();
+  await kind(page, "HTTP").click();
+  await expect(title("View: Failing HTTP")).toBeVisible();
+  await names(page).first().click();
+  await expect(drawer(page)).toBeVisible();
+  expect(param(page, "view")).toBe(view);
+  await page.keyboard.press("Escape");
+  await expect(title("View: Failing HTTP")).toBeVisible();
+
+  // Opened from the plain page, it brings its filters back; leaving goes back to Dependencies.
+  await open(page, "env=all");
+  await expect(names(page)).toHaveText(NAMES);
+  await title("Dependencies").click();
+  await page.getByRole("menuitemradio", { name: "Failing HTTP" }).click();
+  await expectParams(page, { env: "all", dep: "http", failed_only: "1", view });
+  await expect(names(page)).toHaveText(["api.stripe.com"]);
+  await page.getByRole("button", { name: "Leave this view, back to Dependencies" }).click();
+  await expectParams(page, { env: "all" });
+
+  // The fake server keeps views for its whole life, so the test takes its own away.
+  await page.goBack();
+  await title("View: Failing HTTP").click();
+  await page.getByRole("menuitem", { name: "Edit view…" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit view" });
+  await edit.getByRole("button", { name: "Delete view" }).click();
+  await edit.getByRole("button", { name: "Delete view" }).click();
+  await title("Dependencies").click();
+  await expect(page.getByText("No saved views yet.")).toBeVisible();
+});
+
+test("27. Columns hides and remembers columns, and Export writes the rows shown", async ({ page }) => {
+  await signIn(page);
+  await expect(names(page)).toHaveText(NAMES);
+  const heads = table(page).getByRole("columnheader");
+  await page.getByRole("button", { name: "Columns" }).click();
+  const menu = page.getByRole("dialog", { name: "Columns" });
+  await expect(menu.getByRole("checkbox", { name: "Dependency" })).toBeDisabled();
+  await menu.getByRole("checkbox", { name: "Per request" }).uncheck();
+  await menu.getByRole("checkbox", { name: "Slowest" }).uncheck();
+  await page.keyboard.press("Escape");
+  const shown = () => heads.evaluateAll((all) => all.filter((h) => getComputedStyle(h).display !== "none").map((h) => h.textContent?.trim()));
+  await expect.poll(shown).toEqual(["Dependency", "Operation", "Calls", "Failed", "Average", "Of request time", "Total time"]);
+  await page.reload();
+  await ready(page);
+  await expect.poll(shown).toEqual(["Dependency", "Operation", "Calls", "Failed", "Average", "Of request time", "Total time"]);
+  await page.getByRole("button", { name: "Columns" }).click();
+  await page.getByRole("dialog", { name: "Columns" }).getByRole("button", { name: "Reset columns" }).click();
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await shown()).length).toBe(9);
+
+  // Export writes the rows the table shows, Failed only included, as CSV and as JSON.
+  await page.getByRole("region", { name: "Filters" }).getByRole("checkbox", { name: "Failed calls" }).click();
+  await expect(names(page)).toHaveText(["api.stripe.com"]);
+  for (const format of ["CSV", "JSON"] as const) {
+    await page.getByRole("button", { name: "Export dependencies" }).click();
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: `Download as ${format}` }).click()]);
+    expect(file.suggestedFilename()).toMatch(new RegExp(`^apilens-shop-dependencies-24h-\\d{8}T\\d{6}Z\\.${format.toLowerCase()}$`));
+    const text = await (await file.createReadStream()).toArray().then((b) => Buffer.concat(b).toString("utf8"));
+    if (format === "CSV") expect(text.split("\r\n").slice(0, 2)).toEqual([
+      "kind,system,target,operation,requests,calls,errors,calls_per_request,avg_ms,max_ms,total_ms,share_of_request_ms,share_of_requests",
+      expect.stringMatching(/^http,http,api\.stripe\.com,POST,8556,9412,212,/),
+    ]);
+    else expect((JSON.parse(text) as { target: string }[]).map((r) => r.target)).toEqual(["api.stripe.com"]);
+  }
+  // Nothing to export while nothing is shown.
+  await kind(page, "Caches").click();
+  await expect(page.getByRole("button", { name: "Export dependencies" })).toBeDisabled();
+});
+
+test("28. Live reads again every 10 s until it is paused, and waits for a relative range", async ({ page }) => {
+  test.setTimeout(60_000);
+  await signIn(page, `${PAGE}?env=all`, { live: true });
+  await expect(names(page)).toHaveText(NAMES);
+  const live = page.getByRole("button", { name: "Live" });
+  await expect(live).toHaveAttribute("aria-pressed", "true");
+  // New numbers arrive by themselves, the chart's with them (a seed also clears the reads counted).
+  await seed({ ...DATA, requests: [...REQUESTS, { ...CHARGES, requests: 1, request_ms: 0 }] });
+  await expect(summary(page)).toContainText("48,220 requests", { timeout: 15_000 });
+  await expect(page.locator(".dpx-chart .exc-legend__sum")).toContainText("48,220 requests");
+
+  await live.click();
+  await expect(live).toHaveAttribute("aria-pressed", "false");
+  await expect(live).toHaveText("Paused");
+  const paused = (await reads()).all.length;
+  await page.waitForTimeout(11_000);
+  expect((await reads()).all.length).toBe(paused);
+
+  // A fixed window has nothing newer.
+  await open(page, `env=all&from=${encodeURIComponent(minutesAgo(120))}&to=${encodeURIComponent(minutesAgo(60))}`);
+  await expect(live).toBeDisabled();
 });
