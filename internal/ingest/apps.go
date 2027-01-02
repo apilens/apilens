@@ -156,8 +156,11 @@ func (e *Edge) resolveBatch(ctx context.Context, signal string, p apikeys.Princi
 			e.logger.Info("app created from ingest", "project_id", p.ProjectID, "app_id", id, "key_id", p.KeyID)
 		}
 	}
+	day := map[appRejectionKey]int64{}
 	for k, n := range envCounts {
 		b.dropped += n
+		// Counted with the app refusals too, so Connect an app can say why nothing arrives.
+		day[appRejectionKey{Reason: ReasonEnvironmentNotAllowed, App: k.ident}] += int64(n)
 		b.report = append(b.report, rejectedApp{
 			AppID: k.ident, Environment: k.env, Records: n, Error: ReasonEnvironmentNotAllowed,
 			Detail: fmt.Sprintf("The API key may not send data for environment '%s'; use a key for that environment or add it to the key's environments", k.env),
@@ -165,7 +168,6 @@ func (e *Edge) resolveBatch(ctx context.Context, signal string, p apikeys.Princi
 		e.records.WithLabelValues(signal, "rejected").Add(float64(n))
 		e.appRejected.WithLabelValues(ReasonEnvironmentNotAllowed).Add(float64(n))
 	}
-	day := map[appRejectionKey]int64{}
 	for ident, rej := range b.rejected {
 		n := counts[ident]
 		b.dropped += n

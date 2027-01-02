@@ -3526,7 +3526,8 @@ export type AppRejectionReason =
   | "app_limit"
   | "app_rate_limit"
   | "invalid_app_name"
-  | "unknown_app";
+  | "unknown_app"
+  | "environment_not_allowed";
 
 /** One app name and reason of `GET /projects/{slug}/app-rejections`. */
 export interface AppRejection {

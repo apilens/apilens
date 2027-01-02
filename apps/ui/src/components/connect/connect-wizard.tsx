@@ -40,6 +40,7 @@ import {
 import type { AppRejectionReason } from "@/lib/identity";
 import { isEmail } from "@/lib/invite-input";
 import { KEY_PLACEHOLDER } from "@/lib/install";
+import { LINKS } from "@/lib/links";
 import { useCan } from "@/lib/permissions";
 import { radioKeyTarget, radioTabStop } from "@/lib/radio-group";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
@@ -321,28 +322,24 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
   const { withReauth, dialog: reauthDialog } = useReauth();
   const [key, setKey] = useState<string | null>(null);
   const [keyError, setKeyError] = useState<string | null>(null);
-  const [, start] = useTransition();
-  const asked = useRef(false);
-  const status = useConnectStatus(project, appName);
+  const [creating, start] = useTransition();
+  const status = useConnectStatus(project, appName, environment);
+  const store = `${KEY_STORE}.${project}`;
 
-  // One key per browser tab: an ingest key that may create apps, shown (masked) in the code below.
-  // It is kept in sessionStorage, so refresh, Back and a new app name reuse it instead of making
-  // another; it is never put in the URL.
+  // A key made here is kept in sessionStorage, so refresh, Back and a new app name reuse it instead
+  // of making another; it is never put in the URL. A new one is made only when asked: opening the
+  // step to look doesn't leave keys behind.
   useEffect(() => {
-    if (asked.current) return;
-    asked.current = true;
-    const store = `${KEY_STORE}.${project}`;
-    let saved: string | null = null;
     try {
-      saved = sessionStorage.getItem(store);
+      const saved = sessionStorage.getItem(store);
+      if (saved) setKey(saved);
     } catch {}
-    if (saved) {
-      setKey(saved);
-      return;
-    }
-    if (!canCreate) return;
+  }, [store]);
+
+  const createKey = () =>
     start(async () => {
-      const result = await withReauth(() => createApiKey(project, { name: `${appName} (Connect an app)`.slice(0, 100), scopes: ["ingest"], canCreateApps: true, appIds: null }));
+      setKeyError(null);
+      const result = await withReauth(() => createApiKey(project, { name: "Connect an app", scopes: ["ingest"], canCreateApps: true, appIds: null }));
       if (result.ok) {
         setKey(result.key.key);
         try {
@@ -350,7 +347,6 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
         } catch {}
       } else if (result.code !== REAUTH_CANCELLED) setKeyError(result.error);
     });
-  }, [canCreate, project, appName, withReauth]);
 
   useEffect(() => {
     if (status.state === "received" && status.body?.app) onReceived(status.body.app.id);
@@ -361,12 +357,30 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
   const reason = status.body?.rejection?.reason as AppRejectionReason | undefined;
   const detail = status.state === "refused" && reason && REJECTION_REASON[reason] ? capitalize(REJECTION_REASON[reason].label) : text.detail;
   const host = hostOf(ingestUrl);
+  const docs = LINKS.docs.replace(/\/$/, "");
 
   return (
     <Section title="Install the SDK" lead="Paste this, then restart your app.">
-      <CopyValue value={snippet.install} label="install command" className="cn-install" />
-      <CodeBlock snippet={{ id: "code", title: snippet.file, code: snippet.code }} secret={key ?? undefined} />
-      {!canCreate ? <p className="cn-hint">You can’t create ingest keys here. Ask a project admin for one and put it where the code says {KEY_PLACEHOLDER}.</p> : null}
+      <CopyValue value={snippet.install} label={framework === "spring" ? "Maven dependency" : "install command"} className="cn-install" />
+      {framework === "spring" ? (
+        <p className="cn-hint">
+          The Java SDK isn’t on Maven Central yet: build it once into your local Maven repository.{" "}
+          <a className="cp-link" href={`${docs}/setup-guides/spring-mvc`} target="_blank" rel="noreferrer">
+            How to build it
+          </a>
+        </p>
+      ) : null}
+      <CodeBlock snippet={{ id: "env", title: "Your app’s environment", code: snippet.env }} secret={key ?? undefined} />
+      {!key && canCreate ? (
+        <p className="cn-hint">
+          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={createKey} disabled={creating}>
+            Create an ingest key
+          </button>{" "}
+          A project key that can send data and create apps. Or use one you have in place of {KEY_PLACEHOLDER}.
+        </p>
+      ) : null}
+      <CodeBlock snippet={{ id: "code", title: snippet.file, code: snippet.code }} />
+      {!canCreate ? <p className="cn-hint">You can’t create ingest keys here. Ask a project admin for one and set it as APILENS_API_KEY.</p> : null}
       {keyError ? (
         <p className="ob-err" role="alert">
           {keyError}
@@ -379,7 +393,7 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
       </div>
       {status.state === "still-waiting" ? (
         <ul className="cn-checks">
-          <li>Restarted the app after adding the code</li>
+          <li>Set APILENS_API_KEY and restarted the app after adding the code</li>
           <li>Sent at least one request to your API</li>
           <li>Your server can reach {host}</li>
         </ul>
@@ -387,20 +401,42 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
       {status.state === "refused" ? (
         <div className="cn-fix">
           <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onBack}>
-            Use another name
+            {reason === "environment_not_allowed" ? "Use another environment" : "Use another name"}
           </button>
           <Link className="ah-btn ah-btn--ghost ah-btn--sm" href={keysPath(project)}>
             API keys
           </Link>
         </div>
       ) : null}
+      <details className="cn-more">
+        <summary>Running on Kubernetes?</summary>
+        <p className="cn-hint">Add these to the container so the app page can name each pod and node, show the version it runs, and show CPU and memory against their limits.</p>
+        <CodeBlock snippet={{ id: "k8s", title: "deployment.yaml", code: K8S_ENV }} />
+      </details>
       {reauthDialog}
     </Section>
   );
 }
 
+/** The container settings behind pod and node names, versions and limits on the app page. */
+const K8S_ENV = [
+  "env:",
+  "  - name: APILENS_API_KEY",
+  "    valueFrom: { secretKeyRef: { name: apilens, key: api-key } }",
+  "  - name: POD_NAME",
+  "    valueFrom: { fieldRef: { fieldPath: metadata.name } }",
+  "  - name: POD_UID",
+  "    valueFrom: { fieldRef: { fieldPath: metadata.uid } }",
+  "  - name: NODE_NAME",
+  "    valueFrom: { fieldRef: { fieldPath: spec.nodeName } }",
+  "  - name: APILENS_RELEASE",
+  '    value: "1.4.2"   # your image tag or version',
+  "resources:",
+  '  limits: { cpu: "1", memory: 512Mi }',
+].join("\n");
+
 /** Polls connect-status every POLL_MS while the tab is visible, until the first request arrives. */
-function useConnectStatus(project: string, app: string): { state: ConnectState; body: ConnectStatusBody | null } {
+function useConnectStatus(project: string, app: string, env: string): { state: ConnectState; body: ConnectStatusBody | null } {
   const [body, setBody] = useState<ConnectStatusBody | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const started = useRef(Date.now());
@@ -411,7 +447,7 @@ function useConnectStatus(project: string, app: string): { state: ConnectState; 
     started.current = Date.now();
     setBody(null);
     setElapsed(0);
-  }, [project, app]);
+  }, [project, app, env]);
 
   useEffect(() => {
     if (done) return;
@@ -420,13 +456,14 @@ function useConnectStatus(project: string, app: string): { state: ConnectState; 
       if (document.visibilityState !== "visible") return;
       setElapsed(Date.now() - started.current);
       try {
-        const res = await fetch(`/api/projects/${encodeURIComponent(project)}/connect-status?app=${encodeURIComponent(app)}`, { cache: "no-store" });
+        const q = new URLSearchParams({ app, env, since: new Date(started.current).toISOString() });
+        const res = await fetch(`/api/projects/${encodeURIComponent(project)}/connect-status?${q}`, { cache: "no-store" });
         if (res.status === 401) {
           window.location.reload();
           return;
         }
         const json = (await res.json()) as { ok: boolean } & Partial<ConnectStatusBody>;
-        if (!stopped && json.ok) setBody({ app: json.app ?? null, received: json.received === true, rejection: json.rejection ?? null });
+        if (!stopped && json.ok) setBody({ app: json.app ?? null, connected: json.connected, received: json.received === true, rejection: json.rejection ?? null });
       } catch {
         // A failed poll keeps the last answer; the next one tries again.
       }
@@ -437,7 +474,7 @@ function useConnectStatus(project: string, app: string): { state: ConnectState; 
       stopped = true;
       clearInterval(id);
     };
-  }, [project, app, done]);
+  }, [project, app, env, done]);
 
   return { state, body };
 }
