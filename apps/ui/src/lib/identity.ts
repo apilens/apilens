@@ -3790,6 +3790,8 @@ export interface QuotaUsage {
   /** `bytes_today / bytes_per_day`; null when bytes are unlimited. */
   bytes_today_ratio: number | null;
   rejected_today: number;
+  /** Request records stored today as base records only (spike protection); they count as accepted. */
+  limited_today: number;
 }
 
 /** `GET /projects/{slug}/usage?days=`: oldest day first; 503 when the install keeps no counters. */

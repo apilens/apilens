@@ -81,7 +81,7 @@ const retention: Required<Retention> = { signals: [signal] };
 const counts: Required<UsageCounts> = { accepted: 1, rejected: 0, truncated: 0, masked: 0, rejected_by_reason: [] };
 const day: Required<UsageDay> = { ...counts, date: "2026-11-13", bytes: 10 };
 const app: Required<AppUsageTotals> = { ...counts, app_id: ID, app: "shop" };
-const quota: Required<QuotaUsage> = { records_per_minute: 0, bytes_per_day: 0, bytes_today: 10, bytes_today_ratio: null, rejected_today: 0 };
+const quota: Required<QuotaUsage> = { records_per_minute: 0, bytes_per_day: 0, bytes_today: 10, bytes_today_ratio: null, rejected_today: 0, limited_today: 0 };
 const usage: Required<ProjectUsage> = {
   project: "shop",
   days: 30,

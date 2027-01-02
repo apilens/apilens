@@ -18,6 +18,7 @@ const quota = (q: Partial<QuotaUsage>): QuotaUsage => ({
   bytes_today: 0,
   bytes_today_ratio: null,
   rejected_today: 0,
+  limited_today: 0,
   ...q,
 });
 
