@@ -3,9 +3,10 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { AppHeader } from "@/components/apps/app-header";
+import { RestoreApp } from "@/components/apps/app-row-menu";
 import { RunningNow } from "@/components/apps/running-now";
 import { appHeader, appHref, runningNow } from "@/lib/app-page";
-import { appsHref } from "@/lib/apps-list";
+import { appsHref, inactiveAppText, typoOf } from "@/lib/apps-list";
 import { getContext, getSession } from "@/lib/auth/server";
 import { type AppReports, type AppStatus, type AppsTraffic, type CallOptions, type ManagedApp, identity, isApiError } from "@/lib/identity";
 import { findProject } from "@/lib/scope";
@@ -50,13 +51,35 @@ export default async function AppPage({ params }: { params: Promise<Params> }) {
   const app = (managed.apps ?? []).find((a) => a.slug === slug);
   if (app?.state === "merged" && app.merged_into_slug) redirect(appHref(project, app.merged_into_slug));
 
-  if (!app || app.state !== "active") {
+  if (app && app.state !== "active") {
+    const tz = resolveTimeZone(context.user.preferences);
+    return (
+      <AppShell context={context} project={project} view="apps">
+        <div className="page tr ap">
+          <div className="ap-notfound">
+            <h1 className="ap-empty__title">{app.name || app.slug}</h1>
+            <p className="ap-empty__body">
+              {inactiveAppText(app, tz)}. {app.state === "archived" ? "Its data is kept, and data sent with its name brings it back." : "Its data is kept until then."}
+            </p>
+            <p className="ap-empty__actions">
+              {app.state === "archived" || app.restorable_until ? <RestoreApp project={project} id={app.id} /> : null}
+              <Link className="cp-link" href={appsHref(project, { archived: true })}>
+                Back to Apps
+              </Link>
+            </p>
+          </div>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (!app) {
     return (
       <AppShell context={context} project={project} view="apps">
         <div className="page tr ap">
           <div className="ap-notfound">
             <h1 className="ap-empty__title">This app isn’t in the project</h1>
-            <p className="ap-empty__body">It may have been deleted or merged into another app, or the link is wrong.</p>
+            <p className="ap-empty__body">It may have been deleted more than 30 days ago, or the link is wrong.</p>
             <p className="ap-empty__actions">
               <Link className="cp-link" href={appsHref(project)}>
                 Back to Apps
@@ -75,12 +98,13 @@ export default async function AppPage({ params }: { params: Promise<Params> }) {
   ]);
   const now = Date.now();
   const tz = resolveTimeZone(context.user.preferences);
+  const others = (managed.apps ?? []).filter((a) => a.state === "active" && a.id !== app.id);
   const header = appHeader(app, (traffic?.apps ?? []).find((a) => a.app_id === app.id), reports ? (reports.environments ?? []) : null, now, tz);
 
   return (
     <AppShell context={context} project={project} view="apps">
       <div className="page tr ap">
-        <AppHeader project={project} app={header} />
+        <AppHeader project={project} app={header} mergeTargets={others.map((a) => ({ id: a.id, slug: a.slug }))} suggest={app.new ? typoOf(app.slug, others.map((a) => a.slug)) : null} />
         {header.status === "waiting" ? null : <RunningNow envs={status ? runningNow(status, now, tz) : null} />}
       </div>
     </AppShell>

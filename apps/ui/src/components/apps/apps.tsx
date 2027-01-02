@@ -178,9 +178,9 @@ export function AppsView({
             ) : null}
 
             {inactive.length > 0 ? (
-              <section className="ap2-foot" aria-label="Archived and merged apps">
+              <section className="ap2-foot" aria-label="Archived, merged and deleted apps">
                 <Link className="cp-link" href={appsHref(project, { env, archived: !archivedOpen })} scroll={false} aria-expanded={archivedOpen}>
-                  {inactive.length} archived or merged {inactive.length === 1 ? "app" : "apps"}
+                  {inactive.length} archived, merged or deleted {inactive.length === 1 ? "app" : "apps"}
                 </Link>
                 <span className="ap2-foot__hint"> · their data is kept</span>
                 {archivedOpen ? (
@@ -189,7 +189,7 @@ export function AppsView({
                       <li key={a.id} className="ap2-inactive__row">
                         <span className="ap2-inactive__name">{a.name || a.slug}</span>
                         <span className="ap2-inactive__state">{inactiveAppText(a, tz)}</span>
-                        {a.state === "archived" || (a.state === "deleted" && a.restorable_until) ? <RestoreApp project={project} id={a.id} /> : null}
+                        {a.state !== "deleted" || a.restorable_until ? <RestoreApp project={project} id={a.id} /> : null}
                       </li>
                     ))}
                   </ul>

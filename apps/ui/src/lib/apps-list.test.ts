@@ -162,7 +162,7 @@ describe("attentionFor", () => {
     const r = appListRow(app({ slug: "order-api", new: true, first_seen_at: ago(20 * 60), created_by_key_name: "ci-staging" }), traffic(), NOW);
     expect(attentionFor(r, links, ["order-api", "orders-api", "billing"], NOW)).toEqual({
       problem: "New app",
-      detail: "An SDK created it 20 min ago with the key ci-staging. It looks like a typo of orders-api: archive it if so, or keep it.",
+      detail: "An SDK created it 20 min ago with the key ci-staging. Keep it, or merge it into orders-api if the name is a typo.",
       action: { label: "Review", href: "/project/store/apps/x" },
     });
     expect(typoOf("inventory", ["orders-api", "billing"])).toBeNull();
