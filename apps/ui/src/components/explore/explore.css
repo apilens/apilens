@@ -87,6 +87,12 @@
 .exs-only:hover { text-decoration: underline; }
 .exs-only:focus-visible { display: block; outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
 .exs-item:hover .exs-only, .exs-item:focus-within .exs-only { display: block; }
+/* The same selects on pages that read one app and one environment (traffic/scope-select.tsx): a row
+   is a link with a tick for the picked value. */
+.exs .exs-pick { color: inherit; text-decoration: none; }
+.tr-scope-tick { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--accent-ink); }
+.tr-scope-tick .cp-ic { width: 14px; height: 14px; stroke-width: 2; }
+@media (max-width: 860px) { .exr-scopes { display: none; } }
 
 /* "?" (Figma's key cap): mono 12/16 in a 4px-radius hairline box, opens the shortcuts. */
 .exr-keys { flex: none; height: 22px; padding: 2px 6px; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-label); background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-mono); cursor: pointer; }
@@ -291,8 +297,11 @@
 button.exc-legend__item { height: 20px; margin: -2px 0; padding: 2px 6px; box-sizing: border-box; border: 0; border-radius: var(--radius-control); background: none; cursor: pointer; transition: background-color .12s, opacity .12s; }
 button.exc-legend__item:hover { background: var(--surface-2); }
 button.exc-legend__item[aria-pressed="true"] { background: var(--accent-soft); }
-button.exc-legend__item.is-off { opacity: .45; }
-button.exc-legend__item.is-off:hover { opacity: 1; }
+/* A level left out by the filter reads muted, but its words keep the text contrast. */
+button.exc-legend__item.is-off .exc-legend__lv, button.exc-legend__item.is-off .exc-legend__n { color: var(--ink-muted); }
+button.exc-legend__item.is-off .exc-dot { opacity: .45; }
+button.exc-legend__item.is-off:hover .exc-legend__lv, button.exc-legend__item.is-off:hover .exc-legend__n { color: var(--ink); }
+button.exc-legend__item.is-off:hover .exc-dot { opacity: 1; }
 button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .exc-legend__n { font-family: var(--font-mono); color: var(--ink); }
 @media (max-width: 520px) { .exc-legend__sum { display: none; } }
@@ -538,7 +547,7 @@ button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); ou
 /* Explore's facets (Figma 5.1 Final · Explore, Explore panel 219:5561), scoped to its panel
    (.exf--x) while Traffic, Traces and Consumers keep the rules above: 14px above, 12px sides, groups
    18px apart. The Time range first (a label, then a 32px select-like trigger), then one group per
-   field: a 32px header (chevron, title, the active count, Reset or "Any") and 32px rows (14px
+   field: a 32px header (chevron, title, the active count, Reset) and 32px rows (14px
    checkbox, a level dot on Level, the label 13/20, the count in mono; "Only" on hover). */
 .exf--x .exf-scroll { display: flex; flex-direction: column; gap: 18px; padding: 14px 12px 16px; }
 .exf--x .exf-time { display: flex; flex-direction: column; gap: 6px; }
@@ -553,11 +562,10 @@ button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); ou
 .exf--x .exf-facet__name { min-width: 0; overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
 /* The active count (Figma's badge): accent-soft pill, mono 12/16 in the accent ink. */
 .exf--x .exf-badge { flex: none; padding: 0 5px; border-radius: var(--radius-label); background: var(--accent-soft); color: var(--accent-ink); font: 400 12px/16px var(--font-mono); }
-/* Reset: a 12px link in the accent ink; "Any": the muted summary of a folded group. */
+/* Reset: a 12px link in the accent ink. */
 .exf--x .exf-clear { flex: none; height: auto; padding: 0; border: 0; border-radius: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .exf--x .exf-clear:hover { border: 0; text-decoration: underline; }
 .exf--x .exf-clear:focus-visible { box-shadow: none; outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-mark); }
-.exf--x .exf-any { flex: none; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exf--x .exf-facet__body { display: grid; gap: 6px; padding: 0; }
 .exf--x .exf-link { padding: 0; border: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .exf--x .exf-link:hover { text-decoration: underline; }
@@ -815,6 +823,9 @@ span.rd-j-tog { cursor: default; }
    hover:border-dashed`, TooltipContent `font-mono p-0 py-1 min-w-80` on a card surface, rows
    `px-2 py-1 hover:bg-muted` of a label, dashed leaders and the value right-aligned). */
 .exl-time { display: inline-block; line-height: 15px; border-bottom: 1px dashed transparent; white-space: nowrap; }
+/* A time that opens its row: as plain as the time, only the pointer says it goes somewhere. */
+.exl-time-link { color: inherit; text-decoration: none; cursor: pointer; }
+.exl-time-link:focus { outline: none; }
 .exl-row:hover .exl-time, .exl-time.is-open { border-bottom-color: var(--ink-muted); }
 .exl-tcard { position: fixed; z-index: 95; min-width: 320px; max-width: calc(100vw - 16px); padding: 4px 0; font: 400 12px/16px var(--font-mono); }
 .exl-tcard__row { position: relative; display: flex; gap: 2px; width: 100%; padding: 4px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -968,30 +979,8 @@ span.rd-j-tog { cursor: default; }
 .exd-menu__n--error { background: var(--error-soft); color: var(--error); }
 /* Several exceptions in the Exceptions tab, one after the other. */
 .rd-excs { display: grid; gap: var(--space-3); }
-/* One exception of the Exceptions tab: its head once, then its frames and folded causes. */
-.rd-xcard { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; }
-.rd-xcard__h { display: flex; align-items: flex-start; gap: var(--space-2); padding: 10px 12px; background: var(--error-tint); border-bottom: 1px solid var(--border); }
-.rd-xcard__n { flex: none; padding: 0 6px; border-radius: var(--radius-label); background: var(--error-soft); font: 500 11px/18px var(--font-mono); color: var(--error); }
-.rd-xcard__what { display: grid; gap: 2px; flex: 1; min-width: 0; }
-.rd-xcard__type { font: 600 12px/18px var(--font-mono); color: var(--error); overflow-wrap: anywhere; }
-.rd-xcard__msg { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
-.rd-xcard__h .rd-copybtn { flex: none; margin: -2px -4px 0 0; }
-.rd-xcard > .ex-notice { margin: 8px 12px 0; }
-.rd-xcard__frames { padding: 6px 0; max-height: 420px; }
-.rd-xcard__none { margin: 0; padding: 8px 12px; }
-.rd-xcard__raw { margin: 0; padding: 10px 12px; max-height: 420px; overflow: auto; font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-/* The Exception tab, kept plain: under the type and message, only the app's own frames, each
-   `file:line in fn` then its code on the subtle surface, the first line numbered. */
+/* The Exception tab: the shared exception view (exception-view.css) for each exception. */
 .rd-xtab { gap: var(--space-4); }
-.rd-own { display: grid; gap: 12px; margin: 0; padding: 12px; list-style: none; }
-.rd-own__f { display: grid; gap: 6px; min-width: 0; }
-.rd-own__at { margin: 0; font: 400 12px/18px var(--font-mono); color: var(--ink-muted); overflow-wrap: anywhere; }
-.rd-own__file { color: var(--ink); font-weight: 600; }
-.rd-own__code { display: grid; margin: 0; padding: 8px 0; border-radius: var(--radius-control); background: var(--surface-2); box-shadow: inset 3px 0 0 var(--error); font: 400 12px/20px var(--font-mono); color: var(--ink); }
-.rd-own__row { display: flex; }
-.rd-own__ln { flex: none; min-width: 48px; padding-right: 12px; text-align: right; color: var(--ink-soft); user-select: none; }
-.rd-own__code code { min-width: 0; padding-right: 12px; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
-.rd-own__cause { margin: 0; padding: 8px 12px; border-top: 1px solid var(--border); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
 .exd-error__go { align-self: flex-start; justify-self: start; margin-top: 4px; font-size: 13px; text-align: left; }
 /* A foldable block (Overview): its header is the toggle. */
 .rd-block--fold > summary { list-style: none; cursor: pointer; border-radius: var(--radius-control); }

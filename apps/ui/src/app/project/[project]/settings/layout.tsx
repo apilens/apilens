@@ -1,11 +1,8 @@
-import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/app-shell";
 import { SectionMenu } from "@/components/shell/section-menu";
-import { getContext } from "@/lib/auth/server";
+import { getProjectContext } from "@/lib/auth/server";
 import { PROJECT_SETTINGS } from "@/lib/data";
-import { PATH_HEADER } from "@/lib/project-redirect";
-import { projectHref } from "@/lib/routes";
 import { findProject } from "@/lib/scope";
 import { projectSettingsMenu } from "@/lib/section-menus";
 
@@ -14,9 +11,7 @@ import { projectSettingsMenu } from "@/lib/section-menus";
 // cannot see renders the page alone, which answers 404.
 export default async function ProjectSettingsLayout({ children, params }: { children: ReactNode; params: Promise<{ project: string }> }) {
   const { project } = await params;
-  // The page's own path (without its query), so this shares the page's cached context call.
-  const path = (await headers()).get(PATH_HEADER)?.split("?")[0] || projectHref(project, PROJECT_SETTINGS.slug);
-  const context = await getContext(path);
+  const context = await getProjectContext(project);
   if (!findProject(context, project)) return children;
   return (
     <AppShell context={context} project={project} view={PROJECT_SETTINGS.slug} menu={<SectionMenu {...projectSettingsMenu(project)} />}>

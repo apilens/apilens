@@ -82,12 +82,14 @@ func (s *Service) performanceEvidence(ctx context.Context, project uuid.UUID, w 
 }
 
 // tracePerformanceFindings are the performance findings of one trace of a
-// project, in span order, each with its Issue when the upkeep has created it.
-func (s *Service) tracePerformanceFindings(ctx context.Context, project uuid.UUID, traceID string) ([]TracePerformanceFinding, error) {
+// project, in span order, each with its Issue when the upkeep has created it,
+// within bounds when some are given.
+func (s *Service) tracePerformanceFindings(ctx context.Context, project uuid.UUID, traceID string, bounds *traceBounds) ([]TracePerformanceFinding, error) {
 	out := []TracePerformanceFinding{}
+	within, args := bounds.clause()
+	args = append(append([]any{project, traceID}, args...), maxTracePerformanceFindings)
 	cur, err := s.ch.Query(ctx, `SELECT detector, span_id, parent_span_id, calls, total_ms, subject, app_id, fingerprint, fingerprint_version
-		FROM api_perf_issue_events WHERE project_id = ? AND trace_id = ? ORDER BY timestamp, span_id, detector LIMIT ?`,
-		project, traceID, maxTracePerformanceFindings)
+		FROM api_perf_issue_events WHERE project_id = ? AND trace_id = ?`+within+` ORDER BY timestamp, span_id, detector LIMIT ?`, args...)
 	if err != nil {
 		return nil, internalError("trace performance findings", err)
 	}

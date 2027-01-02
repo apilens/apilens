@@ -39,13 +39,15 @@ import {
   requestPageUrl,
   sizeLabel,
 } from "@/lib/request-detail";
-import { type StackFormat, type StackFrame, exceptionLog, exceptionLogs, frameLocation, newestFirst, parseException } from "@/lib/stack-trace";
+import { exceptionLog, exceptionLogs } from "@/lib/stack-trace";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { isEventStream, parseEventStream } from "@/lib/event-stream";
 import { Icon } from "../icons";
 import { ObIcon } from "../onboarding/ob";
 import { capturePath } from "@/lib/capture-policy";
+import { traceHref } from "@/lib/routes";
+import { ExceptionList } from "./exception-view";
 import { useAppName, useAppSlug } from "./app-names";
 import { CopyAction } from "../copy-action";
 import { SseEvents } from "./sse-view";
@@ -53,6 +55,8 @@ import { type FilterApi, filterActions } from "./field-actions";
 import { type FieldAction, FieldMenu } from "./field-menu";
 import { Tip } from "./tip";
 import { Notice } from "../notice";
+import { DrawerFacts } from "./drawer-facts";
+import { DrawerSheet } from "./drawer-sheet";
 import "./explore-drawer.css";
 
 /** Height of one JSON line in px; the viewer's virtual window depends on it, so the CSS uses the same number. */
@@ -62,34 +66,12 @@ const LINE_OVERSCAN = 20;
 
 type Load = { kind: "loading" } | { kind: "detail"; data: RequestDetailRead } | { kind: "not_found" } | { kind: "error" };
 
-/**
- * The drawer the request panel sits in (#1061): Supabase's Sheet from the right
- * (packages/ui shadcn/ui/sheet.tsx: `fixed inset-y-0 right-0 h-full border-l bg-popover shadow-lg`,
- * slide in 300ms, sheet.tsx:200-214) without its overlay (`hasOverlay={false}`, sheet.tsx:164), so
- * the table behind it stays readable and never reflows. Its width is the sheet's default
- * `lg:w-1/3` with the 400px floor of Supabase's log panel (ServiceFlowPanel.tsx `minSize={400}`);
- * the whole screen on phones. A click outside it closes it, except on a row of the table, which
- * opens that row instead; Esc closes it from the page.
- */
+/** The drawer the request panel sits in (#1061): the shared sheet; a row of the table opens that row instead of closing it. */
 export function RequestDrawer({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Element | null;
-      if (!t || ref.current?.contains(t)) return;
-      // Rows switch the request; popovers and menus (portalled) keep it open.
-      if (t.closest?.(".exl-body .exl-row, .org-pop, .exc-menu, .ah-dialog, [role='dialog']")) return;
-      close.current();
-    };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, []);
   return (
-    <div ref={ref} className="ah-drawer exd-sheet" role="dialog" aria-modal="false" aria-label={label}>
+    <DrawerSheet label={label} rows=".exl-body .exl-row" onClose={onClose}>
       {children}
-    </div>
+    </DrawerSheet>
   );
 }
 
@@ -247,7 +229,7 @@ export function RequestPanel({
               className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act"
               icon="link"
               label="Copy link"
-              ariaLabel="Copy a link to this request"
+              ariaLabel="Copy link to this request"
               text={() => `${window.location.origin}${requestPageUrl(project, id)}`}
             />
           </Tip>
@@ -312,7 +294,7 @@ export function RequestPanel({
         ) : null}
         <div className="exd-main" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}-tab`} tabIndex={0}>
           {load.kind === "loading" ? (
-            <div className="rd-loading" aria-busy="true" aria-label="Loading the request">
+            <div className="rd-loading" role="status" aria-busy="true" aria-label="Loading the request">
               {[0, 1, 2, 3, 4].map((i) => (
                 <span key={i} className="exl-bone" aria-hidden="true" />
               ))}
@@ -359,7 +341,8 @@ export function RequestPanel({
  * The drawer's key facts, a column left of the section content (under the tabs): status, time,
  * latency, sizes, app, environment, consumer and trace id, each a small muted label over its value
  * (mono, cut with an ellipsis, the whole value in its title). On phones they wrap in two columns
- * above the content.
+ * above the content. Under a trace id, Open trace opens the trace around the request's time
+ * (Figma 709:82506).
  */
 function Facts({ r, tz, project, api }: { r: RequestRow; tz: string; project: string; api: FilterApi }) {
   const app = useAppName(r.app_id);
@@ -374,17 +357,21 @@ function Facts({ r, tz, project, api }: { r: RequestRow; tz: string; project: st
     ["App", app ?? r.app_id ?? "", app ?? r.app_id ?? "", false],
     ["Environment", r.environment, r.environment, false],
     ["Consumer", r.consumer_id ? <ConsumerHover key="c" project={project} r={r} api={api} /> : (consumerOf(r) ?? ""), "", false],
-    ["Trace ID", r.trace_id, r.trace_id, true],
+    ["Trace ID", r.trace_id ? <TraceFact key="t" project={project} r={r} /> : "", r.trace_id, true],
   ];
+  return <DrawerFacts label="Request facts" facts={facts.map(([label, value, title, mono]) => ({ label, value, title, mono, wrap: label === "Trace ID" }))} />;
+}
+
+/** The Trace ID fact: the id, then on its own line a link to the trace, read around the request's time. */
+function TraceFact({ project, r }: { project: string; r: Pick<RequestRow, "trace_id" | "timestamp"> }) {
   return (
-    <dl className="exd-facts">
-      {facts.map(([k, v, title, mono]) => (
-        <div key={k} className={`exd-fact${mono ? " is-mono" : ""}${k === "Trace ID" ? " is-wrap" : ""}`}>
-          <dt>{k}</dt>
-          <dd title={title || undefined}>{v === "" || v === null || v === undefined ? <span className="exl-faint">–</span> : v}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      {r.trace_id}
+      <br />
+      <a className="exf-link" href={traceHref(project, r.trace_id, { start: r.timestamp })}>
+        Open trace
+      </a>
+    </>
   );
 }
 
@@ -1233,93 +1220,11 @@ function ValidationTable({ errors }: { errors: { loc: string; msg: string; type:
   );
 }
 
-/**
- * The Exception tab: every exception the request raised, one card each, kept plain. The type and
- * message head the card (Copy copies the full traceback), then only the app's own code, the latest
- * call first: where it is and the line that ran. Library frames are left out; with no app frame,
- * the frame that raised it stands in. Causes follow as one line each.
- */
+/** The Exception tab: every exception the request raised, one shared exception view each. */
 function ExceptionTab({ excs }: { excs: TraceLog[] }) {
   return (
     <div className="rd-blocks rd-xtab">
-      {excs.map((l, i) => (
-        <ExceptionCard
-          key={`${l.timestamp}-${i}`}
-          index={excs.length > 1 ? `${i + 1}/${excs.length}` : null}
-          payload={l.payload || l.message}
-          type={l.attributes?.["exception.type"]}
-          message={l.attributes?.["exception.message"]}
-        />
-      ))}
+      <ExceptionList items={excs.map((l) => ({ payload: l.payload || l.message, attributes: l.attributes }))} />
     </div>
-  );
-}
-
-function ExceptionCard({ index, payload, type, message }: { index: string | null; payload: string; type?: string; message?: string }) {
-  const parsed = useMemo(() => parseException(payload), [payload]);
-  const [raised, ...causes] = parsed.blocks;
-  const shownType = type || raised?.type || "";
-  const shownMessage = message ?? raised?.message ?? "";
-  const frames = raised ? ownFrames(raised.frames, parsed.format) : [];
-  return (
-    <article className="rd-xcard" aria-label={`Exception${index ? ` ${index}` : ""}: ${shownType}`}>
-      <header className="rd-xcard__h">
-        {index ? <span className="rd-xcard__n">{index}</span> : null}
-        <div className="rd-xcard__what">
-          {shownType ? <code className="rd-xcard__type">{shownType}</code> : null}
-          {shownMessage ? <p className="rd-xcard__msg">{shownMessage}</p> : null}
-        </div>
-        <SectionCopy text={() => payload} what="the full exception" disabled={!payload} />
-      </header>
-      {parsed.format === "raw" || !raised ? (
-        payload ? <pre className="rd-xcard__raw">{payload}</pre> : null
-      ) : (
-        <>
-          {frames.length ? (
-            <ol className="rd-own">
-              {frames.map((f, i) => (
-                <OwnFrame key={i} frame={f} />
-              ))}
-            </ol>
-          ) : null}
-          {causes.map((b, i) => (
-            <p key={i} className="rd-own__cause">
-              <span>{b.label}</span> <code className="rd-xcard__type">{b.type}</code>
-              {b.message ? `: ${b.message}` : ""}
-            </p>
-          ))}
-        </>
-      )}
-    </article>
-  );
-}
-
-/** The app's own frames, latest call first; with none, the frame that raised the exception. */
-function ownFrames(frames: StackFrame[], format: StackFormat): StackFrame[] {
-  const latest = newestFirst(frames, format).filter((f) => !f.note);
-  const own = latest.filter((f) => f.inApp);
-  return own.length ? own : latest.slice(0, 1);
-}
-
-/** One frame: `main.py:144 in flaky_checkout`, then its code (first line numbered). */
-function OwnFrame({ frame: f }: { frame: StackFrame }) {
-  const file = f.file.split("/").pop() ?? f.file;
-  return (
-    <li className="rd-own__f">
-      <p className="rd-own__at" title={frameLocation(f)}>
-        <span className="rd-own__file">{f.line !== null ? `${file}:${f.line}` : file}</span>
-        {f.fn ? <span className="rd-own__fn"> in {f.fn}</span> : null}
-      </p>
-      {f.code ? (
-        <pre className="rd-own__code">
-          {f.code.split("\n").map((text, i) => (
-            <span key={i} className="rd-own__row">
-              <span className="rd-own__ln">{i === 0 ? (f.line ?? "") : ""}</span>
-              <code>{text}</code>
-            </span>
-          ))}
-        </pre>
-      ) : null}
-    </li>
   );
 }

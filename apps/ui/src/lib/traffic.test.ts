@@ -25,7 +25,11 @@ import {
   statusRows,
   trafficHref,
   trafficRangeOf,
+  tracesWindow,
 } from "./traffic";
+import { parseTracesQuery, tracesHref } from "./traces";
+import { traceHref } from "./routes";
+import { parseTraceLink } from "./trace";
 
 const SHOP = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
 const BILLING = "8a2d3b4c-5e6f-4a71-9bac-1d2e3f4a5b6c";
@@ -290,6 +294,74 @@ describe("endpoint export", () => {
   it("writes CSV with a header and quotes what needs it", () => {
     const csv = endpointsCsv(endpointExportRows([{ ...ep, path: '/a,"b"' }], () => "Shop"));
     expect(csv).toBe('app,method,path,requests,client_errors,server_errors,error_rate,p50_ms,p95_ms,apdex,total_time_ms\nShop,GET,"/a,""b""",10,2,1,0.3,4,12.5,0.9,\n');
+  });
+});
+
+describe("tracesWindow (a Traffic row's traces)", () => {
+  const now = Date.parse("2026-12-30T12:00:00.750Z");
+  /** The Traces page's state for a Traffic row, as the endpoints table builds its link. */
+  const traces = (q: Parameters<typeof tracesWindow>[0] & { env: string; app: string }, ep: { app_id: string; method: string; path: string }) =>
+    tracesHref("shop", { ...parseTracesQuery({}, ""), ...tracesWindow(q, now), env: q.env, app: ep.app_id || q.app, method: ep.method.toUpperCase(), path: ep.path });
+  /** What the Traces page reads from a link, as its page does. */
+  const read = (href: string) => {
+    const u = new URL(href, "http://x");
+    return parseTracesQuery(Object.fromEntries(u.searchParams), "production");
+  };
+
+  it("keeps a range the Traces page knows relative", () => {
+    for (const range of ["1h", "6h", "24h", "7d"] as const) expect(tracesWindow({ range }, now)).toEqual({ range, from: "", to: "" });
+  });
+
+  it("turns a short relative range into its window ending now, in whole seconds", () => {
+    expect(tracesWindow(trafficRangeOf("10m"), now)).toEqual({ range: "1h", from: "2026-12-30T11:50:00Z", to: "2026-12-30T12:00:00Z" });
+    expect(tracesWindow(trafficRangeOf("3h"), now)).toEqual({ range: "6h", from: "2026-12-30T09:00:00Z", to: "2026-12-30T12:00:00Z" });
+  });
+
+  it("writes seconds into a picked window Traffic took without them", () => {
+    const q = parseTrafficQuery({ range: "24h", from: "2026-12-30T10:00Z", to: "2026-12-30T11:30Z" });
+    expect(tracesWindow(q, now)).toEqual({ range: "24h", from: "2026-12-30T10:00:00Z", to: "2026-12-30T11:30:00Z" });
+    // Traces drops a time without seconds, so the link must not carry one.
+    expect(read(`/project/shop/traces?from=${q.from}&to=${q.to}`).from).toBe("");
+  });
+
+  it("keeps a window of exactly seven days, and starts a longer one seven days before its end", () => {
+    expect(tracesWindow({ range: "7d", from: "2026-12-23T12:00:00Z", to: "2026-12-30T12:00:00Z" }, now)).toEqual({ range: "7d", from: "2026-12-23T12:00:00Z", to: "2026-12-30T12:00:00Z" });
+    expect(tracesWindow({ range: "7d", from: "2026-12-01T00:00:00Z", to: "2026-12-30T12:00:00Z" }, now)).toEqual({ range: "7d", from: "2026-12-23T12:00:00Z", to: "2026-12-30T12:00:00Z" });
+    // Fractions of a second round inwards, so the window never grows past seven days.
+    expect(tracesWindow({ range: "7d", from: "2026-12-23T12:00:00.400Z", to: "2026-12-30T12:00:00.900Z" }, now)).toEqual({ range: "7d", from: "2026-12-23T12:00:01Z", to: "2026-12-30T12:00:00Z" });
+  });
+
+  it("opens the row's app, else the page's, in the page's environment, and survives the Traces parser", () => {
+    const q = { ...parseTrafficQuery({ range: "10m", env: "staging" }), app: SHOP };
+    const own = read(traces(q, { app_id: BILLING, method: "post", path: "/orders/{id}" }));
+    expect(own).toMatchObject({ app: BILLING, env: "staging", method: "POST", path: "/orders/{id}", from: "2026-12-30T11:50:00Z", to: "2026-12-30T12:00:00Z", rows: "traces" });
+    expect(read(traces(q, { app_id: "", method: "GET", path: "/orders/{id}" })).app).toBe(SHOP);
+    const all = { ...parseTrafficQuery({ range: "24h" }), env: "", app: "" };
+    const href = traces(all, { app_id: "", method: "GET", path: "/search" });
+    expect(new URL(href, "http://x").searchParams.get("env")).toBe("all");
+    expect(read(href)).toMatchObject({ app: "", env: "", range: "24h", from: "", to: "" });
+  });
+
+  it("encodes a route with spaces, braces and a query-like tail, and reads it back unchanged", () => {
+    const path = "/files/{name}/a b?x=1&y=#z";
+    const href = traces({ range: "24h", env: "", app: "" }, { app_id: SHOP, method: "GET", path });
+    expect(href).toMatch(/^\/project\/shop\/traces\?/);
+    expect(href).not.toContain(" ");
+    expect(read(href).path).toBe(path);
+    // A route stored without a leading slash still filters.
+    expect(read(traces({ range: "24h", env: "", app: "" }, { app_id: SHOP, method: "GET", path: "api/orders" })).path).toBe("api/orders");
+  });
+});
+
+describe("a request's trace link (Explore's Open trace)", () => {
+  it("carries the request's timestamp as the start hint, unchanged by the URL's encoding, and picks no span", () => {
+    const now = Date.parse("2026-12-30T12:00:00Z");
+    for (const timestamp of ["2026-12-30T11:58:13.929Z", "2026-12-30T11:58:13Z", "2026-12-30T17:28:13.5+05:30"]) {
+      const href = traceHref("shop", "4bf92f3577b34da6a3ce929d0e0e4736", { start: timestamp });
+      const u = new URL(href, "http://x");
+      expect(u.pathname).toBe("/project/shop/traces/4bf92f3577b34da6a3ce929d0e0e4736");
+      expect(parseTraceLink(Object.fromEntries(u.searchParams), now)).toEqual({ start: timestamp, span: "" });
+    }
   });
 });
 

@@ -76,6 +76,7 @@ Every option below is an argument of the generic `ApiLensASGIMiddleware` and `Ap
 | `max_payload_bytes` | `65536` | Per-body truncation limit; `0` disables body capture. |
 | `capture_validation_errors` | `True` | Parse 400/422 framework validation responses into `validation_errors` (`loc`, `msg`, `type` only). ASGI and Django. |
 | `capture_locals` | `False` | Add a `Locals:` section per frame to exception traces: innermost 10 frames, up to 20 names each, `repr` capped at 256 chars, sensitive names and `key=value` pairs masked. Modules, functions and classes are skipped. Always off under the `metadata` and `redacted` profiles. Python only. See [Local variables](/sdk-reference/exceptions#local-variables-python). |
+| `capture_source_context` | `True` | Add a `Context:` section per frame to exception traces: up to 5 source lines before and after the line that ran, for the innermost 10 frames, each line capped at 200 chars and masked like log text. Always off under the `metadata` and `redacted` profiles. Python only. |
 | `capture_content_types` | JSON, `+json`, `text/*`, form-encoded | Media-type globs whose bodies are captured; it replaces the defaults. Other bodies are stored as `[<content-type>, N bytes omitted]`. See [Data privacy](/getting-started/data-privacy#which-bodies-are-captured). |
 | `redact_query_params` | `None` | Regexes matched against query parameter names; matched values stored as `[redacted]`. |
 | `redact_headers` | `None` | Regexes matched against header names, on top of the built-in sensitive-header list. |
@@ -108,7 +109,7 @@ environment variable only; — means not available (use the generic middleware).
 | Option | FastAPI `ApiLensMiddleware` | Starlette `instrument_app` | Flask `instrument_flask` | Litestar `ApiLensPlugin` / `instrument_app`, BlackSheep `instrument_app` |
 |---|---|---|---|---|
 | `app_id`, `project_slug`, `environment`, `capture_profile`, `capture_spans`, `capture_db_spans`, `service_name`, `exclude_paths`, `exclude_user_agents`, `default_exclusions`, `sample_rate`, `sample_on_request`, `sample_on_response`, `continue_trace_sampling` | ✓ | ✓ | ✓ | ✓ |
-| `redact_query_params`, `redact_headers`, `redact_body_fields`, `capture_content_types`, `capture_locals` | ✓ | ✓ | ✓ | env |
+| `redact_query_params`, `redact_headers`, `redact_body_fields`, `capture_content_types`, `capture_locals`, `capture_source_context` | ✓ | ✓ | ✓ | env |
 | `mask_request_body`, `mask_response_body`, `get_consumer` | ✓ | ✓ | ✓ | — |
 | `flush_on_shutdown` | ✓ | ✓ | ✓ | env (`APILENS_FLUSH_ON_SHUTDOWN`) |
 | `shutdown_timeout` | ✓ | ✓ | ✓ | — |
@@ -159,6 +160,7 @@ parsed values as a dict.
 | `APILENS_MAX_PAYLOAD_BYTES` | `max_payload_bytes` | int | `65536` |
 | `APILENS_CAPTURE_VALIDATION_ERRORS` | `capture_validation_errors` | bool | `true` |
 | `APILENS_CAPTURE_LOCALS` | `capture_locals` | bool | `false` |
+| `APILENS_CAPTURE_SOURCE_CONTEXT` | `capture_source_context` | bool | `true` |
 | `APILENS_CAPTURE_CONTENT_TYPES` | `capture_content_types` | list | JSON, `+json`, `text/*`, form-encoded |
 | `APILENS_REDACT_QUERY_PARAMS` | `redact_query_params` | list | none |
 | `APILENS_REDACT_HEADERS` | `redact_headers` | list | none |

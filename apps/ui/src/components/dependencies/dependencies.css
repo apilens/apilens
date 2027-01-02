@@ -1,0 +1,154 @@
+/* The Dependencies page (Figma 645:1020, its drawer 645:2158 and the states 647:5943 to 647:6836).
+   Tokens from tokens.css only; the column widths are the frame's. The title row, the filter row,
+   the drawer's sheet and the footer are Explore's (explore.css), the table's type and rows the
+   Traces explorer's (traces.css). */
+.dpx h1:focus { outline: none; }
+.dpx h1:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: var(--radius-label); }
+
+/* The no-match sentence names the endpoint in full; a long path breaks inside the box. */
+.dpx .ps-box__text { max-width: 100%; overflow-wrap: anywhere; }
+
+/* A long endpoint gives way inside its pill; the remove button keeps its width. */
+.dpx .exp-pill { max-width: min(320px, 100%); }
+.dpx .exp-pill > .ex-tipw:last-child { flex: none; }
+
+/* The drawer's choices. */
+.dpx-chip { flex: none; box-sizing: border-box; height: 26px; padding: 0 var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius-label); background: var(--bg); color: var(--ink-soft); font: 400 12px/16px var(--font-sans); white-space: nowrap; cursor: pointer; }
+.dpx-chip:hover { background: var(--surface-2); color: var(--ink); }
+.dpx-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.dpx-chip:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+
+/* The time summary (645:1451): 91px with its hairline, the columns 40px apart; they wrap when there
+   is no room, so none is out of reach. */
+.dpx-time { flex: none; display: flex; flex-wrap: wrap; gap: var(--space-3) 40px; box-sizing: border-box; min-height: 91px; margin: 0; padding: var(--space-4); border-bottom: 1px solid var(--border); }
+.dpx-time > div { flex: none; display: flex; flex-direction: column; gap: 2px; }
+.dpx-time.is-loading > div { width: 90px; }
+.dpx-time dt, .dpx-time dd { margin: 0; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); white-space: nowrap; }
+.dpx-time .dpx-time__value { font: var(--font-display-weight) 16px/22px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }
+.dpx-time__bone { width: 100%; }
+.dpx-time__bone:first-child { width: 72px; height: 16px; margin: 4px 0 7px; }
+.dpx-time--failed { align-items: center; gap: var(--space-3); color: var(--ink-soft); }
+
+/* The table (645:1476): the explorer's rows with the frame's columns and the gaps between them. */
+.trx-table.trx-table--dependencies { min-width: 1120px; }
+.trx-table--dependencies :is(th, td):first-child { padding-left: var(--space-4); }
+.trx-table--dependencies th:nth-child(2) { width: 102px; }
+.trx-table--dependencies th:nth-child(3) { width: 96px; }
+.trx-table--dependencies th:nth-child(4) { width: 76px; }
+.trx-table--dependencies th:nth-child(5) { width: 100px; }
+.trx-table--dependencies th:nth-child(6) { width: 92px; }
+.trx-table--dependencies th:nth-child(7) { width: 92px; }
+.trx-table--dependencies th:nth-child(8) { width: 104px; }
+.trx-table--dependencies th:nth-child(9) { width: 148px; }
+.trx-table--dependencies th:nth-child(10) { width: 116px; }
+/* Columns the Columns menu hid (dependency-table.tsx DEPENDENCY_COLUMNS), by their place in the row. */
+.trx-table--dependencies[data-hide~="operation"] :is(th, td):nth-child(2),
+.trx-table--dependencies[data-hide~="calls"] :is(th, td):nth-child(3),
+.trx-table--dependencies[data-hide~="failed"] :is(th, td):nth-child(4),
+.trx-table--dependencies[data-hide~="per_request"] :is(th, td):nth-child(5),
+.trx-table--dependencies[data-hide~="average"] :is(th, td):nth-child(6),
+.trx-table--dependencies[data-hide~="slowest"] :is(th, td):nth-child(7),
+.trx-table--dependencies[data-hide~="p95"] :is(th, td):nth-child(8),
+.trx-table--dependencies[data-hide~="share"] :is(th, td):nth-child(9),
+.trx-table--dependencies[data-hide~="total"] :is(th, td):nth-child(10) { display: none; }
+/* Failed calls' dot, Explore's error dot (explore.css .exf-dot--error). */
+.dpx-fdot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--chart-error); vertical-align: middle; }
+/* The share of request time: a short bar before its words. */
+.dpx-share { display: inline-flex; align-items: center; gap: var(--space-2); }
+.dpx-share__bar { position: relative; flex: none; width: 48px; height: 4px; overflow: hidden; border-radius: var(--radius-label); background: var(--surface-2); }
+.dpx-share__fill { position: absolute; inset: 0 auto 0 0; background: var(--chart-accent); }
+/* Loading rows hold nothing to focus, so the keyboard could not scroll them. */
+.trx-scroll:has(> .trx-table--dependencies[aria-busy="true"]) { overflow: hidden; }
+.trx-table.trx-table--dependencies tbody tr[aria-current="true"] { background: var(--accent-soft); }
+
+/* The drawer (645:2158): Explore's sheet at the frame's width. */
+.exd-sheet.exd-sheet.dpx-drawer { width: min(440px, 100vw); }
+.dpx-drawer :is(h2, h3, p, dl, dd, ul) { margin: 0; padding: 0; }
+.dpx-drawer h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/20px var(--font-mono); color: var(--ink); }
+.dpx-drawer h2:focus { outline: none; }
+.dpx-drawer h2:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; border-radius: var(--radius-label); }
+.dpx-drawer .dpx-facts { flex: none; display: flex; flex-wrap: wrap; gap: var(--space-2) 28px; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+.dpx-facts dt { font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.dpx-facts dd { margin-top: 2px; font: 500 13px/16px var(--font-sans); color: var(--ink); }
+.dpx-facts dd.is-failed { color: var(--error); }
+.dpx-drawer__body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px var(--space-4) var(--space-5); }
+.dpx-calls__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 26px; }
+.dpx-calls__head h3 { flex: 1; font: 600 13px/20px var(--font-sans); color: var(--ink); white-space: nowrap; }
+.dpx-calls__sort { display: flex; gap: var(--space-2); }
+.dpx-note, .dpx-none { font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.dpx-drawer .dpx-note { margin-top: var(--space-2); }
+.dpx-drawer .dpx-none { margin-top: var(--space-5); }
+.dpx-drawer .dpx-calls { margin-top: var(--space-2); list-style: none; }
+.dpx-call { position: relative; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.dpx-call:has(.dpx-call__title:hover, .dpx-call__by:hover) .dpx-call__title { text-decoration: underline; text-underline-offset: 3px; }
+.dpx-call:has(.dpx-call__title:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: -1px; border-radius: var(--radius-label); }
+.dpx-call > .trx-bone + .trx-bone { margin-top: var(--space-3); }
+.dpx-call__top { display: flex; align-items: center; gap: var(--space-2); }
+.dpx-call__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/16px var(--font-mono); color: var(--ink); text-decoration: none; }
+.dpx-call__title::after { content: ""; position: absolute; inset: 0; }
+.dpx-call__title:focus-visible { outline: none; }
+.dpx-call__ms { flex: none; margin-left: auto; font: 400 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+.dpx-call__by { position: relative; z-index: 1; display: block; width: fit-content; max-width: 100%; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); text-decoration: none; }
+.dpx-problem { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-4); font: 400 13px/20px var(--font-sans); color: var(--ink-soft); }
+
+/* The filter bar shares the row with the page filters. Holding a filter, it needs room for the pill,
+   the input and Clear: without it beside them, the whole bar takes its own line, not Clear alone. */
+.dpx .exr-filter { flex-wrap: wrap; row-gap: var(--space-2); }
+.dpx .exr-filter:has(.exp-pill) > .exp { flex-basis: 360px; }
+/* Without a facet menu to fall back on, the page filters stay on a phone, with the filter bar under them. */
+@media (max-width: 860px) {
+  .dpx .exr-filter { flex-wrap: wrap; gap: var(--space-2) 0; }
+  .dpx .exr-scopes { display: flex; }
+  .dpx .exr-filter > .exp { flex-basis: 100%; padding-inline: 0; }
+}
+/* A phone keeps the name, the operation and the total time, as the explorer's keeps few; the drawer has most of the rest. */
+@media (max-width: 640px) {
+  .trx-table.trx-table--dependencies { min-width: 0; }
+  .trx-table--dependencies :is(th, td):nth-child(n+3):nth-child(-n+9) { display: none; }
+}
+
+/* The time chart: Explore's status timeline (explore.css .exc) with two layers, own code in the quiet
+   grey and the dependency time in the accent; existing chart tokens only (no colour per kind yet). */
+.dpx-own { fill: var(--chart-muted); }
+.dpx-calls { fill: var(--chart-accent); fill-opacity: .85; }
+.dpx-dot--own { background: var(--chart-muted); }
+.dpx-dot--calls { background: var(--chart-accent); }
+.dpx-chart.exc--error { display: flex; align-items: center; gap: var(--space-3); }
+
+/* The drawer's tabs (Explore's request drawer) and their panels. */
+.dpx-drawer .dpx-tabs { flex: none; }
+.dpx-drawer .dpx-drawer__body:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.dpx-part + .dpx-part { margin-top: var(--space-5); }
+.dpx-part h3 { font: 600 13px/20px var(--font-sans); color: var(--ink); }
+.dpx-part > .dpx-none { margin-top: var(--space-2); }
+.dpx-loading { display: grid; gap: var(--space-3); padding-top: var(--space-2); }
+/* Calls over time: a bar a bucket, failed calls on top in red. */
+.dpx-bars { display: flex; align-items: flex-end; gap: 2px; height: 72px; margin-top: var(--space-3); }
+.dpx-bar { flex: 1; min-width: 1px; height: 100%; display: flex; flex-direction: column-reverse; }
+.dpx-bar__ok { background: var(--chart-accent); }
+.dpx-bar__bad { background: var(--chart-error); }
+.dpx-bar:hover .dpx-bar__ok { opacity: 0.8; }
+.dpx-bars__axis { display: flex; justify-content: space-between; margin-top: var(--space-1); font: 400 11px/16px var(--font-mono); color: var(--ink-muted); }
+/* Per call: p50, p95 and p99 in a row, as the numbers above the tabs. */
+.dpx-pcts { display: flex; gap: 28px; margin-top: var(--space-2); }
+.dpx-pcts dt { font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.dpx-pcts dd { margin-top: 2px; font: 500 13px/16px var(--font-sans); color: var(--ink); }
+.dpx-pcts dd.is-quiet { color: var(--ink-muted); }
+/* Status codes: a class a row, its share as a bar. */
+.dpx-codes { display: grid; gap: var(--space-2); margin-top: var(--space-3); list-style: none; padding: 0; }
+.dpx-codes li { display: grid; grid-template-columns: 72px 1fr 56px; align-items: center; gap: var(--space-3); font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.dpx-codes .dpx-share__bar { width: auto; }
+.dpx-codes__n { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+.dpx-share__fill.is-bad { background: var(--chart-error); }
+/* Endpoints and apps: a compact table. */
+.dpx-mini { width: 100%; border-collapse: collapse; font: 400 12px/16px var(--font-sans); }
+.dpx-mini th { padding: 0 0 var(--space-2); font-weight: 500; color: var(--ink-soft); text-align: left; border-bottom: 1px solid var(--border); }
+.dpx-mini td { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); color: var(--ink); }
+.dpx-mini :is(th, td) + :is(th, td) { padding-left: var(--space-3); }
+.dpx-mini .trx-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dpx-mini .is-failed { color: var(--error); }
+.dpx-mini .is-quiet { color: var(--ink-muted); }
+.dpx-mini td:first-child { max-width: 0; width: 100%; }
+.dpx-mini__name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--ink); text-decoration: none; }
+.dpx-mini__name:hover { color: var(--accent-ink); text-decoration: underline; }
+.dpx-mini__name:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }

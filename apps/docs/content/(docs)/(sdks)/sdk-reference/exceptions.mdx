@@ -20,7 +20,7 @@ One request produces at most one exception log from the middleware: the exceptio
 
 ## What an exception contains
 
-Each exception is sent as a log record with logger name `apilens.exception`, the request's `trace_id` and, when span capture is on, the `span_id` of the failing span. In the app, open the request in [Explore](/dashboard/explore#the-request-drawer): the exception shows on the drawer's **Response** tab.
+Each exception is sent as a log record with logger name `apilens.exception`, the request's `trace_id` and, when span capture is on, the `span_id` of the failing span. In the app, open the request in [Explore](/dashboard/explore#the-request-drawer): the exception shows on the drawer's **Exception** tab, and the **Response** tab names it. In the request's [trace](/dashboard/traces#one-trace) it sits under the span that failed.
 
 | Field | Content |
 |---|---|
@@ -57,6 +57,38 @@ When a payload is over the cap, its middle is replaced by a `\n…[N chars trunc
 Two things still stop it: `enabled=False` in code, and a remote policy with capture **off**. Those turn all capture off, errors included.
 
 The exception log does not depend on span capture either. With `capture_spans=False` (`captureSpans: false`, `apilens.capture-spans=false`) or `APILENS_CAPTURE_SPANS=false`, spans stop but exceptions are still sent, with the request's trace id and no span id.
+
+## Source lines (Python)
+
+`capture_source_context` adds the lines of your code around each frame to the Python stack trace, so you can read what failed without opening the file. It is **on by default** and Python only.
+
+| Where | Name | Default |
+|---|---|---|
+| Code | `capture_source_context=False` on the middleware (`ApiLensMiddleware`, Starlette `instrument_app`, `instrument_flask`, the generic middlewares); it is not an `ApiLensConfig` field | `True` |
+| Environment | `APILENS_CAPTURE_SOURCE_CONTEXT=false` (the only way on Litestar and BlackSheep) | `true` |
+| Django settings | `APILENS_CAPTURE_SOURCE_CONTEXT = False` | `True` |
+
+Each of the innermost **10** frames of every exception in the chain gets a `Context:` section under its source line, before any `Locals:` section:
+
+```text
+  File "/app/payments/charge.py", line 42, in charge
+    raise CardDeclined(card.last4)
+    Context:
+      40 |     card = load_card(customer_id)
+      41 |     if card.declined:
+    > 42 |         raise CardDeclined(card.last4)
+      43 |     return charge_card(card, amount)
+```
+
+- Up to **5** lines before and after the line that ran, numbered, the line that ran marked with `>`.
+- Each line is capped at **200** characters and masked like log text: a `key=value` or `key: value` pair whose name matches one of the [built-in patterns](/getting-started/data-privacy#default-masking-patterns) (`password`, `token`, `secret`, `auth`, `api_key`…) has its value replaced with `[redacted]`. Your own `redact_*` patterns do not apply to these lines.
+- The lines count towards the 64 KiB payload cap like the rest of the stack trace.
+- Source the SDK cannot read (no file on disk, a frozen module) adds nothing.
+- The `metadata` and `redacted` [capture profiles](/getting-started/data-privacy#capture-profiles) turn it off even when it is set: they promise that no free-form application data leaves the process.
+
+<Warning>
+Source lines are your code, sent with each exception. A literal in that code, such as a test card number or a hard-coded credential whose name does not look sensitive, is sent as written. Turn `capture_source_context` off, or use the `metadata` or `redacted` profile, for a service whose source must not leave it, and keep [`mask_log_record`](/getting-started/data-privacy#masking-error-trace-logs) as a last filter.
+</Warning>
 
 ## Local variables (Python)
 
@@ -155,6 +187,7 @@ Exception logs (`api_logs`) and spans (`api_spans`) are kept **90 days**, the sa
 
 | Python | TypeScript | Java (Spring property) | Default | Section |
 |---|---|---|---|---|
+| `capture_source_context` | not available | not available | `True` | [Source lines](#source-lines-python) |
 | `capture_locals` | not available | not available | `False` | [Local variables](#local-variables-python) |
 | `capture_logs` | `captureLogs` | `apilens.capture-logs` | `"errors"` | [Logging integrations](#logging-integrations) |
 | not applicable | `captureConsole` | not applicable | `false` | [Logging integrations](#logging-integrations) |

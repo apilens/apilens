@@ -31,7 +31,7 @@ from ._capture import (
 from ._app import resolve_and_log_app_id
 from ._env import env_defaults
 from ._exception import describe_exception
-from ._profile import CaptureProfile, effective_capture_locals, normalize_profile
+from ._profile import CaptureProfile, effective_capture_locals, effective_capture_source_context, normalize_profile
 from ._exclusions import RequestExcluder
 from .log_handler import CaptureLogs, install_log_handler, normalize_capture_logs
 from ._metadata import start_asgi_metadata, start_wsgi_metadata
@@ -111,6 +111,7 @@ def _error_message(
     path: str,
     *,
     capture_locals: bool = False,
+    capture_source_context: bool = False,
     redactor: Redactor | None = None,
 ) -> tuple[str, str, dict[str, str] | None]:
     """Build (message, payload, attributes) for the auto error log.
@@ -120,10 +121,13 @@ def _error_message(
     sub-exception (head+tail capped, see :mod:`._exception`); attributes carry
     ``exception.type``, ``exception.message`` and ``exception.chain_depth``.
     ``payload`` is empty for a plain 5xx response that didn't raise.
-    ``capture_locals`` adds each innermost frame's masked locals.
+    ``capture_locals`` adds each innermost frame's masked locals,
+    ``capture_source_context`` the source lines around each one's line.
     """
     if exc is not None:
-        return describe_exception(exc, capture_locals=capture_locals, redactor=redactor)
+        return describe_exception(
+            exc, capture_locals=capture_locals, capture_source_context=capture_source_context, redactor=redactor
+        )
     return f"HTTP {status_code} on {method} {path}", "", None
 
 
@@ -140,6 +144,7 @@ def _maybe_record_error(
     app_id: str = "",
     environment: str | None = None,
     capture_locals: bool = False,
+    capture_source_context: bool = False,
     redactor: Redactor | None = None,
 ) -> None:
     """Emit one ERROR log when the request raised or returned 5xx.
@@ -156,7 +161,13 @@ def _maybe_record_error(
         # logging handler skips it.
         mark_exception_reported(exc)
     message, payload, attributes = _error_message(
-        exc, status_code, method, path, capture_locals=capture_locals, redactor=redactor
+        exc,
+        status_code,
+        method,
+        path,
+        capture_locals=capture_locals,
+        capture_source_context=capture_source_context,
+        redactor=redactor,
     )
     record_error_log(
         trace_id=trace_id,
@@ -527,6 +538,7 @@ class ApiLensASGIMiddleware:
         capture_headers: bool = True,
         capture_validation_errors: bool = True,
         capture_locals: bool = False,
+        capture_source_context: bool = True,
         capture_spans: bool = True,
         capture_db_spans: bool = True,
         capture_logs: CaptureLogs = "errors",
@@ -569,6 +581,10 @@ class ApiLensASGIMiddleware:
         # names, 256 chars each, masked). Forced off under the ``metadata``
         # and ``redacted`` profiles.
         self.capture_locals = effective_capture_locals(capture_locals, self.capture_profile)
+        # The source lines around each innermost frame's line, so an error
+        # shows its code in context. On by default; off under the
+        # ``metadata`` and ``redacted`` profiles.
+        self.capture_source_context = effective_capture_source_context(capture_source_context, self.capture_profile)
         self.log_request_body = log_request_body
         self.log_response_body = log_response_body
         self.capture_payloads = capture_payloads and enable_request_logging
@@ -1038,6 +1054,7 @@ class ApiLensASGIMiddleware:
                 app_id=self.app_id,
                 environment=self.environment,
                 capture_locals=getattr(self, "capture_locals", False),
+                capture_source_context=getattr(self, "capture_source_context", False),
                 redactor=self.redactor,
             )
             _consumer_ctx.reset(token)
@@ -1069,6 +1086,7 @@ class ApiLensWSGIMiddleware:
         capture_payloads: bool = True,
         capture_headers: bool = True,
         capture_locals: bool = False,
+        capture_source_context: bool = True,
         capture_spans: bool = True,
         capture_db_spans: bool = True,
         capture_logs: CaptureLogs = "errors",
@@ -1104,6 +1122,10 @@ class ApiLensWSGIMiddleware:
         # Opt-in frame locals in exception traces; off under ``metadata`` /
         # ``redacted`` (same as the ASGI middleware).
         self.capture_locals = effective_capture_locals(capture_locals, self.capture_profile)
+        # The source lines around each innermost frame's line, so an error
+        # shows its code in context. On by default; off under the
+        # ``metadata`` and ``redacted`` profiles.
+        self.capture_source_context = effective_capture_source_context(capture_source_context, self.capture_profile)
         self.enable_request_logging = enable_request_logging
         self.log_request_body = log_request_body
         self.log_response_body = log_response_body
@@ -1439,6 +1461,7 @@ class ApiLensWSGIMiddleware:
                 app_id=self.app_id,
                 environment=self.environment,
                 capture_locals=getattr(self, "capture_locals", False),
+                capture_source_context=getattr(self, "capture_source_context", False),
                 redactor=self.redactor,
             )
             ctx.request_payload = (

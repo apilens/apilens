@@ -5,7 +5,7 @@ import { EnvMemory } from "@/components/env-memory";
 import { SetupReminder } from "@/components/onboarding/setup-reminder";
 import { TrafficView } from "@/components/traffic/traffic";
 import { TrafficMenu } from "@/components/traffic/menu";
-import { getContext, getSession } from "@/lib/auth/server";
+import { getProjectContext, getSession } from "@/lib/auth/server";
 import { can } from "@/lib/capabilities";
 import { visibleEnvironments } from "@/lib/environments";
 import {
@@ -50,7 +50,7 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
   const { project } = await params;
   const raw = await searchParams;
   const next = trafficHref(project, parseTrafficQuery(raw));
-  const context = await getContext(next);
+  const context = await getProjectContext(project);
   const found = findProject(context, project);
   if (!found) notFound();
   // No range or env in the URL (#993): the range that covers the project's first data, production.

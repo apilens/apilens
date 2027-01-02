@@ -56,6 +56,11 @@ export function sdkDocs(docs: string, language: string): { href: string; framewo
 /** The app name the setup snippets show: each service sends its own, or they all land in one app. */
 export const APP_NAME_PLACEHOLDER = "your-app-name";
 
+/** The SDKs' tracing guide under `docs`, where the Traces pages send people to set tracing up. */
+export function tracingDocsUrl(docs: string): string {
+  return `${docs.replace(/\/+$/, "")}/sdk-reference/tracing`;
+}
+
 /**
  * The snippets for `language`'s SDK, minimal (install, the key in the environment, the code that
  * sends data), with the key and app name placeholders: a stored key is never shown, and the

@@ -26,8 +26,10 @@ import {
   scopeText,
   sortEndpoints,
   trafficHref,
+  tracesWindow,
   TRAFFIC_HIDDEN_COLUMNS,
 } from "@/lib/traffic";
+import { parseTracesQuery, tracesHref } from "@/lib/traces";
 import { type SearchParams, hrefWithoutPage, parsePage, slicePage } from "@/lib/pagination";
 import { Pagination } from "../pagination/pagination";
 import { TrafficTimeline } from "./timeline";
@@ -263,6 +265,10 @@ function EndpointsTable({
   sort: EndpointSort;
   sortHref: (key: EndpointSortKey) => string;
 }) {
+  // A row's traces (Figma 709:84759): this endpoint of the row's app, in the page's environment and time.
+  const when = tracesWindow(q);
+  const traces = (ep: EndpointTraffic) =>
+    tracesHref(project, { ...parseTracesQuery({}, ""), ...when, env: q.env, app: ep.app_id || q.app, method: ep.method.toUpperCase(), path: ep.path });
   const header = (key: EndpointSortKey, label: string, num = true) => (
     <SortHeader sort={sort} col={key} href={sortHref(key)} num={num}>
       {label}
@@ -310,6 +316,7 @@ function EndpointsTable({
                   actions={[
                     { label: "Show only this endpoint", icon: "filter", href: trafficHref(project, { ...q, method, path: ep.path, app: ep.app_id || q.app }) },
                     { label: "Open its requests in Explore", icon: "explore", href: drill({}) },
+                    { label: "Open its traces", icon: "layers", href: traces(ep) },
                   ]}
                 />
               </td>

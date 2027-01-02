@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { getContext, getSession } from "@/lib/auth/server";
+import { getProjectContext, getSession } from "@/lib/auth/server";
 import { identity } from "@/lib/identity";
 import { connectPath, homeView } from "@/lib/landing";
 import { projectHref } from "@/lib/routes";
@@ -10,7 +10,7 @@ import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 // the project has never received data. When the status can't be read, the home view opens.
 export default async function ProjectIndex({ params }: { params: Promise<{ project: string }> }) {
   const { project } = await params;
-  const context = await getContext(projectHref(project));
+  const context = await getProjectContext(project);
   if (!findProject(context, project)) notFound();
   const session = await getSession();
   const status = await session.call((o) => identity().ingestStatus(project, o)).catch((err) => {

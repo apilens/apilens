@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { compactCount } from "@/lib/explore-query";
 import { type MetricCond, type MetricField, OP_SYMBOL, metricText, parseMetricInput } from "@/lib/traffic-metrics";
 import { FilterIcon } from "./filter-icons";
@@ -18,7 +18,10 @@ export interface FilterOption {
   icon?: ReactNode;
 }
 
-/** A field to filter by: values to pick from (`options`), or a number to compare (`metric`). */
+/**
+ * A field to filter by: values to pick from (`options`), a number to compare (`metric`), or a value
+ * typed in (`typed`: what was typed is the one row, e.g. "Contains “orders”").
+ */
 export interface FilterField {
   key: string;
   label: string;
@@ -26,6 +29,30 @@ export interface FilterField {
   mono?: boolean;
   options?: FilterOption[];
   metric?: { field: MetricField; href: (c: MetricCond) => string };
+  typed?: { row: (text: string) => string; href: (text: string) => string };
+  /** The value input's text ("Find an endpoint…"); the field's label with "…" by default. */
+  hint?: string;
+  /** The options already match what was typed (the page searched for them), so none is hidden here. */
+  searched?: boolean;
+  /** A line under the values: still loading, could not load, or only some are listed. */
+  note?: { text: string; error?: boolean };
+  /**
+   * A condition built from what is typed, in steps (a key, an operator, a value): its rows for the
+   * text so far. A row with `href` applies it; one with `fill` puts that text in the input for the
+   * next step.
+   */
+  compose?: (text: string) => ComposeRow[];
+}
+
+/** One row of a composed field: applies a link, or fills the input for the next step. */
+export interface ComposeRow {
+  key: string;
+  text: string;
+  detail?: string;
+  count?: number;
+  mono?: boolean;
+  href?: string;
+  fill?: string;
 }
 
 /** A condition in force; `without` is the page without it. */
@@ -36,6 +63,10 @@ export interface FilterPill {
   value: string;
   mono?: boolean;
   without: string;
+  /** What clicking the pill opens: a field and its input's text (a composed condition); its own key by default. */
+  edit?: { field: string; text: string };
+  /** The pill's tooltip, when it says more than its words. */
+  tip?: string;
 }
 
 /** The value stage's hint for a metric field. */
@@ -61,6 +92,8 @@ export function FilterBar({
   fields,
   pills,
   clear,
+  navigate,
+  onQuery,
 }: {
   /** The input's accessible name. */
   label: string;
@@ -75,10 +108,15 @@ export function FilterBar({
   pills: FilterPill[];
   /** The page without the added filters; the page filters stay. */
   clear: string;
+  /** Goes to a picked link; the router's push by default (a page may keep its state in history itself). */
+  navigate?: (href: string) => void;
+  /** The field being given a value and what is typed, so the page can read its values. */
+  onQuery?: (field: string | null, text: string) => void;
 }) {
   const router = useRouter();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const menuEl = useRef<HTMLUListElement>(null);
   const [text, setText] = useState("");
   const [menu, setMenu] = useState(false);
   const [active, setActive] = useState(0);
@@ -90,7 +128,14 @@ export function FilterBar({
     setField(null);
     setMenu(false);
     setHl(null);
-    router.push(href);
+    if (navigate) navigate(href);
+    else router.push(href);
+  };
+
+  /** From a button that goes away with its filter: the input takes the focus, its menu closed. */
+  const goFromBar = (href: string) => {
+    input.current?.focus();
+    go(href);
   };
 
   // `/` or ⇧F focuses the bar, as in Explore; not while typing elsewhere.
@@ -109,6 +154,9 @@ export function FilterBar({
   }, []);
 
   const fieldDef = field ? fields.find((f) => f.key === field) : undefined;
+  useEffect(() => {
+    onQuery?.(field, text);
+  }, [onQuery, field, text]);
   // A metric field's value stage: what was typed, read as a condition (`> 500 ms`), else the
   // operators to start one with.
   const metricRows = (f: FilterField, m: NonNullable<FilterField["metric"]>): Row[] => {
@@ -125,11 +173,31 @@ export function FilterBar({
     }));
   };
   const t = text.trim().toLowerCase();
+  const typed = fieldDef?.typed;
   const rows: Row[] = fieldDef
-    ? fieldDef.metric
-      ? metricRows(fieldDef, fieldDef.metric)
+    ? fieldDef.compose
+      ? fieldDef.compose(text).map((r) => ({
+          key: r.key,
+          text: r.text,
+          detail: r.detail,
+          count: r.count,
+          mono: r.mono,
+          icon: fieldDef.icon,
+          run: () => {
+            if (r.href) return go(r.href);
+            setText(r.fill ?? "");
+            setActive(0);
+            input.current?.focus();
+          },
+        }))
+      : fieldDef.metric
+        ? metricRows(fieldDef, fieldDef.metric)
+        : typed
+        ? text.trim()
+          ? [{ key: "typed", text: typed.row(text.trim()), detail: "add", icon: fieldDef.icon, mono: fieldDef.mono, run: () => go(typed.href(text.trim())) }]
+          : []
       : (fieldDef.options ?? [])
-          .filter((o) => !t || o.label.toLowerCase().includes(t) || o.value.toLowerCase().includes(t))
+          .filter((o) => fieldDef.searched || !t || o.label.toLowerCase().includes(t) || o.value.toLowerCase().includes(t))
           .slice(0, 50)
           // A count as Explore shows it (compact, on the right); a value in force says so instead.
           .map((o) => ({ key: o.value, text: o.label, count: o.on ? undefined : o.count, detail: o.on ? "✓ in filter" : undefined, icon: o.icon ?? fieldDef.icon, mono: fieldDef.mono, run: () => go(o.href) }))
@@ -141,9 +209,9 @@ export function FilterBar({
         });
   const at = Math.min(active, Math.max(0, rows.length - 1));
 
-  function pick(f: string) {
+  function pick(f: string, prefill = "") {
     setField(f);
-    setText("");
+    setText(prefill);
     setActive(0);
     setMenu(true);
     setHl(null);
@@ -160,7 +228,7 @@ export function FilterBar({
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      if (!field && empty && hl !== null) return pick(pills[hl].key);
+      if (!field && empty && hl !== null) return pick(pills[hl].edit?.field ?? pills[hl].key, pills[hl].edit?.text);
       rows[at]?.run();
       return;
     }
@@ -189,6 +257,15 @@ export function FilterBar({
   };
 
   const showMenu = menu && (rows.length > 0 || Boolean(field));
+  // The menu opens under the input, from its left edge. Near the right of the window (the bar
+  // after the page's own filters, or a draft pill), it moves left as far as it needs to stay in view.
+  useLayoutEffect(() => {
+    const el = menuEl.current;
+    if (!showMenu || !el) return;
+    el.style.removeProperty("left");
+    const over = el.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+    if (over > 0) el.style.left = `${parseFloat(getComputedStyle(el).left) - over}px`;
+  }, [showMenu, field, pills.length]);
 
   return (
     <div className="exp tr-fbar">
@@ -198,8 +275,8 @@ export function FilterBar({
             const words = `${f.label} ${f.op === "=" ? "is" : f.op} ${f.value}`;
             return (
               <li key={f.key} className={`exp-pill${hl === n ? " is-hl" : ""}`}>
-                <Tip label={`Change: ${words}`}>
-                  <button type="button" className="exp-pill__body" onClick={() => pick(f.key)}>
+                <Tip label={f.tip ?? `Change: ${words}`}>
+                  <button type="button" className="exp-pill__body" onClick={() => pick(f.edit?.field ?? f.key, f.edit?.text)}>
                     <span className="ex-sr">Change filter: </span>
                     <span className="exp-pill__field">{f.label}</span>
                     <span className="exp-pill__op">{f.op}</span>
@@ -207,7 +284,7 @@ export function FilterBar({
                   </button>
                 </Tip>
                 <Tip label="Remove filter">
-                  <button type="button" className="exp-pill__x" aria-label={`Remove filter: ${words}`} onClick={() => go(f.without)}>
+                  <button type="button" className="exp-pill__x" aria-label={`Remove filter: ${words}`} onClick={() => goFromBar(f.without)}>
                     <svg viewBox="0 0 16 16" aria-hidden="true">
                       <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
                     </svg>
@@ -219,7 +296,7 @@ export function FilterBar({
           {fieldDef ? (
             <li className="exp-pill is-draft">
               <span className="exp-pill__seg exp-pill__field">{fieldDef.label}</span>
-              {fieldDef.metric ? null : <span className="exp-pill__seg exp-pill__op">=</span>}
+              {fieldDef.metric || fieldDef.compose ? null : <span className="exp-pill__seg exp-pill__op">=</span>}
             </li>
           ) : null}
         </ul>
@@ -227,7 +304,7 @@ export function FilterBar({
         <ul className="exp-pills" aria-label="Filter being added">
           <li className="exp-pill is-draft">
             <span className="exp-pill__seg exp-pill__field">{fieldDef.label}</span>
-            {fieldDef.metric ? null : <span className="exp-pill__seg exp-pill__op">=</span>}
+            {fieldDef.metric || fieldDef.compose ? null : <span className="exp-pill__seg exp-pill__op">=</span>}
           </li>
         </ul>
       ) : null}
@@ -243,7 +320,7 @@ export function FilterBar({
           aria-autocomplete="list"
           aria-activedescendant={showMenu && rows[at] ? `${id}-o-${at}` : undefined}
           aria-keyshortcuts="Shift+F /"
-          placeholder={fieldDef ? (fieldDef.metric ? METRIC_HINT[fieldDef.metric.field] : `${fieldDef.label}…`) : pills.length ? "Add filter…" : placeholder}
+          placeholder={fieldDef ? (fieldDef.metric ? METRIC_HINT[fieldDef.metric.field] : (fieldDef.hint ?? `${fieldDef.label}…`)) : pills.length ? "Add filter…" : placeholder}
           value={text}
           spellCheck={false}
           autoComplete="off"
@@ -264,11 +341,11 @@ export function FilterBar({
           onKeyDown={onKeyDown}
         />
         {showMenu ? (
-          <ul className="ah-pop exp-menu exp-menu--x" id={`${id}-menu`} role="listbox" aria-label={fieldDef ? `${fieldDef.label} values` : "Fields"}>
+          <ul ref={menuEl} className="ah-pop exp-menu exp-menu--x" id={`${id}-menu`} role="listbox" aria-label={fieldDef ? `${fieldDef.label} values` : "Fields"}>
             <li className="exp-menu__input" role="presentation" aria-hidden="true">
               <FilterIcon name="filter" />
               <span className={text ? `exp-menu__typed${fieldDef?.mono ? " is-mono" : ""}` : "exp-menu__prompt"}>
-                {text || (fieldDef ? (fieldDef.metric ? METRIC_HINT[fieldDef.metric.field] : `${fieldDef.label}…`) : prompt)}
+                {text || (fieldDef ? (fieldDef.metric ? METRIC_HINT[fieldDef.metric.field] : (fieldDef.hint ?? `${fieldDef.label}…`)) : prompt)}
               </span>
             </li>
             <li className="exp-menu__head" role="presentation">
@@ -291,7 +368,11 @@ export function FilterBar({
                 {o.count !== undefined ? <code className="exp-menu__count">{compactCount(o.count)}</code> : o.detail ? <span className="exp-menu__detail">{o.detail}</span> : null}
               </li>
             ))}
-            {fieldDef && rows.length === 0 ? (
+            {fieldDef?.note ? (
+              <li className={`exp-menu__note${fieldDef.note.error ? " is-error" : ""}`} role="presentation">
+                {fieldDef.note.text}
+              </li>
+            ) : fieldDef && rows.length === 0 && (text.trim() || !fieldDef.typed) ? (
               <li className="exp-menu__note" role="presentation">
                 {fieldDef.metric ? `Not a value for ${fieldDef.label}: try ${METRIC_HINT[fieldDef.metric.field]}.` : `Nothing matches “${text}”.`}
               </li>
@@ -317,7 +398,7 @@ export function FilterBar({
       </div>
       {pills.length ? (
         <Tip label="Clear added filters">
-          <button type="button" className="exp-clear" onClick={() => go(clear)}>
+          <button type="button" className="exp-clear" onClick={() => goFromBar(clear)}>
             Clear
           </button>
         </Tip>
