@@ -32,12 +32,15 @@ import {
   scopeKey,
   shareText,
   shownKinds,
+  sortRows,
+  clearRowFilters,
+  rowsFiltered,
   timeSpent,
   timelineOf,
   viewKey,
   wider,
 } from "./dependencies";
-import type { DependencyKind } from "./identity";
+import type { DependencyKind, DependencyRow } from "./identity";
 import { traceHref } from "./routes";
 import { hasFilters as hasTraceFilters } from "./traces";
 
@@ -57,12 +60,12 @@ describe("URL state", () => {
     for (const kind of KINDS) {
       const url = {
         range: "7d", from: "2026-12-26T10:00:00Z", to: "2026-12-27T10:00:00Z", env: "staging", app: APP, method: "POST", path: "/v1/charges",
-        dep: kind, failed_only: "1", sel_kind: kind, sel_system: "kafka", sel_target: "orders", sel_op: "PUBLISH", calls: "latest", failed: "1",
+        dep: kind, failed_only: "1", system: "kafka", target: "orders", op: "PUBLISH", order: "p95", sel_kind: kind, sel_system: "kafka", sel_target: "orders", sel_op: "PUBLISH", calls: "latest", failed: "1",
       };
       const q = parse(url);
       expect(q).toEqual({
         range: "7d", from: url.from, to: url.to, env: "staging", app: APP, method: "POST", path: "/v1/charges",
-        dep: kind, open: id(kind, "kafka", "orders", "PUBLISH"), sort: "latest", failed: true, failedOnly: true,
+        dep: kind, open: id(kind, "kafka", "orders", "PUBLISH"), sort: "latest", failed: true, failedOnly: true, system: "kafka", target: "orders", operation: "PUBLISH", order: "p95",
       });
       expect(Object.fromEntries(new URLSearchParams(dependenciesSearch(q)))).toEqual(url);
       expect(again(q)).toEqual(q);
@@ -70,7 +73,7 @@ describe("URL state", () => {
   });
 
   it("2. reads the default environment, and all of them for env=all", () => {
-    expect(BASE).toEqual({ range: "24h", from: "", to: "", env: "production", app: "", method: "", path: "", dep: "", open: null, sort: "slowest", failed: false, failedOnly: false });
+    expect(BASE).toEqual({ range: "24h", from: "", to: "", env: "production", app: "", method: "", path: "", dep: "", open: null, sort: "slowest", failed: false, failedOnly: false, system: "", target: "", operation: "", order: "total" });
     const all = parse({ env: "all" });
     expect(all).toEqual({ ...BASE, env: "" });
     expect(dependenciesHref("shop", all)).toBe("/project/shop/dependencies?env=all");
@@ -291,7 +294,7 @@ describe("sidebar and chart", () => {
     expect(dependenciesApi("shop", q, "timeseries")).toBe("/api/projects/shop/dependencies?env=production&part=timeseries");
     expect(dependenciesApi("shop", { ...q, app: APP }, "apps")).toBe(`/api/projects/shop/dependencies?env=production&app=${APP}&part=apps`);
     expect(callsKey("shop", { ...q, open: STRIPE })).toBe(callsKey("shop", { ...BASE, open: STRIPE }));
-    const rows = [{ errors: 0, n: 1 }, { errors: 2, n: 2 }, { errors: 1, n: 3 }];
+    const rows = [{ errors: 0, n: 1 }, { errors: 2, n: 2 }, { errors: 1, n: 3 }].map((r) => ({ ...r, system: "pg", target: "", operation: "" }));
     expect(filterRows(rows, q).map((r) => r.n)).toEqual([2, 3]);
     expect(filterRows(rows, BASE)).toBe(rows);
   });
@@ -325,5 +328,38 @@ describe("sidebar and chart", () => {
       buckets: [{ ts: point.ts, requests: 4, successful: 0, client_errors: 0, server_errors: 0 }],
     });
     expect(timelineOf({ from: "a", to: "b", bucket_seconds: 60, points: null as never }).buckets).toEqual([]);
+  });
+});
+
+describe("table order and filters of the rows", () => {
+  const row = (target: string, o: Partial<DependencyRow> = {}) =>
+    ({ kind: "db", system: "postgresql", target, operation: "SELECT", requests: 1, calls: 1, errors: 0, calls_per_request: 1, avg_ms: 1, max_ms: 1, total_ms: 1, share_of_request_ms: 0.1, share_of_requests: 0.1, request_p50_ms: 0, request_p95_ms: 0, ...o }) as DependencyRow;
+  const A = row("a", { total_ms: 30, calls: 1, errors: 2 });
+  const B = row("b", { total_ms: 20, calls: 9, operation: "INSERT" });
+  const C = row("c", { total_ms: 10, calls: 9, system: "redis", kind: "cache" });
+
+  it("30. orders the rows here, largest first, a tie keeping the API's order, and p95 without an estimate last", () => {
+    expect(sortRows([A, B, C], "total")).toEqual([A, B, C]);
+    expect(sortRows([A, B, C], "calls").map((r) => r.target)).toEqual(["b", "c", "a"]);
+    expect(sortRows([A, B, C], "failed").map((r) => r.target)).toEqual(["a", "b", "c"]);
+    const p95 = new Map([["b", 5], ["c", 50]]);
+    expect(sortRows([A, B, C], "p95", (r) => p95.get(r.target) ?? null).map((r) => r.target)).toEqual(["c", "b", "a"]);
+    expect(sortRows([A, B, C], "share", () => null).map((r) => r.target)).toEqual(["a", "b", "c"]);
+  });
+
+  it("31. narrows the rows read by System, Target, Operation and Failed only, without a read", () => {
+    const q = parse({ system: "postgresql", op: "INSERT", order: "calls" });
+    expect(filterRows([A, B, C], q)).toEqual([B]);
+    expect(filterRows([A, B, C], { ...q, operation: "", failedOnly: true })).toEqual([A]);
+    expect(filterRows([A, B, C], parse({ target: "c" }))).toEqual([C]);
+    expect(rowsFiltered(q)).toBe(true);
+    expect(rowsFiltered(parse({ order: "calls" }))).toBe(false);
+    expect(clearRowFilters(q)).toEqual({ ...BASE, order: "calls" });
+    // None of them is read by the server, nor the order.
+    expect(viewKey("shop", q)).toBe(viewKey("shop", BASE));
+    expect(dependenciesApi("shop", q, "latency")).toBe("/api/projects/shop/dependencies?env=production&part=latency");
+    expect(clearFilters({ ...q, dep: "db" })).toEqual({ ...BASE, order: "calls" });
+    // An unknown order is the default, and a value longer than the API takes is not read.
+    expect(parse({ order: "nope", system: "x".repeat(65) })).toEqual(BASE);
   });
 });

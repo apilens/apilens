@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { compactCount } from "@/lib/explore-query";
 import { type MetricCond, type MetricField, OP_SYMBOL, metricText, parseMetricInput } from "@/lib/traffic-metrics";
 import { FilterIcon } from "./filter-icons";
@@ -116,6 +116,7 @@ export function FilterBar({
   const router = useRouter();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const menuEl = useRef<HTMLUListElement>(null);
   const [text, setText] = useState("");
   const [menu, setMenu] = useState(false);
   const [active, setActive] = useState(0);
@@ -256,6 +257,15 @@ export function FilterBar({
   };
 
   const showMenu = menu && (rows.length > 0 || Boolean(field));
+  // The menu opens under the input, from its left edge. Near the right of the window (the bar
+  // after the page's own filters, or a draft pill), it moves left as far as it needs to stay in view.
+  useLayoutEffect(() => {
+    const el = menuEl.current;
+    if (!showMenu || !el) return;
+    el.style.removeProperty("left");
+    const over = el.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+    if (over > 0) el.style.left = `${parseFloat(getComputedStyle(el).left) - over}px`;
+  }, [showMenu, field, pills.length]);
 
   return (
     <div className="exp tr-fbar">
@@ -331,7 +341,7 @@ export function FilterBar({
           onKeyDown={onKeyDown}
         />
         {showMenu ? (
-          <ul className="ah-pop exp-menu exp-menu--x" id={`${id}-menu`} role="listbox" aria-label={fieldDef ? `${fieldDef.label} values` : "Fields"}>
+          <ul ref={menuEl} className="ah-pop exp-menu exp-menu--x" id={`${id}-menu`} role="listbox" aria-label={fieldDef ? `${fieldDef.label} values` : "Fields"}>
             <li className="exp-menu__input" role="presentation" aria-hidden="true">
               <FilterIcon name="filter" />
               <span className={text ? `exp-menu__typed${fieldDef?.mono ? " is-mono" : ""}` : "exp-menu__prompt"}>

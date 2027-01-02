@@ -30,7 +30,7 @@
 .dpx-time--failed { align-items: center; gap: var(--space-3); color: var(--ink-soft); }
 
 /* The table (645:1476): the explorer's rows with the frame's columns and the gaps between them. */
-.trx-table.trx-table--dependencies { min-width: 1080px; }
+.trx-table.trx-table--dependencies { min-width: 1120px; }
 .trx-table--dependencies :is(th, td):first-child { padding-left: var(--space-4); }
 .trx-table--dependencies th:nth-child(2) { width: 102px; }
 .trx-table--dependencies th:nth-child(3) { width: 96px; }
@@ -38,8 +38,9 @@
 .trx-table--dependencies th:nth-child(5) { width: 100px; }
 .trx-table--dependencies th:nth-child(6) { width: 92px; }
 .trx-table--dependencies th:nth-child(7) { width: 92px; }
-.trx-table--dependencies th:nth-child(8) { width: 124px; }
-.trx-table--dependencies th:nth-child(9) { width: 116px; }
+.trx-table--dependencies th:nth-child(8) { width: 104px; }
+.trx-table--dependencies th:nth-child(9) { width: 148px; }
+.trx-table--dependencies th:nth-child(10) { width: 116px; }
 /* Columns the Columns menu hid (dependency-table.tsx DEPENDENCY_COLUMNS), by their place in the row. */
 .trx-table--dependencies[data-hide~="operation"] :is(th, td):nth-child(2),
 .trx-table--dependencies[data-hide~="calls"] :is(th, td):nth-child(3),
@@ -47,8 +48,15 @@
 .trx-table--dependencies[data-hide~="per_request"] :is(th, td):nth-child(5),
 .trx-table--dependencies[data-hide~="average"] :is(th, td):nth-child(6),
 .trx-table--dependencies[data-hide~="slowest"] :is(th, td):nth-child(7),
-.trx-table--dependencies[data-hide~="share"] :is(th, td):nth-child(8),
-.trx-table--dependencies[data-hide~="total"] :is(th, td):nth-child(9) { display: none; }
+.trx-table--dependencies[data-hide~="p95"] :is(th, td):nth-child(8),
+.trx-table--dependencies[data-hide~="share"] :is(th, td):nth-child(9),
+.trx-table--dependencies[data-hide~="total"] :is(th, td):nth-child(10) { display: none; }
+/* Failed calls' dot, Explore's error dot (explore.css .exf-dot--error). */
+.dpx-fdot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--chart-error); vertical-align: middle; }
+/* The share of request time: a short bar before its words. */
+.dpx-share { display: inline-flex; align-items: center; gap: var(--space-2); }
+.dpx-share__bar { position: relative; flex: none; width: 48px; height: 4px; overflow: hidden; border-radius: var(--radius-label); background: var(--surface-2); }
+.dpx-share__fill { position: absolute; inset: 0 auto 0 0; background: var(--chart-accent); }
 /* Loading rows hold nothing to focus, so the keyboard could not scroll them. */
 .trx-scroll:has(> .trx-table--dependencies[aria-busy="true"]) { overflow: hidden; }
 .trx-table.trx-table--dependencies tbody tr[aria-current="true"] { background: var(--accent-soft); }
@@ -83,18 +91,11 @@
 .dpx-call__by { position: relative; z-index: 1; display: block; width: fit-content; max-width: 100%; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); text-decoration: none; }
 .dpx-problem { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-4); font: 400 13px/20px var(--font-sans); color: var(--ink-soft); }
 
-/* No narrow layout is designed: the kinds take their own line under the filters. Without a facet
-   menu to fall back on, the page filters stay on a phone, with the filter bar under them. */
-@media (max-width: 1220px) {
-  .dpx .exr-tools { flex-wrap: wrap; }
-  .dpx .exr-filter { flex-basis: 100%; }
-  .dpx-kinds { flex-wrap: wrap; margin-left: 0; }
-}
-@media (max-width: 1320px) {
-  .dpx .exr-tools:has(.exp-pill:not(.is-draft)) { flex-wrap: wrap; }
-  .dpx .exr-tools:has(.exp-pill:not(.is-draft)) .exr-filter { flex-basis: 100%; }
-  .dpx .exr-tools:has(.exp-pill:not(.is-draft)) .dpx-kinds { margin-left: 0; }
-}
+/* The filter bar shares the row with the page filters. Holding a filter, it needs room for the pill,
+   the input and Clear: without it beside them, the whole bar takes its own line, not Clear alone. */
+.dpx .exr-filter { flex-wrap: wrap; row-gap: var(--space-2); }
+.dpx .exr-filter:has(.exp-pill) > .exp { flex-basis: 360px; }
+/* Without a facet menu to fall back on, the page filters stay on a phone, with the filter bar under them. */
 @media (max-width: 860px) {
   .dpx .exr-filter { flex-wrap: wrap; gap: var(--space-2) 0; }
   .dpx .exr-scopes { display: flex; }
@@ -103,7 +104,7 @@
 /* A phone keeps the name, the operation and the total time, as the explorer's keeps few; the drawer has most of the rest. */
 @media (max-width: 640px) {
   .trx-table.trx-table--dependencies { min-width: 0; }
-  .trx-table--dependencies :is(th, td):nth-child(n+3):nth-child(-n+8) { display: none; }
+  .trx-table--dependencies :is(th, td):nth-child(n+3):nth-child(-n+9) { display: none; }
 }
 
 /* The time chart: Explore's status timeline (explore.css .exc) with two layers, own code in the quiet

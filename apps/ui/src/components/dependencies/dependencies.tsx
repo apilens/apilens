@@ -14,7 +14,10 @@ import {
   dependenciesHref,
   dependencyKey,
   explorerQuery,
+  clearRowFilters,
   filterRows,
+  rowsFiltered,
+  sortRows,
   footerText,
   hasFilters,
   isGrouped,
@@ -24,10 +27,10 @@ import {
   viewKey,
   wider,
 } from "@/lib/dependencies";
-import type { CallsAnswer, DependenciesAnswer, DependenciesPage, DependenciesSummary, SummaryAnswer, TimeseriesAnswer } from "@/lib/dependencies-read";
+import type { CallsAnswer, DependenciesAnswer, DependenciesPage, DependenciesSummary, LatencyAnswer, SummaryAnswer, TimeseriesAnswer } from "@/lib/dependencies-read";
 import { asExploreQuery, paramsRecord, rangeText } from "@/lib/explore-query";
 import { withView } from "@/lib/explore-views";
-import type { DependencyTimeseries, NamedApp, SavedView } from "@/lib/identity";
+import type { DependencyLatencyRow, DependencyTimeseries, NamedApp, SavedView } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { openViewOf } from "@/lib/trace-views";
 import { LINKS, extLink } from "@/lib/links";
@@ -40,7 +43,7 @@ import { Tip } from "../explore/tip";
 import { Icon } from "../icons";
 import { StateBox } from "../states";
 import { type Part, ScopeFilters, type Streamed, part, useEnvInUrl, useStreamed } from "../traces/page-parts";
-import { type DependencyColumn, DependencyTable, isDependencyColumns } from "./dependency-table";
+import { DEFAULT_HIDDEN, type DependencyColumn, DependencyTable, isDependencyColumns } from "./dependency-table";
 import { ExampleCalls } from "./example-calls";
 import { DEPENDENCIES_REFRESH_EVENT, DEPENDENCIES_SUMMARY_RETRY_EVENT, shareSummary } from "./facets";
 import { DependencyFilters } from "./filters";
@@ -297,6 +300,7 @@ export function DependenciesView({
     setRefreshing(true);
     // The sidebar counts again too.
     window.dispatchEvent(new Event(DEPENDENCIES_REFRESH_EVENT));
+    setLatencyAgain((n) => n + 1);
     const mine = ++refreshes.current;
     await readAgain(true, true);
     if (refreshes.current === mine) {
@@ -342,12 +346,35 @@ export function DependenciesView({
     window.addEventListener(DEPENDENCIES_SUMMARY_RETRY_EVENT, again);
     return () => window.removeEventListener(DEPENDENCIES_SUMMARY_RETRY_EVENT, again);
   }, []);
-  /** What the table shows: the rows read, narrowed by Failed only. */
-  const rows = table.state === "ok" ? filterRows(table.data.dependencies, q) : null;
-  const [hiddenColumns, setHiddenColumns] = useStored<DependencyColumn[]>("apilens.dependencies.columns.hidden.v1", [], isDependencyColumns);
+  const [hiddenColumns, setHiddenColumns] = useStored<DependencyColumn[]>("apilens.dependencies.columns.hidden.v2", [...DEFAULT_HIDDEN], isDependencyColumns);
+
+  // p95, the Explorer's estimates from stored spans: read only while its column shows or orders the
+  // rows, for the table's state (kind included), and again with each refresh.
+  const wantLatency = !hiddenColumns.includes("p95") || q.order === "p95";
+  const [latency, setLatency] = useState<{ key: string; read: ReadonlyMap<string, DependencyLatencyRow> | "loading" | null }>({ key: "", read: "loading" });
+  const [latencyAgain, setLatencyAgain] = useState(0);
+  const latencyUrl = dependenciesApi(project, q, "latency");
+  useEffect(() => {
+    if (!wantLatency) return;
+    const stop = new AbortController();
+    setLatency((l) => (l.key === view && l.read instanceof Map ? l : { key: view, read: "loading" }));
+    askRoute<LatencyAnswer>(latencyUrl, stop.signal).then((a) => {
+      if (a !== undefined) setLatency({ key: view, read: a ? new Map(a.dependencies.map((d) => [dependencyKey(d), d])) : null });
+    });
+    return () => stop.abort();
+  }, [wantLatency, latencyUrl, view, latencyAgain]);
+  const latencyShown = !wantLatency ? undefined : latency.key === view ? latency.read : "loading";
+
+  /** What the table shows: the rows read, narrowed by the filters of the rows, in the table's order. */
+  const rows =
+    table.state === "ok"
+      ? sortRows(filterRows(table.data.dependencies, q), q.order, (r) => (latencyShown instanceof Map ? (latencyShown.get(dependencyKey(r))?.p95_ms ?? null) : null))
+      : null;
   const tz = useTimeZone();
   /** The range for an export's file name: the window's own words when one is fixed. */
   const exportRange = q.from && q.to ? rangeText(asExploreQuery(explorerQuery(q)), tz) : q.range;
+  /** Failed only is the one filter of the rows set, which has its own words. */
+  const onlyFailed = q.failedOnly && !q.system && !q.target && !q.operation;
   const allFiltered = table.state === "ok" && table.data.dependencies.length > 0 && rows !== null && rows.length === 0;
 
   // The sidebar toggle, Explore's: folds the shell's menu on wide screens, opens its drawer on phones.
@@ -460,6 +487,7 @@ export function DependenciesView({
         }
         onUse={dismiss}
         href={link}
+        rows={table.state === "ok" ? table.data.dependencies : null}
       >
         <ScopeFilters project={project} scope={q} apps={apps} environments={environments} href={(change) => link({ ...closed, ...change })} onChange={(change) => go({ ...closed, ...change })} />
       </DependencyFilters>
@@ -529,23 +557,34 @@ export function DependenciesView({
               ) : allFiltered ? (
                 <StateBox
                   icon={<Icon name="explore" />}
-                  title="No dependency with failed calls"
-                  text="None of the dependencies here had a failed call in this time range."
+                  title={onlyFailed ? "No dependency with failed calls" : "No dependency matches these filters"}
+                  text={onlyFailed ? "None of the dependencies here had a failed call in this time range." : "None of the dependencies read for this time range match the System, Target, Operation or Failed filters."}
                   action={
-                    <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => go({ ...closed, failedOnly: false })}>
+                    <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => go(clearRowFilters(closed))}>
                       Show every dependency
                     </button>
                   }
                 />
               ) : (
                 <>
-                  <DependencyTable rows={rows} open={q.open} href={(id) => link({ ...q, open: id })} onOpen={open} hidden={hiddenColumns} />
+                  <DependencyTable
+                    rows={rows}
+                    open={q.open}
+                    href={(id) => link({ ...q, open: id })}
+                    onOpen={open}
+                    hidden={hiddenColumns}
+                    order={q.order}
+                    onOrder={(order) => go({ ...q, order })}
+                    latency={latencyShown}
+                  />
                   <footer className="exl-foot trx-foot">
                     <p role="status">
                       {table.state !== "ok" || rows === null
                         ? "Loading dependencies…"
-                        : q.failedOnly
+                        : onlyFailed
                           ? `${count(rows.length)} with failed calls · ${footerText(table.data.dependencies.length, table.data.more)}`
+                          : rowsFiltered(q)
+                            ? `${count(rows.length)} of ${footerText(table.data.dependencies.length, 0)} ${rows.length === 1 ? "matches" : "match"}${table.data.more ? ` · ${footerText(table.data.dependencies.length, table.data.more)}` : ""}`
                           : footerText(table.data.dependencies.length, table.data.more)}
                     </p>
                   </footer>

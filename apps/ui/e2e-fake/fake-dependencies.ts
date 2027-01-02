@@ -1,8 +1,8 @@
 // The query role's dependencies for the fake server: `GET /dependencies`, `/dependencies/spans`,
-// `/dependencies/timeseries` and `/dependencies/apps` over seeded groups and spans, with the API's
+// `/dependencies/timeseries`, `/dependencies/apps` and `/dependencies/latency` over seeded groups and spans, with the API's
 // filters, order and limits (internal/analytics/query/traces.go, dependency_detail.go). `fake-identity.ts` checks the user and the project first.
 // Types only are imported, because Node runs this file as it is.
-import type { Dependencies, DependencyApp, DependencyApps, DependencyKind, DependencyRow, DependencySpan, DependencySpans, DependencyTime, DependencyTimeseries } from "../src/lib/identity.ts";
+import type { Dependencies, DependencyApp, DependencyApps, DependencyKind, DependencyLatency, DependencyLatencyRow, DependencyRow, DependencySpan, DependencySpans, DependencyTime, DependencyTimeseries } from "../src/lib/identity.ts";
 
 /** Whose requests made the calls, and when; what it leaves out is production, no app, no endpoint and now. */
 interface Caller {
@@ -47,9 +47,9 @@ export interface FakeCall extends Caller {
 /**
  * The reads a test can make fail or wait: `kind` is the list of one kind, `check` the 7 days of every
  * environment and nothing else, `all` any other list, `calls` the stored spans, `timeseries` the
- * time over the range and `apps` each app's calls.
+ * time over the range, `apps` each app's calls and `latency` the per-call estimates.
  */
-export type DependencyReadName = "all" | "kind" | "check" | "calls" | "timeseries" | "apps";
+export type DependencyReadName = "all" | "kind" | "check" | "calls" | "timeseries" | "apps" | "latency";
 
 export interface DependencySeed {
   requests?: FakeRequests[];
@@ -70,7 +70,7 @@ export function seedDependencies(next: DependencySeed): void {
 /** The reads answered (or failed) since the last seed, oldest first, without `project`. */
 export const dependencyReads = () => reads;
 
-type Answer = { status: 200; body: Dependencies | DependencySpans | DependencyTimeseries | DependencyApps } | { status: 422 | 503; code: string };
+type Answer = { status: 200; body: Dependencies | DependencySpans | DependencyTimeseries | DependencyApps | DependencyLatency } | { status: 422 | 503; code: string };
 
 /** The bucket of each range, as the rollups read it. */
 const BUCKET_S: Record<string, number> = { "1h": 60, "6h": 300, "24h": 1800, "7d": 10_800 };
@@ -93,6 +93,8 @@ export async function dependenciesAnswer(path: string, p: URLSearchParams): Prom
       ? "timeseries"
       : path.endsWith("/apps")
         ? "apps"
+        : path.endsWith("/latency")
+          ? "latency"
         : get("kind")
           ? "kind"
           : Object.keys(query).length === 1 && query.range === "7d"
@@ -117,6 +119,23 @@ export async function dependenciesAnswer(path: string, p: URLSearchParams): Prom
     );
   };
   const window = { range: get("range") || "24h", from: new Date(from).toISOString(), to: new Date(to).toISOString() };
+
+  if (read === "latency") {
+    // Every stored call stands for itself here (weight 1), so the estimates are exact: the nearest-rank percentiles.
+    const found = calls.filter((c) => inScope(c) && (!get("kind") || c.kind === get("kind")));
+    const groups = new Map<string, FakeCall[]>();
+    for (const c of found) {
+      const key = JSON.stringify([c.kind, c.system, c.target ?? "", c.operation ?? ""]);
+      groups.set(key, [...(groups.get(key) ?? []), c]);
+    }
+    const at = (sorted: number[], p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)];
+    const dependencies = [...groups.values()].map((list): DependencyLatencyRow => {
+      const d = list.map((c) => c.duration_ms).sort((a, b) => a - b);
+      const [{ kind, system, target = "", operation = "" }] = list;
+      return { kind, system, target, operation, samples: d.length, estimated_calls: d.length, margin: 0, reliability: "exact", p50_ms: at(d, 0.5), p95_ms: at(d, 0.95), p99_ms: at(d, 0.99) };
+    });
+    return { status: 200, body: { ...window, dependencies, more: 0 } };
+  }
 
   if (read === "calls") {
     if (!["db", "http", "cache", "queue", "other"].includes(get("kind"))) return { status: 422, code: "validation_failed" };

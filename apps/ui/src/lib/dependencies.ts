@@ -39,7 +39,18 @@ export interface DependenciesQuery {
   failed: boolean;
   /** Only the table's rows with failed calls: the sidebar's Failed only, applied here to the rows read. */
   failedOnly: boolean;
+  /** The filter bar's System, Target and Operation: exact values, applied here to the rows read. */
+  system: string;
+  target: string;
+  operation: string;
+  /** The column the table is ordered by, largest first; applied here to the rows read. */
+  order: TableOrder;
 }
+
+/** The columns the table can be ordered by, largest first; `total` is the default and the API's own order. */
+export const TABLE_ORDERS = ["total", "calls", "failed", "per_request", "average", "slowest", "p95", "share"] as const;
+export type TableOrder = (typeof TABLE_ORDERS)[number];
+const isOrder = (v: string): v is TableOrder => (TABLE_ORDERS as readonly string[]).includes(v);
 
 /** One example call, as the drawer shows it. */
 export interface ExampleCall {
@@ -121,6 +132,10 @@ export function parseDependenciesQuery(params: SearchParams, defaultEnv: string)
     sort: open && first(params.calls) === "latest" ? "latest" : "slowest",
     failed: open !== null && first(params.failed) === "1",
     failedOnly: first(params.failed_only) === "1",
+    system: longer(first(params.system), MAX_SYSTEM) ? "" : first(params.system),
+    target: longer(first(params.target), MAX_TARGET) ? "" : first(params.target),
+    operation: longer(first(params.op), MAX_OPERATION) ? "" : first(params.op),
+    order: isOrder(first(params.order)) ? (first(params.order) as TableOrder) : "total",
   };
 }
 
@@ -139,6 +154,10 @@ export function dependenciesSearch(q: DependenciesQuery): string {
   set("path", q.path);
   set("dep", q.dep);
   if (q.failedOnly) p.set("failed_only", "1");
+  set("system", q.system);
+  set("target", q.target);
+  set("op", q.operation);
+  if (q.order !== "total") p.set("order", q.order);
   if (q.open) {
     p.set("sel_kind", q.open.kind);
     p.set("sel_system", q.open.system);
@@ -159,9 +178,9 @@ export function dependenciesHref(project: string, q: DependenciesQuery): string 
  * A route handler of the page for the same state: the table, the summary without the kind, the time
  * over the range, the apps' counts, or the example calls.
  */
-export function dependenciesApi(project: string, q: DependenciesQuery, part: "" | "summary" | "timeseries" | "apps" | "calls" = ""): string {
+export function dependenciesApi(project: string, q: DependenciesQuery, part: "" | "summary" | "timeseries" | "apps" | "latency" | "calls" = ""): string {
   const base = `/api/projects/${encodeURIComponent(project)}/dependencies`;
-  if (part === "calls") return `${base}/calls${dependenciesSearch({ ...q, failedOnly: false })}`;
+  if (part === "calls") return `${base}/calls${dependenciesSearch(rowsRead(q))}`;
   return `${base}${dependenciesSearch(serverQuery(q))}${part ? `&part=${part}` : ""}`;
 }
 
@@ -170,12 +189,14 @@ export const closeDrawer = (q: DependenciesQuery): DependenciesQuery => ({ ...q,
 
 /** Names what the summary shows: the state without the kind and the drawer. */
 export const scopeKey = (project: string, q: DependenciesQuery): string => viewKey(project, { ...q, dep: "" });
-/** What the server reads for the table: without the drawer, and without Failed only, which narrows the rows here. */
-const serverQuery = (q: DependenciesQuery): DependenciesQuery => ({ ...closeDrawer(q), failedOnly: false });
-/** Names what the table read returns: the state without the drawer and Failed only. */
+/** `q` without what the page applies to the rows it read: Failed only, System, Target, Operation and the order. */
+const rowsRead = (q: DependenciesQuery): DependenciesQuery => ({ ...q, failedOnly: false, system: "", target: "", operation: "", order: "total" });
+/** What the server reads for the table: without the drawer, and without what narrows or orders the rows here. */
+const serverQuery = (q: DependenciesQuery): DependenciesQuery => rowsRead(closeDrawer(q));
+/** Names what the table read returns: the state without the drawer and what the page applies to the rows. */
 export const viewKey = (project: string, q: DependenciesQuery): string => dependenciesHref(project, serverQuery(q));
 /** Names what the example calls depend on, which the kind filter is not; "" when nothing is open. */
-export const callsKey = (project: string, q: DependenciesQuery): string => (q.open ? dependenciesHref(project, { ...q, dep: "", failedOnly: false }) : "");
+export const callsKey = (project: string, q: DependenciesQuery): string => (q.open ? dependenciesHref(project, { ...rowsRead(q), dep: "" }) : "");
 
 /** The explorer's state for the same time, environment and app, for the helpers and the handler shared with it. */
 export function explorerQuery(q: Pick<DependenciesQuery, "range" | "from" | "to" | "env" | "app">): TracesQuery {
@@ -185,15 +206,48 @@ export function explorerQuery(q: Pick<DependenciesQuery, "range" | "from" | "to"
 /** Whether a kind, an endpoint or an app is set. The time and the environment are not filters here. */
 export const hasFilters = (q: Pick<DependenciesQuery, "app" | "path" | "dep">): boolean => q.app !== "" || q.path !== "" || q.dep !== "";
 
-/** `q` without its kind, endpoint, app and Failed only, and with the drawer closed. */
-export const clearFilters = (q: DependenciesQuery): DependenciesQuery => ({ ...closeDrawer(q), app: "", method: "", path: "", dep: "", failedOnly: false });
+/** `q` without its kind, endpoint, app and the filters of the rows, and with the drawer closed. The order stays. */
+export const clearFilters = (q: DependenciesQuery): DependenciesQuery => ({ ...closeDrawer(q), app: "", method: "", path: "", dep: "", failedOnly: false, system: "", target: "", operation: "" });
+
+/** Whether Failed only, System, Target or Operation narrows the rows read. */
+export const rowsFiltered = (q: Pick<DependenciesQuery, "failedOnly" | "system" | "target" | "operation">): boolean => q.failedOnly || q.system !== "" || q.target !== "" || q.operation !== "";
+/** `q` without the filters of the rows. */
+export const clearRowFilters = (q: DependenciesQuery): DependenciesQuery => ({ ...q, failedOnly: false, system: "", target: "", operation: "" });
 
 /** The sidebar's filters, which its Reset clears: the kind, the app and Failed only. The time and the environment stay. */
 export const facetsSet = (q: Pick<DependenciesQuery, "app" | "dep" | "failedOnly">): number => [q.dep !== "", q.app !== "", q.failedOnly].filter(Boolean).length;
 export const clearFacets = (q: DependenciesQuery): DependenciesQuery => ({ ...closeDrawer(q), app: "", dep: "", failedOnly: false });
 
-/** The rows the table shows: with Failed only, those with a failed call. */
-export const filterRows = <T extends Pick<DependencyRow, "errors">>(rows: readonly T[], q: Pick<DependenciesQuery, "failedOnly">): readonly T[] => (q.failedOnly ? rows.filter((r) => r.errors > 0) : rows);
+/** The rows the table shows: with Failed only those with a failed call, and those of the System, Target and Operation picked. */
+export const filterRows = <T extends Pick<DependencyRow, "errors" | "system" | "target" | "operation">>(
+  rows: readonly T[],
+  q: Pick<DependenciesQuery, "failedOnly" | "system" | "target" | "operation">,
+): readonly T[] =>
+  rowsFiltered(q)
+    ? rows.filter((r) => (!q.failedOnly || r.errors > 0) && (!q.system || r.system === q.system) && (!q.target || r.target === q.target) && (!q.operation || r.operation === q.operation))
+    : rows;
+
+/** What a row is ordered by for each column; `p95` needs the latency read, and a row without one goes last. */
+const orderValue: Record<TableOrder, (r: DependencyRow, p95: number | null) => number | null> = {
+  total: (r) => r.total_ms,
+  calls: (r) => r.calls,
+  failed: (r) => r.errors,
+  per_request: (r) => r.calls_per_request,
+  average: (r) => r.avg_ms,
+  slowest: (r) => r.max_ms,
+  p95: (_r, p95) => p95,
+  share: (r) => r.share_of_request_ms,
+};
+
+/** The rows in the table's order, largest first; a tie keeps the API's order (total time). */
+export function sortRows(rows: readonly DependencyRow[], order: TableOrder, p95Of: (r: DependencyRow) => number | null = () => null): readonly DependencyRow[] {
+  if (order === "total") return rows;
+  const value = orderValue[order];
+  return rows
+    .map((r, i) => ({ r, i, v: value(r, p95Of(r)) }))
+    .sort((a, b) => (a.v === null ? (b.v === null ? a.i - b.i : 1) : b.v === null ? -1 : b.v - a.v || a.i - b.i))
+    .map((x) => x.r);
+}
 
 // Dependencies ------------------------------------------------------------------------------------
 
