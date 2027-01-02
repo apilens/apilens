@@ -13,6 +13,14 @@ With ``capture_locals`` (opt-in, M5 D5) each of the innermost
 capped at :data:`MAX_LOCAL_REPR` characters. Modules, functions, classes and
 dunder names are skipped.
 
+With ``capture_source_context`` (on by default, off under the ``metadata``
+and ``redacted`` profiles) the same innermost frames get a ``Context:``
+section: up to :data:`CONTEXT_LINES` source lines before and after the line
+that ran, each numbered, the line that ran marked with ``>``, each masked like
+log text and capped at :data:`MAX_CONTEXT_LINE` characters. It comes before
+``Locals:``. Source that cannot be read (no file, a frozen module) adds
+nothing.
+
 Oversized text keeps its head **and** its tail around a
 ``\\n…[N chars truncated]…\\n`` marker. ``format_exception`` prints the root
 cause first and the raised exception last, so both survive the cap.
@@ -20,6 +28,7 @@ cause first and the raised exception last, so both survive the cap.
 
 from __future__ import annotations
 
+import linecache
 import reprlib
 import traceback
 import types
@@ -42,6 +51,11 @@ _MAX_GROUP_DEPTH = 100
 MAX_LOCALS_FRAMES = 10
 MAX_LOCALS_PER_FRAME = 20
 MAX_LOCAL_REPR = 256
+
+# capture_source_context caps: lines before and after the one that ran,
+# characters per line (frames are capped by MAX_LOCALS_FRAMES).
+CONTEXT_LINES = 5
+MAX_CONTEXT_LINE = 200
 
 # Bounded repr: a huge container is never rendered in full just to be cut to
 # MAX_LOCAL_REPR characters afterwards.
@@ -154,21 +168,57 @@ def frame_locals(frame: types.FrameType, redactor: Redactor | None = None) -> li
     return out
 
 
+def frame_context(frame: types.FrameType, lineno: int | None) -> list[tuple[int, str]]:
+    """``(line number, masked capped text)`` for up to :data:`CONTEXT_LINES`
+    lines before and after ``lineno`` in ``frame``'s source, ``lineno``
+    included; empty when the source cannot be read."""
+    if not lineno or lineno < 1:
+        return []
+    try:
+        filename = frame.f_code.co_filename
+        lines = linecache.getlines(filename, frame.f_globals)
+    except Exception:
+        return []
+    if not lines or lineno > len(lines):
+        return []
+    first = max(1, lineno - CONTEXT_LINES)
+    last = min(len(lines), lineno + CONTEXT_LINES)
+    out: list[tuple[int, str]] = []
+    for n in range(first, last + 1):
+        text = mask_log_text(lines[n - 1].rstrip("\r\n").expandtabs(4))
+        if len(text) > MAX_CONTEXT_LINE:
+            text = text[: MAX_CONTEXT_LINE - 1] + "…"
+        out.append((n, text))
+    return out
+
+
+def _context_text(pairs: list[tuple[int, str]], lineno: int | None) -> str:
+    """The ``Context:`` section: ``      139 | code`` per line, the line that
+    ran as ``    > 144 | code``, numbers right-aligned."""
+    if not pairs:
+        return ""
+    width = len(str(pairs[-1][0]))
+    rows = "".join(f"    {'>' if n == lineno else ' '} {n:>{width}} | {text}\n" for n, text in pairs)
+    return "    Context:\n" + rows
+
+
 # Python 3.11+ formats each frame through StackSummary.format_frame_summary.
 _PER_FRAME_HOOK = hasattr(traceback.StackSummary, "format_frame_summary")
 
 
 class _LocalsStack(traceback.StackSummary):
-    """A ``StackSummary`` that prints a ``Locals:`` section under the frames
-    it has locals for (keyed by frame-summary identity)."""
+    """A ``StackSummary`` that prints a ``Context:`` and a ``Locals:`` section
+    under the frames it has them for (keyed by frame-summary identity)."""
 
     _apilens_locals: dict[int, list[tuple[str, str]]]
+    _apilens_context: dict[int, list[tuple[int, str]]]
 
     def _locals_text(self, frame_summary: Any) -> str:
-        pairs = self._apilens_locals.get(id(frame_summary))
-        if not pairs:
-            return ""
-        return "    Locals:\n" + "".join(f"      {name} = {value}\n" for name, value in pairs)
+        out = _context_text(getattr(self, "_apilens_context", {}).get(id(frame_summary)) or [], getattr(frame_summary, "lineno", None))
+        pairs = getattr(self, "_apilens_locals", {}).get(id(frame_summary))
+        if pairs:
+            out += "    Locals:\n" + "".join(f"      {name} = {value}\n" for name, value in pairs)
+        return out
 
     def format_frame_summary(self, frame_summary, *args, **kwargs):  # type: ignore[override]
         text = super().format_frame_summary(frame_summary, *args, **kwargs)
@@ -188,9 +238,16 @@ class _LocalsStack(traceback.StackSummary):
             return out
 
 
-def _attach_locals(te: traceback.TracebackException, exc: BaseException, redactor: Redactor | None) -> None:
-    """Attach the innermost frames' locals to ``te`` and to every chained /
-    grouped exception, walking ``exc`` alongside it."""
+def _attach_locals(
+    te: traceback.TracebackException,
+    exc: BaseException,
+    redactor: Redactor | None,
+    *,
+    with_locals: bool = True,
+    with_context: bool = False,
+) -> None:
+    """Attach the innermost frames' locals and/or source context to ``te``
+    and to every chained / grouped exception, walking ``exc`` alongside it."""
     seen: set[int] = set()
     pending: list[tuple[Any, BaseException | None]] = [(te, exc)]
     while pending:
@@ -202,14 +259,21 @@ def _attach_locals(te: traceback.TracebackException, exc: BaseException, redacto
         stack = node.stack
         if frames and len(frames) == len(stack):
             captured: dict[int, list[tuple[str, str]]] = {}
+            context: dict[int, list[tuple[int, str]]] = {}
             start = max(0, len(frames) - MAX_LOCALS_FRAMES)
             for frame, summary in zip(frames[start:], list(stack)[start:]):
-                pairs = frame_locals(frame, redactor)
-                if pairs:
-                    captured[id(summary)] = pairs
-            if captured:
+                if with_locals:
+                    pairs = frame_locals(frame, redactor)
+                    if pairs:
+                        captured[id(summary)] = pairs
+                if with_context:
+                    lines = frame_context(frame, summary.lineno)
+                    if lines:
+                        context[id(summary)] = lines
+            if captured or context:
                 new_stack = _LocalsStack(stack)
                 new_stack._apilens_locals = captured
+                new_stack._apilens_context = context
                 node.stack = new_stack
         pending.append((getattr(node, "__cause__", None), err.__cause__))
         pending.append((getattr(node, "__context__", None), err.__context__))
@@ -218,11 +282,15 @@ def _attach_locals(te: traceback.TracebackException, exc: BaseException, redacto
 
 
 def format_exception_full(
-    exc: BaseException, *, capture_locals: bool = False, redactor: Redactor | None = None
+    exc: BaseException,
+    *,
+    capture_locals: bool = False,
+    capture_source_context: bool = False,
+    redactor: Redactor | None = None,
 ) -> str:
     """Full ``format_exception`` text: every frame, every chained cause and
-    every ``ExceptionGroup`` sub-exception (plus per-frame ``Locals:`` when
-    ``capture_locals``)."""
+    every ``ExceptionGroup`` sub-exception (plus per-frame ``Context:`` when
+    ``capture_source_context`` and ``Locals:`` when ``capture_locals``)."""
     try:
         te = traceback.TracebackException(
             type(exc),
@@ -233,23 +301,28 @@ def format_exception_full(
         )
     except TypeError:  # Python 3.10: no ExceptionGroup, no group limits
         te = traceback.TracebackException(type(exc), exc, exc.__traceback__)
-    if capture_locals:
+    if capture_locals or capture_source_context:
         try:
-            _attach_locals(te, exc, redactor)
-        except Exception:  # never lose the trace over its locals
+            _attach_locals(te, exc, redactor, with_locals=capture_locals, with_context=capture_source_context)
+        except Exception:  # never lose the trace over its locals or source
             pass
     return "".join(te.format())
 
 
 def describe_exception(
-    exc: BaseException, *, capture_locals: bool = False, redactor: Redactor | None = None
+    exc: BaseException,
+    *,
+    capture_locals: bool = False,
+    capture_source_context: bool = False,
+    redactor: Redactor | None = None,
 ) -> tuple[str, str, dict[str, str]]:
     """Build ``(message, payload, attributes)`` for an ``apilens.exception`` log.
 
     ``message`` is ``module.QualName: msg`` capped at 8 KiB, ``payload`` the
     full traceback capped at 64 KiB (head+tail), and ``attributes`` carry
     ``exception.type``, ``exception.message`` and ``exception.chain_depth``.
-    ``capture_locals`` adds each innermost frame's masked locals to the payload.
+    ``capture_locals`` adds each innermost frame's masked locals to the payload,
+    ``capture_source_context`` the source lines around each one's line.
     """
     exc_type = qualified_type(exc)
     try:
@@ -257,7 +330,9 @@ def describe_exception(
     except Exception:
         text = "<unprintable exception>"
     message = f"{exc_type}: {text}".strip() if text else exc_type
-    payload = format_exception_full(exc, capture_locals=capture_locals, redactor=redactor)
+    payload = format_exception_full(
+        exc, capture_locals=capture_locals, capture_source_context=capture_source_context, redactor=redactor
+    )
     attributes = {
         "exception.type": exc_type,
         "exception.message": truncate_head_tail(text, MAX_EXCEPTION_MESSAGE),

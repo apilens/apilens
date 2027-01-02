@@ -1,22 +1,17 @@
 "use client";
 
-import { Fragment, type KeyboardEvent, type PointerEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { formatCount, niceMax } from "@/lib/consumers";
 import { spanLabel } from "@/lib/explore";
 import { compactCount } from "@/lib/explore-query";
 import { type ChartPeriod, bucketAt, bucketSpan, chartPeriod, chartTick, chartTickIndices, formatInstant, isoSecond, moveBucket, type SummaryPart, selectionWindow, timelineTotals, windowText } from "@/lib/explore-timeline";
 import type { RequestTimeline } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
+import { CHAR_PX, ChartAxis, ChartCursor, ChartFocus, ChartSelection, ChartTip, FALLBACK_W, PLOT_H, barSlots, useMeasuredWidth } from "./chart-parts";
 
 // Geometry from the Figma (5.1 Final · Explore, Status timeline 219:7511): a legend row, then a
-// 60px plot of stacked bars 2px apart with square corners, then the time axis in its own row.
-const PLOT_H = 60;
-/** The space between two bars, in px. */
-const BAR_GAP = 2;
-/** Before the plot is measured (server render). */
-const FALLBACK_W = 960;
-/** Rough width of one 12px mono-ish character, to thin ticks as recharts measures them. */
-const CHAR_PX = 7;
+// 60px plot of stacked bars 2px apart with square corners, then the time axis in its own row
+// (chart-parts.tsx).
 
 /** Bottom up, as the Figma stacks them: success, warning, then error on top. */
 const LAYERS = [
@@ -25,26 +20,24 @@ const LAYERS = [
   { key: "server_errors", cls: "5xx", level: "Error", id: "error", code: "5xx", className: "exc-5xx" },
 ] as const;
 
+/** The trace timeline's layers (Traces): OK at the bottom, Failed on top, on the same bucket fields. */
+const TRACE_LAYERS = [
+  { key: "successful", cls: "2xx", level: "OK", id: "success", code: "", className: "exc-ok" },
+  { key: "server_errors", cls: "5xx", level: "Failed", id: "error", code: "", className: "exc-5xx" },
+] as const;
+
+/** What the chart counts: Explore's requests by level, or Traces' traces OK or failed. */
+export type ChartKind = "requests" | "traces" | "spans";
+const KINDS = {
+  requests: { layers: LAYERS as readonly (typeof LAYERS)[number][], one: "request", many: "requests", Many: "Requests" },
+  traces: { layers: TRACE_LAYERS as unknown as readonly (typeof LAYERS)[number][], one: "trace", many: "traces", Many: "Traces" },
+  spans: { layers: TRACE_LAYERS as unknown as readonly (typeof LAYERS)[number][], one: "span", many: "spans", Many: "Spans" },
+} as const;
+
 /** A level in the legend: its count (as the Level facet counts it; null while loading) and whether the filter holds it. */
 export type LegendLevel = { count: number | null; state: "on" | "partial" | "off" };
 
 type Layer = (typeof LAYERS)[number]["cls"];
-
-function useMeasuredWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  const [width, setWidth] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const read = () => setWidth(Math.max(1, Math.round(el.getBoundingClientRect().width)));
-    read();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return [ref, width] as const;
-}
 
 /**
  * Explore's status timeline (Figma 219:7511): a legend of the levels with their totals and the
@@ -61,17 +54,22 @@ export function StatusChart({
   levels,
   onLevel,
   summary,
+  kind = "requests",
 }: {
   timeline: RequestTimeline | null;
   shown: ReadonlySet<Layer>;
   onRange: (from: string, to: string) => void;
   /** The legend's levels, by id; without them the legend counts the timeline and cannot filter. */
-  levels?: Record<"success" | "warning" | "error", LegendLevel>;
+  levels?: Partial<Record<"success" | "warning" | "error", LegendLevel>>;
   /** Adds or removes a level from the filter, as the Level facet's checkbox does. */
   onLevel?: (level: "success" | "warning" | "error") => void;
   /** The totals line ("62,293 requests · 1.23% errors"), right-aligned in the legend row. */
   summary?: SummaryPart[] | null;
+  /** Traces show OK and Failed traces; the default is Explore's requests. */
+  kind?: ChartKind;
 }) {
+  const K = KINDS[kind];
+  const ALL = K.layers;
   const tz = useTimeZone();
   const id = useId();
   const [ref, measured] = useMeasuredWidth<HTMLDivElement>();
@@ -107,16 +105,15 @@ export function StatusChart({
   if (timeline === null) {
     return (
       <div className="exc exc--error" role="status">
-        Couldn’t load the chart just now. The requests below still work.
+        Couldn’t load the chart just now. The {K.many} below still work.
       </div>
     );
   }
 
   const buckets = timeline.buckets ?? [];
   const count = buckets.length;
-  const layers = LAYERS.filter((l) => shown.has(l.cls));
-  const slot = count ? (w + BAR_GAP) / count : w;
-  const barW = Math.max(1, slot - BAR_GAP);
+  const layers = ALL.filter((l) => shown.has(l.cls));
+  const { slot, barW } = barSlots(count, w);
   const sums = timelineTotals(timeline);
   const top = niceMax(Math.max(0, ...buckets.map((b) => layers.reduce((n, l) => n + Math.max(0, b[l.key]), 0))));
   const first = count ? Date.parse(buckets[0].ts) : 0;
@@ -189,11 +186,11 @@ export function StatusChart({
   const tipAt = focus !== null ? { x: (focus + 0.5) * slot, y: PLOT_H / 2 } : hover;
 
   return (
-    <section className="exc" aria-label="Requests over time">
+    <section className="exc" aria-label={`${K.Many} over time`}>
       <div className="exc-legend">
         <div className="exc-legend__levels" role={onLevel ? "group" : undefined} aria-label={onLevel ? "Filter by level" : undefined}>
-        {(onLevel ? LAYERS : layers).map((l) => {
-          const n = levels?.[l.id].count ?? sums[l.key];
+        {(onLevel ? ALL : layers).map((l) => {
+          const n = levels?.[l.id]?.count ?? sums[l.key];
           const body = (
             <>
               <span className={`exc-dot exc-dot--${l.cls}`} aria-hidden="true" />
@@ -203,15 +200,15 @@ export function StatusChart({
           );
           if (!onLevel) {
             return (
-              <p key={l.key} className="exc-legend__item" title={`${n.toLocaleString("en-US")} requests`}>
+              <p key={l.key} className="exc-legend__item" title={`${n.toLocaleString("en-US")} ${K.many}`}>
                 {body}
               </p>
             );
           }
           // Clicking a level adds it to the Level filter or takes it out (as its facet checkbox);
           // while some level is picked, the others are dimmed.
-          const state = levels?.[l.id].state ?? "off";
-          const filtered = Object.values(levels ?? {}).some((v) => v.state !== "off");
+          const state = levels?.[l.id]?.state ?? "off";
+          const filtered = Object.values(levels ?? {}).some((v) => v && v.state !== "off");
           const on = filtered && state !== "off";
           return (
             <button
@@ -219,7 +216,7 @@ export function StatusChart({
               type="button"
               className={`exc-legend__item${filtered && !on ? " is-off" : ""}`}
               aria-pressed={on}
-              title={`${n.toLocaleString("en-US")} requests · ${on ? `click to remove ${l.level} from the filter` : filtered ? `click to add ${l.level} to the filter` : `click to show only ${l.level}`}`}
+              title={`${n.toLocaleString("en-US")} ${K.many} · ${on ? `click to remove ${l.level} from the filter` : filtered ? `click to add ${l.level} to the filter` : `click to show only ${l.level}`}`}
               onClick={() => onLevel(l.id)}
             >
               {body}
@@ -244,7 +241,7 @@ export function StatusChart({
         title={sel || tipIndex !== null ? undefined : "Drag across the chart to zoom"}
         role="group"
         tabIndex={0}
-        aria-label={`Requests over time: ${formatCount(total)} ${total === 1 ? "request" : "requests"} from ${windowText(timeline.from, timeline.to, tz)}`}
+        aria-label={`${K.Many} over time: ${formatCount(total)} ${total === 1 ? K.one : K.many} from ${windowText(timeline.from, timeline.to, tz)}`}
         aria-describedby={`${id}-hint`}
         data-measured={measured ?? undefined}
         onPointerDown={onPointerDown}
@@ -263,7 +260,7 @@ export function StatusChart({
         }}
       >
         <svg width={w} height={PLOT_H} viewBox={`0 0 ${w} ${PLOT_H}`} aria-hidden="true" focusable="false">
-          {tipIndex !== null && tipIndex < count ? <rect className="exc-cursor" x={tipIndex * slot} y={0} width={slot} height={PLOT_H} /> : null}
+          {tipIndex !== null && tipIndex < count ? <ChartCursor index={tipIndex} slot={slot} /> : null}
           {buckets.map((b, i) => {
             let y = PLOT_H;
             return (
@@ -278,10 +275,10 @@ export function StatusChart({
               </g>
             );
           })}
-          {sel ? <rect className="exc-sel" x={lo * slot} y={0} width={(hi - lo + 1) * slot} height={PLOT_H} /> : null}
-          {focus !== null && focus < count ? <rect className="exc-focus" x={focus * slot + 1} y={1} width={Math.max(1, slot - 2)} height={PLOT_H - 2} /> : null}
+          {sel ? <ChartSelection lo={lo} hi={hi} slot={slot} /> : null}
+          {focus !== null && focus < count ? <ChartFocus index={focus} slot={slot} /> : null}
         </svg>
-        {tipIndex !== null && tipAt && buckets[tipIndex] ? <Tip timeline={timeline} index={tipIndex} at={tipAt} width={w} layers={layers.map((l) => l.cls)} /> : null}
+        {tipIndex !== null && tipAt && buckets[tipIndex] ? <Tip timeline={timeline} index={tipIndex} at={tipAt} width={w} layers={layers} name={K.Many} /> : null}
         {selWindow && sel ? (
           <div
             ref={menu}
@@ -304,65 +301,54 @@ export function StatusChart({
                 <circle cx="7" cy="7" r="4.5" />
                 <path d="M10.5 10.5L14 14" />
               </svg>
-              Filter requests to selected range
+              Filter {K.many} to selected range
             </button>
           </div>
         ) : null}
       </div>
-      <div className="exc-axis" aria-hidden="true">
-        {ticks.map((i) => (
-          <span key={i} className="exc-tick" style={{ left: (i + 0.5) * slot - BAR_GAP / 2 }}>
-            {chartTick(Date.parse(buckets[i].ts), period, tz)}
-          </span>
-        ))}
-      </div>
+      <ChartAxis ticks={ticks.map((i) => ({ index: i, label: chartTick(Date.parse(buckets[i].ts), period, tz) }))} slot={slot} />
       <p id={`${id}-hint`} className="ex-sr">
-        Drag across bars, or click one, to select a time range, then Filter requests to selected range. With the keyboard, arrow keys pick a bar, Shift with the
+        Drag across bars, or click one, to select a time range, then Filter {K.many} to selected range. With the keyboard, arrow keys pick a bar, Shift with the
         arrows selects several, Enter opens the menu, and Escape cancels.
       </p>
       <p className="ex-sr" aria-live="polite">
-        {selWindow ? `Selected ${windowText(selWindow.from, selWindow.to, tz)}.` : focus !== null && buckets[focus] ? bucketWords(timeline, focus, tz) : ""}
+        {selWindow ? `Selected ${windowText(selWindow.from, selWindow.to, tz)}.` : focus !== null && buckets[focus] ? bucketWords(timeline, focus, tz, kind) : ""}
       </p>
     </section>
   );
 }
 
-function bucketWords(t: RequestTimeline, i: number, tz: string): string {
+function bucketWords(t: RequestTimeline, i: number, tz: string, kind: ChartKind): string {
   const b = (t.buckets ?? [])[i];
   const { start, end } = bucketSpan(t, b);
-  return `${windowText(isoSecond(start), isoSecond(Math.ceil(end / 1000) * 1000), tz)}: ${formatCount(b.requests)} requests, ${formatCount(b.server_errors)} 5xx, ${formatCount(b.client_errors)} 4xx, ${formatCount(b.successful)} under 400`;
+  const when = windowText(isoSecond(start), isoSecond(Math.ceil(end / 1000) * 1000), tz);
+  if (kind !== "requests") return `${when}: ${formatCount(b.requests)} ${kind}, ${formatCount(b.server_errors)} failed`;
+  return `${when}: ${formatCount(b.requests)} requests, ${formatCount(b.server_errors)} 5xx, ${formatCount(b.client_errors)} 4xx, ${formatCount(b.successful)} under 400`;
 }
 
 /**
  * The bar's tooltip (Figma "Timeline hover"): the bucket's span, its requests, then one row per
- * level (8px dot, name, count) in the legend's order. It follows the
- * pointer 10px right and below, flipping to stay inside the plot.
+ * level (8px dot, name, count) in the legend's order.
  */
-function Tip({ timeline, index, at, width, layers }: { timeline: RequestTimeline; index: number; at: { x: number; y: number }; width: number; layers: Layer[] }) {
+function Tip({ timeline, index, at, width, layers, name }: { timeline: RequestTimeline; index: number; at: { x: number; y: number }; width: number; layers: readonly (typeof LAYERS)[number][]; name: string }) {
   const tz = useTimeZone();
-  const ref = useRef<HTMLDivElement>(null);
-  const [left, setLeft] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const tw = ref.current?.offsetWidth ?? 0;
-    setLeft(at.x + 10 + tw > width ? Math.max(0, at.x - 10 - tw) : at.x + 10);
-  }, [at.x, width]);
   const b = (timeline.buckets ?? [])[index];
   if (!b) return null;
   const span = bucketSpan(timeline, b);
   return (
-    <div ref={ref} className="ah-pop ah-pop--tip exc-tip" aria-hidden="true" style={{ left: left ?? 0, top: at.y + 10, visibility: left === null ? "hidden" : undefined }}>
+    <ChartTip at={at} width={width}>
       <p className="exc-tip__when">{spanLabel(span.start, span.end, tz)}</p>
       <p className="exc-tip__row">
-        <span className="exc-tip__lv">Requests</span>
+        <span className="exc-tip__lv">{name}</span>
         <span className="exc-tip__n">{b.requests.toLocaleString("en-US")}</span>
       </p>
-      {LAYERS.filter((l) => layers.includes(l.cls)).map((l) => (
+      {layers.map((l) => (
         <p key={l.key} className="exc-tip__row">
           <span className={`exc-dot exc-dot--${l.cls}`} />
           <span className="exc-tip__lv">{l.level}</span>
           <span className="exc-tip__n">{b[l.key].toLocaleString("en-US")}</span>
         </p>
       ))}
-    </div>
+    </ChartTip>
   );
 }

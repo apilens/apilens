@@ -5,7 +5,7 @@ import { areaOf, navGroups, navTree, viewLabel, viewOffered } from "./nav-sectio
 describe("navGroups", () => {
   it("puts every page under Monitor, Catalog or Configure, in that order", () => {
     expect(navGroups().map((g) => [g.section, g.views.map((v) => v.label)])).toEqual([
-      ["Monitor", ["Explore", "Traffic"]],
+      ["Monitor", ["Explore", "Traffic", "Traces", "Dependencies"]],
       ["Catalog", ["Apps"]],
       ["Configure", ["Access"]],
     ]);
@@ -57,11 +57,12 @@ describe("navTree", () => {
     { slug: "logs", label: "Logs" }, { slug: "traces", label: "Traces" }, { slug: "spans", label: "Spans" }, { slug: "rum", label: "Real users" }, { slug: "access", label: "Access" },
   ];
   const data = { rum: true, logs: true };
-  it("shows only what this build has: Apps, API (Explore, Traffic), then Access and Project settings", () => {
+  it("shows only what this build has: Apps, API (Explore, Traffic), Traces (Explorer, Dependencies), then Access and Project settings", () => {
     const t = navTree({ rum: false }, "traffic");
     expect(t.main).toEqual([
       { kind: "item", slug: "apps", label: "Apps", icon: "apps" },
       { kind: "area", id: "api", label: "API", icon: "api", pages: [{ slug: "explore", label: "Explore" }, { slug: "traffic", label: "Traffic" }] },
+      { kind: "area", id: "traces", label: "Traces", icon: "traces", pages: [{ slug: "traces", label: "Explorer" }, { slug: "dependencies", label: "Dependencies" }] },
     ]);
     expect(t.foot.map((f) => f.label)).toEqual(["Access", "Project settings"]);
   });
@@ -69,9 +70,13 @@ describe("navTree", () => {
     const t = navTree(data, "traffic", all);
     expect(t.main.map((e) => e.label)).toEqual(["Incidents", "Releases", "Apps", "API", "Logs", "Traces", "Real users"]);
   });
-  it("turns an area with one page into a plain row named after the area", () => {
+  it("keeps an area with one page an area, as the design draws every area", () => {
     const logs = navTree(data, "traffic", all).main.find((e) => e.label === "Logs");
-    expect(logs).toEqual({ kind: "item", slug: "logs", label: "Logs", icon: "logs" });
+    expect(logs).toEqual({ kind: "area", id: "logs", label: "Logs", icon: "logs", pages: [{ slug: "logs", label: "Explorer" }] });
+  });
+  it("opens Traces with its Explorer current on the trace list and on a trace (both are view traces)", () => {
+    const t = navTree({ rum: false }, "traces");
+    expect(areaOf(t, "traces")).toBe("traces");
   });
   it("keeps a view it does not place yet, as a plain row at the end", () => {
     const t = navTree(data, "traffic", [...all, { slug: "uptime", label: "Uptime" }]);

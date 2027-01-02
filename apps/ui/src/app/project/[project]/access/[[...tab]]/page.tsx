@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ActivityFrame, ActivityNotAllowed, ActivitySkeleton } from "@/components/access/activity";
 import { accessTab, accessTitle, visibleAccessTabs } from "@/lib/access";
-import { getContext } from "@/lib/auth/server";
+import { getProjectContext } from "@/lib/auth/server";
 import type { SearchParams } from "@/lib/pagination";
 import { findProject } from "@/lib/scope";
 import type { SectionContext } from "../../settings/sections/types";
@@ -17,8 +17,8 @@ type Params = { project: string; tab?: string[] };
 const pathOf = (project: string, tab: string[] | undefined) => `${projectHref(project, "access")}${tab?.[0] ? `/${tab[0]}` : ""}`;
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
-  const { project, tab } = await params;
-  const scoped = findProject(await getContext(pathOf(project, tab)), project);
+  const { project } = await params;
+  const scoped = findProject(await getProjectContext(project), project);
   return { title: accessTitle(scoped?.project.name ?? project) };
 }
 
@@ -27,7 +27,7 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
 export default async function AccessPage({ params, searchParams }: { params: Promise<Params>; searchParams: Promise<SearchParams> }) {
   const { project, tab } = await params;
   const next = pathOf(project, tab);
-  const context = await getContext(next);
+  const context = await getProjectContext(project);
   const scoped = findProject(context, project);
   if (!scoped) notFound();
   const tabs = visibleAccessTabs(context.capabilities, project);

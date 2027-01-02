@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyText } from "@/lib/clipboard";
@@ -21,7 +22,9 @@ const COPIED_MS = 1000;
  * Timestamp (epoch ms), each a label, a dashed leader and the value; a click on a row copies it.
  * The card is portalled to <body>: the virtual rows clip their paint.
  */
-export function TimeHover({ at, tz, iso }: { at: number; tz: string; iso: string }) {
+/** `href` makes the time a link to its row's page (a table whose row is a link, so a click on the
+    time, which sits above that link for its card, still opens the row); `onOpen` as the row's link. */
+export function TimeHover({ at, tz, iso, href, onOpen }: { at: number; tz: string; iso: string; href?: string; onOpen?: (e: MouseEvent<HTMLAnchorElement>) => void }) {
   const trigger = useRef<HTMLTimeElement>(null);
   const [open, setOpen] = useState(false);
   const timer = useRef(0);
@@ -34,11 +37,30 @@ export function TimeHover({ at, tz, iso }: { at: number; tz: string; iso: string
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setOpen(false), CLOSE_MS);
   };
+  const stamp = (
+    <time ref={trigger} className={`exl-time${open ? " is-open" : ""}`} dateTime={iso} onMouseEnter={show} onMouseLeave={hide}>
+      {stampText(at, tz)}
+    </time>
+  );
   return (
     <>
-      <time ref={trigger} className={`exl-time${open ? " is-open" : ""}`} dateTime={iso} onMouseEnter={show} onMouseLeave={hide}>
-        {stampText(at, tz)}
-      </time>
+      {href ? (
+        <Link
+          className="exl-time-link"
+          href={href}
+          prefetch={false}
+          tabIndex={-1}
+          onClick={(e) => {
+            window.clearTimeout(timer.current);
+            setOpen(false);
+            onOpen?.(e);
+          }}
+        >
+          {stamp}
+        </Link>
+      ) : (
+        stamp
+      )}
       {open ? <TimeCard at={at} tz={tz} anchor={trigger} onEnter={() => window.clearTimeout(timer.current)} onLeave={hide} /> : null}
     </>
   );

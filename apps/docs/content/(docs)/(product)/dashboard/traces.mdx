@@ -1,0 +1,227 @@
+---
+title: "Traces"
+description: "Stored traces and spans of a project, one trace step by step, and what its requests call: databases, other services, caches and queues."
+---
+
+**Traces** is an area of the project sidebar with two pages:
+
+- **Explorer** lists the traces apiLens stored, or their spans one by one. That is some requests, not all of them.
+- **Dependencies** shows what the project's requests call and how long they wait for it. These numbers are counted on every request and are exact at any sample rate.
+
+<Frame>
+  <ThemeImage src="/images/traces-explorer.png" alt="The Traces explorer: the title row with Traces and Spans, the filter row, the chart of stored traces and the list of traces" />
+</Frame>
+
+## Stored traces
+
+A trace is the set of spans that share one trace id: the server span of a request, a span for each database statement and outbound HTTP call it made, and the spans of any other service that received the same `traceparent` header. apiLens stores a trace only when the SDK sent its spans.
+
+The SDK sends a request's spans when one of these is true:
+
+- **Sampled.** The request's detail was kept by `sample_rate` and the sampling callbacks. See [Sampling](/sdk-reference/sampling).
+- **Failed.** The request raised or answered 5xx. Failed requests are never sampled out.
+- **Slow.** The request took longer than twice its endpoint's recent p95 and longer than 1 s. Its spans are kept even when sampling dropped its detail. This is the `keep_slow_traces` option, on by default.
+
+Every other request still sends its request record, which carries the dependency counts, but no spans. So the explorer is not every request. Use it to find examples, and use [Dependencies](#dependencies) or [Traffic](/dashboard/traffic) for counts.
+
+## The explorer
+
+Open it from **Traces → Explorer** in the sidebar, or at `/project/<project>/traces`. It is laid out like [Explore](/dashboard/explore): a title row, a filter row, a chart, then the list.
+
+### Traces and Spans
+
+**Traces** and **Spans** in the title row switch what the list shows, with the same time range and filters:
+
+- **Traces**: one row per stored trace, newest first. The columns are the status, the time, the trace id, the trace (its endpoint, job or first span's name), a small timeline of its spans, the number of spans and the duration. **Columns** adds **Services** and hides the others; your choice is kept in this browser.
+- **Spans**: one row per stored span, at `/project/<project>/spans`: the time, the trace id, the span's name, its service, the endpoint of its trace and its duration. Spans is not in the sidebar; reach it from here.
+
+Click **Time** or **Duration** to order the list newest or slowest first. The list reads 50 rows at a time and loads more as you scroll. The footer says how many are shown, for example `Showing 50 of 344 stored traces`.
+
+A duration with **≥** in front means the trace's first span was not stored, for example because the service that started the trace does not report to this project. The figure is then the time from the first stored span to the last, so the real trace took at least that long.
+
+### Request, job and other traces
+
+Every trace is one of three types:
+
+- **Request**: its spans belong to an API request of the project.
+- **Job**: a background job started it, not an API request. The list shows the job's name.
+- **Other**: its stored spans name neither a request nor a job.
+
+### Filters
+
+The filter row holds the **Time range**, **App** and **Environment**, then the filter bar. The time range defaults to the last 24 hours and reaches back at most 7 days. A range that is not one of 1 hour, 6 hours, 24 hours and 7 days, such as the last 10 minutes, becomes a fixed window.
+
+**Add filter** (or <kbd>/</kbd>) takes these fields:
+
+| Field | Keeps |
+|---|---|
+| **Endpoint** | Traces of one endpoint. The busiest 500 endpoints are listed, with a search box. |
+| **Outcome** | Traces with a failed span, or traces without one. |
+| **Duration** | Traces of at least 100 ms, 500 ms, 1 s, 5 s or 10 s. |
+| **Type** | Request, job or other traces. Traces view only. |
+| **Consumer** | Traces of one consumer. Traces view only. |
+| **Dependency** | Traces with a stored span that calls a database, an HTTP service, a cache, a queue or something else. |
+| **Span kind** | Traces with a span of that kind: server, internal, database, HTTP, client, producer or consumer. |
+| **Span service** | Traces with a span that this service recorded. |
+| **Span name** | Traces with a span whose name contains the text you type. |
+| **Span attribute** | Traces with a span whose attribute meets a condition, such as `db.statement contains orders` or `http.status_code = 500`. Pick a key, how to compare it and a value, or type the whole condition. |
+
+In the Spans view the same fields keep the spans themselves (there they are named **Service** and **Span name**), and one span has to meet every span filter at once. Type and Consumer belong to a trace, so they wait in the URL for the Traces view.
+
+Each filter shows as a chip. Click a chip to change its value, or its **×** to remove it; **Clear** removes them all. The sidebar counts the stored traces per **Status**, **Type** and **App** and filters by one of them. **Hide filters** folds the sidebar; your choice is kept in this browser.
+
+Every filter is in the URL, so a filtered view is a link you can share. A link whose filter can't be read says so above the list and leaves that filter out.
+
+### The chart
+
+The chart above the list shows stored traces over time, **OK** and **Failed** stacked, with the total, the share that failed and the p95 duration. Click **OK** or **Failed** to filter to it. Drag across the chart, or select a range with <kbd>Shift</kbd> and the arrow keys, then pick **Filter traces to selected range**.
+
+The chart counts stored traces only. It is not the traffic or the latency of all requests. For those, use [Traffic](/dashboard/traffic).
+
+### Live
+
+The explorer is live by default. While the time range is relative and the tab is visible, it reads the newest traces and the chart again every 10 seconds. It does not read:
+
+- while **Live** is paused: click it to pause, and again to start it;
+- while a trace is open;
+- while rows past the first 50 are loaded, so the rows you scrolled to stay put;
+- for a fixed window, which has nothing newer to show. **Live** is then off and can't be started.
+
+**Refresh traces** reads the list once.
+
+### Saved views and export
+
+**Save view** keeps the filters under a name, for you or for everyone in the project, as in [Explore](/dashboard/explore#saved-views). **Export traces** downloads the newest traces of the filters as CSV or JSON: 100, 500 or 1,000 of them.
+
+## One trace
+
+Click a row to open its trace in a drawer over the list. <kbd>J</kbd> and <kbd>K</kbd> open the next and previous trace of the list, and <kbd>Esc</kbd> closes it. Open the row in a new tab, for example with <kbd>⌘</kbd>-click, to get the trace's own page at `/project/<project>/traces/<trace id>`. A link to a trace opens the same trace and span.
+
+<Frame>
+  <ThemeImage src="/images/trace-details.png" alt="A trace in the drawer: its facts on the left, the span tree and its timeline, and one span's details" />
+</Frame>
+
+The trace shows:
+
+- **Its name and status**: the endpoint, job or first span's name, and the HTTP status or whether a span failed.
+- **Its facts**: duration, spans, failed spans, logs, time in the database and in HTTP calls, services, consumer, environment, when it started and the trace id. **Open request in Explore** opens the request that started it. **Copy link** copies a link to the trace.
+- **Findings**: N+1 queries, repeated calls and slow queries apiLens found in the trace.
+- **The waterfall**: every stored span and log of the trace on one timeline.
+
+### The waterfall
+
+Each row is a span, under the span that called it. A bar starts when the span started and is as long as it took. Failed spans are marked. Logs sit under the span that wrote them. Three or more repeated spans in a row, such as one query run in a loop, fold into one row that you can open; a failed span is never folded away.
+
+- Click a row, or press <kbd>Enter</kbd>, to open the span's details in place of the timeline: its name, kind, service and duration, compared with how long the span usually takes; its logs, exception, attributes (with a search), events and links to other traces. <kbd>Esc</kbd> or **×** closes them.
+- The arrow keys move between rows; <kbd>→</kbd> and <kbd>←</kbd> open and close a row.
+- Drag across the time axis to zoom into part of the trace. **Reset zoom** shows all of it again.
+
+A trace of a browser page starts with the page's load, and its web vitals are lines across the timeline.
+
+### How a trace loads
+
+A trace is read in parts, so a large one shows quickly: first its summary (the facts), then its light spans and logs (names, times and status), and the details of a span only when you open it. If one part fails, the others stay on screen with a **Try again** button for the one that failed.
+
+A link from a list carries the trace's start time, so the reads look only at the day around it. When that may not be the whole trace, the page says so, and **Load the whole trace** reads every stored day.
+
+The page also says when part of the trace is missing:
+
+- the span that started it was not stored, so the times cover only the spans shown;
+- the trace has more than 10,000 spans or 2,000 logs, and you see the first ones;
+- only the request was kept, because its spans were sampled out. **Open request in Explore** opens it;
+- the trace is not stored, because it is older than your project keeps traces or the link is wrong.
+
+Searching inside a trace is an API read (`GET /api/v1/traces/{trace_id}/search`). The page has no search box.
+
+### From other pages
+
+- In [Explore](/dashboard/explore#the-request-drawer), a request's facts have **Open trace** under its trace ID.
+- On [Traffic](/dashboard/traffic#endpoints-table), the **⋯** menu of an endpoint has **Open its traces**: the explorer for that endpoint, app, environment and time range.
+- On [Dependencies](#dependencies), each example call opens its trace at that call's span.
+
+## Dependencies
+
+Open it from **Traces → Dependencies** in the sidebar, or at `/project/<project>/dependencies`.
+
+<Frame>
+  <ThemeImage src="/images/trace-dependencies.png" alt="Dependencies: the sidebar, the request time split by kind, the chart, the table of dependencies, and the drawer of one of them on its Overview tab" />
+</Frame>
+
+### Counted on every request
+
+While a request runs, the SDK counts each database statement and each outbound HTTP call it makes, grouped by dependency, and sends the totals on the request record. Request records are never sampled, so the numbers on this page cover every request in scope, including the ones whose spans were dropped.
+
+A dependency is one combination of:
+
+- **kind**: database, HTTP, cache, queue or other
+- **system**: `postgresql`, `mysql`, `sqlite`, `http`
+- **target**: the database name, or the host of an HTTP call
+- **operation**: the SQL verb or the HTTP method
+
+It never holds SQL text, URL paths or parameters. See [Data privacy](/getting-started/data-privacy#dependency-summary). A request sends at most 50 dependencies; more are merged into one `other` entry per kind.
+
+The counts are on by default (`capture_dependencies` in Python, `captureDependencies` in TypeScript and Java) and need span capture to be on.
+
+### Filters
+
+The page follows the **Time range**, **App** and **Environment** at the top, as the explorer does.
+
+The sidebar counts what the page shows:
+
+- **Kind**: calls of each kind. Pick one to show only that kind.
+- **Status**: **Failed calls** keeps the dependencies with at least one failed call.
+- **App**: each app's calls. Pick one to show only that app.
+
+**Reset** clears them. The sidebar button at the left of the filter row folds the sidebar away.
+
+**Add filter** in the filter row takes an **Endpoint**, a **Kind**, a **System**, a **Target**, an **Operation** or **Status**. System, Target and Operation list the values of the dependencies shown, and narrow the table without a new read. **Clear** removes them all but the time range, app and environment.
+
+Every filter is in the URL, so a link shows the same view.
+
+### Where the time goes
+
+The top of the page splits the time of the requests in scope: **Request time** (with the number of requests), **Own code** (the time left after the calls below, with its share), then the time and calls of **Databases**, **HTTP**, **Caches** and **Queues**. Calls that run in parallel add up, so they can sum to more than the request time; own code is then 0, never negative.
+
+The chart below shows the same split over the time range: own code and the time spent in dependencies, or in the one kind you picked. Drag across it to zoom into that window.
+
+### The table
+
+One row per dependency, the one with the most total time first. Click a number column's header to order the rows by it, largest first; **Total time** is the default.
+
+| Column | What it shows |
+|---|---|
+| **Dependency** | System and target, for example `postgresql · payments` or `api.stripe.com`. |
+| **Operation** | The SQL verb or HTTP method. |
+| **Calls** | Calls in the time range. |
+| **Failed** | Calls that raised an error or, for HTTP, returned a 5xx, with a red dot. |
+| **Per request** | Calls divided by the requests that made them. |
+| **Average**, **Slowest** | Average and longest duration of one call. |
+| **p95 per call** | Hidden until you show it. The 95th percentile of one call, estimated from stored spans: `~` marks an estimate, and a grey one is based on too few calls to trust. |
+| **Of request time** | The dependency's time as a share of the request time in scope, with a bar. |
+| **Total time** | Summed duration of all calls. |
+
+The table lists the 200 dependencies with the most time and says how many more there are.
+
+### Views, columns and export
+
+- **Save view** keeps the filters, the order and the time range under a name, for you or for the whole project. The title above the page opens your saved views.
+- **Columns** hides or shows columns. Your choice is kept in this browser.
+- **Export** downloads the rows shown as CSV or JSON.
+- **Live** reads the page again every 10 seconds while the time range is relative, such as **Last 24 hours**. It pauses while a drawer is open or the tab is hidden.
+
+### One dependency
+
+Click a row to open it in a drawer. Its totals are at the top, then four tabs:
+
+- **Overview**: the calls over the time range, failed calls in red; p50, p95 and p99 of one call, estimated from stored spans; and, for HTTP, the status codes of the stored calls.
+- **Endpoints**: the endpoints that call it, with their calls, failed calls, calls per request and the share of their time it takes. Click one to filter the page by it.
+- **Apps**: the apps that call it, the 10 busiest at most. Click one to filter the page by it.
+- **Example calls**: up to 20 stored calls, the slowest first. **Latest** orders them newest first, and **Failed only** keeps the failed ones. Each call says which endpoint made it and when; click it to open its trace at that call's span.
+
+Press **j** and **k** (or **↓** and **↑**) to move to the next or previous dependency with the same tab open, and **Esc** to close the drawer. The tab is in the URL.
+
+Example calls, p50, p95, p99 and status codes come from stored traces, so they are examples and estimates, not every call. A counted call may have none. The numbers in the table and the chart are exact.
+
+## Permissions
+
+Everyone who can view the project can use Traces. A trace or span id of another project is not found.

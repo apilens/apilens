@@ -8,7 +8,7 @@ Traffic is the project's health page. It sums every app in the project into one 
 Traffic is laid out like [Explore](/dashboard/explore): the same header, chart, table and filter panel, so you can move between the two without losing your place.
 
 <Frame>
-  ![The Traffic page: the title row, the filter row, the status chart with its totals line, and the endpoints table](/images/traffic.png)
+  <ThemeImage src="/images/traffic.png" alt="The Traffic page: the title row, the filter row, the status chart with its totals line, and the endpoints table" />
 </Frame>
 
 ## The chart and its totals
@@ -88,8 +88,10 @@ Click an endpoint to open its requests in [Explore](/dashboard/explore). The 4xx
 Hover a row and use the **⋯** menu on its Method, Endpoint or App to filter the page:
 
 - **Show only GET** (or the row's method)
-- **Show only this endpoint**, **Open its requests in Explore**
+- **Show only this endpoint**, **Open its requests in Explore**, **Open its traces**
 - **Show only this app**
+
+**Open its traces** opens the [Traces explorer](/dashboard/traces#the-explorer) for that endpoint of the row's app, in the page's environment and time range. Traces keeps the last 1 hour, 6 hours, 24 hours or 7 days as it is; another range, such as the last 10 minutes, opens as a fixed window ending now. A picked window opens as it is, up to its last 7 days. Traces are stored for some requests only, so the list may be shorter than the request count.
 
 ### Declared routes without traffic
 

@@ -220,7 +220,13 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerConsumerGroupTraffic(api, s)
 	registerAnonymousCallers(api, s)
 	registerTraces(api, s)
+	registerTraceReads(api, s)
 	registerTraceSearch(api, s)
+	registerTraceFacets(api, s)
+	registerSpanAttrs(api, s)
+	registerTraceTimeline(api, s)
+	registerTraceShapes(api, s)
+	registerSpanList(api, s)
 	registerDependencyDetail(api, s)
 	registerDependencyStatus(api, s)
 	registerDependencyLatency(api, s)
@@ -793,7 +799,7 @@ type traceOutput struct {
 		TraceID   string         `json:"trace_id" doc:"The trace id asked for."`
 		Spans     []spanOut      `json:"spans" doc:"Spans of the trace in the project, oldest first (at most 10000)."`
 		Logs      []traceLog     `json:"logs" doc:"Log records correlated with the trace, oldest first (at most 2000)."`
-		Requests  []traceRequest `json:"requests" doc:"API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace."`
+		Requests  []traceRequest `json:"requests" doc:"API requests of the trace in the project, in the order they started (at most 20). The first is usually the request that started the trace."`
 		Truncated bool           `json:"truncated" doc:"True when the trace had more than 10000 spans or 2000 logs and the rest were left out."`
 
 		PerformanceIssues []TracePerformanceFinding `json:"performance_issues" nullable:"false" doc:"Performance findings in the trace (an N+1 query, a slow query, a repeated outbound call), in span order, each on its offender span and with its Issue (at most 50). Empty until the trace has been scanned, a few minutes after it was stored."`
@@ -816,13 +822,13 @@ func (s *Service) trace(ctx context.Context, in *traceInput) (*traceOutput, erro
 	if err != nil {
 		return nil, err
 	}
-	if out.Body.Requests, err = s.traceRequests(qctx, p.ProjectID, in.TraceID); err != nil {
+	if out.Body.Requests, err = s.traceRequests(qctx, p.ProjectID, in.TraceID, nil); err != nil {
 		return nil, err
 	}
 	if out.Body.Attribution, err = s.traceAttribution(qctx, p.ProjectID, in.TraceID, out.Body.Requests, out.Body.Spans, out.Body.Truncated); err != nil {
 		return nil, err
 	}
-	if out.Body.PerformanceIssues, err = s.tracePerformanceFindings(qctx, p.ProjectID, in.TraceID); err != nil {
+	if out.Body.PerformanceIssues, err = s.tracePerformanceFindings(qctx, p.ProjectID, in.TraceID, nil); err != nil {
 		// The trace stays whole without its findings (e.g. a query role ahead of its migration).
 		slog.Warn("performance findings of trace unavailable", "error", err)
 		out.Body.PerformanceIssues = []TracePerformanceFinding{}

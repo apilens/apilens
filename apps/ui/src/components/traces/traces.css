@@ -1,0 +1,179 @@
+/* The Traces explorer (Figma 637:15 and the frames beside it). Tokens from tokens.css only; the
+   fixed heights and column widths are the frame's. A full-height page like Explore: the title row
+   (52px), the filter row (48px), the chart, then the table, whose rows alone scroll, and the footer
+   (44px). The chips, menu and selects are Explore's (explore.css, explore-filter.css). */
+.trx { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); color: var(--ink); font: 400 13px/20px var(--font-sans); }
+.trx p, .trx h1, .trx h2 { margin: 0; }
+
+/* The title row is Explore's (.exr-head): name, the about tip, App and Environment, then Refresh. */
+.trx-about { display: grid; place-items: center; width: 20px; height: 20px; color: var(--ink-muted); cursor: help; }
+.trx-about .cp-ic { width: 14px; height: 14px; }
+.trx-about:hover { color: var(--ink-soft); }
+.trx-head .ex-tbtn { background: var(--bg); }
+.trx-head .ex-tbtn:hover { background: var(--surface-2); }
+
+.trx-tools { flex: none; display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; height: 48px; padding: 0 var(--space-4); border-bottom: 1px solid var(--border); }
+/* The duration chart is Explore's status timeline (explore.css .exc-*, chart-parts.tsx); only its
+   loading bars and its failure are its own. */
+.trx-plot.is-loading { cursor: default; }
+.trx-bone-bar { fill: var(--surface-2); animation: obSk 1.4s ease-in-out infinite; }
+.trx-chart__error { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); height: 80px; color: var(--ink-soft); }
+/* A quiet line under the filter row: what a span search pauses, or what a link left out. */
+.trx-note { flex: none; display: flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: 32px; padding: 6px var(--space-4); border-bottom: 1px solid var(--border); font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.trx-note .cp-ic, .trx-note svg { flex: none; width: 14px; height: 14px; color: var(--ink-muted); }
+.trx-note.is-warn svg { color: var(--warn, var(--ink-muted)); }
+
+/* The tables (Figma 637:389 and 637:575): a 36px header that stays, then 40px rows. */
+.trx-scroll { flex: 1; min-height: 0; overflow: auto; }
+.trx-table { width: 100%; min-width: 900px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.trx-table th, .trx-table td { box-sizing: border-box; padding: 0 6px; border-bottom: 1px solid var(--border); overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.trx-table :is(th, td):first-child { padding-left: 12px; }
+.trx-table :is(th, td):last-child { padding-right: var(--space-4); }
+.trx-table th { position: sticky; top: 0; z-index: 2; height: 36px; background: var(--bg); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+/* Explore's type: the UI font with even digits, mono only for the time and the names. */
+.trx-table td { height: 32px; font: 400 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+/* As Explore's row: the time is soft, names of things (services) are in the UI font. */
+.trx-table td.trx-time { color: var(--ink-soft); }
+.trx-table td.trx-sans, .trx-table td.trx-sans .trx-text { font: 400 13px/20px var(--font-sans); }
+.trx-table .trx-dotcell { width: 24px; padding-right: 0; text-align: center; }
+.trx-table td.trx-dotcell .exl-dot { display: inline-block; vertical-align: middle; }
+.trx-table td.trx-mono, .trx-link.is-mono { font: 400 12px/16px var(--font-mono); }
+/* The frames' columns with the gaps between them; the name takes the room that is left. */
+.trx-table--traces th:nth-child(1) { width: 24px; }
+.trx-table--traces th:nth-child(2) { width: 150px; }
+.trx-table--traces th:nth-child(3) { width: 84px; }
+.trx-table--traces th:nth-child(5) { width: 170px; }
+.trx-table--traces th:nth-child(6) { width: 224px; }
+.trx-table--traces th:nth-child(7) { width: 64px; }
+.trx-table--traces th:nth-child(8) { width: 88px; }
+/* Columns hidden from the Columns menu. */
+.trx-table--traces[data-hide~="services"] :is(th, td):nth-child(5),
+.trx-table--traces[data-hide~="timeline"] :is(th, td):nth-child(6),
+.trx-table--traces[data-hide~="spans"] :is(th, td):nth-child(7),
+.trx-table--traces[data-hide~="duration"] :is(th, td):nth-child(8) { display: none; }
+/* The trace's id as its first 8 characters (the whole id on hover). */
+.trx-table td.trx-id { color: var(--ink-muted); }
+/* The time and the timeline sit above the row's link, so their hover cards open (Explore's). */
+.trx-table .exl-time, .trx-shape { position: relative; z-index: 1; }
+.trx-table tbody tr:hover .exl-time { border-bottom-color: var(--ink-muted); }
+/* The Trace cell: the request's name, then its status code when it has one. */
+.trx-trace { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.trx-trace .trx-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.trx-method { color: var(--ink-soft); }
+.trx-code { flex: none; color: var(--ink-muted); font: 400 12px/16px var(--font-mono); }
+.trx-code.is-warn { color: var(--warn); }
+.trx-code.is-error { color: var(--error); }
+/* The Timeline cell, as Sentry's trace breakdown: a flat 200 x 15px strip on the bare track, square
+   slices that touch, no gaps or borders. Hover lifts the slice 3px and washes out other services. */
+.trx-table td.trx-shapecell { overflow: visible; }
+.trx-shape { display: block; width: 200px; height: 15px; background: var(--surface-2); cursor: pointer; }
+.trx-shape--loading { opacity: .5; }
+.trx-shape__slice { position: absolute; top: 0; height: 15px; min-width: 1px; transition: transform .2s cubic-bezier(.4, 0, .2, 1), filter .2s cubic-bezier(.4, 0, .2, 1); }
+.trx-shape__slice.is-washed { filter: saturate(.7) contrast(.9) brightness(1.2); }
+/* Sentry's wash is made for a light page; on a dark one the other services dim instead. */
+:root[data-theme="dark"] .trx-shape__slice.is-washed { filter: saturate(.6) brightness(.55); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .trx-shape__slice.is-washed { filter: saturate(.6) brightness(.55); } }
+.trx-shape__slice.is-up { transform: translateY(-3px); }
+.trx-shape__card { position: fixed; z-index: 95; transform: translate(-50%, calc(-100% - 8px)); max-width: 320px; padding: 8px 10px; pointer-events: none; font: 400 12px/16px var(--font-sans); text-align: center; }
+.trx-shape__card p { margin: 0; }
+.trx-shape__who { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--ink); }
+.trx-shape__dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-mark); }
+.trx-shape__what { color: var(--ink-muted); }
+.trx-shape__dur { color: var(--ink); font-family: var(--font-mono); }
+.trx-shape__failed { color: var(--error); }
+/* The Spans view: dot, time, trace id, span, service, the trace's endpoint, duration. */
+.trx-table--spans th:nth-child(1) { width: 24px; }
+.trx-table--spans th:nth-child(2) { width: 150px; }
+.trx-table--spans th:nth-child(3) { width: 84px; }
+.trx-table--spans th:nth-child(5) { width: 170px; }
+.trx-table--spans th:nth-child(6) { width: 26%; }
+.trx-table--spans th:nth-child(7) { width: 88px; }
+.trx-span { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.trx-span .cp-ic { flex: none; width: 14px; height: 14px; color: var(--ink-muted); }
+.trx-span .trx-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.trx-svc { display: flex; align-items: center; gap: 6px; min-width: 0; font: 400 13px/20px var(--font-sans); }
+.trx-svc__dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-mark); }
+.trx-svc__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trx-table td.trx-endpoint { color: var(--ink-soft); }
+.trx-table td.trx-num.is-error { color: var(--error); }
+/* Traces | Spans: a small segmented switch beside the title. */
+.trx-rows { display: inline-flex; align-items: center; height: 26px; padding: 2px; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg); }
+.trx-rows__opt { display: inline-flex; align-items: center; height: 20px; padding: 0 10px; border-radius: var(--radius-mark); color: var(--ink-soft); font: 400 12px/16px var(--font-sans); text-decoration: none; }
+.trx-rows__opt:hover { color: var(--ink); }
+.trx-rows__opt[aria-current="page"] { background: var(--surface-2); color: var(--ink); font-weight: 500; }
+.trx-rows__opt:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.trx-table .trx-num { text-align: right; font-variant-numeric: tabular-nums; }
+.trx-table .is-failed { color: var(--error); }
+.trx-table .is-quiet { color: var(--ink-muted); }
+.trx-table tbody tr { position: relative; }
+.trx-table tbody tr:not([aria-hidden]) { cursor: pointer; }
+.trx-table tbody tr:not([aria-hidden]):hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.trx-table tbody tr:has(.trx-link:focus-visible) { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent-ink); }
+.trx-sort { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+button.trx-sort { cursor: pointer; }
+button.trx-sort:hover { color: var(--ink); }
+.trx-sort.is-on { color: var(--ink-soft); }
+.trx-sort:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -1px; border-radius: var(--radius-label); }
+.trx-arrow { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.trx-link { color: var(--ink); text-decoration: none; }
+.trx-link::after { content: ""; position: absolute; inset: 0; }
+.trx-link:focus-visible { outline: none; }
+.trx-text { position: relative; z-index: 1; color: inherit; font: 400 12px/16px var(--font-sans); text-decoration: none; }
+.trx-text.is-mono { font: 400 12px/16px var(--font-mono); }
+.trx-none { color: var(--ink-muted); }
+/* Room under the last row for the floating assistant button. */
+.trx-scroll { padding-bottom: 72px; box-sizing: border-box; }
+.trx-bone { display: block; width: 86%; height: 10px; border-radius: var(--radius-label); background: var(--surface-2); animation: obSk 1.4s ease-in-out infinite; }
+.trx-bone--1 { width: 76%; }
+.trx-bone--2 { width: 58%; }
+
+.trx-foot p { margin: 0; }
+.trx-foot .ah-btn { border-color: var(--control-border); background: var(--bg); }
+.trx-foot .ah-btn:hover { background: var(--surface-2); }
+
+/* Narrower: services give the name room. */
+@media (max-width: 1180px) {
+  .trx-table--traces { min-width: 0; }
+  .trx-table--traces :is(th, td):nth-child(5) { display: none; }
+}
+
+/* No narrow layout is designed: the rows wrap and the tables scroll sideways, so it stays readable. */
+@media (max-width: 860px) {
+  /* Explore drops its scopes here; this page has no facets to fall back on, so they stay. */
+  .exr-scopes.trx-scopes { display: flex; }
+  .trx-tools { flex-wrap: wrap; height: auto; padding-block: var(--space-2); gap: var(--space-2); }
+  .trx-scroll { min-height: 240px; }
+}
+@media (max-width: 640px) {
+  .trx-head .exr-title { font-size: 14px; }
+  .trx-head .trx-about { display: none; }
+  .exr-scope { max-width: 120px; }
+  /* A phone keeps when, status, name and duration; the rest is on the trace's page. */
+  .trx-table { min-width: 0; }
+  .trx-table--traces :is(th, td):nth-child(n+5):nth-child(-n+7) { display: none; }
+  .trx-table--spans :is(th, td):is(:nth-child(3), :nth-child(5), :nth-child(6)) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .trx-bone, .trx-bone-bar { animation: none; } }
+.trx-id { font: 400 12px/16px var(--font-mono); color: var(--ink-soft); word-break: break-all; }
+
+/* Trace-first cells: services as coloured names, where the time went, spans with failures, and the
+   duration against the slowest on the page. */
+.trx-svcs { display: flex; gap: 10px; min-width: 0; overflow: hidden; }
+.trx-svc { display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
+.trx-svc__dot { width: 8px; height: 8px; border-radius: var(--radius-mark); }
+/* A bar in a row (meter.tsx): 6px of the 32px row, a mark's corners, its parts 2px apart as the
+   chart's bars, in the chart's colours. Duration: the accent, against the slowest on the page. */
+.trx-meter { display: block; flex: 1; min-width: 0; height: 6px; }
+.trx-meter__fill { display: flex; gap: 2px; height: 100%; border-radius: var(--radius-mark); overflow: hidden; }
+.trx-meter__part { flex-basis: 0; min-width: 2px; }
+.trx-tone--accent { background: var(--chart-accent); opacity: .85; }
+.trx-tone--neutral { background: var(--chart-neutral); }
+.trx-tone--muted { background: var(--chart-muted); }
+.trx-tone--warn { background: var(--chart-warn); }
+.trx-tone--error { background: var(--chart-error); }
+.trx-spanfail { color: var(--error); }
+.trx-dur { display: flex; align-items: center; gap: 8px; }
+.trx-dur__n { flex: none; width: 60px; text-align: right; font-variant-numeric: tabular-nums; }
+.trx-legend { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.trx-legend > :first-child, .trx-legend { margin-right: 2px; }
+.trx-key { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; }

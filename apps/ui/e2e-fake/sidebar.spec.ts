@@ -32,7 +32,10 @@ test("starts open; one button collapses and opens it from the same spot", async 
 test("Access and Project settings sit right under the pages; only Collapse is at the bottom", async ({ page }) => {
   await signIn(page);
   const box = async (name: string) => (await sidebar(page).getByRole("link", { name, exact: true }).boundingBox())?.y ?? 0;
-  expect((await box("Access")) - (await box("Traffic"))).toBeLessThan(70);
+  // Measured from the last area (Traces, folded while Traffic is open), not from Traffic: each
+  // area adds its row between the pages and Access.
+  const traces = (await sidebar(page).getByText("Traces", { exact: true }).first().boundingBox())?.y ?? 0;
+  expect((await box("Access")) - traces).toBeLessThan(70);
   expect((await box("Project settings")) - (await box("Access"))).toBeLessThan(40);
   const bottom = await collapse(page).boundingBox();
   expect(page.viewportSize()?.height ?? 0).toBeLessThan((bottom?.y ?? 0) + 50);

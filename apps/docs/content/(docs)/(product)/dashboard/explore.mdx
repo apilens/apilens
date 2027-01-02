@@ -71,15 +71,15 @@ Explore is live by default. It reads newer rows every 10 seconds while the tab i
 
 Click a row to open the request in a drawer. Use <kbd>↑</kbd> and <kbd>↓</kbd> to move to the previous or next request, and <kbd>Esc</kbd> to close.
 
-A side panel shows the key facts: **Status**, **Time**, **Latency**, **Sent · received**, **App**, **Environment**, **Consumer** and **Trace ID**. Hover the consumer to see its group and when it was first and last seen.
+A side panel shows the key facts: **Status**, **Time**, **Latency**, **Sent · received**, **App**, **Environment**, **Consumer** and **Trace ID**. Hover the consumer to see its group and when it was first and last seen. When the request has a trace ID, **Open trace** under it opens the request's trace in [Traces](/dashboard/traces#one-trace); Back returns to the request. A request whose spans were not kept opens as a trace with only the request.
 
 The drawer has up to three tabs:
 
 | Tab | What it shows |
 |---|---|
 | **Request** | Route, URL, time, client IP, user agent, trace ID, release and commit; the request's attributes; then its **Headers**, **Query parameters** and **Body** |
-| **Response** | Status, latency, the response **Headers** and **Body**, and validation errors |
-| **Exception** | Only when the request raised one: each exception's type, message and the lines of your code it went through |
+| **Response** | Status, latency, the failure first when there is one (naming its exception), the response **Body** and **Headers**, and validation errors |
+| **Exception** | Only when the request raised one: each exception's type, message and stack trace, with your own code marked. The drawer opens on it. |
 
 It opens on **Exception** when there is one, on **Response** when the request failed, and on **Request** otherwise.
 

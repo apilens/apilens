@@ -99,7 +99,7 @@ export const EXPORT_COLUMNS = [
 ] as const satisfies readonly (keyof RequestRow)[];
 
 /** A CSV field, quoted when it holds a comma, quote or line break, and guarded against spreadsheet formulas. */
-function csvField(v: unknown): string {
+export function csvField(v: unknown): string {
   let s = v === null || v === undefined ? "" : String(v);
   if (/^[=+\-@\t\r]/.test(s) && Number.isNaN(Number(s))) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
@@ -122,10 +122,10 @@ export function toJson(rows: readonly RequestRow[]): string {
 }
 
 /** An export's file name: `apilens-shop-requests-1h-20261105T101500Z.csv`. */
-export function exportFileName(project: string, range: string, now: number, ext: "csv" | "json"): string {
+export function exportFileName(project: string, range: string, now: number, ext: "csv" | "json", what: "requests" | "traces" | "dependencies" = "requests"): string {
   const stamp = new Date(now).toISOString().replace(/\.\d{3}Z$/, "Z").replaceAll(/[-:]/g, "");
   const safe = (s: string) => s.replaceAll(/[^A-Za-z0-9_.-]+/g, "-").replaceAll(/^-+|-+$/g, "");
-  return `apilens-${safe(project)}-requests-${safe(range)}-${stamp}.${ext}`;
+  return `apilens-${safe(project)}-${what}-${safe(range)}-${stamp}.${ext}`;
 }
 
 /** The row limits the export dialog offers. */

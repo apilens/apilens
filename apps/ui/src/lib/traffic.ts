@@ -134,6 +134,20 @@ export function readWindow(q: Pick<TrafficState, "last" | "from" | "to">, now = 
   return { from: iso(now - rangeMs(q.last)), to: iso(now) };
 }
 
+/**
+ * The time of `q` as the Traces page takes it. One of the API's ranges stays relative; another
+ * relative range (`last`) becomes its window ending `now`; a picked window keeps its end and starts
+ * at most 7 days before it. Both ends have seconds, which the Traces page requires.
+ */
+export function tracesWindow(q: Pick<TrafficState, "range" | "last" | "from" | "to">, now = Date.now()): { range: QueryRange; from: string; to: string } {
+  const { from, to } = readWindow(q, now);
+  if (!from || !to) return { range: q.range, from: "", to: "" };
+  const end = Math.floor(Date.parse(to) / 1000) * 1000;
+  const start = Math.max(Math.ceil(Date.parse(from) / 1000) * 1000, end - MAX_WINDOW_MS);
+  const iso = (t: number) => new Date(t).toISOString().replace(".000Z", "Z");
+  return { range: q.range, from: iso(start), to: iso(end) };
+}
+
 /** The range in words: `24 hours`, `10 minutes`. */
 const rangeLabel = (q: Pick<TrafficState, "range" | "last">): string => (q.last ? exploreRangeWords(q.last) : RANGE_LABEL[q.range]);
 
