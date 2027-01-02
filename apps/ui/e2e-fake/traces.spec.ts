@@ -1160,3 +1160,23 @@ test("29. the Spans chart keeps both counts when one outcome is picked", async (
   await expect(outcome("OK")).toHaveText("OK6");
   expect(await lastRead("spans")).toMatchObject({ status: "error" });
 });
+
+test("30. a click on a row's time opens the trace, in both views, while resting on it shows its card", async ({ page }) => {
+  await signIn(page);
+  const time = table(page).locator("tbody tr").first().locator("time");
+  await time.hover();
+  await expect(page.getByRole("tooltip").filter({ hasText: "Timestamp" })).toBeVisible();
+  await time.click();
+  await expect(drawer(page).getByRole("heading", { level: 2, name: unnamed(id(1)) })).toBeVisible();
+  await expectParams(page, { env: "all", trace: id(1), start: CHARGE.start as string });
+  await expect(page.getByRole("tooltip").filter({ hasText: "Timestamp" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(drawer(page)).toHaveCount(0);
+
+  // The Spans view's time opens its trace at that span.
+  await page.getByRole("navigation", { name: "Rows" }).getByRole("link", { name: "Spans" }).click();
+  await table(page, "Stored spans").locator("tbody tr").first().locator("time").click();
+  await expect(drawer(page)).toBeVisible();
+  expect(param(page, "trace")).toBe(id(1));
+  expect(param(page, "span")).toBeTruthy();
+});

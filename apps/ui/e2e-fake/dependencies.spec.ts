@@ -1241,7 +1241,7 @@ test("29. a header orders the rows, p95 shows from stored calls, and System, Tar
   await pickValue("System", "postgresql");
   await expectParams(page, { env: "all", system: "postgresql" });
   await expect(names(page)).toHaveText([NAMES[0], NAMES[2]]);
-  await expect(footer(page)).toContainText("2 match");
+  await expect(footer(page)).toHaveText("2 of 4 dependencies match");
   await pickValue("Operation", "INSERT");
   await expectParams(page, { env: "all", system: "postgresql", op: "INSERT" });
   await expect(names(page)).toHaveText([NAMES[2]]);
@@ -1319,4 +1319,28 @@ test("30. the drawer's tabs show the overview, endpoints and apps, and j / k wal
   await d.getByRole("button", { name: "Try again" }).focus();
   await page.keyboard.press("Enter");
   await expect(endpoints.locator("tbody tr")).toHaveCount(1);
+});
+
+test("31. at a narrow width the filter bar's values stay in view, and a filter keeps Clear beside it", async ({ page }) => {
+  // About the staging window where both went wrong: sidebar shown, page filters before the bar.
+  await page.setViewportSize({ width: 1202, height: 857 });
+  await signIn(page);
+  await expect(names(page)).toHaveText(NAMES);
+  await page.waitForTimeout(200);
+  await bar(page).focus();
+  if (!(await page.getByRole("listbox", { name: "Fields" }).isVisible())) await page.keyboard.press("ArrowDown");
+  await page.getByRole("listbox", { name: "Fields" }).getByRole("option", { name: "System" }).click();
+  const values = page.getByRole("listbox", { name: "System values" });
+  await expect(values).toBeVisible();
+  const box = await values.boundingBox();
+  expect(box && box.x + box.width).toBeLessThanOrEqual(1202);
+  expect(box && box.x).toBeGreaterThanOrEqual(0);
+  await values.getByRole("option", { name: "postgresql", exact: true }).click();
+  await expectParams(page, { env: "all", system: "postgresql" });
+
+  // Clear is on the pill's line.
+  const pill = await page.locator(".dpx .exp-pill").first().boundingBox();
+  const clear = await page.getByRole("button", { name: "Clear", exact: true }).boundingBox();
+  expect(pill && clear && Math.abs(pill.y + pill.height / 2 - (clear.y + clear.height / 2))).toBeLessThan(4);
+  await expect(footer(page)).toHaveText("2 of 4 dependencies match");
 });

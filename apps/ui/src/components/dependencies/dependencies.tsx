@@ -619,7 +619,7 @@ export function DependenciesView({
                         : onlyFailed
                           ? `${count(rows.length)} with failed calls · ${footerText(table.data.dependencies.length, table.data.more)}`
                           : rowsFiltered(q)
-                            ? `${count(rows.length)} ${rows.length === 1 ? "matches" : "match"} · ${footerText(table.data.dependencies.length, table.data.more)}`
+                            ? `${count(rows.length)} of ${footerText(table.data.dependencies.length, 0)} ${rows.length === 1 ? "matches" : "match"}${table.data.more ? ` · ${footerText(table.data.dependencies.length, table.data.more)}` : ""}`
                           : footerText(table.data.dependencies.length, table.data.more)}
                     </p>
                   </footer>
