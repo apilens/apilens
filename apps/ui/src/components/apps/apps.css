@@ -84,6 +84,9 @@ a.ap2-row:hover .ap2-name { text-decoration: underline; text-underline-offset: 3
 .ap-row:hover .ap-name__link, .ap-name__link:focus-visible { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 
 .ap-notfound { padding: 40px 16px 0; }
+.ap-notfound .ap-empty__actions { display: flex; gap: 16px; align-items: center; }
+.ap-merge { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 13px; color: var(--ink-muted); }
+.ap-merge select { width: 100%; }
 .ap-head .ex-tbtn svg.ap-head__ic { width: 14px; height: 14px; }
 
 /* An app page's sections (Running now, then the next ones): a small title, a hint, one table. */

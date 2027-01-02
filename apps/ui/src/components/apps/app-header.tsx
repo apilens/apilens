@@ -21,7 +21,19 @@ import "./apps.css";
  * SDK, framework, runtime, environments and when the first data arrived. An app still waiting for
  * its first data offers Connect an app instead of the links.
  */
-export function AppHeader({ project, app }: { project: string; app: Header }) {
+export function AppHeader({
+  project,
+  app,
+  mergeTargets = [],
+  suggest = null,
+}: {
+  project: string;
+  app: Header;
+  /** The project's other active apps, for Merge into…. */
+  mergeTargets?: { id: string; slug: string }[];
+  /** The app this one's name is probably a typo of. */
+  suggest?: string | null;
+}) {
   const router = useRouter();
   const waiting = app.status === "waiting";
   const facts: [string, string][] = [
@@ -63,7 +75,12 @@ export function AppHeader({ project, app }: { project: string; app: Header }) {
               </Link>
             </>
           )}
-          <AppRowMenu project={project} id={app.id} slug={app.slug} isNew={app.isNew} isDefault={app.isDefault} className="ap-head__more" onGone={() => router.push(appsHref(project))} />
+          <AppRowMenu project={project} id={app.id} slug={app.slug} isNew={app.isNew} isDefault={app.isDefault}
+            className="ap-head__more"
+            mergeTargets={mergeTargets}
+            suggest={suggest}
+            onGone={() => router.push(appsHref(project))}
+          />
         </div>
       </div>
       <dl className={`ap-facts is-${app.tone}`}>

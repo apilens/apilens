@@ -406,7 +406,7 @@ export function attentionFor(r: AppListRow, links: AttentionLinks, others: reado
       const when = r.firstSeenAt ? lastSeenShort(r.firstSeenAt, now).toLowerCase() : "";
       return {
         problem: "New app",
-        detail: `An SDK created it${when ? ` ${when}` : ""}${r.createdByKey ? ` with the key ${r.createdByKey}` : ""}. ${typo ? `It looks like a typo of ${typo}: archive it if so, or keep it.` : "Keep it if it is a real app."}`,
+        detail: `An SDK created it${when ? ` ${when}` : ""}${r.createdByKey ? ` with the key ${r.createdByKey}` : ""}. ${typo ? `Keep it, or merge it into ${typo} if the name is a typo.` : "Keep it if it is a real app."}`,
         action: { label: "Review", href: links.app },
       };
     }
