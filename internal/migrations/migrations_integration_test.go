@@ -1182,8 +1182,8 @@ func TestPostgresDomainVerificationsMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.DownTo(ctx, 91); err != nil {
-		t.Fatalf("roll back to 00091: %v", err)
+	if _, err := provider.DownTo(ctx, 92); err != nil {
+		t.Fatalf("roll back to 00092: %v", err)
 	}
 	const acme, gone = "00000000-0000-4000-8000-0000000000c1", "00000000-0000-4000-8000-0000000000c2"
 	for _, q := range []string{
@@ -1196,7 +1196,7 @@ func TestPostgresDomainVerificationsMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := provider.UpTo(ctx, 92); err != nil {
+	if _, err := provider.UpTo(ctx, 93); err != nil {
 		t.Fatalf("apply 00093: %v", err)
 	}
 	var allowed []string
@@ -1231,7 +1231,7 @@ func TestPostgresDomainVerificationsMigration(t *testing.T) {
 		t.Fatalf("verifications = %v, want %v", got, want)
 	}
 
-	if _, err := provider.DownTo(ctx, 91); err != nil {
+	if _, err := provider.DownTo(ctx, 92); err != nil {
 		t.Fatalf("roll back 00093: %v", err)
 	}
 	if tableExists(t, pool, "org_domain_verifications") {
