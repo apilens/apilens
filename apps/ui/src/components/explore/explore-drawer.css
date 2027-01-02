@@ -2,8 +2,9 @@
    requests 64:3265). Loaded by request-panel.tsx; every rule sits under .exd-sheet so it wins over
    the older .exd-* rules in explore.css whichever file loads first. Tokens from tokens.css only. */
 
-/* The sheet: under the 48px top bar, from the right; 640px for a request, 420px for a selection. */
-.exd-sheet.exd-sheet { top: 48px; width: min(100vw, 640px); }
+/* The sheet: under the 48px top bar, from the right. A request gets 60% of the window, 760px at
+   least and 1040px at most, so bodies and stack traces have room; a selection stays 420px. */
+.exd-sheet.exd-sheet { top: 48px; width: min(100vw, clamp(760px, 60vw, 1040px)); }
 .exd-sheet.exd-sheet:has(> .exd-sel) { width: min(100vw, 420px); }
 
 /* Header (111:8496): 44px, 16px left and 12px right, 10px gaps: the status pill (code only), the
@@ -99,3 +100,37 @@
 @media (max-width: 640px) {
   .exd-sheet .exd-side { width: auto; }
 }
+
+/* A request's own page (Figma 5.14 P1–P4): the same panel in the page's flow, not a sheet. The
+   header is the page title (20/28 semibold) with its actions; the tabs run the column's width; the
+   facts are an About column on the right (280px, a hairline before it), as on the App page. */
+.exd-sheet.exd-page { position: static; z-index: auto; display: block; width: auto; height: auto; border: 0; box-shadow: none; background: none; animation: none; }
+.exd-sheet.exd-page .exd { max-width: 1120px; }
+.exd-sheet.exd-page .exd-actions[hidden], .exd-sheet.exd-page .exd-menu[hidden] { display: none; }
+.exd-sheet.exd-page .exd-head { height: auto; align-items: flex-start; gap: 16px; padding: 0 0 20px; border-bottom: 0; }
+.exd-sheet.exd-page .exd-title { flex-wrap: wrap; align-items: center; gap: 10px; font: 600 20px/28px var(--font-sans); }
+.exd-sheet.exd-page .exd-method, .exd-sheet.exd-page .exd-path { font: 600 20px/28px var(--font-sans); color: var(--ink); }
+.exd-sheet.exd-page .exd-path { white-space: normal; overflow-wrap: anywhere; }
+.exd-sheet.exd-page .exd-actions { flex: none; gap: 8px; height: auto; }
+.exd-sheet.exd-page .exd-act { height: 28px; }
+.exd-sheet.exd-page .exd-menu { padding: 0; }
+.exd-sheet.exd-page .exd-split { flex-direction: row-reverse; align-items: flex-start; gap: 48px; overflow: visible; }
+.exd-sheet.exd-page .exd-side { width: 280px; margin-top: 20px; overflow: visible; background: none; border-right: 0; border-left: 1px solid var(--border); }
+.exd-sheet.exd-page .exd-facts { padding: 0 0 0 24px; gap: 16px; }
+.exd-sheet.exd-page .exd-main { padding: 20px 0 64px; overflow: visible; }
+.exd-sheet.exd-page { --rd-json-max: 70vh; }
+.exd-sheet.exd-page .rd-json__scroll, .exd-sheet.exd-page .rd-raw__pre { max-height: 70vh; }
+
+@media (max-width: 759px) {
+  .exd-sheet.exd-page .exd-head { flex-direction: column; }
+  .exd-sheet.exd-page .exd-actions .exd-act { display: inline-flex; }
+  .exd-sheet.exd-page .exd-split { flex-direction: column; gap: 0; }
+  .exd-sheet.exd-page .exd-side { width: auto; margin-top: 0; border-left: 0; border-bottom: 1px solid var(--border); }
+  .exd-sheet.exd-page .exd-facts { padding: 16px 0; }
+}
+
+/* The page's crumb back to Explore (as the App page's): 13/20, Explore muted, Request ink. */
+.rqp-crumbs { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.rqp-crumbs a { color: var(--ink-muted); text-decoration: none; }
+.rqp-crumbs a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.rqp-crumbs [aria-current] { color: var(--ink); }

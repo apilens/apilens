@@ -73,22 +73,29 @@ Click a row to open the request in a drawer. Use <kbd>↑</kbd> and <kbd>↓</kb
 
 A side panel shows the key facts: **Status**, **Time**, **Latency**, **Sent · received**, **App**, **Environment**, **Consumer** and **Trace ID**. Hover the consumer to see its group and when it was first and last seen.
 
-The drawer has three tabs:
+The drawer has up to three tabs:
 
 | Tab | What it shows |
 |---|---|
 | **Request** | Route, URL, time, client IP, user agent, trace ID, release and commit; the request's attributes; then its **Headers**, **Query parameters** and **Body** |
-| **Response** | Status, latency, the response **Headers** and **Body**, any exception recorded for the request, and validation errors |
-| **Raw** | The stored request as JSON, with a copy button |
+| **Response** | Status, latency, the response **Headers** and **Body**, and validation errors |
+| **Exception** | Only when the request raised one: each exception's type, message and the lines of your code it went through |
 
-Bodies open in a readable view (JSON, for example) and can be switched to raw text. A streamed `text/event-stream` body shows as a list of events.
+It opens on **Exception** when there is one, on **Response** when the request failed, and on **Request** otherwise.
+
+Bodies open in a readable view: JSON as a tree you can fold, form fields as a table, anything else as text. Each body has a **Copy** button. A streamed `text/event-stream` body shows as a list of events.
 
 Many fields have a menu with **Show only this** and **Exclude**, to filter the log by that value.
 
 In the drawer header:
 
-- **Copy link** copies a link to this request, for anyone with access to the project.
+- **Full page** (<kbd>⌘</kbd> <kbd>↵</kbd>) opens the request on its own page, on the tab you had open. Middle-click a row to open its page in a new tab.
+- **Copy link** copies a link to the request's page, for anyone with access to the project. The link doesn't depend on your filters or time range.
 - **cURL** copies the request as a cURL command, ready to run. Redacted values stay `[redacted]`.
+
+## A request's own page
+
+Every request has a page at `/project/<project>/requests/<id>`, with the same tabs and facts as the drawer and more room for bodies and stack traces. Add `?tab=request`, `?tab=response` or `?tab=exception` to open it on one tab. **Open in Explore** opens Explore around that request with its drawer open.
 
 <Note>
 Headers arrive with secrets already `[redacted]`. Redaction happens in the SDK, before data leaves your process. You can add your own patterns. See [Data privacy](/getting-started/data-privacy).

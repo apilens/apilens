@@ -44,6 +44,7 @@ import { ScopeSelect } from "./scope-select";
 import { LogTable } from "./log-table";
 import { PillBar } from "./pill-bar";
 import { RequestDrawer, RequestPanel } from "./request-panel";
+import { requestPageUrl } from "@/lib/request-detail";
 import { Shortcuts } from "./shortcuts";
 import { Tip } from "./tip";
 import { FACETS_ACTIONS_ID, FACETS_SLOT_ID } from "./slots";
@@ -676,6 +677,7 @@ export function ExploreApp({
                 moreFailed={moreFailed}
                 onLoadMore={loadMore}
                 onOpen={onRow}
+                rowHref={(r) => (r.id ? requestPageUrl(project, r.id) : null)}
                 openId={q.id ?? null}
                 selected={selected}
                 onSelect={onSelect}
@@ -706,7 +708,6 @@ export function ExploreApp({
             id={q.id}
             row={openRow}
             inList={openRow !== null || rows === null}
-            link={exploreUrl(project, q)}
             api={filterApi}
             onClose={() => openRequest(undefined)}
             onMove={move}

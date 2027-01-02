@@ -10,7 +10,6 @@ export const DRAWER_TABS = [
   { slug: "request", label: "Request" },
   { slug: "response", label: "Response" },
   { slug: "exception", label: "Exception" },
-  { slug: "raw", label: "Raw" },
 ] as const;
 export type DrawerTab = (typeof DRAWER_TABS)[number]["slug"];
 
@@ -35,6 +34,20 @@ export function moveTab(key: string, current: DrawerTab, tabs: readonly DrawerTa
     default:
       return null;
   }
+}
+
+/** A tab from a link (`?tab=`), or undefined when it names none of them. */
+export function readDrawerTab(v: string | string[] | undefined | null): DrawerTab | undefined {
+  const t = Array.isArray(v) ? v[0] : v;
+  return DRAWER_TABS.find((x) => x.slug === t)?.slug;
+}
+
+/**
+ * A request's own page: `/project/{slug}/requests/{id}`, with `?tab=` when one is asked for. It is
+ * the link Copy link gives, and where Full page, middle-click and links from other pages go.
+ */
+export function requestPageUrl(project: string, id: string, tab?: DrawerTab): string {
+  return `/project/${encodeURIComponent(project)}/requests/${encodeURIComponent(id)}${tab ? `?tab=${tab}` : ""}`;
 }
 
 /** The Route Handler the drawer reads: `GET /api/projects/{slug}/requests/{id}`. */

@@ -36,6 +36,7 @@ import {
   parseBody,
   parseHeaders,
   requestDetailPath,
+  requestPageUrl,
   sizeLabel,
 } from "@/lib/request-detail";
 import { type StackFormat, type StackFrame, exceptionLog, exceptionLogs, frameLocation, newestFirst, parseException } from "@/lib/stack-trace";
@@ -100,41 +101,61 @@ export function RequestDrawer({ label, onClose, children }: { label: string; onC
  * (ServiceFlowPanel.tsx:120 `gap-x-5 px-4`, triggers `py-2.5`, tabs.tsx:69 `text-sm`, a 2px
  * underline on the active one): Request (summary, client, query, headers, body), Response (the
  * failure first, then status, headers and body), Exception (only when the request raised one: each
- * exception's type, message and the app's own code) and Raw. It opens on Exception when there is one, else on
+ * exception's type, message and the app's own code). It opens on Exception when there is one, else on
  * Response when the request failed (#988). The footer (`border-t py-1.5 pl-4 pr-3 text-xs`) holds the keys
  * and previous / next. `row` is the loaded row when the request is in the list; `inList` false
  * says it is outside it, with "Show it in the list".
+ *
+ * The same panel is a request's own page (`mode="page"`, /project/{slug}/requests/{id}): there it
+ * has no Close, no footer (no list to walk) and no "outside the list" note, and adds Open in
+ * Explore. In the drawer, Full page (or ⌘↵) opens that page on the tab in view. Copy link always
+ * gives the page's link, which does not depend on Explore's filters or time window.
  */
 export function RequestPanel({
   project,
   id,
   row,
-  inList,
-  link,
+  inList = true,
   api,
+  mode = "drawer",
+  initialTab,
+  onTab,
+  exploreHref,
   onClose,
   onMove,
-  canPrev,
-  canNext,
+  canPrev = false,
+  canNext = false,
   onShowInList,
 }: {
   project: string;
   id: string;
   row: RequestRow | null;
-  inList: boolean;
-  /** The page path with this request open, for Copy link. */
-  link: string;
+  inList?: boolean;
   api: FilterApi;
-  onClose: () => void;
-  onMove: (delta: number) => void;
-  canPrev: boolean;
-  canNext: boolean;
-  onShowInList: (at: string) => void;
+  /** In Explore's drawer, or on the request's own page. */
+  mode?: "drawer" | "page";
+  /** The tab a link asked for (`?tab=`); unknown or absent falls back as usual. */
+  initialTab?: DrawerTab;
+  /** Told when the reader picks a tab (the page keeps it in its URL). */
+  onTab?: (tab: DrawerTab) => void;
+  /** The page's Open in Explore: Explore around this request with its drawer open. */
+  exploreHref?: (r: RequestRow) => string;
+  onClose?: () => void;
+  onMove?: (delta: number) => void;
+  canPrev?: boolean;
+  canNext?: boolean;
+  onShowInList?: (at: string) => void;
 }) {
   const tz = useTimeZone();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const [picked, setPicked] = useState<DrawerTab | null>(null);
+  const [picked, setPickedState] = useState<DrawerTab | null>(initialTab ?? null);
+  const setPicked = (t: DrawerTab) => {
+    setPickedState(t);
+    onTab?.(t);
+  };
+  const page = mode === "page";
+  // A page whose request is gone shows only the notice: nothing to copy, no tabs to read.
   const titleId = useId();
   const tabsId = useId();
 
@@ -178,9 +199,24 @@ export function RequestPanel({
   };
 
   const path = r ? shownPath(r) : "";
+  const gone = page && load.kind === "not_found";
+  // Full page keeps the tab in view when the reader picked one; otherwise the page picks as the drawer does.
+  const pageHref = requestPageUrl(project, id, picked && tabs.includes(picked) ? picked : undefined);
+
+  // ⌘↵ (Ctrl+↵) in the drawer opens the request's page.
+  useEffect(() => {
+    if (page) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      window.location.assign(pageHref);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [page, pageHref]);
 
   return (
-    <section className="exd" aria-labelledby={titleId}>
+    <section className={`exd${page ? " exd--page" : ""}`} aria-labelledby={titleId}>
       <header className="exd-head">
         <h2 id={titleId} className="exd-title">
           {r ? (
@@ -197,14 +233,22 @@ export function RequestPanel({
             <span className="exd-method">Request</span>
           )}
         </h2>
-        <div className="exd-actions">
+        <div className="exd-actions" hidden={gone}>
+          {page ? null : (
+            <Tip label="Open in full page" keys={["⌘", "↵"]}>
+              <a className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" href={pageHref} aria-keyshortcuts="Meta+Enter Control+Enter">
+                <Icon name="maximize" />
+                <span>Full page</span>
+              </a>
+            </Tip>
+          )}
           <Tip label="Copy a link to this request, for anyone with access to the project">
             <CopyAction
               className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act"
               icon="link"
               label="Copy link"
               ariaLabel="Copy a link to this request"
-              text={() => `${window.location.origin}${link}`}
+              text={() => `${window.location.origin}${requestPageUrl(project, id)}`}
             />
           </Tip>
           <Tip label="Copy as a cURL command; redacted values stay [redacted]">
@@ -217,14 +261,23 @@ export function RequestPanel({
               text={() => (detail ? curlCommand(detail.request) : "")}
             />
           </Tip>
-          <Tip label="Close" keys={["Esc"]}>
-            <button type="button" className="ah-x" aria-label="Close request details" aria-keyshortcuts="Escape" onClick={onClose}>
-              <Icon name="x" />
-            </button>
-          </Tip>
+          {page ? (
+            exploreHref && r ? (
+              <a className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" href={exploreHref(r)}>
+                <Icon name="explore" />
+                <span>Open in Explore</span>
+              </a>
+            ) : null
+          ) : (
+            <Tip label="Close" keys={["Esc"]}>
+              <button type="button" className="ah-x" aria-label="Close request details" aria-keyshortcuts="Escape" onClick={onClose}>
+                <Icon name="x" />
+              </button>
+            </Tip>
+          )}
         </div>
       </header>
-      {!inList && r ? (
+      {!page && !inList && r && onShowInList ? (
         <div className="exd-outside" role="status">
           This request is outside the current list.{" "}
           <button type="button" className="exf-link" onClick={() => onShowInList(r.timestamp)}>
@@ -233,7 +286,7 @@ export function RequestPanel({
         </div>
       ) : null}
 
-      <div className="exd-menu" role="tablist" aria-label="Request details" aria-orientation="horizontal" onKeyDown={onTabKey}>
+      <div className="exd-menu" hidden={gone} role="tablist" aria-label="Request details" aria-orientation="horizontal" onKeyDown={onTabKey}>
         {DRAWER_TABS.filter((x) => tabs.includes(x.slug)).map((x) => (
           <button
             key={x.slug}
@@ -277,27 +330,27 @@ export function RequestPanel({
             <RequestTab key={id} data={load.data} project={project} api={api} />
           ) : tab === "response" ? (
             <ResponseTab key={id} data={load.data} project={project} api={api} excs={excs} onException={() => setPicked("exception")} />
-          ) : tab === "exception" ? (
-            <ExceptionTab key={id} excs={excs} />
           ) : (
-            <RawTab data={load.data} />
+            <ExceptionTab key={id} excs={excs} />
           )}
         </div>
       </div>
 
-      <footer className="exd-foot">
-        <span className="exd-keys">↑ ↓ to move · Shift ↑ ↓ to select · Esc to close</span>
-        <Tip label="Previous request" keys={["↑"]}>
-          <button type="button" className="exd-nav" aria-label="Previous request" aria-keyshortcuts="ArrowUp" disabled={!canPrev} onClick={() => onMove(-1)}>
-            <Icon name="chevronUp" />
-          </button>
-        </Tip>
-        <Tip label="Next request" keys={["↓"]}>
-          <button type="button" className="exd-nav" aria-label="Next request" aria-keyshortcuts="ArrowDown" disabled={!canNext} onClick={() => onMove(1)}>
-            <Icon name="chevronDown" />
-          </button>
-        </Tip>
-      </footer>
+      {page ? null : (
+        <footer className="exd-foot">
+          <span className="exd-keys">↑ ↓ to move · Shift ↑ ↓ to select · ⌘ ↵ full page · Esc to close</span>
+          <Tip label="Previous request" keys={["↑"]}>
+            <button type="button" className="exd-nav" aria-label="Previous request" aria-keyshortcuts="ArrowUp" disabled={!canPrev} onClick={() => onMove?.(-1)}>
+              <Icon name="chevronUp" />
+            </button>
+          </Tip>
+          <Tip label="Next request" keys={["↓"]}>
+            <button type="button" className="exd-nav" aria-label="Next request" aria-keyshortcuts="ArrowDown" disabled={!canNext} onClick={() => onMove?.(1)}>
+              <Icon name="chevronDown" />
+            </button>
+          </Tip>
+        </footer>
+      )}
     </section>
   );
 }
@@ -492,16 +545,6 @@ export function KvTable({ pairs, label }: { pairs: [string, string][]; label: st
   );
 }
 
-/** Headers as a JSON object (a repeated name keeps its values in an array), for Copy. */
-function headersJson(pairs: [string, string][]): string {
-  const out: Record<string, string | string[]> = {};
-  for (const [k, v] of pairs) {
-    const had = out[k];
-    out[k] = had === undefined ? v : Array.isArray(had) ? [...had, v] : [had, v];
-  }
-  return JSON.stringify(out, null, 2);
-}
-
 /** A 20px copy button (lib/clipboard), a check for a second once copied. */
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
@@ -660,9 +703,9 @@ function excLine(l: TraceLog): string {
 }
 
 /**
- * Headers (Query parameters) and Body as nested tabs, Postman's way: the tab row holds only the
- * tabs, then at its end the open tab's view switch: Table / Pretty / Fields / Events, or Raw (the
- * headers and parameters as JSON, the body as stored). Copy is only in Raw, in its box's top bar. The body's size and type are in the Overview.
+ * Headers (Query parameters) and Body as nested tabs, Postman's way. Headers and parameters read as
+ * a table, a body by its type (JSON as a tree, a form as its fields, an event stream as its events,
+ * anything else as text), each body with Copy in its box's top bar. The body's size and type are in the Overview.
  * Request opens on Headers, Response on Body. ←/→ switch.
  */
 function HeadersBodyTabs({
@@ -697,19 +740,6 @@ function HeadersBodyTabs({
   // formatted as far as it goes.
   const cut = useMemo(() => bodyCut(body, size, headersText), [body, size, headersText]);
   const partial = !sse && parsed.kind === "text" && cut !== null && looksLikeJson(body);
-  // Each tab can be read as stored ("Raw", with its Copy): the body as text, headers and
-  // parameters as JSON; the switch says what the other view is.
-  const [rawTabs, setRawTabs] = useState<Set<Sub>>(new Set());
-  const raw = rawTabs.has(sub);
-  const setRaw = (on: boolean) =>
-    setRawTabs((m) => {
-      const next = new Set(m);
-      if (on) next.add(sub);
-      else next.delete(sub);
-      return next;
-    });
-  // The view switch only where there is something to switch.
-  const view = sampled ? null : sub === "body" ? (sse ? "Events" : partial ? "Pretty" : bodyViewName(parsed.kind)) : sub === "headers" ? (headers?.length ? "Table" : null) : query?.length ? "Table" : null;
   const id = useId();
   // Every tab is always there, with its count (0 too), so nothing appears or vanishes per request.
   const headersTab = { slug: "headers" as Sub, label: "Headers", n: sampled ? 0 : (headers?.length ?? 0) };
@@ -746,47 +776,29 @@ function HeadersBodyTabs({
             </button>
           ))}
         </div>
-        <span className="exd-subbar__end">
-          {view ? (
-            <span className="rd-seg" role="group" aria-label={`Show the ${sub === "query" ? "query parameters" : `${what} ${sub}`} as`}>
-              <button type="button" aria-pressed={!raw} onClick={() => setRaw(false)}>
-                {view}
-              </button>
-              <button type="button" aria-pressed={raw} onClick={() => setRaw(true)}>
-                Raw
-              </button>
-            </span>
-          ) : null}
-        </span>
       </div>
       <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${sub}`}>
         {sampled ? (
           <Empty>Not kept: this request was sampled out, so the SDK stored a base record without its headers, query parameters or bodies.</Empty>
         ) : sub === "headers" ? (
           headers ? (
-            raw ? (
-              <RawText text={headersJson(headers)} what={`the ${what} headers as JSON`} />
-            ) : (
-              <KvTable pairs={headers} label={what === "request" ? "Request headers" : "Response headers"} />
-            )
+            <KvTable pairs={headers} label={what === "request" ? "Request headers" : "Response headers"} />
           ) : (
             <Empty>The {what} headers were not captured.</Empty>
           )
         ) : sub === "query" ? (
           !query?.length ? (
             <Empty>No query parameters: the URL has no query string.</Empty>
-          ) : raw ? (
-            <RawText text={headersJson(query)} what="the query parameters as JSON" />
           ) : (
             <KvTable pairs={query} label="Query parameters" />
           )
         ) : (
           <div className="rd-bare">
             {cut ? <CutNotice cut={cut} what={what} captureHref={captureHref} /> : null}
-            {sse && !raw ? (
+            {sse ? (
               <SseEvents parse={sse} renderJson={(v) => <JsonView value={v} />} />
             ) : (
-              <BodyView text={body} body={parsed} size={size || declaredSize(headersText)} contentType={contentTypeOf(headersText)} what={what} raw={raw} partial={partial} />
+              <BodyView text={body} body={parsed} size={size || declaredSize(headersText)} contentType={contentTypeOf(headersText)} what={what} partial={partial} />
             )}
           </div>
         )}
@@ -795,7 +807,7 @@ function HeadersBodyTabs({
   );
 }
 
-/** The drawer's one Copy for a whole section (Raw's): "⧉ Copy", then "✓ Copied" in place. */
+/** The drawer's one Copy for a whole body: "⧉ Copy", then "✓ Copied" in place. */
 function SectionCopy({ text, what, label = "Copy", disabled }: { text: () => string; what: string; label?: string; disabled?: boolean }) {
   return <CopyAction className="ah-btn ah-btn--ghost ah-btn--sm rd-copybtn" icon="copy" label={label} ariaLabel={`Copy ${what}`} text={text} disabled={disabled} />;
 }
@@ -967,21 +979,10 @@ function ConsumerHover({ project, r, api }: { project: string; r: RequestRow; ap
   );
 }
 
-// ---------------------------------------------------------------- raw
-
-function RawTab({ data }: { data: RequestDetailRead }) {
-  const text = useMemo(() => JSON.stringify(data.request, null, 2), [data.request]);
-  return (
-    <section className="rd-section" aria-label="Raw request">
-      <JsonView value={data.request} copy={{ text: () => text, what: "the request as JSON" }} fill />
-    </section>
-  );
-}
-
 // ---------------------------------------------------------------- bodies
 
 /** Text as stored, in the same box as the JSON viewer: its top bar holds Copy. */
-function RawText({ text, what }: { text: string; what: string }) {
+function PlainText({ text, what }: { text: string; what: string }) {
   return (
     <div className="rd-json rd-raw">
       <div className="rd-json__bar">
@@ -1002,15 +1003,12 @@ function bodySummary(size: number | undefined, headersText: string, body: string
   return parts.length ? <code>{parts.join(" · ")}</code> : null;
 }
 
-/** How a body can be shown besides as stored ("Raw"): its parsed view's name, or null for plain text. */
-const bodyViewName = (kind: Body["kind"]) => (kind === "json" ? "Pretty" : kind === "form" ? "Fields" : null);
-
 /**
  * A body, read by its type: JSON as the collapsible viewer, a form's fields, anything else (an
- * event stream too) as stored text; `raw` shows a JSON or form body as stored instead. Its size,
- * type and Copy live elsewhere (the Overview, the tab row). "No request body" when there was none.
+ * event stream too) as stored text, each with Copy in its top bar. Its size and type are in the
+ * Overview. "No request body" when there was none.
  */
-function BodyView({ text, body, size, contentType, what, raw, partial }: { text: string; body: Body; size: number | undefined; contentType: string; what: "request" | "response"; raw: boolean; partial: boolean }) {
+function BodyView({ text, body, size, contentType, what, partial }: { text: string; body: Body; size: number | undefined; contentType: string; what: "request" | "response"; partial: boolean }) {
   if (body.kind === "empty") {
     // Capture keeps text bodies only; a binary one (protobuf, a file) is never stored, so say so.
     if (isBinaryType(contentType)) return <Empty>{`The ${what} body${size ? ` (${formatBytes(size)})` : ""} is binary (${contentType}), so it was not captured. Only text bodies are kept.`}</Empty>;
@@ -1018,12 +1016,12 @@ function BodyView({ text, body, size, contentType, what, raw, partial }: { text:
   }
   return (
     <div className="rd-bare">
-      {partial && !raw ? (
+      {partial ? (
         <PartialJson text={text} what={what} />
-      ) : raw || body.kind === "text" ? (
-        <RawText text={text} what={`the ${what} body`} />
+      ) : body.kind === "text" ? (
+        <PlainText text={text} what={`the ${what} body`} />
       ) : body.kind === "json" ? (
-        <JsonView value={body.value} />
+        <JsonView value={body.value} copy={{ text: () => text, what: `the ${what} body` }} />
       ) : (
         <KvTable pairs={body.fields} label="Form fields" />
       )}
@@ -1073,7 +1071,7 @@ function PartialJson({ text, what }: { text: string; what: "request" | "response
  * A JSON tree: containers open and close, and only the lines in view are in the DOM, so a large
  * body scrolls and toggles without jank. A string that holds JSON can open as its own tree.
  */
-function JsonView({ value, copy, fill = false }: { value: unknown; copy?: { text: () => string; what: string }; fill?: boolean }) {
+function JsonView({ value, copy }: { value: unknown; copy?: { text: () => string; what: string } }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => defaultExpanded(value));
   // Strings shown as their JSON tree.
   const [nested, setNested] = useState<Set<string>>(() => new Set());
@@ -1138,7 +1136,8 @@ function JsonView({ value, copy, fill = false }: { value: unknown; copy?: { text
         </button>
         {copy ? <SectionCopy text={copy.text} what={copy.what} /> : null}
       </div>
-      <div className={`rd-json__scroll${fill ? " is-fill" : ""}`} ref={scroller} onScroll={onScroll} style={{ height: fill ? `min(${lines.length * LINE_HEIGHT + 8}px, calc(100dvh - 190px))` : Math.min(lines.length * LINE_HEIGHT + 8, 480) }}>
+      {/* 480px at most in the drawer; the request's page lets it grow to 70% of the window (--rd-json-max). */}
+      <div className="rd-json__scroll" ref={scroller} onScroll={onScroll} style={{ height: `min(${lines.length * LINE_HEIGHT + 8}px, var(--rd-json-max, 480px))` }}>
         <div className="rd-json__spacer" style={{ height: lines.length * LINE_HEIGHT }}>
           {shown}
         </div>
