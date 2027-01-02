@@ -4,6 +4,8 @@ import { useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense, use, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import { type DependenciesQuery, clearFacets, closeDrawer, dependenciesApi, dependenciesHref, explorerQuery, facetsSet, parseDependenciesQuery, scopeKey, shownKinds } from "@/lib/dependencies";
 import type { AppsAnswer } from "@/lib/dependencies-read";
+import { withView } from "@/lib/explore-views";
+import { openViewOf } from "@/lib/trace-views";
 import { asExploreQuery, compactCount, paramsRecord } from "@/lib/explore-query";
 import type { DependencyApp, DependencyKindTotal, NamedApp, QueryRange } from "@/lib/identity";
 import { askRoute } from "@/lib/traces";
@@ -74,7 +76,7 @@ function MenuBody({ project, defaultEnvironment, apps: appsRead }: { project: st
     return () => window.removeEventListener(DEPENDENCIES_REFRESH_EVENT, again);
   }, []);
   const go = (next: DependenciesQuery) => {
-    const href = dependenciesHref(project, closeDrawer(next));
+    const href = withView(dependenciesHref(project, closeDrawer(next)), openViewOf(new URLSearchParams(window.location.search)) || null);
     // As the page's go(): without `window.history.state`, so `useSearchParams` follows.
     if (href !== `${window.location.pathname}${window.location.search}`) window.history.pushState(null, "", href);
   };

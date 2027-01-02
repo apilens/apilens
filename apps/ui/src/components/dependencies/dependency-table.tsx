@@ -6,6 +6,20 @@ import { type DependencyId, callDuration, count, dependencyKey, dependencyName, 
 import type { DependencyRow } from "@/lib/identity";
 import { Column, Failed, TableFrame } from "../traces/trace-table";
 
+/** The columns the Columns menu can hide, in the row's order (dependencies.css). Dependency always shows. */
+export const DEPENDENCY_COLUMNS = [
+  { id: "operation", label: "Operation" },
+  { id: "calls", label: "Calls" },
+  { id: "failed", label: "Failed" },
+  { id: "per_request", label: "Per request" },
+  { id: "average", label: "Average" },
+  { id: "slowest", label: "Slowest" },
+  { id: "share", label: "Of request time" },
+  { id: "total", label: "Total time" },
+] as const;
+export type DependencyColumn = (typeof DEPENDENCY_COLUMNS)[number]["id"];
+export const isDependencyColumns = (v: unknown): v is DependencyColumn[] => Array.isArray(v) && v.every((c) => DEPENDENCY_COLUMNS.some((d) => d.id === c));
+
 /**
  * What the requests called, by total time (Figma 645:1476). A row's name is a link to the page with
  * that dependency open, and covers the row; a plain click opens it here. `rows` null draws loading
@@ -16,11 +30,14 @@ export function DependencyTable({
   open,
   href,
   onOpen,
+  hidden = [],
 }: {
   rows: readonly DependencyRow[] | null;
   open: DependencyId | null;
   href: (id: DependencyId) => string;
   onOpen: (id: DependencyId) => void;
+  /** Columns hidden from the Columns menu. */
+  hidden?: readonly DependencyColumn[];
 }) {
   const current = open && dependencyKey(open);
   return (
@@ -28,6 +45,7 @@ export function DependencyTable({
       label="Dependencies"
       kind="dependencies"
       columns={9}
+      hide={hidden}
       head={
         <>
           <Column name="Dependency" />
