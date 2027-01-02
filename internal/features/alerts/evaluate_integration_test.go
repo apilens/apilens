@@ -198,7 +198,8 @@ func TestEvaluate(t *testing.T) {
 				t.Fatal(err)
 			}
 			count := m == alerts.MetricTraffic || m == alerts.MetricErrors || m == alerts.MetricServerErrors ||
-				m == alerts.MetricClientErrors || m == alerts.MetricUniqueConsumers
+				m == alerts.MetricClientErrors || m == alerts.MetricUniqueConsumers ||
+				m == alerts.MetricLogErrors || m == alerts.MetricLogWarnings
 			switch {
 			case count && (res.Value == nil || *res.Value != 0 || !res.Breached):
 				t.Errorf("%s: value %v breached %v, want 0 and breached (>= 0)", m, deref(res.Value), res.Breached)
