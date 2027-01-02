@@ -199,7 +199,7 @@ function SpanRow({ project, row: r, tz, open, onOpen }: { project: string; row: 
       <td className="trx-dotcell">
         <span className={`exl-dot${r.error ? " exl-dot--5xx" : ""}`} />
       </td>
-      <td className="trx-time">{Number.isNaN(at) ? <span className="trx-none">–</span> : <TimeHover at={at} tz={tz} iso={r.start} />}</td>
+      <td className="trx-time">{Number.isNaN(at) ? <span className="trx-none">–</span> : <TimeHover at={at} tz={tz} iso={r.start} href={href} onOpen={(e) => onOpen(href, e)} />}</td>
       <td className="trx-id" title={r.trace_id}>
         {r.trace_id.slice(0, 8)}
       </td>

@@ -823,6 +823,9 @@ span.rd-j-tog { cursor: default; }
    hover:border-dashed`, TooltipContent `font-mono p-0 py-1 min-w-80` on a card surface, rows
    `px-2 py-1 hover:bg-muted` of a label, dashed leaders and the value right-aligned). */
 .exl-time { display: inline-block; line-height: 15px; border-bottom: 1px dashed transparent; white-space: nowrap; }
+/* A time that opens its row: as plain as the time, only the pointer says it goes somewhere. */
+.exl-time-link { color: inherit; text-decoration: none; cursor: pointer; }
+.exl-time-link:focus { outline: none; }
 .exl-row:hover .exl-time, .exl-time.is-open { border-bottom-color: var(--ink-muted); }
 .exl-tcard { position: fixed; z-index: 95; min-width: 320px; max-width: calc(100vw - 16px); padding: 4px 0; font: 400 12px/16px var(--font-mono); }
 .exl-tcard__row { position: relative; display: flex; gap: 2px; width: 100%; padding: 4px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
