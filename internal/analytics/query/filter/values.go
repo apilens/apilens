@@ -164,6 +164,9 @@ func Check(c Cond, f *schema.Field) error {
 		return err
 	}
 	if c.Value() == "" {
+		if f.TakesEmpty(c.Op) {
+			return nil
+		}
 		return fmt.Errorf("filter %s has no value", c.Field)
 	}
 	switch f.Match {

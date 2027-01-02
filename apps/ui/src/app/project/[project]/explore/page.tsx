@@ -44,14 +44,16 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
   // The log, the chart, the project's apps (#975, the App facet and column), the saved views and
   // the environment settings (the Environment select's order, #816) are read together; each can
   // fail without the others.
-  const [log, chart, appList, viewList, envList] = await Promise.allSettled([
+  // The project itself is read for its repository link: a GitHub one links releases and commits.
+  const [log, chart, appList, viewList, envList, detail] = await Promise.allSettled([
     session.call((o) => identity().listRequests(project, { ...api, limit: PAGE_SIZE }, o)),
     session.call((o) => identity().requestTimeline(project, { ...api, bucket: bucketFor(q, now) }, o)),
     session.call((o) => identity().projectApps(project, o)),
     session.call((o) => identity().listSavedViews(project, "explore", o)),
     session.call((o) => identity().listEnvironments(project, o)),
+    session.call((o) => identity().getProject(project, o)),
   ]);
-  for (const r of [log, chart, appList, viewList, envList]) {
+  for (const r of [log, chart, appList, viewList, envList, detail]) {
     if (r.status === "fulfilled") continue;
     if (isSessionExpired(r.reason)) redirectToRefresh(next);
     if (!isApiError(r.reason)) throw r.reason;
@@ -64,6 +66,7 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
   if (appList.status === "fulfilled") apps = appList.value.apps ?? [];
   if (viewList.status === "fulfilled") views = viewList.value.views ?? [];
   if (envList.status === "fulfilled") environments = envList.value.environments ?? [];
+  const repositoryUrl = detail.status === "fulfilled" ? (detail.value.repository_url ?? null) : null;
 
   return (
     <AppShell context={context} project={project} view="explore" menu={<ExploreMenu />}>
@@ -81,6 +84,7 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
         admin={can(context.capabilities, project, "capture.manage")}
         view={viewParam(sp[VIEW_PARAM])}
         notice={later ? <SetupReminder project={project} /> : null}
+        repositoryUrl={repositoryUrl}
       />
     </AppShell>
   );

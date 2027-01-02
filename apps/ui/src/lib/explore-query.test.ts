@@ -46,6 +46,10 @@ import {
   rangeOfMs,
   rangeWords,
   zonedInputToIso,
+  takesEmpty,
+  emptyLabel,
+  PANEL_FIELDS,
+  FACET_FIELDS,
 } from "./explore-query";
 
 describe("time ranges (the sidebar's Time Range)", () => {
@@ -451,6 +455,32 @@ describe("extracted fields (body., response., query.)", () => {
     expect(parseCond("RELEASE:eq:v2.3.1")).toEqual({ field: "release", op: "eq", value: "v2.3.1" });
     expect(parseCond("commit:contains:abc")).toEqual({ field: "commit", op: "contains", value: "abc" });
     expect(parseCond("release:gt:1")).toBeNull();
+  });
+
+  it("takes the empty release or commit: the requests without one (the No release row)", () => {
+    expect(parseCond("release:eq:")).toEqual({ field: "release", op: "eq", value: "" });
+    expect(parseCond("release:neq: ")).toEqual({ field: "release", op: "neq", value: "" });
+    expect(parseCond("commit:eq:")).toEqual({ field: "commit", op: "eq", value: "" });
+    expect(parseCond("release:contains:")).toBeNull();
+    expect(parseCond("path:eq:")).toBeNull();
+    expect(parseCond("consumer:eq:")).toBeNull();
+    expect(takesEmpty("release", "eq")).toBe(true);
+    expect(takesEmpty("env", "eq")).toBe(false);
+    expect(emptyLabel("release")).toBe("No release");
+    const none = { field: "release" as const, op: "eq" as const, value: "" };
+    expect(condWords(none)).toBe("Release is none");
+    // It round-trips through the URL and ticks and unticks like any facet value.
+    expect(readExploreUrl({ filter: "release:eq:" }).conds).toEqual([none]);
+    expect(exploreUrl("shop", { conds: [none] })).toBe("/project/shop/explore?filter=release%3Aeq%3A");
+    expect(toggleValue([], "release", "", true)).toEqual([none]);
+    expect(toggleValue([none], "release", "", false)).toEqual([]);
+    expect(onlyValue([{ field: "release", op: "eq", value: "v1" }], "release", "")).toEqual([none]);
+  });
+
+  it("lists Release right after App in the facets", () => {
+    expect(PANEL_FIELDS.indexOf("release")).toBe(PANEL_FIELDS.indexOf("app") + 1);
+    expect(FACET_FIELDS).toContain("release");
+    expect(suggestsValues("commit")).toBe(true);
   });
 });
 

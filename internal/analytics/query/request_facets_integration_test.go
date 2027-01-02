@@ -128,3 +128,75 @@ func TestRequestFacets(t *testing.T) {
 		}
 	}
 }
+
+// TestRequestFacetsRelease checks the Release facet (Explore's "No release"
+// row): its values leave out the requests without one, empty=true counts
+// those as empty_count, and release:eq: (an empty value) lists them.
+func TestRequestFacetsRelease(t *testing.T) {
+	ctx, conn, mine, _, get := endpointRequestsEnv(t)
+	now := time.Now().UTC()
+	var rows []pipeline.RequestRow
+	for i, rel := range []string{"v2.3.1", "v2.3.1", "4bf92f3", "", ""} {
+		rows = append(rows, pipeline.RequestRow{
+			ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: now.Add(-time.Duration(i+1) * time.Minute),
+			Method: "GET", Path: "/r" + strconv.Itoa(i), RawPath: "/r" + strconv.Itoa(i), StatusCode: 200, ResponseTimeMs: 10, Sampled: true,
+			Release: rel, Commit: rel,
+		})
+	}
+	if err := pipeline.ClickHouseInserters(conn).Requests(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+
+	type withEmpty struct {
+		requestFacets
+		EmptyCount *uint64 `json:"empty_count"`
+	}
+	for _, field := range []string{"release", "commit"} {
+		var out withEmpty
+		if code := get(mine.ReadKey, "/api/v1/requests/facets?range=1h&empty=true&field="+field, &out); code != http.StatusOK {
+			t.Fatalf("%s: status %d", field, code)
+		}
+		if got, want := out.pairs(), []string{"v2.3.1=2", "4bf92f3=1"}; !slices.Equal(got, want) {
+			t.Fatalf("%s: got %q, want %q", field, got, want)
+		}
+		if out.EmptyCount == nil || *out.EmptyCount != 2 {
+			t.Fatalf("%s: empty_count %v, want 2", field, out.EmptyCount)
+		}
+	}
+
+	// Without empty, and for a field without an empty value, there is no empty_count.
+	for _, q := range []string{"field=release", "field=method&empty=true"} {
+		var out withEmpty
+		if code := get(mine.ReadKey, "/api/v1/requests/facets?range=1h&"+q, &out); code != http.StatusOK || out.EmptyCount != nil {
+			t.Fatalf("%s: status %d, empty_count %v", q, code, out.EmptyCount)
+		}
+	}
+
+	// The empty value filters: eq lists the requests without a release, neq those with one.
+	for cond, want := range map[string]int{"release:eq:": 2, "release:neq:": 3, "commit:eq:": 2, "release:eq:v2.3.1": 2} {
+		var log requestLog
+		if code := get(mine.ReadKey, "/api/v1/requests?range=1h&filter="+url.QueryEscape(cond), &log); code != http.StatusOK || len(log.Requests) != want {
+			t.Errorf("%s: status %d, %d rows, want %d", cond, code, len(log.Requests), want)
+		}
+	}
+	// The log's rows carry the release and commit (left out when empty).
+	var tagged struct {
+		Requests []struct {
+			Release string `json:"release"`
+			Commit  string `json:"commit"`
+		} `json:"requests"`
+	}
+	if code := get(mine.ReadKey, "/api/v1/requests?range=1h", &tagged); code != http.StatusOK || len(tagged.Requests) != 5 {
+		t.Fatalf("requests: status %d, %d rows", code, len(tagged.Requests))
+	}
+	for i, want := range []string{"v2.3.1", "v2.3.1", "4bf92f3", "", ""} {
+		if r := tagged.Requests[i]; r.Release != want || r.Commit != want {
+			t.Errorf("row %d: release %q commit %q, want %q", i, r.Release, r.Commit, want)
+		}
+	}
+
+	// Other fields still refuse an empty value.
+	if code := get(mine.ReadKey, "/api/v1/requests?range=1h&filter="+url.QueryEscape("path:eq:"), nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("path:eq: status %d, want 422", code)
+	}
+}

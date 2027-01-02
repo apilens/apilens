@@ -72,6 +72,7 @@ const filterDoc = "Repeatable field:op:value conditions, the Explore URL scheme.
 	"body.<path> (request body), response.<path> (response body) and query.<name> (URL query) take eq, neq, contains, ncontains, " +
 	"gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one " +
 	"field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. " +
+	"release and commit also take eq and neq with an empty value (release:eq:): the requests without one, or with one. " +
 	"GET /api/v1/datasets/requests/fields lists the same fields with types and descriptions."
 
 // legacyOp is the legacy spelling of an engine operator.

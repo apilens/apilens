@@ -35,3 +35,25 @@ func TestFacetQueryPages(t *testing.T) {
 		})
 	}
 }
+
+// TestEmptyQuery checks the empty_count SQL: release and commit only, the
+// clauses kept and not aliased.
+func TestEmptyQuery(t *testing.T) {
+	clauses := make([]string, 1, 4)
+	clauses[0] = "project_id = ?"
+	q, ok := emptyQuery("release", clauses)
+	if !ok || q != "SELECT count() FROM api_requests WHERE project_id = ? AND release = ''" {
+		t.Fatalf("release: %q %v", q, ok)
+	}
+	if q, ok := emptyQuery("commit", clauses); !ok || !strings.HasSuffix(q, "commit = ''") {
+		t.Fatalf("commit: %q %v", q, ok)
+	}
+	for _, f := range []string{"method", "path", "consumer", "body.id", "bogus"} {
+		if _, ok := emptyQuery(f, clauses); ok {
+			t.Errorf("%s: want no empty query", f)
+		}
+	}
+	if len(clauses) != 1 || clauses[:2][1] != "" {
+		t.Fatalf("clauses changed: %q", clauses[:2])
+	}
+}

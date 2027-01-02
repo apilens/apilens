@@ -114,7 +114,7 @@ func ParseCondition(s string, ds *schema.Dataset) (Cond, error) {
 		return Cond{}, fmt.Errorf("filter field %s takes %s, not %q", f.Key, strings.Join(LegacyOps(f), ", "), opName)
 	}
 	value = strings.TrimSpace(value)
-	if value == "" {
+	if value == "" && !f.TakesEmpty(op) {
 		return Cond{}, fmt.Errorf("filter %s:%s has no value", f.Key, opName)
 	}
 	if len(value) > MaxValue {

@@ -473,6 +473,12 @@ function Cell({ id, row: r, now, tz, menu }: { id: ColumnId; row: RequestRow; no
         );
       case "app":
         return app !== null ? <span title={app}>{app}</span> : <span className="exl-faint">–</span>;
+      case "release":
+      case "commit": {
+        // Plain mono text; "Open in GitHub" is in the cell's ⋯ menu.
+        const v = (id === "release" ? r.release : r.commit)?.trim() ?? "";
+        return v ? <span title={v}>{v}</span> : <span className="exl-faint">–</span>;
+      }
       case "env":
         return r.environment ? <span title={r.environment}>{r.environment}</span> : <span className="exl-faint">–</span>;
       case "latency": {

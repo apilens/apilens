@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { shownPath } from "@/lib/first-data";
 import { formatBytes, latencyTone, rowKey, stampText, statusClass } from "@/lib/explore";
@@ -17,6 +17,7 @@ import {
   isCustom,
   LEVELS,
   levelState,
+  onlyValue,
   toggleLevel,
   rangeSentence,
   rangeText,
@@ -27,6 +28,8 @@ import {
 import { logPoll } from "@/lib/explore";
 import { exploreSummary, timelinePoll, timelineTotals } from "@/lib/explore-timeline";
 import { withView } from "@/lib/explore-views";
+import { githubRepo, githubUrlOf } from "@/lib/github-links";
+import type { ReleaseMarker } from "@/lib/release-markers";
 import type { Environment, NamedApp, RequestRow, RequestTimeline, SavedView } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
@@ -37,6 +40,7 @@ import { CopyAction } from "../copy-action";
 import { download, ExportMenu } from "./export-dialog";
 import { filterActions } from "./field-actions";
 import { FieldMenu } from "./field-menu";
+import { GitHubRepoProvider, githubAction } from "./github";
 import { FacetPanel, useFieldCounts } from "./facets";
 import { PageFilters } from "./page-filters";
 import { TimeRangeFilter } from "./time-range";
@@ -110,6 +114,7 @@ export function ExploreApp({
   admin = false,
   view: initialView,
   notice,
+  repositoryUrl = null,
 }: {
   project: string;
   apps: NamedApp[] | null;
@@ -127,8 +132,11 @@ export function ExploreApp({
   /** The saved view the URL names (`?view=`); null on a fresh visit. */
   view: string | null;
   notice?: ReactNode;
+  /** The project's repository link; a GitHub one links releases and commits to GitHub. */
+  repositoryUrl?: string | null;
 }) {
   const router = useRouter();
+  const repo = useMemo(() => githubRepo(repositoryUrl), [repositoryUrl]);
   const tz = useTimeZone();
   const narrow = useNarrow();
   const [pending, startTransition] = useTransition();
@@ -288,6 +296,22 @@ export function ExploreApp({
   // seen yet go on top.
   const logPath = `/api/projects/${encodeURIComponent(project)}/requests${routeSearch(query)}`;
   const chartPath = `/api/projects/${encodeURIComponent(project)}/requests/timeline${routeSearch(query)}`;
+
+  // The releases first seen in the window (the chart's markers), read again with the window, the
+  // conditions and Refresh; none when they cannot be read.
+  const releasesPath = `/api/projects/${encodeURIComponent(project)}/requests/releases${routeSearch(query)}`;
+  const [releases, setReleases] = useState<ReleaseMarker[]>([]);
+  useEffect(() => {
+    const ctl = new AbortController();
+    fetch(`${releasesPath}${releasesPath.includes("?") ? "&" : "?"}r=${refresh}`, { signal: ctl.signal, cache: "no-store", headers: { accept: "application/json" } })
+      .then((res) => res.json())
+      .then((body: { ok?: boolean; releases?: ReleaseMarker[] }) => setReleases(body.ok ? (body.releases ?? []) : []))
+      .catch(() => {
+        if (!ctl.signal.aborted) setReleases([]);
+      });
+    return () => ctl.abort();
+  }, [releasesPath, refresh]);
+
   useEffect(() => {
     if (!liveOn) return;
     let inflight: AbortController | null = null;
@@ -406,6 +430,12 @@ export function ExploreApp({
     setWindow: (from: string, to: string) => setRange({ range: q.range, from, to }),
   };
   const cellMenu = (r: RequestRow, col: ColumnId) => {
+    if (col === "release" || col === "commit") {
+      const v = (col === "release" ? r.release : r.commit)?.trim() ?? "";
+      if (!v) return null;
+      const label = col === "release" ? "Release" : "Commit";
+      return <FieldMenu label={label} copy={v} actions={[...filterActions(filterApi, col, v), ...githubAction(githubUrlOf(repo, col, v))]} />;
+    }
     const value =
       col === "status" ? String(r.status_code) : col === "path" ? r.path : col === "app" ? (r.app_id ?? "") : col === "env" ? r.environment : col === "method" ? r.method : col === "consumer" ? r.consumer_id || r.consumer_name : "";
     const field = col === "status" ? "status" : col === "path" ? "path" : col === "app" ? "app" : col === "env" ? "env" : col === "method" ? "method" : col === "consumer" ? "consumer" : null;
@@ -519,6 +549,7 @@ export function ExploreApp({
 
   return (
     <AppNamesProvider apps={apps}>
+      <GitHubRepoProvider url={repositoryUrl}>
       {facetSlot ? createPortal(facets, facetSlot) : null}
       {actionSlot && q.conds.length
         ? createPortal(
@@ -638,6 +669,10 @@ export function ExploreApp({
               levels={legendLevels}
               onLevel={(l) => setConds(toggleLevel(q.conds, l))}
               summary={exploreSummary(timeline ? timelineTotals(timeline) : null)}
+              releases={releases}
+              github={repo !== null}
+              releaseUrl={(v) => githubUrlOf(repo, "release", v)}
+              onRelease={(v) => setConds(onlyValue(q.conds, "release", v))}
             />
             {rows === null && !stale ? (
               <Notice tone="error" className="ex-notice">
@@ -723,6 +758,7 @@ export function ExploreApp({
           />
         </RequestDrawer>
       ) : null}
+      </GitHubRepoProvider>
     </AppNamesProvider>
   );
 }
