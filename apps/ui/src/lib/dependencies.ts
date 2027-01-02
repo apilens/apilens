@@ -5,7 +5,7 @@
 // The numbers are counted by the SDK on every request. Example calls come from stored traces, which
 // are a sample.
 import { formatPercent, ratio } from "./format";
-import type { Dependencies, DependencyKind, DependencyKindTotal, DependencyRow, DependencySpan, QueryRange } from "./identity";
+import type { Dependencies, DependencyKind, DependencyKindTotal, DependencyRow, DependencySpan, DependencyTime, DependencyTimeseries, QueryRange, RequestTimeline } from "./identity";
 import { projectHref } from "./routes";
 import { envParam } from "./scope-defaults";
 import { sameDay } from "./time-zone";
@@ -36,6 +36,8 @@ export interface DependenciesQuery {
   sort: CallSort;
   /** Only failed calls. */
   failed: boolean;
+  /** Only the table's rows with failed calls: the sidebar's Failed only, applied here to the rows read. */
+  failedOnly: boolean;
 }
 
 /** One example call, as the drawer shows it. */
@@ -117,6 +119,7 @@ export function parseDependenciesQuery(params: SearchParams, defaultEnv: string)
     open,
     sort: open && first(params.calls) === "latest" ? "latest" : "slowest",
     failed: open !== null && first(params.failed) === "1",
+    failedOnly: first(params.failed_only) === "1",
   };
 }
 
@@ -134,6 +137,7 @@ export function dependenciesSearch(q: DependenciesQuery): string {
   set("method", q.method);
   set("path", q.path);
   set("dep", q.dep);
+  if (q.failedOnly) p.set("failed_only", "1");
   if (q.open) {
     p.set("sel_kind", q.open.kind);
     p.set("sel_system", q.open.system);
@@ -150,11 +154,14 @@ export function dependenciesHref(project: string, q: DependenciesQuery): string 
   return `${projectHref(project, "dependencies")}${dependenciesSearch(q)}`;
 }
 
-/** A route handler of the page for the same state: the table, the summary without the kind, or the example calls. */
-export function dependenciesApi(project: string, q: DependenciesQuery, part: "" | "summary" | "calls" = ""): string {
+/**
+ * A route handler of the page for the same state: the table, the summary without the kind, the time
+ * over the range, the apps' counts, or the example calls.
+ */
+export function dependenciesApi(project: string, q: DependenciesQuery, part: "" | "summary" | "timeseries" | "apps" | "calls" = ""): string {
   const base = `/api/projects/${encodeURIComponent(project)}/dependencies`;
-  if (part === "calls") return `${base}/calls${dependenciesSearch(q)}`;
-  return `${base}${dependenciesSearch(closeDrawer(q))}${part ? `&part=${part}` : ""}`;
+  if (part === "calls") return `${base}/calls${dependenciesSearch({ ...q, failedOnly: false })}`;
+  return `${base}${dependenciesSearch(serverQuery(q))}${part ? `&part=${part}` : ""}`;
 }
 
 /** `q` with nothing open. The drawer's choices go with it. */
@@ -162,10 +169,12 @@ export const closeDrawer = (q: DependenciesQuery): DependenciesQuery => ({ ...q,
 
 /** Names what the summary shows: the state without the kind and the drawer. */
 export const scopeKey = (project: string, q: DependenciesQuery): string => viewKey(project, { ...q, dep: "" });
-/** Names what the table shows: the state without the drawer. */
-export const viewKey = (project: string, q: DependenciesQuery): string => dependenciesHref(project, closeDrawer(q));
+/** What the server reads for the table: without the drawer, and without Failed only, which narrows the rows here. */
+const serverQuery = (q: DependenciesQuery): DependenciesQuery => ({ ...closeDrawer(q), failedOnly: false });
+/** Names what the table read returns: the state without the drawer and Failed only. */
+export const viewKey = (project: string, q: DependenciesQuery): string => dependenciesHref(project, serverQuery(q));
 /** Names what the example calls depend on, which the kind filter is not; "" when nothing is open. */
-export const callsKey = (project: string, q: DependenciesQuery): string => (q.open ? dependenciesHref(project, { ...q, dep: "" }) : "");
+export const callsKey = (project: string, q: DependenciesQuery): string => (q.open ? dependenciesHref(project, { ...q, dep: "", failedOnly: false }) : "");
 
 /** The explorer's state for the same time, environment and app, for the helpers and the handler shared with it. */
 export function explorerQuery(q: Pick<DependenciesQuery, "range" | "from" | "to" | "env" | "app">): TracesQuery {
@@ -175,8 +184,15 @@ export function explorerQuery(q: Pick<DependenciesQuery, "range" | "from" | "to"
 /** Whether a kind, an endpoint or an app is set. The time and the environment are not filters here. */
 export const hasFilters = (q: Pick<DependenciesQuery, "app" | "path" | "dep">): boolean => q.app !== "" || q.path !== "" || q.dep !== "";
 
-/** `q` without its kind, endpoint and app, and with the drawer closed. */
-export const clearFilters = (q: DependenciesQuery): DependenciesQuery => ({ ...closeDrawer(q), app: "", method: "", path: "", dep: "" });
+/** `q` without its kind, endpoint, app and Failed only, and with the drawer closed. */
+export const clearFilters = (q: DependenciesQuery): DependenciesQuery => ({ ...closeDrawer(q), app: "", method: "", path: "", dep: "", failedOnly: false });
+
+/** The sidebar's filters, which its Reset clears: the kind, the app and Failed only. The time and the environment stay. */
+export const facetsSet = (q: Pick<DependenciesQuery, "app" | "dep" | "failedOnly">): number => [q.dep !== "", q.app !== "", q.failedOnly].filter(Boolean).length;
+export const clearFacets = (q: DependenciesQuery): DependenciesQuery => ({ ...closeDrawer(q), app: "", dep: "", failedOnly: false });
+
+/** The rows the table shows: with Failed only, those with a failed call. */
+export const filterRows = <T extends Pick<DependencyRow, "errors">>(rows: readonly T[], q: Pick<DependenciesQuery, "failedOnly">): readonly T[] => (q.failedOnly ? rows.filter((r) => r.errors > 0) : rows);
 
 // Dependencies ------------------------------------------------------------------------------------
 
@@ -234,6 +250,39 @@ export function timeSpent(ms: number): string {
 export const count = (n: number): string => n.toLocaleString("en-US");
 /** `1 call`, `264,127 calls`. */
 export const counted = (n: number, word: string): string => `${count(n)} ${word}${n === 1 ? "" : "s"}`;
+
+// Chart -------------------------------------------------------------------------------------------
+
+type KindTimes = Pick<DependencyTime, "db_ms" | "http_ms" | "cache_ms" | "queue_ms" | "other_ms">;
+const KIND_MS: Record<DependencyKind, keyof KindTimes> = { db: "db_ms", http: "http_ms", cache: "cache_ms", queue: "queue_ms", other: "other_ms" };
+const callsMs = (t: KindTimes): number => Object.values(KIND_MS).reduce((n, k) => n + Math.max(0, t[k]), 0);
+
+/**
+ * A bucket's two layers, in summed milliseconds: `calls` is the dependency time (that kind's only
+ * when one is picked), `own` is own code, with the other kinds' time when one is picked. Together
+ * they are own code plus every call, which can pass the request time when calls run at once.
+ */
+export function chartLayers(p: KindTimes & Pick<DependencyTime, "app_ms">, dep: DependencyKind | ""): { own: number; calls: number } {
+  const all = callsMs(p);
+  const calls = dep ? Math.max(0, p[KIND_MS[dep]]) : all;
+  return { own: Math.max(0, p.app_ms) + (all - calls), calls };
+}
+
+/** Own code's share of the request time of a timeseries' totals; null without any. */
+export const ownCodeShareOf = (t: Pick<DependencyTime, "app_ms" | "request_ms">): number | null => (t.request_ms > 0 ? ratio(t.app_ms, t.request_ms) : null);
+
+/**
+ * The timeseries as the buckets Explore's chart helpers take (their zoom, span and tick reading needs
+ * only the times): the requests are kept; the status fields are not used here.
+ */
+export function timelineOf(t: Pick<DependencyTimeseries, "from" | "to" | "bucket_seconds" | "points">): RequestTimeline {
+  return {
+    from: t.from,
+    to: t.to,
+    bucket_seconds: t.bucket_seconds,
+    buckets: (t.points ?? []).map((p) => ({ ts: p.ts, requests: p.requests, successful: 0, client_errors: 0, server_errors: 0 })),
+  };
+}
 
 // Example calls -----------------------------------------------------------------------------------
 

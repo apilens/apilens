@@ -1,8 +1,8 @@
-// The query role's dependencies for the fake server: `GET /dependencies` and `/dependencies/spans`
-// over seeded groups and spans, with the API's filters, order and limits
-// (internal/analytics/query/traces.go). `fake-identity.ts` checks the user and the project first.
+// The query role's dependencies for the fake server: `GET /dependencies`, `/dependencies/spans`,
+// `/dependencies/timeseries` and `/dependencies/apps` over seeded groups and spans, with the API's
+// filters, order and limits (internal/analytics/query/traces.go, dependency_detail.go). `fake-identity.ts` checks the user and the project first.
 // Types only are imported, because Node runs this file as it is.
-import type { Dependencies, DependencyKind, DependencyRow, DependencySpan, DependencySpans } from "../src/lib/identity.ts";
+import type { Dependencies, DependencyApp, DependencyApps, DependencyKind, DependencyRow, DependencySpan, DependencySpans, DependencyTime, DependencyTimeseries } from "../src/lib/identity.ts";
 
 /** Whose requests made the calls, and when; what it leaves out is production, no app, no endpoint and now. */
 interface Caller {
@@ -46,9 +46,10 @@ export interface FakeCall extends Caller {
 
 /**
  * The reads a test can make fail or wait: `kind` is the list of one kind, `check` the 7 days of every
- * environment and nothing else, `all` any other list, and `calls` the stored spans.
+ * environment and nothing else, `all` any other list, `calls` the stored spans, `timeseries` the
+ * time over the range and `apps` each app's calls.
  */
-export type DependencyReadName = "all" | "kind" | "check" | "calls";
+export type DependencyReadName = "all" | "kind" | "check" | "calls" | "timeseries" | "apps";
 
 export interface DependencySeed {
   requests?: FakeRequests[];
@@ -69,7 +70,11 @@ export function seedDependencies(next: DependencySeed): void {
 /** The reads answered (or failed) since the last seed, oldest first, without `project`. */
 export const dependencyReads = () => reads;
 
-type Answer = { status: 200; body: Dependencies | DependencySpans } | { status: 422 | 503; code: string };
+type Answer = { status: 200; body: Dependencies | DependencySpans | DependencyTimeseries | DependencyApps } | { status: 422 | 503; code: string };
+
+/** The bucket of each range, as the rollups read it. */
+const BUCKET_S: Record<string, number> = { "1h": 60, "6h": 300, "24h": 1800, "7d": 10_800 };
+const KIND_MS = { db: "db_ms", http: "http_ms", cache: "cache_ms", queue: "queue_ms", other: "other_ms" } as const;
 
 const RANGE_MS: Record<string, number> = { "1h": 3_600_000, "6h": 21_600_000, "24h": 86_400_000, "7d": 604_800_000 };
 /** The most dependencies the API lists. */
@@ -82,7 +87,17 @@ export async function dependenciesAnswer(path: string, p: URLSearchParams): Prom
   const { requests = [], groups = [], calls = [], fail = [], delay_ms: delays = {} } = seed;
   const get = (key: string) => p.get(key) ?? "";
   const query = Object.fromEntries([...p].filter(([k]) => k !== "project"));
-  const read: DependencyReadName = path.endsWith("/spans") ? "calls" : get("kind") ? "kind" : Object.keys(query).length === 1 && query.range === "7d" ? "check" : "all";
+  const read: DependencyReadName = path.endsWith("/spans")
+    ? "calls"
+    : path.endsWith("/timeseries")
+      ? "timeseries"
+      : path.endsWith("/apps")
+        ? "apps"
+        : get("kind")
+          ? "kind"
+          : Object.keys(query).length === 1 && query.range === "7d"
+            ? "check"
+            : "all";
   reads.push({ read, query });
   // Taken before the wait, so a test can change what the next read does while this one waits.
   const wait = delays[read] ?? 0;
@@ -130,6 +145,47 @@ export async function dependenciesAnswer(path: string, p: URLSearchParams): Prom
     const latest = (a: DependencySpan, b: DependencySpan) => Date.parse(b.start) - Date.parse(a.start) || a.span_id.localeCompare(b.span_id);
     spans.sort((a, b) => (get("sort") === "latest" ? 0 : b.duration_ms - a.duration_ms) || latest(a, b));
     return { status: 200, body: { ...window, spans: spans.slice(0, Number(get("limit") || 20)) } };
+  }
+
+  if (read === "timeseries" || read === "apps") {
+    const at = (c: Caller) => (c.start ? Date.parse(c.start) : Date.now());
+    /** What a set of requests and the groups of their calls add up to. */
+    const time = (rs: readonly FakeRequests[], gs: readonly FakeGroup[]): DependencyTime => {
+      const t: DependencyTime = { requests: sum(rs, (r) => r.requests), request_ms: sum(rs, (r) => r.request_ms), db_ms: 0, http_ms: 0, cache_ms: 0, queue_ms: 0, other_ms: 0, app_ms: 0, calls: 0, errors: 0, total_ms: 0 };
+      for (const g of gs) {
+        t[KIND_MS[g.kind]] += g.total_ms;
+        t.calls += g.calls;
+        t.errors += g.errors ?? 0;
+        t.total_ms += g.total_ms;
+      }
+      t.app_ms = Math.max(0, t.request_ms - t.total_ms);
+      return t;
+    };
+    const rs = requests.filter(inScope);
+    // Apps are read without the app filter; the time series takes the dependency filter.
+    const gs = groups.filter(
+      (g) => inScope(g) && (!get("kind") || g.kind === get("kind")) && (!get("system") || g.system === get("system")) && (!get("operation") || (g.operation ?? "") === get("operation")),
+    );
+    if (read === "apps") {
+      const ids = [...new Set([...rs, ...gs].map((c) => c.app_id ?? "").filter(Boolean))];
+      const apps = ids.map((app_id): DependencyApp => {
+        const t = time(rs.filter((r) => r.app_id === app_id), gs.filter((g) => g.app_id === app_id));
+        return {
+          app_id, slug: "", name: "", requests: t.requests, request_ms: t.request_ms, dependency_ms: t.total_ms,
+          db_ms: t.db_ms, http_ms: t.http_ms, other_ms: t.cache_ms + t.queue_ms + t.other_ms, calls: t.calls, errors: t.errors,
+          share_of_request_ms: t.request_ms ? round(t.total_ms / t.request_ms, 4) : null,
+        };
+      });
+      return { status: 200, body: { ...window, apps: apps.sort((a, b) => b.dependency_ms - a.dependency_ms) } };
+    }
+    const step = (BUCKET_S[get("range")] ?? BUCKET_S["24h"]) * 1000;
+    const start = Math.floor(from / step) * step;
+    const points = [];
+    for (let b = start; b < to; b += step) {
+      const inBucket = (c: Caller) => at(c) >= b && at(c) < b + step;
+      points.push({ ts: new Date(b).toISOString(), ...time(rs.filter(inBucket), gs.filter(inBucket)) });
+    }
+    return { status: 200, body: { ...window, range: window.range as DependencyTimeseries["range"], bucket_seconds: step / 1000, totals: time(rs, gs), points } };
   }
 
   // The requests are of the whole scope, whatever kind is asked for.
