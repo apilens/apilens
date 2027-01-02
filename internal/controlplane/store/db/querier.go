@@ -376,7 +376,7 @@ type Querier interface {
 	// last evaluated (NULL when never): what the evaluation job considers.
 	ListAlertRulesToEvaluate(ctx context.Context) ([]ListAlertRulesToEvaluateRow, error)
 	// The last heartbeat of an app per environment, and how many of its
-	// instances were seen since @since.
+	// running instances were seen since @since.
 	ListAppEnvironmentsLastSeen(ctx context.Context, arg ListAppEnvironmentsLastSeenParams) ([]ListAppEnvironmentsLastSeenRow, error)
 	// Restarts and OOM kills of an app in a window, newest first.
 	ListAppInstanceEvents(ctx context.Context, arg ListAppInstanceEventsParams) ([]ListAppInstanceEventsRow, error)

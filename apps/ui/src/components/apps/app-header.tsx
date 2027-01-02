@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { AppHeader as Header } from "@/lib/app-page";
-import { appsHref } from "@/lib/apps-list";
+import { appsHref, finishSetupHref } from "@/lib/apps-list";
 import { exploreHrefFor } from "@/lib/explore";
 import { connectPath } from "@/lib/landing";
 import { trafficHref } from "@/lib/traffic";
@@ -48,8 +48,8 @@ export function AppHeader({ project, app }: { project: string; app: Header }) {
         </h1>
         <div className="exr-head__end" role="toolbar" aria-label="App actions">
           {waiting ? (
-            <Link className="ah-btn ah-btn--primary ah-btn--sm" href={connectPath(project)}>
-              Connect an app
+            <Link className="ah-btn ah-btn--primary ah-btn--sm" href={finishSetupHref(connectPath(project), app)}>
+              Finish setup
             </Link>
           ) : (
             <>

@@ -121,7 +121,7 @@ type AppStatus struct {
 	App          string                 `json:"app" doc:"The app's slug."`
 	Status       string                 `json:"status" enum:"reporting,stale,silent,never" doc:"reporting when any instance sent a heartbeat in the last 2 minutes, stale in the last hour, silent when the last one is older, never when none arrived."`
 	LastSeenAt   *time.Time             `json:"last_seen_at" required:"true" nullable:"true" doc:"Time of the last heartbeat; null when none arrived."`
-	Environments []AppEnvironmentStatus `json:"environments" doc:"Reporting state per environment the app sent heartbeats from, by name."`
+	Environments []AppEnvironmentStatus `json:"environments" doc:"Reporting state per environment the app sent heartbeats from, by name; an environment silent for over 7 days is left out unless it is the app's newest."`
 	Instances    []AppInstance          `json:"instances" doc:"One page of instances (limit, 100 by default), most recently seen first."`
 	NextCursor   *string                `json:"next_cursor" required:"true" nullable:"true" doc:"Pass as cursor for the next page of instances; null on the last page."`
 	SDKs         []AppSDK               `json:"sdks" doc:"SDKs in use by the listed instances, by name."`
@@ -228,12 +228,18 @@ func (s *Service) appStatus(ctx context.Context, in *appStatusInput) (*appStatus
 	snaps := make([]snapshot, 0, len(instances))
 	for _, e := range envs {
 		last := e.LastSeenAt.UTC()
-		out.Body.Environments = append(out.Body.Environments, AppEnvironmentStatus{
-			Environment: e.Environment, Status: reportingState(now, last), LastSeenAt: last, LiveInstances: int(e.LiveInstances),
-		})
 		if out.Body.LastSeenAt == nil || last.After(*out.Body.LastSeenAt) {
 			out.Body.LastSeenAt = &last
 		}
+	}
+	for _, e := range envs {
+		last := e.LastSeenAt.UTC()
+		if !recentEnvironment(now, last, *out.Body.LastSeenAt) {
+			continue
+		}
+		out.Body.Environments = append(out.Body.Environments, AppEnvironmentStatus{
+			Environment: e.Environment, Status: reportingState(now, last), LastSeenAt: last, LiveInstances: int(e.LiveInstances),
+		})
 	}
 	if out.Body.LastSeenAt != nil {
 		out.Body.Status = reportingState(now, *out.Body.LastSeenAt)
