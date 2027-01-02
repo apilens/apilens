@@ -4,11 +4,14 @@ import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { AppHeader } from "@/components/apps/app-header";
 import { RestoreApp } from "@/components/apps/app-row-menu";
-import { RunningNow } from "@/components/apps/running-now";
-import { appHeader, appHref, runningNow } from "@/lib/app-page";
-import { appsHref, inactiveAppText, typoOf } from "@/lib/apps-list";
+import { AppBody } from "@/components/apps/app-body";
+import { appHeader, appHref, appPageBody } from "@/lib/app-page";
+import { appStack, appsHref, guideFor, inactiveAppText, typoOf } from "@/lib/apps-list";
 import { getContext, getSession } from "@/lib/auth/server";
-import { type AppReports, type AppStatus, type AppsTraffic, type CallOptions, type ManagedApp, identity, isApiError } from "@/lib/identity";
+import { type AppReports, type AppStatus, type AppsTraffic, type CallOptions, type InstanceEvents, type ManagedApp, identity, isApiError } from "@/lib/identity";
+import { LINKS } from "@/lib/links";
+import { capturePath } from "@/lib/capture-policy";
+import { projectHref } from "@/lib/routes";
 import { findProject } from "@/lib/scope";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 import { resolveTimeZone } from "@/lib/time-zone";
@@ -91,21 +94,51 @@ export default async function AppPage({ params }: { params: Promise<Params> }) {
     );
   }
 
-  const [traffic, reports, status] = await Promise.all([
+  const [traffic, reports, status, events] = await Promise.all([
     read<AppsTraffic>(next, (o) => identity().appsTraffic(project, { range: "1h" }, o)),
     read<AppReports>(next, (o) => identity().appReports(app.id, o)),
     read<AppStatus>(next, (o) => identity().appHealthStatus(project, app.id, o)),
+    read<InstanceEvents>(next, (o) => identity().instanceEvents(project, app.id, { range: "24h" }, o)),
   ]);
   const now = Date.now();
   const tz = resolveTimeZone(context.user.preferences);
   const others = (managed.apps ?? []).filter((a) => a.state === "active" && a.id !== app.id);
-  const header = appHeader(app, (traffic?.apps ?? []).find((a) => a.app_id === app.id), reports ? (reports.environments ?? []) : null, now, tz);
+  const envReports = reports ? (reports.environments ?? []) : null;
+  const header = appHeader(app, (traffic?.apps ?? []).find((a) => a.app_id === app.id), envReports, now, tz);
+  const newest = (envReports ?? []).reduce<(typeof envReports & object)[number] | undefined>((a, r) => (!a || r.received_at > a.received_at ? r : a), undefined);
+  const stack = appStack(header, envReports);
+  const body = appPageBody(
+    app,
+    header,
+    status,
+    events ? (events.events ?? []) : null,
+    {
+      app: next,
+      sdkSetup: projectHref(project, "settings", "sdk"),
+      stats: `${projectHref(project, "settings", "stats")}?app=${encodeURIComponent(app.slug)}#apps`,
+      docs: LINKS.docs.replace(/\/$/, ""),
+      guide: guideFor(newest?.framework),
+      capture: capturePath(project, app.slug),
+    },
+    now,
+    tz,
+  );
 
   return (
     <AppShell context={context} project={project} view="apps">
-      <div className="page tr ap">
-        <AppHeader project={project} app={header} mergeTargets={others.map((a) => ({ id: a.id, slug: a.slug }))} suggest={app.new ? typoOf(app.slug, others.map((a) => a.slug)) : null} />
-        {header.status === "waiting" ? null : <RunningNow envs={status ? runningNow(status, now, tz) : null} />}
+      <div className="page apx">
+        <div className="apx-col">
+          <AppHeader
+            project={project}
+            app={header}
+            headline={body.headline}
+            logo={stack.logo}
+            stack={[stack.text, header.runtime !== "—" ? header.runtime : ""].filter(Boolean).join(" · ")}
+            mergeTargets={others.map((a) => ({ id: a.id, slug: a.slug }))}
+            suggest={app.new ? typoOf(app.slug, others.map((a) => a.slug)) : null}
+          />
+          {header.status === "waiting" ? null : <AppBody body={body} statusFailed={status === null} />}
+        </div>
       </div>
     </AppShell>
   );
